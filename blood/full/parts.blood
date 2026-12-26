@@ -69,7 +69,7 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
 fn fence_of(home: harness.home.Home) -> harness.parts.Fence { .{ bwrap: home.bwrap.clone(), shows: home.programs.clone() } }
 
 /// Through the broker with a key, or straight to a public address without one.
-layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process, std.sys.Fs } {
+layer harness.parts.Web.Live(root: str, address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process, std.sys.Fs } {
     fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> {
         // Those without a key all set out first. The broker is asked one after the other.
         let going = Vec.new_linear<Result<harness.page.Going, harness.page.NotThere>>()
@@ -78,7 +78,7 @@ layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.
         going.drain_with { move g => came.push(without_key(move g)) }
         let out: Vec<Result<harness.parts.Fetched, str>> = []
         for ask in asks {
-            let got = if ask.secret == "" { came.try_remove(0) ?? .Err("it never set out") } else { with_key(address, ask) }
+            let got = if ask.secret == "" { came.try_remove(0) ?? .Err("it never set out") } else { with_key(root, address, ask) }
             let most = if ask.secret == "" { MOST_FETCHED } else { MOST_WITH_KEY }
             if got is .Ok(g) && g.body.len() > most { got = .Err("that is more than $most bytes") }
             out.push(got)
@@ -140,8 +140,9 @@ priv fn without_key(move going: Result<harness.page.Going, harness.page.NotThere
 }
 
 /// The broker looks if the key is for this very host. This side never learns what the key is.
-priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> Result<harness.parts.Fetched, str> needs { harness.net.Host } {
+priv fn with_key(root: str, address: harness.net.Address, ask: harness.parts.Fetch) -> Result<harness.parts.Fetched, str> needs { harness.net.Host, std.sys.Fs, std.sys.Process } {
     let got: Result<harness.parts.Fetched, harness.policy.ToolFailed> = try from_broker(address, ask)
+    if got is .Ok(g) && g.status == 401 && sign(root, "/${ask.secret}") { got = try from_broker(address, ask) }
     match move got { .Ok(g) => .Ok(g), .Err(e) => .Err(e.why) }
 }
 

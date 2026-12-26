@@ -183,8 +183,9 @@ priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.C
 /// mind in between. Behind a proxy nobody here can say, and it is empty.
 pub fn way_to(address: str, setup: Setup) -> str needs { std.sys.Dns } fails { NotThere } {
     let u = plain_address(address)?
-    if setup.proxy == "" { let to = destination(u, false)?; return "${u.host}:${port_of(u)}:${if to.contains(":") { "[$to]" } else { to }}" }
-    only_public(u)?
+    let known = setup.allowed.contains(u.host)
+    if setup.proxy == "" { let to = destination(u, known)?; return "${u.host}:${port_of(u)}:${if to.contains(":") { "[$to]" } else { to }}" }
+    if !known { only_public(u)? }
     ""
 }
 
@@ -208,7 +209,7 @@ pub fn Going.finish(move g: Going) -> Got needs { std.sys.Clock, std.sys.Process
 
 /// The rest of what is asked for, as settings that `curl` reads. On its command line anyone on this
 /// machine could see them.
-fn settings_of(ask: Ask) -> str {
+pub fn settings_of(ask: Ask) -> str {
     let out = ""
     // Always, since with a body it would otherwise make a POST of it.
     if ask.method != "GET" || ask.body != "" { out.push("request = ${quoted(ask.method)}\n") }
@@ -217,7 +218,7 @@ fn settings_of(ask: Ask) -> str {
     out
 }
 
-priv fn quoted(text: str) -> str {
+pub fn quoted(text: str) -> str {
     "\"${harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(text, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")}\""
 }
 

@@ -40,6 +40,9 @@ pub fn Head.get(h: Head, name: str) -> str {
     ""
 }
 
+/// How it ends when a server didn't take the key.
+pub const SHUT: str = "doesn't let us in"
+
 /// Posts a message and waits for the answer to `id`, if it has one.
 fn Open.post(mut o: Open, server: str, url: str, message: str, id: Option<u64>, until: u64) -> Word
     needs { Http } fails { Trouble } {
@@ -82,7 +85,9 @@ fn Open.post(mut o: Open, server: str, url: str, message: str, id: Option<u64>, 
             let wait = std.num.clamp<u64>(given ?? 60, 1, 3_600)
             fail Trouble { why: "the server `$server` is busy. Try again in $wait seconds", kind: .No, wait }
         }
-        401 | 403 => fail Trouble { why: "the server `$server` doesn't let us in", kind: .No }
+        // What it is asked is refused for good. A key may be a new one the next time.
+        401 => fail Trouble { why: "the server `$server` $SHUT", kind: .No }
+        403 => fail Trouble { why: "the server `$server` doesn't let us do this", kind: .No }
         _ => fail Trouble { why: "the server `$server` answered with status $status", kind: if status < 500 { .No } else { .Unsure } }
     }
 }

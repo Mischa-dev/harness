@@ -1,0 +1,45 @@
+/// For a machine without a browser: the owner types a few letters into a page on another one, and this one asks until they did. RFC 8628.
+namespace harness.signin
+
+const DEVICE_GRANT: str = "urn:ietf:params:oauth:grant-type:device_code"
+
+/// Has the owner agree elsewhere, and takes in the key.
+fn Held.by_device(mut h: Held, a: Around, device: str) needs { Plain } fails { Oops } {
+    let ask = h.question(if h.scope == "" { "" } else { "scope=${coded(h.scope)}" }, "")
+    let first = a.look(Letter { url: device.clone(), ..ask })?
+    let v = first.json()
+    let (code, shown, page) = (word(v, "device_code"), word(v, "user_code"), if word(v, "verification_uri") == "" { word(v, "verification_url") } else { word(v, "verification_uri") })
+    if first.status != 200 || code == "" || shown == "" || page == "" { fail oops("The service doesn't do this for a machine without a browser (${first.status}, ${known_error(word(v, "error"))}). ${if word(v, "error") == "device_flow_disabled" { "Allow the device flow at your client there." } else { "Try it without --device." }}") }
+    let _ = a.allows(page)?
+    if shown.len() > 40 || !is_visible(harness.small.swap(shown, " ", "")) { fail oops("The service gave a code that can't be typed.") }
+    say("Open this on any machine:\n\n  ${harness.line.brief_in(page, 300)}\n\nand type there: $shown\n\nOnly do so if you began this yourself just now. Waiting, and Ctrl-c gives up.\n")
+    let wait = std.num.clamp<i64>(if whole(v, "interval") == 0 { 5 } else { whole(v, "interval") }, 1, 60)
+    let left = whole(v, "expires_in")
+    let end = std.sys.Clock.wall().ns / 1_000_000_000 + std.num.clamp<i64>(if left == 0 { 900 } else { left }, 1, 1_800)
+    loop {
+        std.sys.Clock.sleep(std.time.seconds(wait))
+        if std.sys.Clock.wall().ns / 1_000_000_000 > end { fail oops("Nobody typed the code in time. Nothing was changed.") }
+        // One question that nobody answers says nothing about the next.
+        let raw = a.ask(h.question("grant_type=${coded(DEVICE_GRANT)}&device_code=${coded(code)}", "")) catch { _ => { wait = std.num.min<i64>(wait * 2, 60); continue } }
+        let error = if Answer.read(raw) is .Some(got) { word(got.json(), "error") } else { "" }
+        match error {
+            "authorization_pending" => continue
+            "slow_down" => { wait += 5; continue }
+            "access_denied" => fail oops("The answer was no. Nothing was changed.")
+            "expired_token" => fail oops("Nobody typed the code in time. Nothing was changed.")
+            _ => {}
+        }
+        h.first(raw)?
+        return
+    }
+}
+
+/// Takes in the very first key.
+fn Held.first(mut h: Held, raw: str) needs { std.sys.Clock } fails { Oops } {
+    match h.hear(raw, now()) {
+        .New => {}
+        .Ended => fail oops("No key came: ${h.ended}. Nothing was changed.")
+        .Not(why) => fail oops("No key came: $why. Nothing was changed.")
+        .Nothing => fail oops("No key came: the service stopped in the middle. Nothing was changed.")
+    }
+}

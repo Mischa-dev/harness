@@ -1,0 +1,110 @@
+/// What is known about services: addresses, and what to ask for. It is data, and an owner can add their own in the file `services` of the home,
+/// in the same way. One with the same name there goes first.
+///
+/// Nothing in this list was ever tried with the real service. `seen` says how each entry was looked up.
+namespace harness.signin
+
+/// Where a key may go, under which name in `broker.settings`.
+pub struct Route { pub name: str, pub upstream: str }
+
+struct Known {
+    name: str
+    title: str
+    /// A server for the Model Context Protocol says the rest itself.
+    server: str = ""
+    issuer: str = ""
+    authorize: str = ""
+    token: str = ""
+    device: str = ""
+    revoke: str = ""
+    /// What to ask for to read, and to change things too.
+    read: str = ""
+    change: str = ""
+    /// More words for the address in the browser, as `name=value&name=value`.
+    more: str = ""
+    /// Its client has a secret. Every service here wants a client that the owner registers.
+    secret: bool = false
+    /// Which name of this machine it knows, and the port if it has to be the same each time.
+    here: str = "127.0.0.1"
+    port: u16 = 0
+    routes: Vec<Route> = []
+    /// Where the owner registers a client, and what to choose there.
+    where_: str = ""
+    hint: str = ""
+    source: str = ""
+    seen: str = ""
+}
+
+const KNOWN: str = r##"{"services":[
+{"name":"google","title":"Google: mail, calendar and files","issuer":"https://accounts.google.com",
+ "authorize":"https://accounts.google.com/o/oauth2/v2/auth","token":"https://oauth2.googleapis.com/token","revoke":"https://oauth2.googleapis.com/revoke",
+ "read":"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.readonly",
+ "change":"https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/drive",
+ "more":"access_type=offline&prompt=consent","secret":true,
+ "routes":[{"name":"google","upstream":"https://www.googleapis.com"},{"name":"google-mail","upstream":"https://gmail.googleapis.com"},{"name":"google-docs","upstream":"https://docs.googleapis.com"},{"name":"google-sheets","upstream":"https://sheets.googleapis.com"}],
+ "where":"https://console.cloud.google.com/auth/clients",
+ "hint":"Make a project, switch on the APIs you want, and make a client of the type `Desktop app`. While Google calls your app `Testing`, a sign-in ends after 7 days: publish it to have it stay.",
+ "source":"https://accounts.google.com/.well-known/openid-configuration and https://developers.google.com/identity/protocols/oauth2","seen":"2026-12-26, addresses read there, the rest by a search"},
+{"name":"github","title":"GitHub","authorize":"https://github.com/login/oauth/authorize","token":"https://github.com/login/oauth/access_token","device":"https://github.com/login/device/code",
+ "read":"read:user read:org notifications offline_access","change":"repo read:org notifications offline_access","secret":true,
+ "routes":[{"name":"github","upstream":"https://api.github.com"}],
+ "where":"https://github.com/settings/applications/new",
+ "hint":"Its callback address is http://127.0.0.1/callback. For a machine without a browser, tick `Enable Device Flow`, and then no secret is needed. GitHub has no scope that only reads private repositories.",
+ "source":"https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps","seen":"2026-12-26, by a search"},
+{"name":"microsoft","title":"Microsoft 365 and Outlook: mail, calendar and files","authorize":"https://login.microsoftonline.com/common/oauth2/v2.0/authorize","token":"https://login.microsoftonline.com/common/oauth2/v2.0/token","device":"https://login.microsoftonline.com/common/oauth2/v2.0/devicecode",
+ "read":"offline_access User.Read Mail.Read Calendars.Read Files.Read","change":"offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Files.ReadWrite","here":"localhost",
+ "routes":[{"name":"microsoft","upstream":"https://graph.microsoft.com"}],
+ "where":"https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+ "hint":"Register an application for `Mobile and desktop`, with http://localhost/callback as its redirect address, and allow public client flows. It has no secret.",
+ "source":"https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow and v2-oauth2-device-code","seen":"2026-12-26, by a search"},
+{"name":"gitlab","title":"GitLab.com","authorize":"https://gitlab.com/oauth/authorize","token":"https://gitlab.com/oauth/token","device":"https://gitlab.com/oauth/authorize_device","revoke":"https://gitlab.com/oauth/revoke",
+ "read":"read_api","change":"api","port":8798,
+ "routes":[{"name":"gitlab","upstream":"https://gitlab.com/api/v4"}],
+ "where":"https://gitlab.com/-/user_settings/applications",
+ "hint":"Its redirect address is http://127.0.0.1:8798/callback. Take the tick off `Confidential`, and then it has no secret.",
+ "source":"https://docs.gitlab.com/api/oauth2/","seen":"2026-12-26, by a search. The address for taking a key back wasn't in what it gave"},
+{"name":"linear","title":"Linear, by its MCP server","server":"https://mcp.linear.app/mcp","source":"https://linear.app/docs/mcp","seen":"2026-12-26, by a search"},
+{"name":"notion","title":"Notion, by its MCP server","server":"https://mcp.notion.com/mcp","source":"https://developers.notion.com/guides/mcp/build-mcp-client","seen":"2026-12-26, by a search"},
+{"name":"sentry","title":"Sentry, by its MCP server","server":"https://mcp.sentry.dev/mcp","source":"https://docs.sentry.io/ai/mcp/","seen":"2026-12-26, by a search"}
+]}"##
+
+/// The services in a text like the one above. What has no name is left out.
+fn read_known(text: str) -> Vec<Known> {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    let out: Vec<Known> = []
+    let .Some(v) = parsed else { return out }
+    for s in items(v, "services") {
+        let k = Known {
+            name: word(s, "name"), title: word(s, "title"), server: word(s, "server"), issuer: word(s, "issuer"), authorize: word(s, "authorize"), token: word(s, "token"),
+            device: word(s, "device"), revoke: word(s, "revoke"), read: word(s, "read"), change: word(s, "change"), more: word(s, "more"), secret: yes(s, "secret"),
+            port: std.num.clamp<i64>(whole(s, "port"), 0, 65_535).to_u16(), where_: word(s, "where"), hint: word(s, "hint"), source: word(s, "source"), seen: word(s, "seen"),
+        }
+        if word(s, "here") != "" { k.here = word(s, "here") }
+        for r in items(s, "routes") { k.routes.push(Route { name: word(r, "name"), upstream: word(r, "upstream") }) }
+        if k.name != "" { out.push(k) }
+    }
+    out
+}
+
+/// The owner's own first, so that theirs is found.
+fn known_in(root: str) -> Vec<Known> needs { std.sys.Fs } {
+    let all = read_known(text_in("$root/services"))
+    for k in read_known(KNOWN) { if !all.any({ a => a.name == k.name }) { all.push(k.clone()) } }
+    all
+}
+
+fn word(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(w) { w.as_str() ?? "" } else { "" } }
+
+fn yes(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(w) { w.as_bool() ?? false } else { false } }
+
+/// Some write their numbers as text.
+fn whole(v: std.json.Value, key: str) -> i64 { if v.get_view(key) is .Some(w) { w.as_i64() ?? std.num.parse_i64(w.as_str() ?? "") ?? 0 } else { 0 } }
+
+fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let .Some(list) = v.get_view(key) else { return [] }
+    [i.to_owned() for i in [list.at_view(n) for n in 0..list.len()] if i is .Some(i)]
+}
+
+fn words(v: std.json.Value, key: str) -> Vec<str> { [w.as_str() ?? "" for w in items(v, key)] }
+
+fn text_in(path: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read(path) catch { _ => return "" }) }

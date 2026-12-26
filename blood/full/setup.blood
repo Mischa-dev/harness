@@ -54,6 +54,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
         if !(out.status is .Code(0)) { say(out.stderr); wrong += 1 }
     }
     if !ask_beside(root, "faults")? { wrong += 1 }
+    if std.sys.Fs.exists("$root/keys/signin")? && !sign(root, "ended") { wrong += 1 }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0
 }
@@ -84,7 +85,8 @@ fn review(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops,
     let values = harness.mcp.values_for(servers)
     let tools = provide { harness.mcp.Http.Broker(address_of(home), []) } {
         provide { harness.mcp.Servers.Live(servers.clone(), values) } {
-            harness.mcp.Servers.review(name) catch { harness.mcp.Trouble { why, .. } => fail oops("$why.") }
+            // Once more if there is another key now.
+            harness.mcp.Servers.review(name) catch { t => if t.why.ends_with(harness.mcp.SHUT) && sign(root, "mcp:$name") { harness.mcp.Servers.review(name) catch { t => fail oops("${t.why}.") } } else { fail oops("${t.why}.") } }
         }
     }
     for t in mut tools {

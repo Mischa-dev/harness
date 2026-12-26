@@ -1,0 +1,312 @@
+namespace harness.signin
+
+const USAGE: str = """
+harness sign in                what can be signed in to, and how the ones are that you have
+harness sign in NAME           get a key by saying yes in your browser. NAME is one of the list, or the address of an MCP server
+  --change                     ask for the right to change things too, and not only to read
+  --scopes "ONE TWO"           ask for exactly these rights
+  --as NAME                    call it so, such as for a second account
+  --device                     say yes on another machine
+  --client ID                  a client that you registered yourself. If it has a secret, --secret asks for that, or reads it from standard input
+  --port N                     where the browser comes back to, if the service wants to know that before
+harness sign out NAME          take the key back, and forget it
+"""
+
+pub fn main() -> u8 {
+    provide { Plain } {
+        let args = std.os.args()
+        let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+        try {
+            match if args.is_empty() { "" } else { args[0].clone() } {
+                "in" if args.len() == 1 => show_all(root)?
+                "in" => sign_in(root, args[1..].to_vec())?
+                "out" if args.len() == 2 => sign_out(root, args[1])?
+                "renew" if args.len() == 1 => renew_all(root)?
+                "ended" if args.len() == 1 => { let words = text_in("${place(root)}/ended"); say(words); return if words == "" { 0 } else { 1 } }
+                at if args.len() == 1 && at.starts_with("/") => return refused(root, at.split("/")[1])?
+                tool if args.len() == 1 && tool.starts_with("mcp:") => return refused(root, route_to(root, tool))?
+                _ => { std.sys.Stdio.eprintln("It goes like this:\n$USAGE"); return 2 }
+            }
+            0
+        } catch {
+            Oops { what } => { std.sys.Stdio.eprintln(harness.line.plain(what)); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+/// Gets the next key of everyone whose time it is.
+fn renew_all(root: str) needs { Plain } fails { std.sys.IoError } {
+    // What one of them can't do says nothing about the others.
+    for n in names_in(root) { let _ = renew(root, n, false) catch { _ => false } }
+    sum_up(root)?
+}
+
+/// The route by which the server of `mcp:SERVER__TOOL` is asked, or nothing.
+fn route_to(root: str, tool: str) -> str needs { std.sys.Fs } {
+    let server = tool["mcp:".len()..tool.find("__") ?? tool.len()].clone()
+    let problems: Vec<str> = []
+    for s in harness.mcp.read_servers(text_in("$root/servers"), mut problems) { if s.name == server && s.reach is .Web { url } { return url.split("/")[1].clone() } }
+    ""
+}
+
+/// A service didn't take the key of this route. Answers with 0 if there is another one now.
+fn refused(root: str, route: str) -> u8 needs { Plain } fails { std.sys.IoError, Oops } {
+    let all = harness.settings.read("", text_in("$root/broker.settings"))
+    let .Some(i) = all.find_index { s => s.name == "route" && s.value == route } else { return 1 }
+    for s in all[i + 1..harness.settings.next_block(all, "route", i + 1)] {
+        if s.name != "key_file" || !s.value.starts_with("keys/signin/") || !s.value.ends_with(".key") { continue }
+        let there = renew(root, s.value["keys/signin/".len()..s.value.len() - 4].clone(), true)?
+        sum_up(root)?
+        return if there { 0 } else { 1 }
+    }
+    1
+}
+
+fn show_all(root: str) needs { Plain } fails { std.sys.IoError } {
+    let mine = names_in(root)
+    if !mine.is_empty() {
+        say("You are signed in to\n")
+        for n in mine { let h = held_in(root, n) catch { Oops { what } => { say("  $what\n"); continue } }; if h is .Some(h) { say("  ${h.told(now())}\n") } }
+        say("\n")
+    }
+    say("You can sign in to\n")
+    for k in known_in(root) { say("  ${padded(k.name)} ${k.title}${if k.server == "" { ". You register a client of your own first" } else { "" }}\n") }
+    say("  ${padded("https://...")} any MCP server that wants a sign-in\n\nNone of these was ever tried with the real service. How it goes: docs/signin.md\n")
+}
+
+fn padded(text: str) -> str { "$text${" ".repeat(12 - std.num.min<u64>(text.len(), 12))}" }
+
+struct Given {
+    what: str = ""
+    name: str = ""
+    change: bool = false
+    scopes: str = ""
+    device: bool = false
+    client: str = ""
+    secret: bool = false
+    port: u16 = 0
+}
+
+fn read_given(args: Vec<str>) -> Given fails { Oops } {
+    let g = Given {}
+    let at: u64 = 0
+    while at < args.len() {
+        let a = args[at].clone()
+        at += 1
+        match a { "--change" => { g.change = true; continue }, "--device" => { g.device = true; continue }, "--secret" => { g.secret = true; continue }, _ => {} }
+        if !a.starts_with("-") { if g.what != "" { fail oops("One at a time. It goes like this:\n$USAGE") }; g.what = a; continue }
+        if at == args.len() || args[at].starts_with("--") { fail oops("`$a` doesn't go like that. It goes like this:\n$USAGE") }
+        let value = args[at].clone()
+        at += 1
+        match a {
+            "--scopes" => g.scopes = value
+            "--as" => g.name = value
+            "--client" => g.client = value
+            "--port" => { let n = value.parse_u64() catch { _ => 0 }; if n < 1_024 || n > 65_535 { fail oops("A port is a number from 1024 to 65535.") }; g.port = n.to_u16() }
+            _ => fail oops("There is no `$a` here. It goes like this:\n$USAGE")
+        }
+    }
+    if g.what == "" { fail oops("Sign in to what? `harness sign in` lists what there is.") }
+    if g.client != "" && !is_visible(g.client) { fail oops("That can't be the number of a client.") }
+    g
+}
+
+fn is_name(name: str) -> bool {
+    for c in name.chars() { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') { return false } }
+    name != "" && name.len() <= 24 && !name.starts_with("-")
+}
+
+/// `linear` from `https://mcp.linear.app/mcp`.
+fn name_from(host: str) -> str {
+    let parts = [p.clone() for p in host.lower().split(".") if p != "mcp" && p != "www" && p != "api"]
+    let out = ""
+    for c in (if parts.is_empty() { host.clone() } else { parts[0].clone() }).chars() { if out.len() < 24 { out.push(if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { std.text.from_scalar(c) } else { "-" }) } }
+    while out.starts_with("-") { out = out[1..].clone() }
+    out
+}
+
+fn sign_in(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, Oops } {
+    let g = read_given(args)?
+    if !(std.sys.Fs.exists("$root/settings") ?? false) { fail oops("There is no harness here yet. Type `harness`, and it helps you make one.") }
+    if !(std.sys.Fs.exists("$root/broker.settings") ?? false) || !(std.sys.Fs.exists("$root/keys") ?? false) { fail oops("The keys of this home are somewhere else, so there is no place here for this one. docs/signin.md says what to do.") }
+    let all = known_in(root)
+    let is_address = g.what.contains("://")
+    // One that is there already is done again as it was.
+    let before: Option<Held> = if is_address || !is_name(g.what) { .None } else { held_in(root, g.what)? }
+    let which = if before is .Some(b) && b.service != "" { b.service.clone() } else { g.what.clone() }
+    let known = if all.find_index({ k => k.name == which }) is .Some(i) { all[i].clone() } else { Known { name: "", title: "" } }
+    let server = if is_address { g.what.clone() } else if before is .Some(b) && b.server != "" { b.server.clone() } else { known.server.clone() }
+    if server == "" && known.name == "" { fail oops("There is no service called `${harness.line.plain(g.what)}`.${harness.line.did_you_mean(g.what, [k.name.clone() for k in all])} `harness sign in` lists them, and any address of an MCP server will do.") }
+    let a = Around.of(if server != "" { server } else { known.token })
+    let at = a.allows(if server != "" { server } else { known.token })?
+    let name = if g.name != "" { g.name.clone() } else if is_address { name_from(at.host) } else { g.what.clone() }
+    if !is_name(name) { fail oops("A name has 1 to 24 small letters, digits and dashes. Give one with --as.") }
+    if !std.sys.Fs.exists(place(root))? { std.sys.Fs.create_dir_mode(place(root), harness.line.PRIVATE)? }
+    let old = held_in(root, name)?
+    let routes: Vec<Route> = if server != "" { [Route { name: name.clone(), upstream: at.origin() }] } else { [Route { name: "$name${r.name[known.name.len()..]}", upstream: r.upstream.clone() } for r in known.routes] }
+    // Better now than after the owner said yes.
+    let _ = with_routes(text_in("$root/broker.settings"), name, routes)?
+    let h = Held { name: name.clone(), service: known.name.clone(), server: server.clone() }
+    let s = Service { issuer: known.issuer.clone(), authorize: known.authorize.clone(), token: known.token.clone(), device: known.device.clone(), revoke: known.revoke.clone(), how: .Post, says_issuer: false }
+    if server != "" {
+        say("Asking ${at.host} who signs people in for it.\n")
+        let w = find(server, a)?
+        s = w.service
+        h.resource = w.resource
+        h.scope = w.scope
+        // Some give nothing to renew a key with unless it is asked for.
+        if s.offline && !" ${h.scope} ".contains(" offline_access ") { h.scope = "${h.scope} offline_access".trim() }
+        if parted(s.issuer).0 != at.origin() { say("That is ${harness.line.brief(s.issuer)}.\n") }
+    } else { h.scope = if g.change { known.change.clone() } else { known.read.clone() } }
+    if g.scopes != "" { h.scope = g.scopes.clone() }
+    h.issuer = s.issuer.clone()
+    h.token = s.token.clone()
+    h.revoke = s.revoke.clone()
+    let device = g.device || s.device != "" && !has_browser() && g.port == 0
+    if device && s.device == "" { fail oops("This service only knows a browser on this machine. Without --device, you can open the address on another machine too, and paste here where that one ends up.") }
+    h.port = if g.port != 0 { g.port } else if known.port != 0 { known.port } else if old is .Some(o) { o.port } else { 0 }
+    h.client_for(known, g, old, device)?
+    // Until the owner is back. An address that is only this machine's: nobody else can come to it.
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(h.port), .{}) catch { _ => fail oops("Port ${h.port} is taken by another program. Give another one with --port, if the service allows that.") }
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let back = "http://${known.here}:$port/callback"
+    if h.client == "" {
+        let (client, secret, how) = s.new_client(a, back, h.scope)?
+        h.client = client
+        h.secret = secret
+        h.how = how
+    } else if h.secret != "" && server != "" { h.how = s.how }
+    let wanted = h.scope.clone()
+    if device { h.by_device(a, s.device)? } else {
+        let (state, verifier) = (unguessable()?, unguessable()?)
+        let address = s.authorize.clone()
+        address.push(if address.contains("?") { "&" } else { "?" })
+        address.push("response_type=code&client_id=${coded(h.client)}&redirect_uri=${coded(back)}&state=$state&code_challenge=${challenge_of(verifier)}&code_challenge_method=S256")
+        if h.scope != "" { address.push("&scope=${coded(h.scope)}") }
+        if h.resource != "" { address.push("&resource=${coded(h.resource)}") }
+        if known.more != "" { address.push("&${known.more}") }
+        let shown = has_browser()
+        if shown { open_browser(address) }
+        say("${if shown { "Say yes in your browser. If it didn't open, open this:" } else { "Open this in your browser, and say yes there:" }}\n\n  ${harness.line.plain(address)}\n\nIf that browser is on another machine, it ends up at a page that doesn't open. Paste the address of that page here.\nWaiting, and Ctrl-c gives up.\n")
+        let code = wait_for(listener, port, Wanted { state, issuer: s.issuer.clone(), must_say: s.says_issuer })?
+        h.first(a.ask(h.question("grant_type=authorization_code&code=${coded(code)}&redirect_uri=${coded(back)}&code_verifier=$verifier", ""))?)?
+    }
+    h.put_in(root, routes)?
+    say("\nSigned in. ${h.told(now())}.\n")
+    let less = [w.clone() for w in wanted.split(" ") if w != "" && w != "offline_access" && !harness.small.swap(" ${h.scope} ", ",", " ").contains(" $w ")]
+    if !less.is_empty() { say("The service gave less than was asked for. Not: ${harness.line.brief_in(std.text.join(less, " "), 300)}\n") }
+    if server == "" { say("Parts can use ${std.text.join(["the route `${r.name}` for ${r.upstream}" for r in routes], ", ")}. They get what they ask for there, and never the key.\n\n  harness restart           so that the next key is there before this one ends, and not only once it was refused\n"); return }
+    if h.add_server(root, at)? { say("It is in `servers` now. ") } else { say("Put it into `servers` yourself, since that file has a mistake: {\"name\":\"$name\",\"url\":\"${path_at(name, at)}\"}\n") }
+    say("Next:\n\n${if harness.line.answers("$root/broker.sock") { "" } else { "  harness up\n" }}  harness servers $name     look at its tools, and say what each may do\n  server $name              goes into the settings of each agent that may use it\n  harness restart           `servers` is read at the start\n")
+}
+
+/// Fills in the client, if the owner has one or had one before. Otherwise it stays empty, and a server for the Model Context Protocol gives one.
+fn Held.client_for(mut h: Held, known: Known, g: Given, old: Option<Held>, device: bool) needs { Plain } fails { std.sys.IoError, Oops } {
+    let kept: Option<Held> = if old is .Some(o) && o.mine && o.issuer == h.issuer && o.token == h.token && (g.client == "" || g.client == o.client) { .Some(o.clone()) } else { .None }
+    h.client = if g.client != "" { g.client.clone() } else if kept is .Some(o) { o.client.clone() } else { "" }
+    let first = h.client == ""
+    if first && known.server == "" && h.server == "" {
+        say("${known.title} wants a client that you register yourself, at\n\n  ${known.where_}\n\n${known.hint}\n\n")
+        if !std.sys.Stdio.is_tty(0) { fail oops("Then: harness sign in ${h.name} --client ID${if known.secret { ", with its secret as standard input" } else { "" }}") }
+        say("Its number (the client ID): ")
+        h.client = typed_line()?
+        if h.client == "" || !is_visible(h.client) { fail oops("Nothing was changed.") }
+    }
+    h.mine = h.client != ""
+    if !h.mine { return }
+    if kept is .Some(o) && !g.secret { h.secret = o.secret.clone() } else if g.secret || known.secret && !device {
+        h.secret = if std.sys.Stdio.is_tty(0) { std.text.from_utf8_lossy(std.sys.Tty.prompt_no_echo("Its secret (it won't be shown): ", 4_096)?.view_of()).trim() } else { typed_line()? }
+        if h.secret == "" || !is_visible(h.secret) { fail oops("There was no secret. Nothing was changed.") }
+    }
+    h.how = if h.secret == "" { .Nothing } else { .Post }
+}
+
+/// One line and nothing after it, since that may be for a later question.
+fn typed_line() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let typed = std.bytes.Bytes.new()
+    while typed.len() < 4_096 && !typed.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in_max(mut typed, 1)? > 0 {}
+    std.text.from_utf8_lossy(typed.view_of()).trim()
+}
+
+/// Puts a new sign-in in its place: the key first, and then what points to it, since a broker doesn't start with a route whose key isn't there.
+fn Held.put_in(h: Held, root: str, routes: Vec<Route>) needs { Plain } fails { std.sys.IoError, Oops } {
+    {
+        let lock = hold(file(root, h.name, "lock"))?
+        defer std.sys.Fs.close_quiet(move lock)
+        // What an old one was still waiting for is of no use to anybody.
+        let _ = try std.sys.Fs.remove(file(root, h.name, "answer"))
+        h.save(root)?
+        let alone = harness.line.alone(root)?
+        defer std.sys.Fs.close_quiet(move alone)
+        let settings = "$root/broker.settings"
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read(settings)?)
+        let new = with_routes(text, h.name, routes)?
+        if new != text { harness.line.put(settings, new)? }
+    }
+    sum_up(root)?
+}
+
+fn path_at(name: str, at: std.url.Url) -> str { "/$name${at.text[at.origin().len()..]}" }
+
+/// Adds the server to the file `servers`, if it isn't there. False if that file has a mistake, since writing it would lose what is behind that.
+fn Held.add_server(h: Held, root: str, at: std.url.Url) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let alone = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move alone)
+    let path = "$root/servers"
+    let text = text_in(path)
+    let problems: Vec<str> = []
+    let all = if text.trim() == "" { [] } else { harness.mcp.read_servers(text, mut problems) }
+    if !problems.is_empty() { return false }
+    let url = path_at(h.name, at)
+    if all.any({ s => s.name == h.name }) { return all.any({ s => s.name == h.name && s.reach == .Web { url: url.clone() } }) }
+    all.push(harness.mcp.Server { name: h.name.clone(), reach: .Web { url } })
+    harness.line.put(path, harness.mcp.write_servers(all))?
+    true
+}
+
+fn sign_out(root: str, name: str) needs { Plain } fails { std.sys.IoError, Oops } {
+    if !is_name(name) || !names_in(root).contains(name) { fail oops("You aren't signed in to `${harness.line.plain(name)}`.${harness.line.did_you_mean(name, names_in(root))}") }
+    let told = false
+    let was_server = false
+    {
+        let lock = hold(file(root, name, "lock"))?
+        defer std.sys.Fs.close_quiet(move lock)
+        let h = held_in(root, name) catch { _ => .None }
+        if h is .Some(h) {
+            // The last answer may have a newer one than what is written down.
+            let left = text_in(file(root, name, "answer"))
+            if left != "" { let _ = h.hear(left, now()) }
+            was_server = h.server != ""
+            told = h.take_back()
+        }
+        {
+            let alone = harness.line.alone(root)?
+            defer std.sys.Fs.close_quiet(move alone)
+            let settings = "$root/broker.settings"
+            let text = std.text.from_utf8_lossy(std.sys.Fs.read(settings)?)
+            let new = without_routes(text, name)
+            if new != text { harness.line.put(settings, new)? }
+        }
+        for kind in ["key", "key.said", "key.new", "key.said.new", "answer", "answer.new", "json.new", "json"] { let _ = try std.sys.Fs.remove(file(root, name, kind)) }
+        let _ = try std.sys.Fs.remove(file(root, name, "lock"))
+    }
+    sum_up(root)?
+    say("Signed out of $name. ${if told { "The service took its key back" } else { "The service couldn't be told, so end it there too, where it lists the programs that may come in" }}, and nothing of it is left here.\n")
+    if was_server { say("It is still in `servers`, with what you allowed it. Take it out there if it isn't to come back.\n") }
+}
+
+/// Asks the service to take back what it gave. RFC 7009. What renews goes first, since with that mostly everything goes.
+fn Held.take_back(h: Held) -> bool needs { Plain } {
+    if h.revoke == "" { return false }
+    let a = Around.of(if h.server == "" { h.token } else { h.server })
+    let fine = true
+    for (kind, token) in [("refresh_token", h.refresh.clone()), ("access_token", h.access.clone())] {
+        if token == "" { continue }
+        let got = a.look(Letter { url: h.revoke.clone(), ..h.question("token=${coded(token)}&token_type_hint=$kind", "") }) catch { _ => return false }
+        // The second is often gone with the first.
+        if got.status != 200 && kind == "refresh_token" || got.status != 200 && h.refresh == "" { fine = false }
+    }
+    fine
+}

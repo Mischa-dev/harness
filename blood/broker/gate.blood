@@ -36,7 +36,7 @@ pub struct Request {
     pub waits: bool
     /// Where the head's header lines start.
     pub fields_at: u64
-    /// The caller named the host, so it is one that may never see the key, not even in the answer.
+    /// The caller named the host, or said `*` for any, so it is one that may never see the key, not even in the answer.
     pub hides: bool = false
 }
 
@@ -94,7 +94,7 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
         fail Refusal { status: 400, why: "that path leaves the route" }
     }
     let below = slash
-    if meant is .Some(meant) {
+    if meant is .Some(meant) && !meant.eq(b"*") {
         let upstream = s.routes[route].upstream
         if !same_word(meant, upstream.authority) { fail Refusal { status: 403, why: "that key is for another host" } }
         let base = upstream.path
