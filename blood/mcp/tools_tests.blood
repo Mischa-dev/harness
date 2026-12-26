@@ -139,6 +139,18 @@ fn many() -> Vec<Server> {
     [.{ name: "big", trusted: true, reach: .Web { url: "" }, tools }]
 }
 
+test "one tool can be trusted where the others of its server aren't" {
+    let mixed = few(false)
+    mixed[0].tools[1].trusted = true
+    mixed[0].reach = .Web { url: "http://127.0.0.1:1/mcp" }
+    provide { std.sys.MemFs, Script.Memory(mixed.clone()) } { provide { harness.policy.Toolbox.Kit } {
+        assert ends("t__look", "{}") == "outside: done" && ends("t__change", "{}") == "once, done"
+    } }
+    let problems: Vec<str> = []
+    let again = read_servers(write_servers(mixed), mut problems)
+    assert problems.is_empty() && again == mixed && !again[0].tools[0].trusted && again[0].tools[1].trusted
+}
+
 test "many tools are looked up instead of described" {
     provide { std.sys.MemFs, Script.Memory(many()) } { provide { harness.policy.Toolbox.Kit } {
         let specs = harness.mcp.specs()
