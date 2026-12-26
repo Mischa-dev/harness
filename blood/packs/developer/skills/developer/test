@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Finds the tests of a project, runs them, and says in one form what came of it, whatever the language.
+
+    test [--in FOLDER] [--with RUNNER] [--seconds N] [--list] [-- MORE FOR THE RUNNER]
+
+It prints one line in words and then JSON: for each runner how many tests ran, passed, failed and were skipped, and each failure with its
+file and line. It ends with 0 if at least one test ran and none failed, with 1 if something failed, and with 77 if it can't tell,
+such as when no test ran. Python 3.9 and nothing else."""
+import argparse, glob, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time, xml.etree.ElementTree as xml
+
+ASIDE = {".git", "node_modules", "target", "__pycache__", ".venv", "venv", "vendor", "dist", "build", ".tox", ".before"}
+MINE = os.path.realpath(__file__)
+
+# The language's own runner, asked in its own words, so that nothing has to be read out of what it prints.
+UNITTEST = r'''
+import json, os, sys, time, traceback, unittest
+out = {"ran": 0, "passed": 0, "failed": 0, "skipped": 0, "failures": []}
+class R(unittest.TestResult):
+    def note(self, t, e):
+        at = [f for f in traceback.extract_tb(e[2]) if "/unittest/" not in f.filename] or [None]; at = at[-1]
+        out["failures"].append({"test": t.id(), "file": os.path.relpath(at.filename) if at else "", "line": at.lineno if at else 0, "says": "".join(traceback.format_exception_only(e[0], e[1]))[:1500]})
+    bad = False
+    def startTest(self, t): super().startTest(t); self.bad = False
+    def addSuccess(self, t): out["passed"] += 1
+    def addFailure(self, t, e): super().addFailure(t, e); out["failed"] += 1; self.note(t, e)
+    def addError(self, t, e): super().addError(t, e); out["failed"] += 1; self.note(t, e)
+    def addSkip(self, t, why): out["skipped"] += 1
+    def addExpectedFailure(self, t, e): out["passed"] += 1
+    def addUnexpectedSuccess(self, t): super().addUnexpectedSuccess(t); out["failed"] += 1; out["failures"].append({"test": t.id(), "file": "", "line": 0, "says": "it was expected to fail, and passed"})
+    def addSubTest(self, t, s, e):
+        super().addSubTest(t, s, e)
+        if e: out["failed"] += 1; self.note(s, e)
+sys.path.insert(0, os.getcwd()); names = sys.argv[2:]; l = unittest.TestLoader()
+def tests():
+    if names: return l.loadTestsFromNames(names)
+    s = unittest.TestSuite(); s.addTests(l.discover("."))
+    for d in ("tests", "test"):
+        if os.path.isdir(d) and not os.path.exists(d + "/__init__.py"): s.addTests(unittest.TestLoader().discover(d))
+    return s
+r = R(); tests().run(r); out["ran"] = out["passed"] + out["failed"]; json.dump(out, open(sys.argv[1], "w"))
+sys.exit(not r.wasSuccessful())
+'''
+
+
+def said(p, name):
+    try: return open(os.path.join(p, name), encoding="utf-8", errors="replace").read()
+    except OSError: return ""
+
+def program(at, *names):
+    for n in names:
+        if "/" in n and os.access(os.path.join(at, n), os.X_OK): return "./" + n
+        if "/" not in n and shutil.which(n): return n
+    return None
+
+def python(at): return program(at, ".venv/bin/python", "venv/bin/python") or sys.executable
+def can(py, module, at):
+    if py == sys.executable: return importlib.util.find_spec(module) is not None
+    return subprocess.run([py, "-c", f"import {module}"], cwd=at, capture_output=True).returncode == 0
+
+
+def found(at, names):
+    """The runners for one folder: (name, how to run it, how to read it). `{out}` is a file for its results."""
+    out = []; has = lambda *ns: any(n in names for n in ns)
+    tests = [n for n in glob.glob(at + "/**/*.py", recursive=True) if not ASIDE & set(os.path.relpath(n, at).split("/")) and re.search(r"(^|/)(test_[^/]*|[^/]*_test|tests?)\.py$", n)]
+    if tests:
+        py = python(at); ini = said(at, "pyproject.toml") + said(at, "setup.cfg") + said(at, "tox.ini"); wants = has("pytest.ini", "conftest.py") or "pytest" in ini or any(re.search(r"(?m)^\s*(import pytest|from pytest)|^def test_|^async def test_", said("", t)) for t in tests[:200])
+        if wants: out.append(("pytest", [py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml={out}", "-o", "junit_family=xunit1"], junit) if can(py, "pytest", at) else ("pytest", None, "it is made for pytest, which isn't installed here"))
+        else: out.append(("unittest", [py, "-c", UNITTEST, "{out}"], plain))
+    if has("package.json"):
+        try: p = json.loads(said(at, "package.json")); p = p if isinstance(p, dict) else {}
+        except ValueError: p = {}
+        script = str((p.get("scripts") or {}).get("test") or ""); deps = {**(p.get("dependencies") or {}), **(p.get("devDependencies") or {})}
+        for name, args, read in (("vitest", ["run", "--reporter=json", "--outputFile={out}"], jest), ("jest", ["--ci", "--json", "--outputFile={out}"], jest), ("mocha", ["--reporter", "json", "--reporter-option", "output={out}"], mocha)):
+            if name in script or name in deps and not script:
+                b = program(at, f"node_modules/.bin/{name}"); out.append((name, [b, *args], read) if b else (name, None, "it isn't installed. There is no network here to get it")); break
+        else:
+            if "node --test" in script or not script or "no test specified" in script:
+                if glob.glob(at + "/test/**/*.*js", recursive=True) or glob.glob(at + "/**/*[._-]test.*js", recursive=True): out.append(("node", ["node", "--test", "--test-reporter=tap"], tap))
+            elif script: out.append(("npm", ["npm", "test", "--silent"], words))
+    if has("Cargo.toml"): out.append(("cargo", ["cargo", "test", "--offline", "--no-fail-fast"], cargo) if shutil.which("cargo") else ("cargo", None, "cargo isn't here"))
+    if has("go.mod"): out.append(("go", ["go", "test", "-json", "./..."], go) if shutil.which("go") else ("go", None, "go isn't here"))
+    if has("pom.xml"): m = program(at, "mvnw", "mvn"); out.append(("maven", [m, "-o", "-B", "-q", "test"], reports("target/surefire-reports/*.xml")) if m else ("maven", None, "maven isn't here"))
+    if has("build.gradle", "build.gradle.kts"): m = program(at, "gradlew", "gradle"); out.append(("gradle", [m, "--offline", "--console=plain", "test"], reports("**/build/test-results/test/*.xml")) if m else ("gradle", None, "gradle isn't here"))
+    if has("Gemfile", "Rakefile", ".rspec", "spec"):
+        if glob.glob(at + "/spec/**/*_spec.rb", recursive=True): out.append(("rspec", ["rspec", "--format", "json", "--out", "{out}"], rspec) if shutil.which("rspec") else ("rspec", None, "rspec isn't here"))
+        elif has("Rakefile") and shutil.which("rake"): out.append(("rake", ["rake", "test"], words))
+    if has("phpunit.xml", "phpunit.xml.dist"): m = program(at, "vendor/bin/phpunit", "phpunit"); out.append(("phpunit", [m, "--log-junit", "{out}"], junit) if m else ("phpunit", None, "phpunit isn't here"))
+    if not out and re.search(r"(?m)^test\s*:", said(at, "Makefile")): out.append(("make", ["make", "test"], words))
+    return out
+
+
+# What each of them says. All give: ran, passed, failed, skipped, failures.
+
+def result(rows):
+    """From (test, passed / failed / skipped, file, line, words)."""
+    n = lambda k: sum(r[1] == k for r in rows)
+    return {"ran": n("passed") + n("failed"), "passed": n("passed"), "failed": n("failed"), "skipped": n("skipped"), "failures": [{"test": t, "file": f, "line": l, "says": (w or "").strip()[-1500:]} for t, k, f, l, w in rows if k == "failed"]}
+def plain(at, file, text, code): return json.load(open(file))
+def place(text, at, ends):
+    """The last place in the project that a text names."""
+    for f, l in reversed(re.findall(rf"([\w@./\\+-]+\.(?:{ends})):(\d+)", text or "")):
+        p = os.path.relpath(f, at) if os.path.isabs(f) else os.path.normpath(f)
+        if os.path.exists(os.path.join(at, p)) and not ASIDE & set(p.split("/")): return p, int(l)
+    return "", 0
+def suites(files, at):
+    rows = []
+    for f in files:
+        for c in xml.parse(f).getroot().iter("testcase"):
+            bad = c.find("failure") if c.find("failure") is not None else c.find("error"); name = ".".join(x for x in (c.get("classname") or c.get("class"), c.get("name")) if x)
+            if bad is None: rows.append((name, "skipped" if c.find("skipped") is not None else "passed", "", 0, "")); continue
+            w = (bad.get("message") or "") + "\n" + (bad.text or ""); p = place(w, at, "py|php|rb"); own = c.get("file")
+            if not p[0] and (m := re.search(r"\((\w+\.(?:java|kt)):(\d+)\)", w)):
+                for hit in glob.glob(f"{at}/**/{m[1]}", recursive=True): p = os.path.relpath(hit, at), int(m[2]); break
+            rows.append((name, "failed", *(p if p[0] else (own or "", int(c.get("line") or 0))), w))
+    return result(rows)
+def junit(at, file, text, code): return suites([file], at)
+def reports(where):
+    def read(at, file, text, code, began=0):
+        files = [f for f in glob.glob(f"{at}/{where}", recursive=True) if os.path.getmtime(f) >= read.began - 1]
+        return suites(files, at) if files else None
+    return read
+def jest(at, file, text, code):
+    v = json.load(open(file)); rows = []
+    for s in v["testResults"]:
+        if not s.get("assertionResults") and s.get("status") == "failed": rows.append((os.path.relpath(s["name"], at), "failed", os.path.relpath(s["name"], at), 0, s.get("message")))
+        for t in s.get("assertionResults", []):
+            w = "\n".join(t.get("failureMessages") or []); rows.append((t.get("fullName") or t["title"], {"passed": "passed", "failed": "failed"}.get(t["status"], "skipped"), *(place(w, at, "[mc]?[jt]sx?") if w else ("", 0)), w))
+    return result(rows)
+def mocha(at, file, text, code):
+    v = json.load(open(file)); rows = [(t["fullTitle"], "passed", "", 0, "") for t in v["passes"]] + [(t["fullTitle"], "skipped", "", 0, "") for t in v["pending"]]
+    for t in v["failures"]: w = t["err"].get("stack") or t["err"].get("message") or ""; rows.append((t["fullTitle"], "failed", *place(w.replace("file://", ""), at, "[mc]?[jt]sx?"), w))
+    return result(rows)
+def rspec(at, file, text, code): return result([(e["full_description"], {"passed": "passed", "failed": "failed"}.get(e["status"], "skipped"), os.path.normpath(e["file_path"]), e["line_number"], (e.get("exception") or {}).get("message")) for e in json.load(open(file))["examples"]])
+def tap(at, file, text, code):
+    """What node says of each test. A test that has others in it isn't counted itself."""
+    rows, lines = [], text.splitlines()
+    for i, l in enumerate(lines):
+        m = re.match(r"(\s*)(not ok|ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$", l)
+        if not m: continue
+        body = []; pad = m[1] + "  "
+        for x in lines[i + 1:]:
+            if x.strip() == "..." and x.startswith(pad): break
+            if not x.startswith(pad): break
+            body.append(x[len(pad):])
+        if any("type: 'suite'" in b for b in body) or i and re.match(rf"{m[1]}    1\.\.\d+", lines[i - 1]): continue
+        w = "\n".join(body); where = re.search(r"(?m)^location: '(.*):(\d+):\d+'", w); p = place(w.split("stack:")[-1].replace("file://", ""), at, "[mc]?[jt]sx?") if "stack:" in w else ("", 0)
+        if not p[0] and where: p = os.path.relpath(where[1], at), int(where[2])
+        rows.append((m[3], "skipped" if m[4] else "passed" if m[2] == "ok" else "failed", *p, re.sub(r"(?m)^(duration_ms|type|location|code|name):.*\n?", "", w)))
+    return result(rows) if rows else None
+def cargo(at, file, text, code):
+    rows, heard = [], {m[1]: m[2] for m in re.finditer(r"(?ms)^---- (\S+) stdout ----\n(.*?)(?=^---- |^failures:|\Z)", text)}
+    for name, how in re.findall(r"(?m)^test (.+?)(?: - should panic)? \.\.\. (ok|FAILED|ignored)", text): rows.append((name, {"ok": "passed", "FAILED": "failed"}.get(how, "skipped"), *(place(heard.get(name, ""), at, "rs") if how == "FAILED" else ("", 0)), heard.get(name, "")))
+    if not rows and code: p = re.search(r"--> ([\w./-]+\.rs):(\d+)", text); return broken(text, *((p[1], int(p[2])) if p else ("", 0)))
+    return result(rows)
+def go(at, file, text, code):
+    rows, heard, inner, built, parts = [], {}, set(), [], {}
+    module = (re.search(r"(?m)^module\s+(\S+)", said(at, "go.mod")) or ["", ""])[1]
+    for l in text.splitlines():
+        try: e = json.loads(l)
+        except ValueError: built.append(l); continue
+        k = (e.get("Package"), e.get("Test")); a = e.get("Action")
+        if a in ("output", "build-output"): heard[k] = heard.get(k, "") + e.get("Output", "")
+        if k[1] and "/" in k[1]: inner.add((k[0], k[1].rsplit("/", 1)[0]))
+        if a in ("pass", "fail", "skip"): parts[k] = a
+    for (pkg, t), a in parts.items():
+        if not t or (pkg, t) in inner: continue
+        w = heard.get((pkg, t), ""); m = re.search(r"([\w-]+_test\.go|[\w-]+\.go):(\d+)", w); folder = pkg[len(module):].strip("/") if module and pkg.startswith(module) else ""
+        rows.append((f"{pkg}.{t}", {"pass": "passed", "fail": "failed"}.get(a, "skipped"), os.path.join(folder, m[1]) if m else "", int(m[2]) if m else 0, w))
+    r = result(rows)
+    # A package that doesn't build has no tests to tell of.
+    for (pkg, t), a in parts.items():
+        if not t and a == "fail" and not any(x[0].startswith(f"{pkg}.") and x[1] == "failed" for x in rows): w = "".join(v for k, v in heard.items() if not k[1] and k[0] in (pkg, None)) + "\n".join(built); b = broken(w, *place(w, at, "go")); r["failed"] += 1; r["failures"] += b["failures"]
+    return r
+def broken(text, file="", line=0): return {"ran": 0, "passed": 0, "failed": 1, "skipped": 0, "failures": [{"test": "(it doesn't build, or can't begin)", "file": file, "line": line, "says": text.strip()[-1500:]}]}
+def words(at, file, text, code):
+    """A runner that nobody here knows. What is counted comes from the last lines that sound like a count."""
+    n = {"passed": 0, "failed": 0, "skipped": 0}; known = False
+    for m in re.finditer(r"(?m)^(?:# |ℹ )(pass|fail|skipped) (\d+)", text): n[{"pass": "passed", "fail": "failed"}.get(m[1], m[1])] += int(m[2]); known = True
+    if m := re.search(r"(\d+) runs, \d+ assertions, (\d+) failures, (\d+) errors, (\d+) skips", text): a, b, c, d = map(int, m.groups()); n, known = {"passed": a - b - c - d, "failed": b + c, "skipped": d}, True
+    if not known:
+        for l in text.splitlines():
+            if hits := re.findall(r"(\d+) (passed|passing|failed|failing|skipped|pending)\b", l):
+                known = True
+                for v, k in hits: n[{"passing": "passed", "failing": "failed", "pending": "skipped"}.get(k, k)] += int(v)
+    if not known: return None
+    return {"ran": n["passed"] + n["failed"], **n, "failures": [{"test": "", "file": "", "line": 0, "says": text.strip()[-1500:]}] if n["failed"] or code else []}
+
+
+def use(at, name, line, read, seconds, more, root):
+    fd, file = tempfile.mkstemp(suffix=".result"); os.close(fd); began = time.time(); read.__dict__["began"] = began
+    line = [x.replace("{out}", file) if x is not UNITTEST else x for x in line] + more
+    env = {**os.environ, "CI": "1", "NO_COLOR": "1", "GOFLAGS": os.environ.get("GOFLAGS", "-mod=mod"), "GOPROXY": "off", "GOTOOLCHAIN": "local", "CARGO_TERM_COLOR": "never"}; env.pop("NODE_TEST_CONTEXT", None); env.pop("FORCE_COLOR", None)
+    if name == "go" and "GOCACHE" not in env and env.get("HOME") == "/tmp":
+        # The home in the sandbox is new each time, and go would build its own library again and again. This folder keeps itself out of git.
+        env["GOCACHE"] = os.path.join(at, ".go-cache"); os.makedirs(env["GOCACHE"], exist_ok=True); open(env["GOCACHE"] + "/.gitignore", "w").write("*\n")
+    r = {"runner": name, "in": os.path.relpath(at, root), "command": " ".join("(this program's own loader)" if x is UNITTEST else x.replace(file, "RESULT") for x in line)}; late = False
+    try: p = subprocess.Popen(line, cwd=at, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as e: return {**r, "unsure": f"it can't be started: {e.strerror}"}
+    try: text = p.communicate(timeout=seconds)[0]
+    except subprocess.TimeoutExpired:
+        late = True; os.killpg(p.pid, signal.SIGKILL); text = p.communicate()[0]
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text.decode("utf-8", "replace"))
+    try: v = read(at, file, text, p.returncode)
+    except (OSError, ValueError, KeyError, TypeError, xml.ParseError): v = None
+    finally: os.path.exists(file) and os.unlink(file)
+    r.update(seconds=round(time.time() - began, 1), exit=p.returncode)
+    if late: r.update({**(v or {}), "unsure": f"it was ended after {seconds} seconds, so not all tests ran"})
+    elif v is None: r.update(unsure="it doesn't say what ran", says=text.strip()[-2000:])
+    else:
+        r.update(v); r["failures"] = v["failures"][:25]
+        if len(v["failures"]) > 25: r["more_failures"] = len(v["failures"]) - 25
+        if p.returncode and not v["failed"]: r.update(unsure=f"no test failed, and it still ended with {p.returncode}", says=text.strip()[-2000:])
+        elif not v["ran"] and not v["failed"]: r["unsure"] = "no test ran"
+    return r
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("--in", dest="folder", default="."); p.add_argument("--with", dest="runner"); p.add_argument("--seconds", type=int, default=100); p.add_argument("--list", action="store_true"); p.add_argument("more", nargs="*")
+    a = p.parse_args(); root = os.path.abspath(a.folder); all_ = []
+    for at, dirs, names in os.walk(root):
+        deep = os.path.relpath(at, root).count("/") + (at != root); dirs[:] = sorted(d for d in dirs if d not in ASIDE and not d.startswith(".")) if deep < 3 else []; hits = found(at, names + dirs)
+        # What a folder above has found already isn't found again below it.
+        all_ += [(at, *h) for h in hits if not any(h[0] == o[1] and (at + "/").startswith(o[0] + "/") for o in all_)]
+    if any(o[1] == "pytest" for o in all_): all_ = [o for o in all_ if o[1] != "unittest"]
+    if a.runner: all_ = [o for o in all_ if o[1] == a.runner]
+    if a.list: print(json.dumps([{"runner": n, "in": os.path.relpath(at, root), **({"can't": r} if l is None else {})} for at, n, l, r in all_])); return 0
+    if not all_: print("No tests were found here. Say how they are run, with the program itself."); return 77
+    if a.more and len(all_) > 1: print(f"What is more goes to one runner. Name it: --with {' or '.join(sorted({o[1] for o in all_}))}"); return 77
+    runs = [{"runner": n, "in": os.path.relpath(at, root), "unsure": r} if l is None else use(at, n, l, r, a.seconds, a.more, root) for at, n, l, r in all_]
+    total = {k: sum(r.get(k, 0) for r in runs) for k in ("ran", "passed", "failed", "skipped")}; unsure = [r for r in runs if r.get("unsure")]; ok = 1 if total["failed"] else 77 if unsure or not total["ran"] else 0
+    print(f"{ {0: 'GOOD', 1: 'FAILED', 77: 'NOBODY CAN TELL'}[ok]}: {total['ran']} tests ran, {total['passed']} passed, {total['failed']} failed, {total['skipped']} were skipped." + "".join(f" {r['runner']} in {r['in']}: {r['unsure']}." for r in unsure)); print(json.dumps({**total, "runs": runs}, ensure_ascii=False)); return ok
+
+if __name__ == "__main__": sys.exit(main())

@@ -103,14 +103,26 @@ class Pack:
         if s["agents"]: self.keep(s)
         else:
             os.remove(self.memo); os.rmdir(os.path.dirname(self.memo))
+            for m in self.others() if s.get("made parts") else []: v = json.loads(read(m)); v["made parts"] = True; put(m, json.dumps(v))
             if s.get("made parts") and os.path.isdir(self.home + "/parts") and not os.listdir(self.home + "/parts"): os.rmdir(self.home + "/parts")
 
     def _without_lines(self, m):
         parts = "|".join(map(re.escape, m["parts"])) or "(?!)"
         return "".join(l for l in read(self.settings).splitlines(True) if l.rstrip("\n") not in m["lines"] and not re.match(rf"(part|set) ({parts})\b", l))
 
+    def others(self): return [m for n in os.listdir(self.home) if n != self.name and os.path.isfile(m := f"{self.home}/{n}/before.json")]
+
     def _back(self, s, path, new, same=lambda old: False):
         """The file as it was, if only we changed it or if that says the same. Otherwise `new`, which is what is there without ours."""
+        was, f = digest(raw(path)), dict(s["files"].get(path) or {}); self._put_back(s, path, new, same)
+        # Another pack that began where we had left off has our work down as what was there before. What was there before us is what it has to go back to.
+        for m in self.others():
+            v = json.loads(read(m)); g = v.get("files", {}).get(path)
+            if not g or "after" not in g: continue
+            if f and g["before"] is not None and digest(base64.b64decode(g["before"])) == f["after"] and f["after"] != was: g["before"] = f["before"]
+            if g["after"] == was: g["after"] = digest(raw(path))
+            put(m, json.dumps(v))
+    def _put_back(self, s, path, new, same):
         f = s["files"].get(path); old = base64.b64decode(f["before"]) if f and f["before"] else None; ours = f and f["after"] == digest(raw(path))
         if old is not None and (new is not None and old.decode().rstrip("\n") == new.rstrip("\n") or ours and same(old)): put(path, old)
         elif new is None: os.path.exists(path) and os.remove(path)

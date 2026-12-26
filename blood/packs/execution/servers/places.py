@@ -59,27 +59,7 @@ class Server:
     def stop(self, a): return self.told(self.jobs.stop(self.jobs.find(a["number"])), body=False)
 
     def bring(self, a):
-        """Each file on its own, by the walls, and only if it is here as it was when the job began."""
-        j = self.jobs.find(a["number"]); c = j.spec.get("change")
-        if not j.over(): raise No("it isn't over yet")
-        if not c: raise No("there is nothing of it to bring")
-        want = [parts_of(p) for p in a.get("paths") or []]; names = [p for p in sorted(c) if any(parts_of(p)[:len(w)] == w for w in want)]
-        if not names: raise No("it changed no files of that name")
-        rules, done, left, back = self.area.rules(), [], [], Area(j.path("back"))
-        for p in names:
-            why = self.area.why_not(p, rules); now = self.area.is_now(p); is_ = now and (["link", now[1]] if now[0] == "link" else ["file", bundle.digest(now[1]), now[2]] if now[0] == "file" else [now[0]]); then = back.is_now(p)
-            new = None if c[p] == "gone" else ["link", then[1]] if then and then[0] == "link" else ["file", bundle.digest(then[1]), then[2]] if then else 0
-            if new == 0: why = why or "it isn't kept any more"
-            if not why and is_ == new: done.append(p); continue       # It was brought before.
-            if not why and is_ != j.spec["have"].get(p): why = "it was changed here since the job began"
-            if why: left.append(f"{shown(p)}: {why}"); continue
-            try:
-                if c[p] == "gone": self.area.drop(p)
-                elif then[0] == "link": self.area.put(p, b"", link=then[1])
-                else: self.area.put(p, then[1], then[2])
-                done.append(p)
-            except (No, OSError) as e: left.append(f"{shown(p)}: {e if isinstance(e, No) else e.strerror}")
-        return mcp.text((f"{len(done)} files are as the job left them" + (":\n" + bundle.told({p: c[p] for p in done}) if done else ".")) + ("\n\nNOT brought:\n" + "\n".join(left[:40]) if left else ""), failed=not done)
+        words, some = jobs.bring(self.jobs.find(a["number"]), self.area, a.get("paths") or []); return mcp.text(words, failed=not some)
 
     def use(self, name, a):
         try: return {"start": self.start, "job": self.job, "stop": self.stop, "bring": self.bring}[name](a)

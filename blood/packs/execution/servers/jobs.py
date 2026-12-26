@@ -9,7 +9,7 @@ saw is `unknown`, and never `failed` or done again."""
 import fcntl, json, os, re, shutil, signal, stat, subprocess, sys, time
 import backends, bundle
 from backends import Unknown
-from walls import No, shown
+from walls import Area, No, parts_of, shown
 
 OVER = ("ended", "stopped", "failed", "unknown")
 PATIENCE = 60       # So long nobody has to know what became of a job, before it is said that nobody knows.
@@ -92,8 +92,8 @@ class Jobs:
             if j.spec["number"] == number: return j
         raise No(f"there is no job {number}")
 
-    def start(self, place, command, area, dir="", seconds=None, mounts=(), at=None, tree=None):
-        """Writes down what is to be done, and has somebody look after it. `tree` is a folder to work on instead of the work area."""
+    def start(self, place, command, area, dir="", seconds=None, mounts=(), files={}, **more):
+        """Writes down what is to be done, and has somebody look after it. `files` are put beside the work, for the program to read."""
         with open(self.folder + "/.lock", "a") as l:
             fcntl.flock(l, fcntl.LOCK_EX); there = self.all()
             if len([j for j in there if not j.over() and j.spec["place"] == place["name"] and j.spec["state"] != "unknown"]) >= place["at_once"]: raise No(f"there are {place['at_once']} jobs in `{place['name']}` already. Wait for one, or stop one")
@@ -102,8 +102,12 @@ class Jobs:
             try:
                 have, left = bundle.pack(area, new + "/in.tar", aside=place["aside"])
                 if dir and not any(p.startswith(dir + "/") for p in have): raise No(f"there is no folder `{shown(dir)}`")
-                spec = {"number": max([j.spec["number"] for j in there] + [0]) + 1, "owner": self.set.agent, "place": place["name"], "conf": place, "command": command, "dir": dir, "at": at or area.root, "seconds": min(seconds or place["seconds"], place["seconds"]), "mounts": list(mounts),
-                        "state": "new", "why": "", "code": None, "asked": time.time(), "have": have, "left_out": left, "watch": None if place["outlives"] else who(os.getppid()), "tell": [self.set.harness, "tell", self.set.agent, "jobs"] if self.set.tell and self.set.agent else None}
+                spec = {"number": max([j.spec["number"] for j in there] + [0]) + 1, "owner": self.set.agent, "place": place["name"], "conf": place, "command": command, "dir": dir, "at": area.root, "seconds": min(seconds or place["seconds"], place["seconds"]), "mounts": list(mounts),
+                        "state": "new", "why": "", "code": None, "asked": time.time(), "have": have, "left_out": left, "watch": None if place["outlives"] else who(os.getppid()), "tell": [self.set.harness, "tell", self.set.agent, "jobs"] if self.set.tell and self.set.agent else None, **more}
+                if files: spec["mounts"] += ["--ro-bind", f"{self.folder}/{id}/files", "/given"]
+                for n, text in files.items():
+                    os.makedirs(os.path.dirname(f"{new}/files/{n}"), exist_ok=True)
+                    with open(f"{new}/files/{n}", "w", encoding="utf-8") as f: f.write(text)
                 with open(new + "/job.json", "w", encoding="utf-8") as f: json.dump(spec, f)
                 os.rename(new, f"{self.folder}/{id}")
             except BaseException: backends.wipe(new); raise
@@ -226,8 +230,7 @@ def finish(job, place, state):
             try: place.clear(job); s["left"] = ""; break
             except (No, Unknown) as e: s["left"] = str(e); time.sleep(n)
     else: s["left"] = "nobody could look"
-    for n in ("in.tar",): 
-        if os.path.exists(job.path(n)) and not s["left"]: os.unlink(job.path(n))
+    if os.path.exists(job.path("in.tar")) and not s["left"] and not s.get("keep_in"): os.unlink(job.path("in.tar"))
     if not s["left"]: backends.wipe(job.path("work"))
     # The one who waits for it reads this. Whoever doesn't is told.
     job.save(state=state, why=s["outcome"][1] + (("; " if s["outcome"][1] else "") + note if note else ""), code=s["outcome"][2], done=True)
@@ -249,6 +252,30 @@ def summary(job):
     else: out = f"{at}: NOBODY KNOWS what became of it. {s['why'][:1].upper() + s['why'][1:]}. It may have done all, some or nothing of its work. Look at what it was to change before you start it again."
     if s.get("left"): out += f" Something of it may still be at `{s['place']}`: {s['left']}."
     return out
+
+
+def bring(job, area, paths):
+    """What a job changed, into the work area: each file on its own, by the walls, and only if it is here as it was when the job began."""
+    c = job.spec.get("change")
+    if not job.over(): raise No("it isn't over yet")
+    if not c: raise No("there is nothing of it to bring")
+    want = [parts_of(p) for p in paths]; names = [p for p in sorted(c) if any(parts_of(p)[:len(w)] == w for w in want)]
+    if not names: raise No("it changed no files of that name")
+    rules, done, left, back = area.rules(), [], [], Area(job.path("back"))
+    for p in names:
+        why = area.why_not(p, rules); now = area.is_now(p); is_ = now and (["link", now[1]] if now[0] == "link" else ["file", bundle.digest(now[1]), now[2]] if now[0] == "file" else [now[0]]); then = back.is_now(p)
+        new = None if c[p] == "gone" else ["link", then[1]] if then and then[0] == "link" else ["file", bundle.digest(then[1]), then[2]] if then else 0
+        if new == 0: why = why or "it isn't kept any more"
+        if not why and is_ == new: done.append(p); continue       # It was brought before.
+        if not why and is_ != job.spec["have"].get(p): why = "it was changed here since the job began"
+        if why: left.append(f"{shown(p)}: {why}"); continue
+        try:
+            if c[p] == "gone": area.drop(p)
+            elif then[0] == "link": area.put(p, b"", link=then[1])
+            else: area.put(p, then[1], then[2])
+            done.append(p)
+        except (No, OSError) as e: left.append(f"{shown(p)}: {e if isinstance(e, No) else e.strerror}")
+    return (f"{len(done)} files are as the job left them" + (":\n" + bundle.told({p: c[p] for p in done}) if done else ".")) + ("\n\nNOT brought:\n" + "\n".join(left[:40]) if left else ""), bool(done)
 
 
 if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "keep":

@@ -58,7 +58,7 @@ class Place:
 class Box(Place):
     """This machine, in the sandbox. It works on a copy, which it sees where the work area itself is."""
     kind = "box"
-    def __init__(self, conf): super().__init__(conf); self.s = None
+    def __init__(self, conf): super().__init__(conf); self.s = self.door = None
     def ready(self):
         if not box.here(): raise No("bubblewrap isn't installed (the package bubblewrap)")
         r = subprocess.run(box.line(["true"]), capture_output=True, text=True)
@@ -72,7 +72,11 @@ class Box(Place):
         if s.get("begun_by"): return
         for p in s["command"][:1]:
             if "/" not in p and not any(os.path.exists(f"{d}/{p}") for d in box.path_with(self.conf["see"]).split(":")): raise No(f"there is no program `{shown(p)}` in the box")
-        line = box.line(s["command"], job.path("work"), s["at"], see=self.conf["see"], env=self.conf["env"], memory=self.conf["memory"], processes=self.conf["processes"], folder=s["at"] + ("/" + s["dir"] if s["dir"] else ""), mounts=s.get("mounts", []))
+        command, mounts = s["command"], list(s.get("mounts", []))
+        if s.get("door"):
+            import door
+            self.door = door.Door(job.path("door"), s["door"]); mounts += ["--bind", job.path("door"), "/door", "--ro-bind", HERE + "/inside.py", "/inside.py"]; command = ["python3", "-I", "/inside.py", str(s["door"]["port"]), *command]
+        line = box.line(command, job.path("work"), s["at"], see=self.conf["see"], env=self.conf["env"], memory=self.conf["memory"], processes=self.conf["processes"], folder=s["at"] + ("/" + s["dir"] if s["dir"] else ""), mounts=mounts)
         # Bubblewrap ends with the one who started it, and the kernel ends all that is in it then.
         try: self.s = Stream(line, env={}, start_new_session=True)
         except OSError as e: raise No(f"the sandbox can't start: {e.strerror}") from None
@@ -85,8 +89,9 @@ class Box(Place):
     def stop(self, job):
         if self.s: self.s.kill()
     def get(self, job, to):
+        if self.door: job.spec["asked_models"] = self.door.told(); self.door.close(); self.door = None
         have, left = bundle.seen(job.path("work"), aside=self.conf["aside"]); os.rename(job.path("work"), to); return have, left
-    def clear(self, job): wipe(job.path("work"))
+    def clear(self, job): wipe(job.path("work")); wipe(job.path("door"))
 
 
 def wipe(path):
