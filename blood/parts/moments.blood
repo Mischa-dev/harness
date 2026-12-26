@@ -98,6 +98,8 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         words_at(those(parts, none), walls, "settle", "{\"text\":${std.json.encode(words)},\"step\":$step}", me) { text => .Nudged { text: text.clone() } }
     }
 
+    fn forget(what: str, me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "forget", what, me) { text => .Added { text: text.clone() } } }
+
     fn drive(job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven { drive(those(parts, none), walls, job, me) }
 
     fn any() -> bool { !none && !parts.is_empty() }
@@ -129,7 +131,7 @@ priv fn words_at(parts: [Part], walls: harness.policy.Policy, moment: str, input
         match done {
             .Ok(q) => {
                 out.append_cloned(q.events)
-                if json(q.value) is .Str { value } { if q.outside { out.push(raw_words(p)) } else { said.push(value.clone()) } }
+                if moment != "forget" && json(q.value) is .Str { value } { if q.outside { out.push(raw_words(p)) } else { said.push(value.clone()) } }
             }
             .Err(b) => out.push(trouble(p, b))
         }
@@ -168,7 +170,12 @@ fn drive(parts: [Part], walls: harness.policy.Policy, job: harness.core.Job, me:
     if t.waits { return .{ events, ask: t.ask.clone() } }
     match done {
         .Err(b) => {
-            if t.outside && !b.has_only_own_words(p, job.input) { return read_first(job, failed_words(p, b), true, events, me) }
+            if t.outside && !b.has_only_own_words(p, job.input) {
+                let left = read_first(job, failed_words(p, b), true, events, me)
+                if left.ask is .None { fell_over(mut left.events, p, job, .{ why: "it failed, and why has words from outside in it", line: b.line }) }
+                return left
+            }
+            fell_over(mut events, p, job, b)
             events.push(ended_with(job, failed_words(p, b), true))
         }
         .Ok(value) => {
@@ -177,6 +184,7 @@ fn drive(parts: [Part], walls: harness.policy.Policy, job: harness.core.Job, me:
             // It ended before it asked for all that it had asked for the last time.
             let end = the_end(words)
             if t.given < job.did.count({ d => d.asked != end && !(d.what is .Report { .. }) }) {
+                fell_over(mut events, p, job, .{ why: TOO_LATE })
                 events.push(ended_with(job, failed_words(p, Broken { why: TOO_LATE }), true))
                 return .{ events }
             }
@@ -186,6 +194,9 @@ fn drive(parts: [Part], walls: harness.policy.Policy, job: harness.core.Job, me:
     }
     .{ events }
 }
+
+/// The agent goes on without it and may not say a word about that, so its owner hears of it here. Who gave a command is told anyway.
+priv fn fell_over(mut events: Vec<harness.core.Event>, p: Part, job: harness.core.Job, b: Broken) { if job.part == "" || job.to == "" { events.push(trouble(p, b)) } }
 
 fn failed_words(p: Part, b: Broken) -> str { if b.line > 0 { "`${p.name}` failed on line ${b.line}: ${b.why}" } else { "`${p.name}` failed: ${b.why}" } }
 

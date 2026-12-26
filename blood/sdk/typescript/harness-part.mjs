@@ -13,7 +13,7 @@ import { basename, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const me = { about: {}, sections: [], tools: {}, commands: {}, routines: {}, on: {}, recall: null, loop: null };
-const MOMENTS = ["arrive", "turn", "ask", "call", "result", "settle"];
+const MOMENTS = ["arrive", "turn", "ask", "call", "result", "settle", "forget"];
 const need = (ok, what) => { if (!ok) throw new TypeError(what) };
 
 // The lines to the harness go to the output, and nothing else may.
@@ -40,7 +40,7 @@ export const tool = (name, description, inputs, run, more) => {
 export const command = (name, about, run) => { need(typeof run === "function", "command() takes a name, what it is for, and a function"); need(!me.commands[name], `there are two commands called \`${name}\``); me.commands[name] = { about, run } };
 export const every = (when, name, run) => { need(typeof run === "function", "every() takes a time, a name and a function: every(\"08:00\", \"greeting\", host => ...)"); me.routines[name] = { when: String(when), run } };
 export const on = (moment, run) => {
-  need(MOMENTS.includes(moment), `there is no moment called \`${moment}\`. There are arrive, turn, ask, call, result and settle`);
+  need(MOMENTS.includes(moment), `there is no moment called \`${moment}\`. There are arrive, turn, ask, call, result, settle and forget`);
   need(typeof run === "function", "on() takes a moment and a function");
   (me.on[moment] ??= []).push(run);
 };

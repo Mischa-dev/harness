@@ -122,6 +122,23 @@ priv fn move_into(root: str, to: str, born: bool) needs { harness.host.Office, s
     harness.host.Office.add(to)
 }
 
+/// Lets the parts of somebody who is about to be erased do away with what they keep elsewhere. Answers what is in the way.
+fn leaving(root: str, name: str) -> str needs { harness.host.Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+    // Without parts, and also where their settings can't be read, there is nobody to ask, and that keeps no one from being erased.
+    let has = try { !harness.home.Home.read(root)?.agent(name, now())?.parts.is_empty() } catch { _ => return "" }
+    let there = try { harness.agent.peek(name)? } catch { _ => return "" }
+    if !has || there is .None { return "" }
+    if (there ?? harness.core.State {}).turn is .Some(_) { return "it is awake. Stop it first" }
+    let before = harness.agent.count_of(name) ?? 0
+    let _ = harness.host.Office.post([name.clone()], [.Wiped { words: "" }])
+    // A part may have to reach something far away for this.
+    for _ in 0..3_000u64 {
+        if (harness.agent.count_of(name) ?? 0) > before { return "" }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    "its parts take too long to forget what they keep elsewhere. Without them it goes at once: take them out of its settings first"
+}
+
 /// Hands it to the agent, which alone writes its own life. Whoever asked wants to see it done, and that is
 /// quick unless the agent is in the middle of something.
 priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.Office, harness.store.Shelf, std.sys.Clock } {

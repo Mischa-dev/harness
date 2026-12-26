@@ -169,7 +169,7 @@ Any other word there is a mistake, and is refused.
 
 **A section** is a text that the agent always knows. Each request pays for it, so keep it short.
 
-**`recall`** takes the place of the way an agent looks up what was before. It gets `{ text }`, what the turn is about, and gives a text.
+**`recall`** takes the place of the way an agent looks up what was before. It gets `{ text }`, what the turn is about, and gives a text. It isn't asked at every turn: only when a conversation begins anew, or when some of it was put away. As long as the model has all of it before its eyes, there is nothing to look up. What has to be there each time belongs to `turn`. A whole memory of your own takes four things: `recall`, `settle` to hear what was said, `result` of `remember` for notes, and `forget`. [The one in the learning pack](../packs/learning/memory/recall.js) has all of them and keeps everything in a server.
 
 **`loop`** takes the place of the way an agent runs a turn. It gets `{ text, to }` and gives the answer. The smallest one that still works with tools is this:
 
@@ -200,10 +200,12 @@ If your loop fails, the agent answers that turn in its usual way.
 | `call` | a tool is about to be used | `name, args, acts` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
 | `result` | it has answered, `say` and `remember` too | `name, args, text, outside` | another text for the agent |
 | `settle` | the turn is about to end | `text, step` | a text that sends the agent on, at most 3 times in a turn |
+| `forget` | something is about to be forgotten, because the agent or its owner wants that | `key` and `note` for a note that is dropped, `words` for everything that has these words, or `all: true` when the agent is erased with `harness remove` | nothing. It is there so that what you keep elsewhere goes too |
 
 - `trust` is `owner`, `team` or `outside`.
 - At `call` a part can only make the rules stricter. It also stands before what workers, scripts and other parts do. If it fails there, the call is refused, because nobody knows what it would have said, and the owner is told which part it was. At every other moment a part that fails is passed over, and the failure is written down.
 - At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything, `host.now()` is 0 and `host.look("me")` has no name and no zone. `acts` is true for what others notice: it sends, pays or posts. If several want a yes, the owner reads the reason given at `call` first, since that part has looked at this very call.
+- At `forget`, what you kept with `host.set` has lost the words already or is about to, so only what is outside is up to you: a server, a file, a page. If the harness is killed just then, nothing has been forgotten yet, and you hear it again once it is asked for again. If your part fails, the owner is told and everything else is forgotten all the same.
 - At `settle` look at `step`, so that you don't send the agent on without need. Each time is another request.
 - With several parts, each sees what the one before it made of it. They come in the order of the agent's settings.
 - Where only one can be used, such as two tools with one name, two commands or two loops, the first one is. `harness part add` and `harness check` say so.
@@ -225,18 +227,18 @@ on("call", ({ name, args }) => {
 | --- | --- | --- |
 | `host.config` | everywhere | what the owner set with `harness part set` |
 | `host.get(key)`, `set(key, value)`, `remove(key)`, `keys()` | everywhere | what this part keeps in this agent. Any JSON |
-| `host.now()`, `host.random()` | everywhere | the time in milliseconds, and a number from 0 to 1 |
+| `host.now()`, `host.random()` | everywhere | the time in milliseconds, and a number from 0 to 1. A job that starts again gets the same numbers, and no other agent does |
 | `host.look(what, most)` | needs `look` | `notes`, `due`, `workers`, `money`, `messages`, or `earlier`: what was said before this turn, ready to be put in front of a question. The first of the messages has `outside: true` if words from outside are in them, or were in what they were made shorter from.  `me`, `tools` and `models` need nothing |
 | `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB, and `spoken`. With `files` what is in it counts as outside words. `voice` is for recordings only. One that is `spoken` was recorded for the very message it came with, by whoever sent that, and what is said there counts as theirs. At `arrive` that holds only for what is in `files`, and at the other moments for nothing. Any other recording can have anybody's words, and those are from outside |
 | `host.give(data)` | everywhere | keeps bytes in base64 as a file of the agent, up to 8 MB, and gives its `attached:ID`. The agent can send it with `send_file` |
 | `host.beside(id)` | at `result` of `say`, needs `beside` | sends a file that it gave in this very run to where those words went |
 | `host.paid(dollars)` | after a `fetch` with `costs` | what it did cost. The rest of what was set aside goes back |
-| `host.call(name, args)` | needs that tool | uses a tool of the agent, and gives what it says. `look({"path":"a.txt"})` reads a file or a folder. [All tools](#the-tools-of-an-agent) |
+| `host.call(name, args)` | needs that tool | uses a tool of the agent, and gives what it says, as a text or, if that is JSON, as what it means. `look({"path":"a.txt"})` reads a file or a folder. [All tools](#the-tools-of-an-agent) |
 | `host.run(calls)` | needs those tools | several at once, such as `reply.calls`. It gives one message with all results |
-| `host.recall(words)` | needs the tool `recall` | searches everything that was |
+| `host.recall(words)` | needs the tool `recall` | searches everything that was before this turn. What is in the conversation still, such as the message just before, may be missing: `host.look("messages")` has that |
 | `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`, `bytes`. It gives `status`, `text` and `json()`, and without a `secret` also `type` and `location`, if there are any. It doesn't go where `location` leads. With `bytes: true` it gives `data` in base64 instead of `text`. The methods are `GET`, `REPORT`, `POST`, `PUT`, `PATCH` and `DELETE`, and a `body` needs one other than `GET`. `REPORT` is how calendars and address books are searched (CalDAV, CardDAV): it has a body and changes nothing, so it counts as reading. With a `secret`, four more: `data` is a body of bytes, in base64. `seconds` is how long it may take, up to 600 and otherwise 60. `costs` and `mark` are for [what costs money](#what-costs-money). Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
 | `host.fetchAll(asks)` | needs those hosts | up to 16 at the same time, each an address or `{ url, … }` with the same as above. The answers come in the same order, and one that didn't come has only `failed`, which says why. In Python and Rust it is `fetch_all` |
-| `host.wake(text)` | everywhere | wakes the agent with these words |
+| `host.wake(text)` | everywhere | wakes the agent with these words, as a message from "your part NAME". Nobody asked for that turn, so what the agent writes at its end goes to nobody. If somebody is to hear of it, say so in the text, and to whom, and it uses `say` |
 | `host.say(text, to)` | a job, needs the tool `say` | sends a message, to the owner unless you say to whom |
 | `host.ask(question)` | a job, needs `model` | asks a model |
 | `host.sleep(minutes)`, `host.until(time)` | a job | waits |
@@ -298,7 +300,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `remind` | `key, text, at?, in_minutes?, repeat?, to?` | a reminder |
 | `wait_for` | `key, what, then` | something to do when it happens. News of it wakes the agent |
 | `cancel` | `key` | takes a reminder back, or stops a worker |
-| `remember`, `forget` | `key, text` and `key` | notes |
+| `remember`, `forget` | `key, text`, and `key` or `words` | notes. With `words`, everything with these words is wiped |
 | `checks` | | what the harness would say about the work as it is now, if the agent has a `must`: `verdict`, `work`, and for each check `name`, `must`, `outcome` and `said`. No model is offered it |
 | `recall` | `words` | searches all that was. `host.recall` does the same |
 
@@ -774,7 +776,12 @@ What `op` can be, and what goes with it:
 | `ask` | `messages`, and maybe `system`, `tools`, `max_output` |
 | `until` | `at`, in milliseconds |
 | `start` | `task`, `changes` |
-| `wait` | `worker` |
+| `wait` | `worker`, or `any`, a list of them |
+| `news` | |
+| `file` | `id` |
+| `give` | `data`, in base64 |
+| `beside` | `id` |
+| `paid` | `cost` |
 
 `describe` gives an object with `about` (`about`, `needs`, `api`), `sections`, `on` (the names of moments), `recall` and `loop` (true or false), `tools` (`name`, `description`, `inputs`, `reads`, `replaces`, `asks`), `commands` (`name`, `about`) and `routines` (`name`, `when`). Everything is optional. It can't ask for anything while it does this.
 

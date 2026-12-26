@@ -7,7 +7,7 @@ import json, os, re, sqlite3, sys
 TOOLS = [
     {"name": "search", "description": "What fits these words best, as JSON", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}, "most": {"type": "integer"}}, "required": ["text"]}},
     {"name": "keep", "description": "Keeps things: a JSON list of {id, who, at, text}. One with the same id is replaced", "inputSchema": {"type": "object", "properties": {"things": {"type": "string"}}, "required": ["things"]}},
-    {"name": "drop", "description": "Erases what has this id, or has these words in it", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "words": {"type": "string"}}}},
+    {"name": "drop", "description": "Erases what has this id, or has these words in it, or all of it", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "all": {"type": "boolean"}, "words": {"type": "string"}}}},
     {"name": "count", "description": "How many things there are", "inputSchema": {"type": "object", "properties": {}}},
 ]
 
@@ -34,7 +34,8 @@ def use(db, name, a):
         with db:
             if a.get("id"): n = db.execute("delete from things where id = ?", (a["id"],)).rowcount
             elif a.get("words", "").strip(): n = db.execute("delete from things where instr(lower(text), lower(?)) > 0", (a["words"].strip(),)).rowcount
-            else: raise ValueError("say what: an `id` or `words`")
+            elif a.get("all") is True: n = db.execute("delete from things").rowcount
+            else: raise ValueError("say what: an `id`, `words` or `all`")
         # The index keeps the words of what was erased until it is tidied up.
         with db: db.execute("insert into things(things) values('optimize')")
         return str(n)

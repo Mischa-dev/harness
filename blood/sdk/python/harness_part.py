@@ -23,7 +23,7 @@ os.dup2(2, 1)
 sys.stdout = sys.stderr
 with open(os.devnull) as _nothing: os.dup2(_nothing.fileno(), 0)
 
-MOMENTS = ("arrive", "turn", "ask", "call", "result", "settle")
+MOMENTS = ("arrive", "turn", "ask", "call", "result", "settle", "forget")
 _me = {"about": {}, "sections": [], "tools": {}, "commands": {}, "routines": {}, "on": {}, "recall": None, "loop": None}
 
 
@@ -71,7 +71,7 @@ def recall(run): return _later(lambda f: _me.update(recall=f), run)
 def loop(run): return _later(lambda f: _me.update(loop=f), run)
 
 def on(moment, run=None):
-    _need(moment in MOMENTS, f"there is no moment called `{moment}`. There are arrive, turn, ask, call, result and settle")
+    _need(moment in MOMENTS, f"there is no moment called `{moment}`. There are arrive, turn, ask, call, result, settle and forget")
     return _later(lambda f: _me["on"].setdefault(moment, []).append(f), run)
 
 def _schema(tool, inputs):

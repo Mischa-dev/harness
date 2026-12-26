@@ -496,6 +496,45 @@ test "a turn isn't over while a part knows of something missing" {
     }
 }
 
+test "chance is the same for the same call and not for another life" {
+    let source = r#"command("toss", "Tosses", (_, host) => { host.set("x", 1); return host.random() + " " + host.random() })"#
+    let said: Vec<str> = []
+    for salt in ["a", "b", "b"] { provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        Lab.arrive(.Put { part: "", key: harness.core.CHANCE, text: salt.clone(), outside: false })
+        Lab.arrive(owner("1", "/toss"))
+        let s = live(source)?.1
+        assert s.kept_by("").len() == 1 && s.kept_by("p").len() == 1
+        said.push(Lab.sent()[0].clone())
+    } }
+    assert said[0] != said[1] && said[1] == said[2]
+}
+
+test "a part hears what is about to be forgotten, by its agent and by its owner" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"on("forget", (what, host) => { host.set("heard", [...(host.get("heard") || []), what]) })
+            command("heard", "What it heard", (_, host) => JSON.stringify(host.get("heard")))"#
+        Lab.arrive(owner("1", "my code is 4711"))
+        Lab.script(says("fine"))
+        Lab.arrive(.Noted { key: "code", text: "it is 4711" })
+        Lab.arrive(.Noted { key: "tea", text: "green" })
+        let _ = live(source)?
+        Lab.arrive(.Forgot { key: "tea" })
+        Lab.arrive(.Wiped { words: "zebra" })
+        Lab.arrive(.Wiped { words: "" })
+        let _ = live(source)?
+        Lab.arrive(owner("2", "forget it"))
+        Lab.script(calls("forget", "{\"words\":\"4711\"}"))
+        Lab.script(says("gone"))
+        let _ = live(source)?
+        Lab.arrive(owner("3", "/heard"))
+        let _ = live(source)?
+        let sent = Lab.sent()
+        let said = sent[sent.len() - 1].clone()
+        // It hears the words themselves, and what it wrote down of them is wiped like everything else.
+        assert said == r#"owner: [{"key":"tea","note":"green"},{"words":"[wiped]"},{"all":true},{"key":"code","note":"it is [wiped]"},{"words":"[wiped]"}]"#
+    }
+}
+
 test "recall of someone's own, and what goes to the model" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let source = r#"recall(({ text }) => `I know all about ${text}.`)

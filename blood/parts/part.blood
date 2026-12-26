@@ -85,6 +85,9 @@ pub struct Broken {
 /// With the line, if there is one.
 fn Broken.told(b: Broken) -> str { if b.line > 0 { "line ${b.line}: ${b.why}" } else { b.why.clone() } }
 
+/// Stands where it says which version a part is, for the one that is in the home already, whatever lies in the folder somebody is in.
+pub const AS_HERE: str = "the one that is here"
+
 /// Its name decides what its tools are filed under, so it is as plain as an agent's.
 pub fn is_name(name: str) -> bool {
     if name == "" || name.len() > 32 { return false }

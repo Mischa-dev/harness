@@ -472,6 +472,25 @@ priv fn Machine.library_function(mut m: Machine, row: u16) -> u32 fails { Fault 
     id
 }
 
+/// Compiles the library rows that this program names, and those that they name, before it is copied for each call. Otherwise every
+/// call that sorts a list would compile sorting again, and copy the whole program to have a place for it.
+pub fn Machine.make_ready(mut m: Machine) {
+    let (op, constant): (u64, u64) = (0, 0)
+    while op < m.program.ops.len() || constant < m.program.constants.len() {
+        // A row that can't be compiled now says so where it is used.
+        if constant < m.program.constants.len() {
+            if m.program.constants[constant] is .Native(.Library(row)) { let _ = try m.library_function(row) }
+            constant += 1
+            continue
+        }
+        if m.program.ops[op] is .Invoke { name, .. } {
+            let end = ".${m.heap.texts[name.to_u64()].text}"
+            for i in 0..LIBRARY.len() { if LIBRARY[i].0.ends_with(end) { let _ = try m.library_function(i.to_u16()) } }
+        }
+        op += 1
+    }
+}
+
 /// Compiles source into this machine's program.
 pub fn Machine.compile(mut m: Machine, source: str, library: bool) -> u32 fails { Fault } {
     let c = Compiler {

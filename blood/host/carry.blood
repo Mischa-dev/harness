@@ -15,9 +15,9 @@ namespace harness.host
 fn Client.carry(mut c: Client, ask: std.json.Value, name: str, by: str) needs { Office } {
     let why = c.carried(ask, name, by) catch {
         // The owner is going to put it right, and then the same words are fine.
-        harness.settings.Problem { file, line, what } => { c.say(name, "{\"trouble\":${std.json.encode("$file:$line: $what")},\"later\":true}"); return }
+        harness.settings.Problem { file, line, what } => { c.say(name, "{\"trouble\":${std.json.encode("$file:$line: $what")},\"later\":true${key_of(ask)}}"); return }
     }
-    if why != "" { c.say(name, "{\"trouble\":${std.json.encode(why)}}") }
+    if why != "" { c.say(name, "{\"trouble\":${std.json.encode(why)}${key_of(ask)}}") }
 }
 
 /// Answers why not, if so.

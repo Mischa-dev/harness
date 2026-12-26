@@ -178,7 +178,7 @@ fn bring(root: str, shelf: str, p: Package, folder: str, agent: str) -> u8 needs
         if part_of(root, p.name) is .Some(t) { tidy(root, t)? }
         if how != 0 || !same { return how }
     }
-    if gives && agent != "" { hand_over(["add", p.name.clone(), agent.clone()])? } else { 0 }
+    if gives && agent != "" { hand_over(["add", p.name.clone(), agent.clone(), harness.parts.AS_HERE.clone()])? } else { 0 }
 }
 
 /// The mark of each file and its path.

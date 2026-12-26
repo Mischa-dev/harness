@@ -12,6 +12,8 @@ pub service Staff {
     fn chores() -> i64
     /// Everyone has been resting for a moment. Whatever was only kept in case it is needed again goes now.
     fn quiet() {}
+    /// The life of `name` is about to be erased. Answers what is in the way, or nothing.
+    fn leaving(_name: str) -> str { "" }
     /// What a client gets to hear when it asks to see something or to change it: a line of JSON. It may
     /// take a while, so it runs on a thread of its own, one question after the other.
     fn answer(ask: std.json.Value) -> str
@@ -101,7 +103,13 @@ priv fn reply() needs { Office, Staff } {
     loop {
         let all = Office.wonders()
         if all.is_empty() { return }
-        for q in all { Office.reply(q.0, Staff.answer(q.1)) }
+        for q in all {
+            let gone = harness.own.text(q.1, "remove")
+            if gone == "" { Office.reply(q.0, "", Staff.answer(q.1)); continue }
+            let why = Staff.leaving(gone)
+            if why == "" { why = Office.remove(gone) }
+            Office.reply(q.0, gone, if why == "" { "{\"removed\":true}" } else { "{\"trouble\":${std.json.encode(why)}}" })
+        }
     }
 }
 
@@ -257,9 +265,9 @@ fn Guests.tell(mut g: Guests, lines: Vec<(str, str)>) {
 }
 
 /// Hands out answers. Whoever asked may have left.
-fn Guests.answer(mut g: Guests, answers: Vec<(u64, str)>) {
+fn Guests.answer(mut g: Guests, answers: Vec<(u64, str, str)>) {
     for a in answers {
-        if g.clients.find_index({ c => c.token == a.0 }) is .Some(i) { g.clients[i].say("", a.1) }
+        if g.clients.find_index({ c => c.token == a.0 }) is .Some(i) { g.clients[i].say(a.1, a.2) }
     }
 }
 

@@ -134,6 +134,8 @@ interface Moments {
   result: (result: { name: string; args: any; text: string; outside: boolean }, host: Host) => Gives<string | object | null | undefined | void>;
   /** A turn is about to end with these words. A text you give back sends the agent on. */
   settle: (end: { text: string; step: number }, host: Host) => Gives<string | null | undefined | false | void>;
+  /** Something is about to be forgotten: a note, everything with some words, or `all`, because the agent is erased. Do away with what you keep of it elsewhere. */
+  forget: (what: { key?: string; note?: string; words?: string; all?: true }, host: Host) => Gives<void>;
 }
 
 declare function part(about: About): void;

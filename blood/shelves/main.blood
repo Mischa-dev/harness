@@ -44,7 +44,7 @@ pub fn main() -> u8 {
                 "audit" | "doctor" if given == 1 => audit(root, what == "doctor")?
                 "export" if given == 2 => export(root, args[1])?
                 "import" if given == 2 => bring_in(root, args[1])?
-                "publish" if given > 1 => publish(root, args[1..].to_vec())?
+                "publish" if given > 1 && args[1] != "--help" && args[1] != "-h" => publish(root, args[1..].to_vec())?
                 "remove" if given == 2 => remove(root, args)?
                 _ => { std.sys.Stdio.eprintln(USAGE.trim_end()); 2 }
             }

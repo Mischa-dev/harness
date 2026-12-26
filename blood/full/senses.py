@@ -1,5 +1,5 @@
 """More tests for e2e.py: pictures and files, in and out."""
-import base64, json, os, re, struct, sys, time, zlib
+import base64, json, os, re, struct, subprocess, sys, time, zlib
 from pretend import *
 
 def png(red=200, size=9):
@@ -90,6 +90,21 @@ def test_an_attached_text_goes_through_a_reader_and_into_the_work_area_with_a_ye
         assert open(h.agent + "/files/soup.txt").read().endswith("onions.\n")
     finally: h.close()
 
+def test_whoever_asks_once_hears_what_went_wrong_and_what_it_waits_for():
+    h = Home(lambda a: say("hello"))
+    try:
+        os.makedirs(h.path + "/parts"); open(h.path + "/parts/odd.js", "w").write("part({ needs: { model: true } });\nloop((turn, host) => host.ask('hm').no.no)\n"); h.start()
+        assert h.run("part", "add", "odd", stdin="yes\n").returncode == 0
+        out = h.run("ask", "hi"); assert out.returncode == 0 and out.stdout == "hello\n" and "The part odd has a problem" in out.stderr, out
+        # A program that leaves its input open waits, and sees why.
+        p = subprocess.Popen([BIN + "/harness", "ask", "hi"], env=h.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True); assert "Waiting for more" in p.stderr.readline() and p.poll() is None
+        assert p.communicate("there\n")[0] == "hello\n" and "there" in h.provider.asked[-1].all
+        # A folder that is there and empty is fine for a home, and one with something in it isn't.
+        for name, code in (("empty", 0), ("full", 1)):
+            os.makedirs(f"{h.path}/../{name}/x" if code else f"{h.path}/../{name}"); out = subprocess.run([BIN + "/harness", "init", "http://127.0.0.1:1", "pretend"], env={**h.env, "HARNESS_HOME": f"{h.path}/../{name}"}, input="k", capture_output=True, text=True)
+            assert (os.path.exists(f"{h.path}/../{name}/settings") != bool(code)) and ("There is something in" in out.stderr) == bool(code), out
+    finally: h.close()
+
 def test_the_agent_can_look_at_pictures_and_forget_them():
     def brain(a):
         if "forget" in said_now(a): return say("gone") if any("have these words" in d for d in done(a)) else call("forget", words="zebra")
@@ -103,12 +118,20 @@ def test_the_agent_can_look_at_pictures_and_forget_them():
         assert len(kept(h)) == 4
         assert c.ask("forget the zebra") == "gone"
         left = [open(f"{h.agent}/kept/ada/{f}", "rb").read() for f in kept(h)]; assert sorted(left) == sorted([png(7), b"The bus is late.\n"]), left
+        # The owner needn't ask the agent for it. A part hears what goes, and what it keeps elsewhere can go too.
+        os.makedirs(h.path + "/parts", exist_ok=True)
+        with open(h.path + "/parts/elsewhere.js", "w") as f: f.write('part({ needs: { tools: ["write"] } });\non("forget", (what, host) => { host.call("write", { path: (what.words || what.key || "all") + ".txt", text: JSON.stringify(what) }) });\n')
+        assert h.run("part", "add", "elsewhere", stdin="yes\n").returncode == 0
+        c.ask("another", files=[{"data": b64(b"A Giraffe came.\n"), "name": "giraffe.txt"}]); assert len(kept(h)) == 3
+        assert h.run("memory", "ada", "note", "pet", "a", "cat").returncode == 0 and h.run("memory", "ada", "forget", "pet").returncode == 0
+        c.send(change="forget", of="ada", words="giraffe"); c.until("changed"); assert len(kept(h)) == 2
+        told = lambda name: json.load(open(f"{h.agent}/files/{name}.txt")); assert told("pet") == {"key": "pet", "note": "a cat"} and told("giraffe") == {"words": "giraffe"}
         c.close(); out = None
         for _ in range(40):
             out = h.run("remove", "ada", stdin="ada\n")
             if out.returncode == 0: break
             time.sleep(0.2)
-        assert out.returncode == 0 and not kept(h), out
+        assert out.returncode == 0 and not kept(h) and told("all") == {"all": True}, out
     finally: h.close()
 
 PAINTER = '''

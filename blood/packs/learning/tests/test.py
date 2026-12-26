@@ -254,9 +254,12 @@ def test_another_memory_takes_the_place_of_the_one_built_in(o):
 def test_what_is_forgotten_is_gone_from_the_other_memory_too(o):
     setup(o, "memory", "ada"); o.later(seconds=1); o.do(("remember", {"key": "bank", "text": "The safe opens with 4711"})); o.do(("remember", {"key": "cat", "text": "The cat is called Otto"})); assert "4711" in o.ask("/recall safe")
     o.agent = lambda a: say("Yes."); o.later(days=2); o.ask("What is the cat called?"); assert "your note cat:\n> The cat is called Otto" in found(o), found(o)
-    # On the command line, where no part hears of it: it isn't shown from then on, and erased when it would have been.
-    assert o.h.run("memory", "ada", "forget", "cat").returncode == 0; time.sleep(0.3); o.later(days=2); o.ask("What is the cat called?"); assert "your note cat" not in found(o), found(o)
-    o.agent = o.obeys; o.ask("/recall forget 4711"); o.h.stop(); assert b"4711" not in raw_memory(o)
+    # On the command line, or wherever else the owner asks for it.
+    assert b"Otto" in raw_memory(o); assert o.h.run("memory", "ada", "forget", "cat").returncode == 0; assert "your note cat" not in o.ask("/recall cat called Otto"), o.ask("/recall Otto")
+    said = o.h.run("line", json.dumps({"change": "forget", "of": "ada", "words": "4711"})); assert "changed" in said.stdout, said; assert "4711" not in o.ask("/recall safe opens")
+    o.agent = o.obeys; o.do(("remember", {"key": "dog", "text": "The dog is called Bo"})); o.h.stop(); assert b"4711" not in raw_memory(o) and b"dog is called Bo" in raw_memory(o)
+    # Whoever is erased leaves nothing there either.
+    o.later(seconds=1); o.c.close(); out = o.h.run("remove", "ada", stdin="ada\n"); assert out.returncode == 0, out; o.h.stop(); assert b"dog is called Bo" not in raw_memory(o)
 
 def test_without_its_server_it_looks_in_the_log(o):
     o.agent = lambda a: say("Fine."); o.ask("The boiler was repaired by Jansen"); setup(o, "memory", "ada"); o.h.edit("servers", lambda t: t.replace("shelf.py", "gone.py")); o.later(days=3)

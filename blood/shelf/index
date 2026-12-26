@@ -208,3 +208,11 @@ package board
   asks tools say
   size 5120
   sum e454e89c4dbba3c8bbad3d371668fd913b246e5f26ffbe971a462f36dd111c5d
+package followup
+  version 1.0.1
+  kind part
+  about Comes back to what somebody hasn't answered
+  api 1
+  asks tools remind cancel, the conversation, stands at arrive turn
+  size 11776
+  sum 076345df2d5ec7f2aa2f7fa097c833570096da81e195b779f9fea6156f0c89ee

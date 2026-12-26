@@ -23,7 +23,7 @@ recall(({ text }, host) => {
   const notes = host.look("notes"), out = []; let room = ROOM;
   for (const h of use("search", host, { text, most: MOST * 2 })) {
     if (h.id.startsWith("note ")) {
-      // A note can be changed or forgotten where no part hears of it. What the agent has is what counts.
+      // A note can be changed where no part hears of it. What the agent has is what counts.
       const now = notes.find(n => "note " + n.key === h.id);
       if (!now || now.text !== h.text) { use("drop", host, { id: h.id }); if (now) keep(host, [note(now, now.key)]); continue }
     }
@@ -44,12 +44,13 @@ const things = (turn, answer, host) => {
 on("settle", ({ text }, host) => { const t = things(newest(host.look("messages", 400)), text, host); if (t.length) keep(host, t) });
 on("result", ({ name, args }, host) => {
   if (name === "remember") keep(host, [note({ at: host.now(), text: args.text }, args.key)]);
-  if (name === "forget") use("drop", host, args.key ? { id: "note " + args.key } : { words: args.words });
 });
+// Whoever asked for it, the agent or its owner. `all` comes when the agent is erased.
+on("forget", ({ key, words, all }, host) => { use("drop", host, all ? { all } : key ? { id: "note " + key } : { words }) });
 
 command("recall", "The memory SERVER: WORDS finds something, `forget WORDS` erases all that has them, `fill` brings in what the agent has now", (text, host) => {
   const m = /^(\S*)\s*([\s\S]*)$/.exec(text.trim());
-  if (m[1] === "forget" && m[2]) return `Erased there: ${use("drop", host, { words: m[2] })}. In the agent's log it is still, until the agent is asked to forget those words.`;
+  if (m[1] === "forget" && m[2]) return `Erased there: ${use("drop", host, { words: m[2] })}. In the agent's log it is still. Ask the agent to forget those words, and they go from both.`;
   if (m[1] === "fill") {
     const all = host.look("messages", 400), out = host.look("notes").map(n => note(n, n.key));
     for (const x of all) for (const p of x.parts) if (x.role === "user" && (p.text || "").startsWith("Your owner (")) out.push({ id: `said ${x.at} 0`, who: "owner", at: x.at, text: own(p.text) });

@@ -1,5 +1,9 @@
 namespace harness.full
 
+fn open_call(n: u64, what: str) -> harness.core.Call { .{ n, id: "x", name: "look", arguments: what.clone(), phase: .Waiting } }
+
+fn looks(n: u32, what: str) -> Thing { .{ n, at: 0, kind: "call", text: what.clone(), more: "tool", value: "\"look\"" } }
+
 fn thing(n: u32, kind: str, call: u64) -> Thing { Thing { n, at: 0, kind: kind.clone(), call } }
 
 test "the calls of one reply get the numbers that their results have" {
@@ -19,4 +23,17 @@ test "another model comes first, and nothing else in the settings changes" {
     assert with_models("# mine\nrun git\nmodel main\ndaily_limit 3\n", ["big", "main"]) == "# mine\nrun git\nmodel big main\ndaily_limit 3"
     assert with_models("run git\nmodel_x 1", ["big"]) == "run git\nmodel_x 1\nmodel big"
     assert with_models("model a\nmodel b", ["c"]) == "model c"
+}
+
+test "calls of which nothing has come yet have the numbers that the agent's state says" {
+    let s = harness.core.State { calls: [open_call(8, "b")], aside: [open_call(7, "a")] }
+    let things = [looks(1, "a"), looks(4, "a"), looks(4, "b"), thing(5, "note", 0)].to_vec()
+    things[0].call = 3
+    assert !number_open(mut things, .Some(s.clone())) && [t.call for t in things] == [3, 7, 8, 0]
+    // Done since then, so it is in the log by now, and that has to be read again.
+    things[1].call = 0
+    things[2].call = 0
+    assert number_open(mut things, .Some(harness.core.State {})) && things[2].call == 0
+    let quiet = [thing(5, "note", 0)].to_vec()
+    assert !number_open(mut quiet, .None)
 }

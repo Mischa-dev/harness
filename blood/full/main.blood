@@ -16,7 +16,7 @@ harness ask [NAME] WORDS      one question, one answer. For scripts and pipes
 harness tell NAME FROM        tell it something from outside, given as standard input
 
 harness log [NAME] [LINES]    what happened. --follow, --search WORDS
-harness usage [NAME]          tokens and money, by day and model
+harness usage [NAME]          tokens and money, by day and model. With --json for programs
 harness memory [NAME]         what it noted, to see, change or forget
 harness reminders [NAME]      what is planned and how it went last. pause KEY, resume KEY, drop KEY, add KEY WHEN WORDS
 harness proof [NAME]          what was found when its work was checked. yes CHECK, no CHECK WHY, accept WHY
@@ -39,7 +39,7 @@ harness check                 look for mistakes in the settings
 harness doctor                the same, and see if everything works
 harness up                    run in the background. Talking does that by itself
 harness service install       start it with the machine, and again when it breaks. status, remove
-harness restart               stop it and run it again, for what it reads only at the start: `servers`, `people`, channels
+harness restart               stop it and run it again, for what it reads only at the start: `servers`, channels
 harness start                 run in this terminal
 harness stop                  stop it. Nothing is lost: everyone goes on from where they were
 harness line JSON             one line of the protocol, and its answer. docs/clients.md

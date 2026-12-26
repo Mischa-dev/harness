@@ -100,6 +100,10 @@ def test_a_part_goes_onto_a_shelf_and_from_there_to_somebody_else_and_back():
         s.write("dice.tests.json", '[{"name": "rolls", "tool": "roll", "gives": "nine"}]'); assert "its tests don't pass" in s.part("publish", "dice.js", "--to", "tools", code=1)
         # Somebody touches it.
         open(s.h.path + "/parts/dice.js", "a").write("// hm\n"); out = s.part("audit", code=1); assert out.count("aren't what you agreed to") == 2, out
+        # What is asked for by its shelf is that one, also for one more agent, and in a folder that has something of the same name.
+        s.part("remove", "dice"); s.part("add", "tools/dice@1.0.0", "ada", yes="yes\n"); here = s.read("parts/dice.js")
+        s.write("dice/part.json", '{"run": ["./other"]}'); s.write("dice/other", "#!/bin/sh\n")
+        s.part("add", "tools/dice@1.0.0", "bo", yes="yes\n"); assert s.read("parts/dice.js") == here and s.mark("bo", "dice") == s.mark("ada", "dice"); shutil.rmtree(s.there + "/dice")
         s.part("remove", "dice"); assert not os.path.exists(s.h.path + "/shelf/earlier/dice") and s.mark("bo", "dice") is None and "There is nothing here" in s.part("audit")
     finally: s.close()
 
