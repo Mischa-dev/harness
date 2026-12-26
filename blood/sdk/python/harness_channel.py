@@ -23,7 +23,7 @@ killed at any moment. Something may be sent twice then, always with the same `id
 """
 import fcntl, http.client, json, os, socket, sys, threading, time
 
-__all__ = ["Channel", "Message", "Refused", "Later", "Never", "Broker"]
+__all__ = ["Channel", "Message", "Refused", "Later", "Never", "Broker", "Line"]
 
 PRIVATE = 0o700
 PATIENCE = 300  # The longest wait after something failed, in seconds.
@@ -44,15 +44,17 @@ class Never(Exception):
 
 class Message:
     """`to` is an account or place, without the channel's name. `id` is the same whenever this is sent again,
-    and `again` that it may have arrived already. `file` is `None` or has `path`, `name`, `type` and `size`.
+    and `again` that it may have arrived already, because it was tried before, first at `since`. `file` is `None` or has `path`, `name`, `type` and `size`.
     `question` is `None` or has `call`, `tool`, `with` and `why`: something that needs the owner's yes, which
     goes back with `Channel.answer`. Without `may_approve` a yes from there wouldn't count."""
     def __init__(self, **all): self.__dict__.update(all)
 
 
 class Channel:
-    def __init__(self, name, home=None):
-        self.name = name
+    def __init__(self, name, home=None, pieces=None):
+        """`pieces(text)` gives a long text as the list of messages that it takes. Each then has an `id` and is noted by
+        itself, so a crash in the middle doesn't send the first ones again. `speaks` gets them one by one."""
+        self.name, self._pieces = name, pieces or (lambda text: [text])
         self.home = home or os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness")
         self.folder = os.path.join(self.home, "channels", name)
         if not os.path.exists(self.home + "/settings"): raise SystemExit(f"There is no harness at {self.home}. Make one with `harness init`.")
@@ -70,7 +72,7 @@ class Channel:
         account. The same `key` from the same account counts once, so try again whenever you aren't sure.
 
         `name` is what they call themselves. Where many people talk, `at` is the place that an answer goes
-        to, and `place` what it is called. `optional`: it needs no answer, and can
+        to, and `place` what it is called. `C7/12` is a thread in the place `C7`. `optional`: it needs no answer, and can
         wait unless it is `urgent`. `passed_on`: they didn't write it.
         `files` have a `path`, or a `name` and `data` in base64.
 
@@ -85,7 +87,7 @@ class Channel:
             # Said here, because the agent has no part in this. Where words are a request, it also ends that. It is only a courtesy, so
             # whatever goes wrong with it mustn't keep the messages after this one.
             if self._send:
-                try: self._give(Message(id=f"{key}-done", again=False, to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
+                try: self._give(Message(id=f"{key}-done", again=False, since=time.time(), to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
                 except Exception as e: self.warn(f"{account} couldn't be told `{said}`: {type(e).__name__}: {e}")
             return True
         line = {"by": self._address(account), "key": str(key), "news" if passed_on else "say": text, "name": name}
@@ -189,16 +191,16 @@ class Channel:
 
     def empty(self, wait=0):
         """Sends everything that waits. Answers after how many seconds to try again, or 0 if nothing is left."""
-        going = {"id": "", "part": 0, "tried": False}
+        going = {"id": "", "part": 0, "tried": False, "at": 0}
         try: going.update(json.load(open(self.folder + "/going", encoding="utf-8")))
         except (OSError, ValueError): pass
         for letter in self._letters():
-            if going["id"] != letter["id"]: going = {"id": letter["id"], "part": 0, "tried": False}
+            if going["id"] != letter["id"]: going = {"id": letter["id"], "part": 0, "tried": False, "at": 0}
             parts = letter["parts"]
             while going["part"] < len(parts):
                 again, n = going["tried"], going["part"]
-                if not again: going["tried"] = True; self._note(going)
-                try: self._give(Message(id=f"{letter['id']}-{n}", again=again, to=letter["to"], agent=letter["agent"], may_approve=letter["may_approve"], **parts[n]))
+                if not again: going["tried"], going["at"] = True, time.time(); self._note(going)
+                try: self._give(Message(id=f"{letter['id']}-{n}", again=again, since=going["at"], to=letter["to"], agent=letter["agent"], may_approve=letter["may_approve"], **parts[n]))
                 except Never as e: self.warn(f"a message to {letter['to']} wasn't taken ({e}). It is in `harness log`")
                 except Exception as e:
                     wait = min(max(wait * 2, 1, getattr(e, "seconds", 0)), PATIENCE)
@@ -228,18 +230,20 @@ class Channel:
                 if not str(v.get("for", "")).startswith(self.name + ":"): continue
                 who, main = v.get("agent") or agent, main or self.agent()
                 found.append({"at": v.get("at", 0), "id": file[:-5], "path": path, "to": v["for"][len(self.name) + 1:], "agent": who,
-                              "may_approve": bool(v.get("may_approve")), "parts": parts_of(v["line"], who, who == main)})
+                              "may_approve": bool(v.get("may_approve")), "parts": parts_of(v["line"], who, who == main, self._pieces)})
         return sorted(found, key=lambda l: (l["at"], l["id"]))
 
 
-def parts_of(line, agent, known):
+def parts_of(line, agent, known, pieces=lambda text: [text]):
     """One line of the harness as the messages it takes: its words, and then each of its files."""
     if "needs_yes" in line:
         question = {"call": line["needs_yes"], "tool": line.get("tool", ""), "with": line.get("with", ""), "why": line.get("why", "")}
-        return [{"text": plain(f"{agent} needs your yes for {question['tool']}, because {question['why']}:\n\n{question['with']}"), "file": None, "question": question}]
+        # All of it is there before anyone can say yes.
+        *before, last = pieces(plain(f"{agent} needs your yes for {question['tool']}, because {question['why']}:\n\n{question['with']}"))
+        return [{"text": p, "file": None, "question": None} for p in before] + [{"text": last, "file": None, "question": question}]
     text = f"{agent} paused, because {line['paused']}. It goes on after `resume`." if "paused" in line else line.get("said", "")
     if not known and "paused" not in line and text: text = f"{agent}: {text}"
-    words = [{"text": plain(text), "file": None, "question": None}] if text.strip() else []
+    words = [{"text": p, "file": None, "question": None} for p in pieces(plain(text))] if text.strip() else []
     return words + [{"text": "", "file": f, "question": None} for f in line.get("files", ())]
 
 

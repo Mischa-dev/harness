@@ -69,6 +69,8 @@ jobs:
       - run: python3 parity/make.py --check && python3 parity/test_make.py
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
       - run: python3 consumers/test.py
+      # The messengers, with a stand-in for each service.
+      - run: python3 packs/communication/test_websocket.py && python3 packs/communication/test.py
       - run: python3 sdk/tests/sdks.py
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py

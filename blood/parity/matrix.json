@@ -6881,16 +6881,33 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "channel/channel.blood",
-     "docs/channels.md"
+     "packs/communication/discord.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md"
     ],
-    "interface": "the socket, or harness hook",
+    "interface": "python3 packs/communication/discord.py",
     "test": [
-     "full/channels.py::test_a_service_of_your_own_brings_people"
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_discord_when_it_goes_silent_or_says_no"
     ],
-    "limits": "Nobody has written it. The test shows that a channel of somebody else can."
+    "limits": "Never tried with the real Discord. You start it yourself, from this repository. No formatting of its own, no calls, no reactions.",
+    "setup": [
+     "make an application and a bot at Discord",
+     "python3 packs/communication/discord.py setup",
+     "give its token",
+     "put the bot on a server",
+     "start it",
+     "send the number to the bot"
+    ],
+    "needs": [
+     "an account at Discord",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7007,7 +7024,7 @@
     "score": 4,
     "why": "The second messenger Hermes users name. It needs a connection that stays open, and groups."
    },
-   "next": "One kit for channels in Python, taken from the mail and teammate examples, then Discord as its first user, with a pretend server."
+   "next": "Try it with the real Discord, on a server made for that."
   },
   {
    "id": "reach-slack",
@@ -7021,16 +7038,32 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "channel/channel.blood",
-     "docs/channels.md"
+     "packs/communication/slack.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md"
     ],
-    "interface": "the socket, or harness hook",
+    "interface": "python3 packs/communication/slack.py",
     "test": [
-     "full/channels.py::test_a_service_of_your_own_brings_people"
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_slack_only_forgets_what_is_on_disk"
     ],
-    "limits": "Nobody has written it."
+    "limits": "Never tried with the real Slack, and built without its own documentation, which couldn't be reached. She writes Markdown, and Slack shows the stars.",
+    "setup": [
+     "make an app from the manifest in the docs",
+     "install it and copy two tokens",
+     "python3 packs/communication/slack.py setup",
+     "start it",
+     "send the number to the bot"
+    ],
+    "needs": [
+     "a workspace where you may add an app",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7150,7 +7183,7 @@
     "score": 4,
     "why": "Work means many people, so it needs the same groups that Discord does."
    },
-   "next": "After Discord, with the same kit."
+   "next": "Try it with the real Slack, in a workspace made for that, and read its documentation."
   },
   {
    "id": "reach-whatsapp",
@@ -7300,13 +7333,31 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "docs/channels.md"
+     "packs/communication/matrix.py",
+     "packs/communication/signal_cli.py",
+     "docs/messengers.md"
     ],
-    "interface": "the socket",
-    "test": [],
-    "limits": "Nobody has written any of them."
+    "interface": "python3 packs/communication/matrix.py; python3 packs/communication/signal_cli.py",
+    "test": [
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_matrix_rooms_and_the_login"
+    ],
+    "limits": "Never tried with a real server or the real signal-cli. Matrix only without encryption. Nothing for iMessage.",
+    "setup": [
+     "make an account for it, or install signal-cli with a number of its own",
+     "setup",
+     "start it",
+     "send the number to it"
+    ],
+    "needs": [
+     "Python",
+     "a Matrix server, or signal-cli and a phone number"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7863,15 +7914,19 @@
     "path": [
      "host/",
      "core/",
-     "exam/scenarios/busy-group-chat.scenario"
+     "exam/scenarios/busy-group-chat.scenario",
+     "packs/communication/gateway.py"
     ],
     "interface": "wake_for worth; the file people",
     "test": [
      "exam/scenarios/busy-group-chat.scenario",
      "agent/live_tests.blood::talk wakes the agent only if a cheaper model finds it worth that, and is seen later either way",
-     "consumers/test.py::test_a_teammate_leaves_what_it_has_nothing_to_say_to"
+     "consumers/test.py::test_a_teammate_leaves_what_it_has_nothing_to_say_to",
+     "packs/communication/test.py::test_a_group_with_two_who_are_known_and_a_stranger",
+     "packs/communication/test.py::test_an_answer_stays_in_its_thread",
+     "packs/communication/test.py::test_words_that_give_orders"
     ],
-    "limits": "The heart of it is there and played. The only messenger that comes with it leaves groups out."
+    "limits": "The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out."
    },
    "competitors": {
     "hermes": {
@@ -8011,7 +8066,7 @@
      "full/channels.py::test_the_walls_around_an_account",
      "full/channels.py::test_words_from_elsewhere_have_the_trust_the_owner_gave"
     ],
-    "limits": "The owner pairs with a number. Anybody else is written into a file by hand."
+    "limits": "The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand."
    },
    "competitors": {
     "hermes": {

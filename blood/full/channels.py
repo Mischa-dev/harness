@@ -55,7 +55,7 @@ def test_the_walls_around_an_account():
     h = Home(brain)
     try:
         known(h); c = h.start()
-        for by in ["agent:bo", "worker:1", "owner", "pigeon:", "pigeon:a\nb", "pigeon:[x]", "../x:1"]:
+        for by in ["agent:bo", "worker:1", "owner", "pigeon:", "pigeon:a\nb", "pigeon:[x]", "../x:1", "pigeon:1/2"]:
             c.send(to="ada", by=by, key="1", say="hi"); assert "looks like" in c.until("trouble", trouble=True)["trouble"], by
         for by in ["pigeon:2", "pigeon:3"]:
             for line in [{"stop": True}, {"resume": True}, {"answer": 1, "yes": True}]:
@@ -368,7 +368,7 @@ def test_a_service_of_your_own_brings_people():
         h.edit("channels/webhook/settings", lambda t: t.replace("listen 8792", "listen 0")); h.start(); p, port = start()
         # Nobody is anyone until the owner says so, and nobody signs for the service.
         assert post("a", {"from": "sam@example.com", "text": "hello"}, wrong=True) == 401 and post("a", {"from": "sam@example.com", "text": "hello"}, at=-400) == 401
-        assert post("a", {"from": "sam@example.com", "text": "hello"}) == 202 and post("b", b"{") == 422 and post("b", {"from": "a b", "text": "x"}) == 422; time.sleep(0.3); assert not h.provider.asked
+        assert post("a", {"from": "sam@example.com", "text": "hello"}) == 202 and post("b", b"{") == 422 and post("b", {"from": "a b", "text": "x"}) == 422 and post("b", {"from": "sam@example.com/x", "text": "x"}) == 422; time.sleep(0.3); assert not h.provider.asked
         word = re.search(r"(\d{8})$", subprocess.run([BIN + "/webhook", "pair", "owner"], env=h.env, capture_output=True, text=True).stdout.strip())[1]
         assert post("c", {"from": "sam@example.com", "text": word}) == 202 and "account webhook:sam@example.com" in open(h.path + "/people").read()
         assert post("d", {"from": "sam@example.com", "text": "look", "files": [{"name": "cat.png", "data": b64(png())}, {"name": "x", "data": "%"}]}) == 202

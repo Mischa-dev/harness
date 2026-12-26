@@ -1,12 +1,13 @@
 # Reaching an agent from elsewhere
 
-A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, and two are examples to read and use:
+A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, four come in a pack, and two are examples to read and use:
 
 | Program | What it is for | How it hears | How it speaks |
 | --- | --- | --- | --- |
 | `telegram`, or `harness phone` | A Telegram bot of your own | It asks Telegram for news | One request for each message, with buttons for a yes |
 | `webhook` | A service of yours: a mail gateway, a form, a chat on a page | The service calls it, with a signature | It calls the service, with a key |
-| [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace, or a start for Slack, Discord and Matrix | It waits for events | It answers in the group or privately |
+| [`packs/communication/`](messengers.md) | Discord, Slack, Matrix without encryption, and Signal. Tried with stand-ins only | They keep a connection open | Requests, with buttons where there are some |
+| [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace | It waits for events | It answers in the group or privately |
 | [`consumers/mail/mail.py`](../consumers/mail/mail.py) | A mailbox of its own, over IMAP and SMTP | It looks every half minute | It answers in the same thread |
 
 An installation without a channel has nothing of this in its requests, its state or its processes.
@@ -21,7 +22,7 @@ person owner            you
 account telegram:123    the first is where you hear what isn't an answer
 approve yes             whether you can allow things from your accounts
 person Bo               someone you know
-account telegram:456    or a group you are both in, for what she says there
+account telegram:456    or a group you are both in, for what she says there and in its threads
 team slack              everyone who writes through this channel is a colleague
 ```
 
@@ -116,9 +117,11 @@ def send(message):
 pigeon.run()
 ```
 
+`Channel("pigeon", pieces=split)` is for a service with a limit: `split(text)` gives the list of messages that a long answer takes. Each comes to `send` by itself with an `id` of its own, so after a crash it goes on where it was. For a messenger, [`packs/communication/gateway.py`](messengers.md#the-next-one) does that and most of the rest.
+
 A question that needs your yes comes as `message.question`, and `pigeon.answer(account, agent, call, yes)` takes the answer back. For a key, give the channel a route in `broker.settings` and use `Broker`. The key then never is in the channel.
 
-**Where many people talk**, say where: `bring("U7", key, words, name="Mara", at="C1", place="General")`. She sees who said it and where, and her answer goes to `C1`. With `optional=True` it is something she only overhears.
+**Where many people talk**, say where: `bring("U7", key, words, name="Mara", at="C1", place="General")`. She sees who said it and where, and her answer goes to `C1`. `at="C1/12"` is a thread there, and as well known as `C1` is. With `optional=True` it is something she only overhears.
 
 The example for Agent Workspace shows the rest: claiming what others could also answer, buttons in words, several ids for one message, and telling her when something didn't arrive. Its test kills it and the harness at random moments while a fifth of all answers get lost, and everybody gets one answer.
 
@@ -135,7 +138,7 @@ In, on the socket `harness.sock`:
 ← {"question":12,"open":true}        ask again until it isn't open
 ```
 
-`"at":"pigeon:roof"` is the place where an answer goes, if that isn't the one who wrote, and `"in":"The roof"` what it is called. `"optional":true` needs no answer, and doesn't wake her unless it is also `"urgent":true`. `news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100.
+`"at":"pigeon:roof"` is the place where an answer goes, if that isn't the one who wrote, and `"in":"The roof"` what it is called. `"optional":true` needs no answer, and doesn't wake her unless it is also `"urgent":true`. `news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100. Only a place can have a thread behind it, as in `pigeon:roof/7`, with the same letters.
 
 Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account) and `line`, the same line that clients of the socket see. `{"watch":"#pigeon"}` on the socket gets a `{"out":"ada"}` when there is something new.
 
