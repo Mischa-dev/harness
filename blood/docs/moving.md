@@ -1,15 +1,51 @@
 # Coming from somewhere else
 
-## From Hermes or OpenClaw
+## From Hermes, OpenClaw, Codex or Claude Code
 
-`harness import ~/.hermes` or `harness import ~/.openclaw` looks at what is there and says what it would take. Nothing in that folder is changed, and nothing from it is run. It takes:
+```
+harness import ~/.hermes hal --preview     only look. It works before `harness init` too
+harness import ~/.hermes hal               the same look, a question, and then an agent called hal
+harness import ~/.hermes hal --all         each file and each setting on a line of its own, for `grep`
+harness import --undo hal                  take back what came
+```
 
-- who the agent is, into `agent.md`
-- short notes, as notes. Longer ones go into its folder `before/`, where it looks when it needs them
-- skills, with all their files
-- what it did by the clock, as reminders that are paused. `harness reminders NAME` shows them, and `harness reminders NAME resume "routine 1"` lets one come. One for a single time stays behind, and is shown so that you can ask for it. The time zone they went by there becomes `zone` in the settings of the new agent. What was switched off there, and what only runs a script, stays behind, and it says so
+The folder is `~/.hermes`, `~/.openclaw`, `~/.codex`, `~/.claude`, or a project with `.codex/` or `.claude/` in it. Which program it is of is seen by what is in it. If that is wrong, say `--as hermes`, `openclaw`, `codex` or `claude`.
 
-Keys, conversations, plugins, MCP servers and channels stay behind: a key goes in with `harness key`, and your phone is paired with `harness phone`.
+**It says all of it first.** Every file and every setting in the folder is named once, with what becomes of it: taken as it is, taken and not the same here (how), left behind (why, and what to do instead), or not known here. A setting that nobody knows is never passed over. Folders that stay behind as a whole are one line with a number, and `--all` names each file in them. Nothing in the folder is changed.
+
+**Nothing of theirs is started**, and nothing is switched on. Links aren't followed, a file over 1 MB stays behind, and a name that could lead elsewhere does too. Characters that nobody can see are left out, and it says so.
+
+| What it finds | What becomes of it |
+| --- | --- |
+| who it is: `SOUL.md`, `IDENTITY.md`, `AGENTS.md` of Codex, `CLAUDE.md` | `agent.md`. An `@file` in it is only a word here |
+| short notes | notes, which it always has in mind |
+| long notes, days, and what OpenClaw reads each time (`AGENTS.md`, `TOOLS.md`, `HEARTBEAT.md`) | files in `files/before/`, where it looks when it needs them |
+| skills | the same files. What stands at their top and means nothing here is named. A program in one is copied, and only an agent with `run` can start it |
+| commands and prompts that were typed, and workers of their own (`agents/*.md`) | a skill each |
+| what it did by the clock | reminders that are paused. `harness reminders hal resume "routine 1"` lets one come. What comes once, or only starts a program, stays behind |
+| the time zone | `zone` in its settings |
+| MCP servers that are programs | in `servers`, with no tool, and `# server NAME` in its settings, so it is off. A value that may be a key is left out, and its name is kept. `harness servers NAME` starts one and shows its tools |
+| MCP servers on the web | stay behind. They need a `route` at the broker: [settings](settings.md) |
+| the model | stays behind. The nearest one that is set up here is named, with the line to type |
+| `permissions.deny` of Claude Code | `forbid`, `secret` and `protect` where there is such a line, as that never gives more. The others are named |
+| what it might do without asking | stays behind. Nothing here is allowed because it was allowed there |
+| plugins, hooks and scripts | stay behind. What one did can be a [part](parts.md) |
+| keys, sign-ins, conversations, channels | stay behind. Files with keys aren't opened. Of `.env` the names are told |
+
+**What it takes for a key**: words that begin as keys of well-known services do, what stands behind a name such as `token` or `password`, long mixed words in what a program is started with, and names with passwords in an address. A password that is a plain word in the middle of a note is taken for a word. So look at your notes before you say yes.
+
+**Again.** Beside the agent is a file `import` with what came, as checksums. The same line once more shows only what is new or was changed there since, and asks. What you or the agent changed here is never written over: if both changed it, it says so once, and yours stays. What you took away stays away. An agent comes from one folder.
+
+**Back.** `harness import --undo hal` lists what goes and what stays before it asks. Whatever nobody changed since goes: words, notes, skills, reminders that are still paused, servers that are still off. The rest stays, each with its reason. hal itself and what was said since stay too, until `harness remove hal`. Do the undo first if you want both, as `remove` leaves `servers` alone.
+
+What is special about each:
+
+- **Hermes 1.0.6.** Each folder in `profiles/` is another agent, and is imported by itself.
+- **OpenClaw 2026.12.19.** It keeps its jobs in a database now, which isn't read. Save what `openclaw automations list --all --json` says as `cron/jobs.json` in that folder, and import again. Each `workspace-NAME/` is another agent.
+- **Codex 0.180.0.** Skills in `~/.agents/skills` are outside its folder and aren't seen.
+- **Claude Code 2.1.357.** Its MCP servers are in `~/.claude.json`, next to the folder. Of that file only the servers are looked at, and it says so.
+
+These are the versions whose names of files and settings are known. What a later one adds is told as not known.
 
 | There | Here |
 | --- | --- |

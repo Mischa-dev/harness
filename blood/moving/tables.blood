@@ -1,0 +1,193 @@
+/// What becomes of each file and each setting of another program. The first line that fits counts: names, what is done with
+/// it, and why it stays behind or what is different. What no line names is told as unknown.
+///
+/// A name with `/` at its end is a folder with all that is in it. `*` stands for anything but a `/`. A setting is named
+/// from the top, and all below it is meant too, unless it ends with `!`. `=` in front of the words says that the names in a group are told together.
+///
+/// The names are those of Hermes 1.0.6, OpenClaw 2026.12.19, Codex 0.180.0 and Claude Code 2.1.357.
+namespace harness.moving
+
+const HERMES_FILES: str = """
+config.yaml mcp.json profile.yaml distribution.yaml | config |
+.env .op.env | env |
+SOUL.md | who |
+memories/USER.md | notes |
+memories/MEMORY.md | notes |
+memories/ | left | not one of the two files that Hermes keeps notes in. To let it be read, put it into files/ of the new agent
+cron/jobs.json | cron |
+cron/ | left | when its jobs ran, and what they said. That isn't taken over
+skills/.archive/ | left | skills that were put away there. Move one back to skills/ if you want it
+skills/.* skills/index-cache/ skills/.*/ | left | how Hermes keeps track of its skills. It isn't needed here
+skills/ | skill |
+plugins/ plugin-data/ | left | plugins are programs of somebody else. None was started, and none is taken. What one did can be a part, in a sandbox and with what it may do agreed to by you: docs/parts.md
+hooks/ | left | hooks are programs that run by themselves. None was started, and none is taken. A part can stand at the same moments: docs/parts.md
+scripts/ | left | programs of yours for jobs. None was started. To let the agent use one, put it into its files/, and allow its language with `run`
+profiles/ | left | other agents. Each can be imported by itself: harness import FOLDER/profiles/NAME NEW-NAME
+sessions/ session-exports/ state.db state.db-* *.db *.db-* *.db.* .hermes_history pastes/ moa-traces/ subagents/ spawn-trees/ | left | what was said there. It isn't taken, as nobody has looked at it. Ask Hermes to note what still counts, and import again
+auth.json auth.lock .anthropic_oauth.json mcp-tokens/ vault/ pairing/ google_*.json google_*/ slack_tokens.json proxy_token credentials/ webapp/ bws_cache*.json op_cache.json photon-sidecar.json backend_migration/ cookies* | left | keys and sign-ins. They weren't opened. Give a key again with `harness key`, and pair your phone with `harness phone`
+platforms/ whatsapp/ matrix/ weixin/ photon/ gateway/ gateway*.json channel_*.json sticker_cache.json pending_messages/ google_chat* | left | the ways to write to it there. Here each is a channel of its own: docs/channels.md
+workspace/ plans/ kanban/ home/ sandboxes/ images/ screenshots/ bot-desktop/ code/ environments/ worktrees/ | left | what it worked on. Copy what it should go on with into files/ of the new agent, or say `files FOLDER` in its settings
+skins/ pets/ desktop*.json bot-desktop* | left | how the screen looks there
+browser-profile/ browser-profiles/ chrome-debug/ .lightpanda/ | left | a browser with its sign-ins. It wasn't opened
+logs/ *.log cache/ *_cache/ *_cache.json *_cache.yaml audio_cache/ image_cache/ checkpoints/ state-snapshots/ backups/ hermes-agent/ node/ node_modules/ venv/ installs/ tools/ runtime/ bin/ models/ runtimes/ lsp/ telemetry/ state/ tmp/ perf.log .cache/ .local/ .npm-global/ .config/ .cargo/ .curator_backups/ gateway-service/ terminal-sessions/ source-checks/ skill-bundles/ bundled-plugins/ | left | what Hermes makes again by itself, or keeps to go back to. It isn't needed here
+*.pid *.lock *.sock *.sock.path .update_* .restart_* .clean_shutdown .container-mode .install_method .no-bundled-skills .skills_prompt_snapshot.json active_profile processes.json provider_models_cache.json *_snapshots.json import-sync.json .codex_* .gateway-* runs_idempotency.db serve_restart_pending | left | what Hermes notes about itself while it runs
+config.yaml.* .env.* SOUL.md.* *.bak *.bak-* *.old | left | an older copy
+prefill.json relay-plugins.toml a2a_conversations/ | left | something only Hermes does
+"""
+
+const HERMES_SETTINGS: str = """
+timezone | zone |
+mcp_servers | mcp |
+mcpServers | mcp |
+model! model.default model.name model.model | model |
+skills.disabled | off |
+model providers custom_providers fallback_providers fallback credential_pool_strategies provider_routing model_aliases openrouter bedrock vertex nous auth timeouts model_catalog model_overrides models_dev local_runtime prompt_caching auxiliary moa | left | =which provider is asked, and how. Here that is `model` in settings and `route` in broker.settings: docs/settings.md
+approvals command_allowlist security hooks_auto_accept | left | =what it might do without asking there. No permission is taken over. The new agent asks, until you say `run`, `allow` or `may` yourself
+hooks | left | =a hook is a program that runs by itself. It wasn't started and isn't taken. A part can stand at the same moments: docs/parts.md
+plugins | left | =plugins aren't taken, and none was started. What one did can be a part: docs/parts.md
+quick_commands | left | =a command typed there runs a program. Here a part can have a command: docs/parts.md
+personalities agent.personalities agent.system_prompt prefill_messages_file platform_hints | left | =words that change who it is. Put those you want into agent.md
+agent.max_turns agent.budget_warning_ratio tool_budget goals loops tool_loop_guardrails | left | =how long it may go on. Here `daily_limit` in its settings ends it, and it stops by itself when it goes in circles
+memory curator compression context context_file_max_chars context_file_read_timeout file_read_max_chars tool_output tools sessions session checkpoints database | left | =how it remembers and forgets. Here that goes by itself, and `fold` in its settings says when a conversation is put away
+terminal code_execution worktree worktree_sync worktree_min_free_gb worktrees proxy network | left | =where its programs run. Here always in a sandbox, without a network, and only those that `run` in its settings names
+skills | left | =how Hermes finds and writes skills. Here all in skills/ count, and `learns yes` lets it write its own, each with your yes
+cron | left | =how its jobs run. Here each reminder is a line in `harness reminders`
+web browser x_search | left | =how it searches and reads the web. Here that is a part or a server you add: docs/parts.md
+delegation max_concurrent_sessions max_live_sessions | left | =how it gives work to others. Here it hires workers by itself, within its limits
+slack discord whatsapp telegram mattermost matrix platforms platform_toolsets group_sessions_per_user gateway streaming human_delay hosted_rooms webapp attachments | left | =the ways to write to it. Here each is a channel with settings of its own: docs/channels.md
+secrets vault privacy | left | =where keys are. Here only the broker knows them: `harness key`
+tts stt voice vision wake_word image_gen computer_use bot_desktop desktop bot_mode | left | =speaking, pictures and a screen. This runtime has none of it by itself. A part can add a tool for it
+display dashboard onboarding paste_collapse_threshold paste_collapse_threshold_fallback paste_collapse_char_threshold | left | =how it looks there
+toolsets mcp mcp_discovery_timeout mcp_single_query_discovery_timeout | left | =which tools it has. Here they come with `run`, `part` and `server` in its settings
+display_name description description_auto name version hermes_requires author license env_requires distribution_owned source installed_at | left | =what this profile is called, and what it says to others about itself
+kanban lsp logging monitoring telemetry doctor updates runtime _config_version agent | left | =something about Hermes itself that has no meaning here
+"""
+
+const OPENCLAW_FILES: str = """
+openclaw.json | config |
+.env | env |
+W/SOUL.md W/IDENTITY.md | who |
+W/USER.md | about |
+W/MEMORY.md W/memory.md | before |
+W/AGENTS.md W/TOOLS.md W/DREAMS.md | before |
+W/HEARTBEAT.md | beat |
+W/BOOTSTRAP.md | left | what it does on its first day there. Yours is over
+W/memory/.dreams/ W/memory/dreaming/ | left | what OpenClaw makes of its notes at night. The notes themselves are taken
+W/memory/*.md | before |
+W/skills/ skills/ | skill |
+cron/jobs.json | cron |
+cron/ state/ tasks/ | left | OpenClaw's own records, and since 2026.6 its jobs too. To take the jobs along, save what `openclaw automations list --all --json` says as cron/jobs.json, and import again
+extensions/ plugins/ npm/ npm-runtime/ git/ | left | plugins are programs of somebody else. None was started, and none is taken. What one did can be a part, in a sandbox and with what it may do agreed to by you: docs/parts.md
+hooks/ W/hooks/ policies/ | left | hooks are programs that run by themselves. None was started, and none is taken. A part can stand at the same moments: docs/parts.md
+credentials/ secrets/ secrets.json auth*.json gateway.token gateway.password identity/ node-openclaw-id devices/ matrix/ *service-account.json exec-approvals.* mac-control.* | left | keys, sign-ins and what was allowed. They weren't opened. Give a key again with `harness key`, and pair your phone with `harness phone`
+agents/ agent/ sessions/ transcripts/ memory/ voice-calls/ | left | what was said there, and sign-ins of each agent. It isn't taken, as nobody has looked at it. Ask OpenClaw to note what still counts in MEMORY.md, and import again
+CLAW.md package.json | left | how a package for others is put together. Its words and skills are told by themselves
+workspace-*/ | left | another agent. It can be imported by itself: harness import FOLDER/workspace-NAME NEW-NAME
+W/ | left | what it worked on. Copy what it should go on with into files/ of the new agent, or say `files FOLDER` in its settings
+openclaw.json.* *.bak *.bak.* .env.* | left | an older copy
+logs/ *.log cache/ tmp/ media/ browser/ sandbox/ sandboxes/ completions/ tools/ bin/ runtime/ processes/ models/ dns/ mpm/ git-install/ service-env/ session-sqlite-migration-runs/ settings/ update-check.json usage-footer.json delivery-queue/ subagents/ canvas/ wiki/ *.lock *.sock *.pid *.sqlite *.sqlite-* | left | what OpenClaw makes again by itself or notes about itself. It isn't needed here
+"""
+
+const OPENCLAW_SETTINGS: str = """
+agents.defaults.userTimezone | zone |
+mcp.servers | mcp |
+agents.defaults.model agents.defaults.model.primary | model |
+skills.entries.*.enabled | off |
+agents.entries.*.identity | left | =its name and its face there. Say in agent.md what counts
+agents.entries agents.list | left | =other agents, or what one of them has for itself. Import the workspace of each by itself
+agents.defaults.workspace | left | =where its workspace is. If it isn't in this folder, import that folder too, under another name
+agents.defaults.heartbeat | left | =how often it looks around by itself. Here that is `look_every` in its settings
+agents.defaults.sandbox tools approvals commands | left | =what it might do without asking there. No permission is taken over. The new agent asks, until you say `run`, `allow` or `may` yourself
+models auth agents.defaults.models proxy | left | =which provider is asked, and how. Here that is `model` in settings and `route` in broker.settings: docs/settings.md
+agents memory messages session attachments transcripts | left | =how its conversations go and are kept. Here that goes by itself, and `fold` in its settings says when one is put away
+env secrets skills.entries.*.apiKey skills.entries.*.env accessGroups security | left | =keys, and who may do what. No value was taken. Here only the broker knows keys: `harness key`
+channels bindings broadcast gateway discovery nodeHost surfaces cloudWorkers | left | =the ways to write to it. Here each is a channel with settings of its own: docs/channels.md
+hooks | left | =a hook is a program that runs by itself, or a door for others. It wasn't started and isn't taken: docs/parts.md
+plugins acp | left | =plugins aren't taken, and none was started. What one did can be a part: docs/parts.md
+skills | left | =how OpenClaw finds skills. Here all in skills/ count
+cron | left | =how its jobs run. Here each reminder is a line in `harness reminders`
+browser tts talk desktop ui | left | =a browser, speaking and a screen. This runtime has none of it by itself. A part can add a tool for it
+meta wizard diagnostics logging update telemetry worktreeRoot repositoryBranchPrefix worktreeAcceleration worktreeMaxCount database storage mcp $$schema | left | =something about OpenClaw itself that has no meaning here
+"""
+
+const CODEX_FILES: str = """
+D/config.toml | config |
+AGENTS.override.md AGENTS.md | who |
+D/AGENTS.override.md D/AGENTS.md | who |
+D/prompts/*.md | command |
+D/skills/.system/ | left | skills that come with Codex and are written for it
+D/skills/ .agents/skills/ | skill |
+D/memories/MEMORY.md D/memories/memory_summary.md | before |
+D/memories/ | left | what Codex makes its notes from
+D/agents/ | left | roles for the workers of Codex. Say in agent.md how its workers should be, or make each a skill
+D/rules/ | left | which programs it might start without asking. No permission is taken over. Say `run` and `forbid` in its settings
+D/hooks/ D/hooks.json | left | hooks are programs that run by themselves. None was started, and none is taken. A part can stand at the same moments: docs/parts.md
+D/plugins/ D/packages/ D/.tmp/ | left | plugins are programs of somebody else. None was started, and none is taken: docs/parts.md
+D/auth.json D/.credentials.json D/secrets/ D/.sandbox-secrets/ D/mcp-oauth-locks/ | left | keys and sign-ins. They weren't opened. Give a key again with `harness key`
+D/sessions/ D/archived_sessions/ D/history.jsonl D/generated_images/ D/attachments/ D/*.sqlite D/*.sqlite-* D/sqlite/ D/db-backups/ D/session_index.jsonl D/shell_snapshots/ D/rollout* | left | what was said there. It isn't taken, as nobody has looked at it
+D/worktrees/ | left | copies of repositories it worked in. Say `files FOLDER` in its settings to let it work in one
+D/managed_config.toml D/requirements.toml D/cloud* | left | rules of an organization for Codex. Whoever made them has to say what should hold here
+D/*.config.toml | left | another profile of Codex. Its settings weren't read
+D/themes/ D/log/ D/logs/ D/cache/ D/tmp/ D/*.log D/version.json D/models*.json D/installation_id D/.sandbox*/ D/.sandbox_migration D/app-server-daemon/ D/.codex-global-state.json D/internal_storage.json D/*.lock D/vendor_imports/ D/bin/ D/proxy/ D/process_manager/ D/ambient-suggestions/ D/pets/ | left | what Codex makes again by itself or notes about itself
+"""
+
+const CODEX_SETTINGS: str = """
+mcp_servers | mcp |
+model | model |
+developer_instructions instructions | prompt |
+approval_policy approvals_reviewer auto_review default_permissions permissions sandbox_mode sandbox_workspace_write allow_login_shell shell_environment_policy projects background_terminal_max_timeout | left | =what it might do without asking there. No permission is taken over. The new agent asks, until you say `run`, `allow` or `may` yourself
+model_provider model_providers model_reasoning_effort model_reasoning_summary model_verbosity model_context_window model_catalog_json oss_provider openai_base_url chatgpt_base_url service_tier review_model plan_mode_reasoning_effort responses responses_api_metadata profile profiles | left | =which provider is asked, and how. Here that is `model` in settings and `route` in broker.settings: docs/settings.md
+model_auto_compact_token_limit model_auto_compact_token_limit_scope model_post_turn_compact_threshold_percent compact_prompt experimental_compact_prompt_file tool_output_token_limit history memories goals ghost_snapshot thread_unload_delay_secs | left | =how it remembers and forgets. Here that goes by itself, and `fold` in its settings says when a conversation is put away
+model_instructions_file personality include_apps_instructions include_collaboration_mode_instructions include_environment_context include_environment_context_time include_permissions_instructions project_doc_fallback_filenames project_doc_max_bytes project_root_markers | left | =what it reads about itself. Here that is agent.md, one file in plain words
+hooks notify | left | =a program that runs by itself. It wasn't started and isn't taken. A part can stand at the same moments: docs/parts.md
+plugins marketplaces apps apps_mcp_product_sku tool_suggest | left | =plugins aren't taken, and none was started. What one did can be a part: docs/parts.md
+skills | left | =which skills count. Here all in skills/ do. Take away the folder of one you don't want
+agents orchestrator | left | =how it gives work to others. Here it hires workers by itself, within its limits
+web_search tools browser_use computer_use code_mode features desktop cloud daybreak | left | =tools of Codex. Here they come with `run`, `part` and `server` in its settings
+cli_auth_credentials_store forced_login_method forced_chatgpt_workspace_id mcp_oauth_credentials_store mcp_oauth_callback_port mcp_oauth_callback_url mcp_enterprise_managed_auth mcp_optional_startup_grace_ms | left | =how one signs in there. Here only the broker knows keys: `harness key`
+tui file_opener hide_agent_reasoning show_raw_agent_reasoning disable_paste_burst audio realtime windows notice | left | =how it looks and sounds there
+analytics feedback otel check_for_update_on_startup log_dir sqlite_home suppress_unstable_features_warning rollout_trace allow_symlinked_codex_home experimental_realtime_start_instructions experimental_realtime_webrtc_call_base_url experimental_realtime_ws_backend_prompt experimental_realtime_ws_base_url experimental_realtime_ws_model experimental_realtime_ws_startup_context experimental_thread_store experimental_use_unified_exec_tool | left | =something about Codex itself that has no meaning here
+"""
+
+const CLAUDE_FILES: str = """
+D/settings.json D/settings.local.json | config |
+.mcp.json | config |
+CLAUDE.md CLAUDE.local.md | who |
+D/CLAUDE.md | who |
+D/rules/*.md D/rules/*/*.md D/output-styles/*.md | before |
+D/commands/*.md D/commands/*/*.md | command |
+D/agents/*.md D/agents/*/*.md | role |
+D/skills/ | skill |
+D/hooks/ | left | hooks are programs that run by themselves. None was started, and none is taken. A part can stand at the same moments: docs/parts.md
+D/plugins/ D/mods/ | left | plugins are programs of somebody else. None was started, and none is taken: docs/parts.md
+D/.credentials.json D/*credentials* | left | keys and sign-ins. They weren't opened. Give a key again with `harness key`
+D/projects/ D/history.jsonl D/transcripts/ D/file-history/ D/paste-cache/ D/image-cache/ D/session-env/ D/sessions/ D/shell-snapshots/ D/agent-memory/ D/agent-memory-local/ | left | what was said and noted there, about one folder each. It isn't taken, as nobody has looked at it
+D/plans/ D/todos/ D/tasks/ D/teams/ D/worktrees/ D/jobs/ | left | what it was in the middle of. Tell the new agent what it should go on with
+D/workflows/ | left | programs for Claude Code. None was started. A loop of your own is a part here: docs/parts.md
+D/keybindings.json D/themes/ D/statusline* | left | how it looks there
+D/settings.json.* D/backups/ D/CLAUDE.md.* D/settings.local.json.* | left | an older copy
+D/statsig/ D/telemetry/ D/debug/ D/cache/ D/ide/ D/local/ D/state/ D/remote/ D/daemon* D/child-logs/ D/downloads/ D/stats-cache.json D/*cache*.json D/*.log D/*.lock D/chrome/ D/usage-data/ D/remote-settings.json D/policy-limits.json D/.last-cleanup | left | what Claude Code makes again by itself or notes about itself
+"""
+
+const CLAUDE_SETTINGS: str = """
+mcpServers | mcp |
+model | model |
+claudeMd | prompt |
+timeZone | zone |
+permissions.deny | deny |
+permissions autoMode skipAutoPermissionPrompt skipDangerousModePermissionPrompt useAutoModeDuringPlan disableAutoMode sandbox enableAllProjectMcpServers enabledMcpjsonServers skipWebFetchPreflight allowAllClaudeAiMcps allowClaudeInChromeWithManagedMcp | left | =what it might do without asking there. No permission is taken over. The new agent asks, until you say `run`, `allow` or `may` yourself
+env apiKeyHelper customHeadersHelper proxyAuthHelper awsCredentialExport awsAuthRefresh gcpAuthRefresh otelHeadersHelper forceLoginMethod forceLoginGatewayUrl forceLoginOrgUUID inferenceIdpOidc gatewayInternalNetworks allowNestedModelAccessUnderForceLogin | left | =variables, keys and programs that fetch keys. No value was taken, and none was started. Here only the broker knows keys: `harness key`
+hooks disableAllHooks allowManagedHooksOnly allowedHttpHookUrls httpHookAllowedEnvVars statusLine subagentStatusLine fileSuggestion processWrapper policyHelper | left | =a program that runs by itself. It wasn't started and isn't taken. A part can stand at the same moments: docs/parts.md
+enabledPlugins prependPlugins appendPlugins pluginConfigs extraKnownMarketplaces additionalMarketplaces strictKnownMarketplaces allowedMarketplaces blockedMarketplaces disableCommandPluginSources disableSideloadFlags pluginSuggestionMarketplaces pluginRedirects pluginTrustMessage strictPluginOnlyCustomization syncClaudeAiPlugins allowedChannelPlugins | left | =plugins aren't taken, and none was started. What one did can be a part: docs/parts.md
+disabledMcpjsonServers managedMcpServers allowedMcpServers deniedMcpServers disableClaudeAiConnectors allowManagedMcpServersOnly desktopMcpServersListScope | left | =which servers count. Here none does until you say so
+fallbackModel availableModels enforceAvailableModels availableModelsMatch deniedModels modelOverrides modelPicker modelPricing modelSettings advisorModel effortLevel lockedEffortLevel maxEffortLevel alwaysThinkingEnabled ultracode fastMode fastModePerSessionOptIn switchModelsOnFlag allowedProviders promptCacheTtl subagentPromptCacheTtl | left | =which provider is asked, and how. Here that is `model` in settings and `route` in broker.settings: docs/settings.md
+autoCompactEnabled autoCompactWindow precomputeCompactionEnabled idleCompaction autoMemoryEnabled autoMemoryDirectory autoDreamEnabled cleanupPeriodDays desktopSessionCleanupPeriodDays fileCheckpointingEnabled claudeMdExcludes bashOutputMaxChars taskOutputMaxChars plansDirectory todoFeatureEnabled | left | =how it remembers and forgets. Here that goes by itself, and `fold` in its settings says when a conversation is put away
+skillOverrides disableBundledSkills syncClaudeAiSkills skillListingMaxDescChars skillListingBudgetFraction disableSkillShellExecution | left | =which skills count. Here all in skills/ do. Take away the folder of one you don't want
+attribution attributionProject attributionProjectPolicy includeCoAuthoredBy includeGitInstructions prUrlTemplate worktree respectGitignore | left | =how it works with Git. `git yes` lets it, and how its commits should read can go into agent.md
+outputStyle language agent | left | =how it speaks. Say that in agent.md
+companyAnnouncements allowManagedPermissionRulesOnly parentSettingsBehavior managedSourcesBehavior forceRemoteSettingsRefresh wslInheritsWindowsSettings | left | =rules of an organization for Claude Code. Whoever made them has to say what should hold here
+disableRemoteControl remoteControlAtStartup remote sshConfigs sshHostCommands isolatePeerMachines crossSessionInbound channelsEnabled agentPushNotifEnabled inputNeededNotifEnabled preferredNotifChannel autoUploadSessions disableDeepLinkRegistration daemonColdStart | left | =the ways to reach it. Here that is `harness web`, `harness phone` or a channel: docs/channels.md
+disableAgentView disableWorkflows enableWorkflows workflowSizeGuideline workflowKeywordTriggerEnabled disableArtifact enableArtifact disableReplyCheck teammateMode autoContinueAtUsageLimit | left | =something only Claude Code does
+$$schema theme editorMode keybindingFlavor vimInsertModeRemaps verbose viewMode defaultView tui voice voiceEnabled syntaxHighlightingDisabled maxProseWidth spellcheck terminalTitleFromRename spinnerTipsEnabled spinnerVerbs spinnerTipsOverride prefersReducedMotion timeFormat showThinkingSummaries showTurnDuration showMessageTimestamps terminalProgressBarEnabled autoScrollEnabled wheelScrollAccelerationEnabled footerLinksRegexes promptSuggestionEnabled emojiCompletionEnabled showClearContextOnPlanAccept askUserQuestionTimeout dialogExpiry bashEditDiffEnabled respondToBashCommands defaultShell disableWindowsBashCommandSplit | left | =how it looks there
+feedbackSurveyRate feedbackDrafts autoUpdatesChannel minimumVersion requiredMinimumVersion requiredMaximumVersion downloadsMirrorUrl | left | =something about Claude Code itself that has no meaning here
+"""

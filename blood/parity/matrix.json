@@ -1565,21 +1565,29 @@
    "ours": {
     "status": "partial",
     "path": [
-     "full/move.blood",
+     "moving/",
+     "full/import.blood",
      "docs/moving.md"
     ],
-    "interface": "harness import ~/.hermes; harness import ~/.openclaw",
+    "interface": "harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME",
     "test": [
+     "full/arriving.py::test_a_profile_of_hermes_moves_and_nothing_of_it_goes_unmentioned",
+     "full/arriving.py::test_profiles_that_the_other_programs_took_as_their_own_are_told_in_full",
+     "full/arriving.py::test_an_import_again_brings_only_what_is_new_and_an_undo_only_what_nobody_changed",
+     "full/arriving.py::test_an_import_that_was_cut_off_brings_the_rest_and_nothing_twice",
+     "full/arriving.py::test_openclaw_codex_and_claude_code_are_told_in_full_too",
+     "full/arriving.py::test_a_folder_that_means_harm_gets_nowhere",
      "full/everyday.py::test_routines_from_another_program_come_paused_and_at_their_time",
      "full/e2e.py::test_an_agent_can_come_from_another_program"
     ],
-    "limits": "Takes who it is, notes, skills, the zone and routines that are words, after a preview. Routines become reminders that are paused until you let them come. Tried on our own fixtures only. Routines that are scripts or were switched off there are counted and not named. A skill with a schedule comes without it, and that isn't said. OpenClaw keeps routines in SQLite by now, where it doesn't look. No conflicts, no second run.",
+    "limits": "Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are in SQLite, which isn't read: it says which command to run. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.",
     "setup": [
-     "harness import ~/.hermes",
-     "read the preview",
-     "type yes",
+     "harness import ~/.hermes --preview",
+     "read what becomes of each",
+     "harness import ~/.hermes, and type yes",
      "harness reminders NAME resume KEY for what should come",
-     "connect channels and servers again by hand"
+     "harness servers NAME for the servers you want",
+     "connect channels again by hand"
     ],
     "needs": []
    },
@@ -1711,7 +1719,7 @@
     "score": 10,
     "why": "This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken."
    },
-   "next": "One importer that makes a list of all it found: taken, changed, left, and why. The fixtures here are its first tests."
+   "next": "OpenClaw's routines without a command of its own, so out of its SQLite file. Then somebody's own profile, with their yes."
   },
   {
    "id": "start-uninstall",
@@ -17322,14 +17330,14 @@
     "status": "partial",
     "path": [
      "full/part.blood",
-     "full/move.blood"
+     "full/import.blood"
     ],
     "interface": "harness part add; harness part update",
     "test": [
      "full/e2e.py::test_a_part_from_the_first_file_to_the_last",
-     "full/e2e.py::test_an_agent_can_come_from_another_program"
+     "full/arriving.py::test_a_profile_of_hermes_moves_and_nothing_of_it_goes_unmentioned"
     ],
-    "limits": "For parts, with what is new. For an import a list. For a pack only its settings."
+    "limits": "For parts, with what is new. For an import every file and setting with what becomes of it, and the second time what is new. For a pack only its settings."
    },
    "competitors": {
     "hermes": {

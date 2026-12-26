@@ -25,7 +25,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 
 *Smallest:* one list of all that was found, each with taken, changed or left and why, made before anything is written. Routines become reminders that begin paused.
 *What is lacking:* reminders that can be paused (gap 22), cron lines in `repeat` (gap 14), and a way for `begin` at the socket to bring reminders. For SQLite: the importer can ask `openclaw automations list --all --json` if the program is there, or say that it can't read them.
-*Since then:* routines that are words come as paused reminders, with the zone. The rest of the table is as it was, and one list of all that was found is still to be made.
+*Since then:* all of the table is told, each file and each setting once, before anything is written, and `--undo` takes it back. Routines that are words come as paused reminders, with the zone. OpenClaw's are still in SQLite, and the report says which command brings them out. It is `partial` for that alone.
 
 **3. Connecting an MCP server takes a file, a command and a line for each agent** (`ext-mcp`).
 *Smallest:* `harness server add NAME -- COMMAND` or `ADDRESS`, which starts it, shows its tools with what each may do, asks once, and writes both files.

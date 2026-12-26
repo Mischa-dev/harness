@@ -1,0 +1,9 @@
+/// Reads what an agent of another program was, and says of every file and every setting what becomes of it here. It only
+/// looks: it starts nothing, follows no link, and writes nothing.
+Package {
+    name: "moving"
+    version: "0.1.0"
+    deps: [Dep { name: "small" }, Dep { name: "core" }]
+    caps: [.Fs]
+    test_caps: [.Fs, .Env, .Process, .Random, .Stdio]
+}

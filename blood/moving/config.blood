@@ -1,0 +1,327 @@
+/// The settings of another program, one by one.
+namespace harness.moving
+
+/// An agent has room for 50 reminders, and needs some of its own.
+const MOST_HABITS: u64 = 40
+
+/// Every value in `v`, and where. A list of plain values is one.
+fn leaves(v: std.json.Value, at: Vec<str>, mut out: Vec<(Vec<str>, std.json.Value)>) {
+    match v {
+        .Object { keys, values } if keys.len() > 0 => { for i in 0..keys.len() { let p = at.clone(); p.push(keys.get(i).clone()); leaves(values.get(i), p, mut out) } }
+        .List { items } if items.len() > 0 && !is_plain_list(v) => { for i in 0..items.len() { let p = at.clone(); p.push("$i"); leaves(items.get(i), p, mut out) } }
+        _ => out.push((at.clone(), v.clone()))
+    }
+}
+
+priv fn is_plain_list(v: std.json.Value) -> bool {
+    if v is .List { items } { for i in 0..items.len() { if items.get(i) is .Object { .. } | .List { .. } { return false } } }
+    true
+}
+
+/// `a.b."c.d"`
+fn dotted(path: Vec<str>) -> str { std.text.join([if p.contains(".") || p == "" || p.contains(" ") { std.json.encode(p) } else { p.clone() } for p in path], ".") }
+
+priv fn at_path(v: std.json.Value, path: Vec<str>) -> Option<std.json.Value> {
+    let now = v.clone()
+    for p in path { let .Some(next) = now.get_view(p) else { return .None }; now = next.to_owned() }
+    .Some(now)
+}
+
+fn list_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .List { items } { for i in 0..items.len() { let one: Option<str> = items.get(i).as_str(); out.push(one ?? items.get(i).encode()) } }
+    out
+}
+
+/// Stands for a value, unless it could be a key: then not even that is kept.
+priv fn value_mark(path: Vec<str>, v: std.json.Value) -> str {
+    let text = std.json.encode(v)
+    if path.any({ p => is_secret_name(p) }) || is_maybe_key(text) { "" } else { mark_of(std.bytes.of_str(text)) }
+}
+
+priv fn read_as(path: str, text: str) -> std.json.Value fails { Bad } {
+    if path.ends_with(".yaml") { yaml_in(text)? } else if path.ends_with(".toml") { toml_in(text)? } else { json_in(text)? }
+}
+
+fn Look.config(mut l: Look, path: str, table: Vec<Rule>) needs { std.sys.Fs } {
+    let bytes = match l.bytes(path) { .Ok(b) => b, .Err(why) => { l.row(.Left, path, why, ""); return } }
+    let text = std.text.from_utf8_lossy(bytes)
+    let v = read_as(path, text) catch { e => {
+        l.told(.Unknown, path, "", "it can't be read. Line ${e.line}: ${without_keys(e.why).0}. So nobody knows what is set in it, and nothing of it was taken. Mend it, and import again", mark_of(bytes))
+        return
+    } }
+    let all: Vec<(Vec<str>, std.json.Value)> = []
+    leaves(v, [], mut all)
+    if all.len() == 1 && all[0].0.is_empty() { l.told(.Left, path, "", "there is no setting in it", mark_of(bytes)); return }
+    l.told(.Taken, path, "", "read. What becomes of its ${count_of(all.len(), "setting")} is told for each", mark_of(bytes))
+    // A server is one thing, and what is said about it belongs together.
+    let done: Vec<str> = []
+    for leaf in all {
+        let found = rule_of(table, leaf.0)
+        let (name, mark) = (dotted(leaf.0), value_mark(leaf.0, leaf.1))
+        let .Some(r) = found else { l.told(.Unknown, path, name, "nobody here knows this setting", mark); continue }
+        let rule = table[r]
+        match rule.act {
+            "mcp" => {
+                let base = rule.names[0][0].split(".").count({ _ => true })
+                if leaf.0.len() <= base { l.told(.Left, path, name, "there is no server in it", mark); continue }
+                let whole = leaf.0[0..base + 1].to_vec()
+                let key = dotted(whole)
+                if done.contains(key) { continue }
+                done.push(key)
+                l.server(path, whole, at_path(v, whole) ?? .Null)
+            }
+            "model" => l.told(.Left, path, name, l.model(leaf.1), mark)
+            "zone" => l.zone(path, name, leaf.1.as_str() ?? "", mark)
+            "prompt" => {
+                let words: Option<str> = leaf.1.as_str()
+                if words is .Some(w) && w.trim() != "" { let (kept, n) = without_keys(without_tricks(w).0); l.also.push(kept.trim().clone()); l.told(if n > 0 { .Changed } else { .Taken }, path, name, "words about who it is, at the end of agent.md${if n > 0 { ". ${count_of(n, "value")} in it that looks like a key was left out" } else { "" }}", mark) }
+                else { l.told(.Left, path, name, "there is nothing in it", mark) }
+            }
+            "off" => {
+                if leaf.1.as_bool() is .Some(on) {
+                    if !on && leaf.0.len() > 2 { l.off.push(leaf.0[leaf.0.len() - 2].clone()) }
+                    l.told(if on { .Taken } else { .Changed }, path, name, if on { "every skill that is there counts" } else { "that skill stays behind" }, mark)
+                } else { let names = list_of(leaf.1); l.off.append_move(names.clone()); l.told(.Changed, path, name, "${count_of(names.len(), "skill")} that stays behind", mark) }
+            }
+            "deny" => l.deny(path, name, list_of(leaf.1), mark)
+            _ => l.plan.rows.push(Row { fate: .Left, file: path.clone(), setting: name, note: rule.why.clone(), together: true, mark })
+        }
+    }
+}
+
+/// The model that is set up here and is most like this one.
+priv fn Look.model(l: Look, v: std.json.Value) -> str {
+    let named = v.as_str() ?? { let all = list_of(v); return if all.is_empty() { "which model to ask. Here that is `model` in its settings" } else { "the models to try next. Here they stand behind the first one: `model MAIN SPARE` in its settings" } }
+    let shown = if is_maybe_key(named) || named.len() > 80 { "a model" } else { "`$named`" }
+    if l.here.models.is_empty() { return "$shown there. No model is set up here yet: `harness init` asks for one" }
+    let (best, most) = (0u64, 0u64)
+    for i in 0..l.here.models.len() {
+        let here = words_in(l.here.models[i].1)
+        // A number alone makes nobody alike.
+        let same = words_in(named).count({ w => here.contains(w) && !(w[0..1] >= "0" && w[0..1] <= "9") }) * 10 + words_in(named).count({ w => here.contains(w) })
+        if same > most { best = i; most = same }
+    }
+    let m = l.here.models[best]
+    if most < 10 { return "$shown there, and nothing here is like it. The new agent asks `${l.here.models[0].0}` (${l.here.models[0].1})" }
+    "$shown there. The nearest here is `${m.0}` (${m.1}), and it wasn't set. If you want it: harness set ${l.here.agent} model ${m.0}"
+}
+
+/// The words in the name of a model.
+priv fn words_in(name: str) -> Vec<str> { [w.clone() for w in plain_name(name, 200).split("-") if w != ""] }
+
+priv fn Look.zone(mut l: Look, path: str, name: str, zone: str, mark: str) needs { std.sys.Fs } {
+    if zone == "" { l.told(.Left, path, name, "it isn't set there either", mark); return }
+    if !is_zone(zone) { l.told(.Left, path, name, "this machine knows no such time zone. Say `zone` in its settings yourself", mark); return }
+    l.plan.zone = zone.clone()
+    l.told(.Taken, path, name, "`zone $zone` in its settings", mark)
+}
+
+fn is_zone(zone: str) -> bool needs { std.sys.Fs } { zone != "" && zone.split("/").all({ p => harness.core.is_name(p) }) && (std.sys.Fs.exists("/usr/share/zoneinfo/$zone") catch { _ => false }) }
+
+/// What was forbidden there and can be said here is forbidden here too: that never gives anybody more.
+priv fn Look.deny(mut l: Look, path: str, name: str, all: Vec<str>, mark: str) {
+    let (lines, rest): (Vec<str>, Vec<str>) = ([], [])
+    for d in all {
+        let line = deny_line(d)
+        if line == "" { rest.push(if is_maybe_key(d) { "one with a key in it" } else { d.clone() }) } else {
+            lines.push(line.clone())
+            if !l.plan.things.any({ t => t.key == line }) { l.plan.things.push(Thing { id: "line $line", sort: .Line, key: line }) }
+        }
+    }
+    if all.is_empty() { l.told(.Left, path, name, "nothing is forbidden in it", mark); return }
+    let more = if rest.is_empty() { "" } else { "There is no line here for ${std.text.join(["`$r`" for r in rest], ", ")}: look at what you allow it" }
+    if lines.is_empty() { l.told(.Left, path, name, more, mark) } else { l.told(.Changed, path, name, "in its settings: ${std.text.join(["`$x`" for x in lines], ", ")}. ${if more == "" { "A path is meant from its work area" } else { more }}", mark) }
+}
+
+fn deny_line(rule: str) -> str {
+    let open: Option<u64> = try rule.find("(")
+    let .Some(at) = open else { return "" }
+    if !rule.ends_with(")") { return "" }
+    let (tool, what) = (rule[..at].clone(), rule[at + 1..rule.len() - 1].trim().clone())
+    if tool == "Bash" {
+        what = if what.ends_with(":*") { what[..what.len() - 2].clone() } else if what.ends_with(" *") { what[..what.len() - 2].clone() } else { what }
+        let fine = what != "" && std.bytes.of_str(what).all({ c => c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == ' ' || c == '-' || c == '_' || c == '.' || c == '=' })
+        return if fine && !what.starts_with("-") { "forbid $what" } else { "" }
+    }
+    let to = match tool { "Read" => "secret", "Edit" | "Write" | "NotebookEdit" => "protect", _ => return "" }
+    if what.starts_with("./") { what = what[2..].clone() }
+    for end in ["/**", "/*", "/"] { if what.ends_with(end) { what = what[..what.len() - end.len()].clone() } }
+    // One from the top or from home isn't in its work area, and has no line.
+    if what.starts_with("/") || what.starts_with("~") || !is_safe(what) || what.contains("*") || what.contains(" ") { "" } else { "$to $what" }
+}
+
+/// Claude Code keeps the MCP servers of a person in a file next to its folder, among much else that is nobody's business.
+fn Look.beside(mut l: Look, path: str) needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists("${l.from}/$path") catch { _ => false }) { return }
+    let bytes = match l.bytes(path) { .Ok(b) => b, .Err(why) => { l.row(.Left, path, "MCP servers may be in it. $why", ""); return } }
+    let v = json_in(std.text.from_utf8_lossy(bytes)) catch { e => { l.row(.Unknown, path, "MCP servers may be in it, and it can't be read. Line ${e.line}: ${without_keys(e.why).0}", ""); return } }
+    l.row(.Left, path, "it is next to the folder. Only its MCP servers were looked at. The rest is about sign-ins, and what was done in which folder", "")
+    if part_of(v, "mcpServers") is .Object { keys, values } { for i in 0..keys.len() { l.server(path, ["mcpServers", keys.get(i).clone()], values.get(i).clone()) } }
+}
+
+/// `.env`: every name, and no value.
+fn Look.variables(mut l: Look, path: str) needs { std.sys.Fs } {
+    let bytes = match l.bytes(path) { .Ok(b) => b, .Err(why) => { l.row(.Left, path, why, ""); return } }
+    let (names, odd): (Vec<str>, Vec<u64>) = ([], [])
+    let n: u64 = 0
+    for line in std.text.from_utf8_lossy(bytes).lines() {
+        n += 1
+        let t = line.trim()
+        let t = if t.starts_with("export ") { t[7..].trim() } else { t }
+        if t == "" || t.starts_with("#") { continue }
+        let equals: Option<u64> = try t.find("=")
+        let name = if equals is .Some(at) { t[..at].trim().clone() } else { "" }
+        if !harness.core.is_name(name) || is_maybe_key(name) { odd.push(n) } else if !names.contains(name) { names.push(name) }
+    }
+    l.told(.Left, path, "", "it may hold keys. Its ${count_of(names.len(), "name")} is told, and no value was kept or shown", "")
+    for x in names {
+        l.plan.rows.push(Row { fate: .Left, file: path.clone(), setting: x.clone(), together: true, note: if x.ends_with("_API_KEY") || x.ends_with("_TOKEN") && !x.contains("BOT") { "a key. Give the one of your model again with `harness key`, and others in keys/ and broker.settings: docs/settings.md" } else { "a setting of its surroundings. Nothing here reads it" } })
+    }
+    for x in odd { l.told(.Unknown, path, "line $x", "this line isn't `NAME=value`, so it isn't shown either", "") }
+}
+
+/// The jobs that went by the clock.
+fn Look.jobs(mut l: Look, path: str) needs { std.sys.Fs } {
+    let bytes = match l.bytes(path) { .Ok(b) => b, .Err(why) => { l.row(.Left, path, why, ""); return } }
+    let v = json_in(std.text.from_utf8_lossy(bytes)) catch { e => { l.told(.Unknown, path, "", "it can't be read. Line ${e.line}: ${without_keys(e.why).0}. So none of its jobs was taken", mark_of(bytes)); return } }
+    let jobs: Vec<std.json.Value> = []
+    let list = if v is .List { .. } { v.clone() } else { part_of(v, "jobs") }
+    if list is .List { items } { for i in 0..items.len() { jobs.push(items.get(i).clone()) } }
+    l.told(.Taken, path, "", "read. What becomes of its ${count_of(jobs.len(), "job")} is told for each", mark_of(bytes))
+    if v is .Object { keys, .. } { for i in 0..keys.len() { if keys.get(i) != "jobs" { l.plan.rows.push(Row { fate: .Left, file: path.clone(), setting: dotted([keys.get(i).clone()]), note: "a note of ${l.kind.name} about its list", together: true }) } } }
+    // The clock they all go by is the one that was set, or that of the first who says so.
+    for j in jobs { if l.plan.zone == "" && !is_off(j) && is_zone(zone_of(j)) { l.plan.zone = zone_of(j) } }
+    let n: u64 = 0
+    for i in 0..jobs.len() {
+        let j = jobs[i]
+        let title = text_of(j, "name")
+        let setting = "jobs.$i${if title == "" { "" } else { " ($title)" }}"
+        let mark = mark_of(std.bytes.of_str(timing_of(j)))
+        if is_off(j) { l.plan.off += 1; l.told(.Left, path, setting, "switched off there", mark); continue }
+        let what = words_of(j)
+        if what == "" { l.plan.off += 1; l.told(.Left, path, setting, "it only started a program, and has no words. No program was started or taken. A part can do that by the clock: docs/parts.md", mark); continue }
+        n += 1
+        let (what, tricks) = without_tricks(what)
+        let (what, keys) = without_keys(what)
+        let (when, repeat) = when_of(j)
+        let less = lost_of(j)
+        if keys > 0 { less.push("${count_of(keys, "value")} that looks like a key") }
+        if tricks > 0 { less.push("${count_of(tricks, "character")} that nobody can see") }
+        let without = "${if less.is_empty() { "" } else { ". Without: ${std.text.join(less, ", ")}" }}${if zone_of(j) != "" && zone_of(j) != l.plan.zone { ". Its time was meant in ${zone_of(j)}, and is taken in ${if l.plan.zone == "" { "the time zone of this machine" } else { l.plan.zone.clone() }}" } else { "" }}"
+        let ok = repeat != "" && n <= MOST_HABITS
+        l.plan.by_clock.push("$when: $what")
+        if !ok {
+            l.plan.no_line.push("$when: $what")
+            l.told(.Left, path, setting, if repeat == "" { "it comes once, or so many times, or in a way that can't be said here. Tell the new agent in your own words if you still want it" } else { "an agent has room for $MOST_HABITS of them" }, mark)
+            continue
+        }
+        let id = text_of(j, "id")
+        l.plan.things.push(Thing { id: "job ${if id != "" { id } else if title != "" { title } else { what.clone() }}", sort: .Routine, key: "routine $n", text: what, repeat })
+        l.told(if without == "" { .Taken } else { .Changed }, path, setting, "`routine $n`, and paused until you say so$without", mark)
+    }
+}
+
+/// What of a job counts here, without what is only a record of how it went.
+priv fn timing_of(j: std.json.Value) -> str {
+    let out = ""
+    if j is .Object { keys, values } { for i in 0..keys.len() { if !is_record(keys.get(i)) { out.push("${keys.get(i)}:${values.get(i).encode()},") } } }
+    out
+}
+
+priv fn is_record(key: str) -> bool { key.starts_with("last_") || key.starts_with("paused_") || key.ends_with("_at") || key.ends_with("AtMs") || key == "state" || key == "failure_streak" || key == "updatedAt" || key == "createdAt" }
+
+priv fn is_off(j: std.json.Value) -> bool { if j.get_view("enabled") is .Some(e) { !(e.as_bool() ?? true) } else { false } }
+
+fn part_of(j: std.json.Value, key: str) -> std.json.Value { if j.get_view(key) is .Some(p) { p.to_owned() } else { .Null } }
+
+priv fn words_of(j: std.json.Value) -> str {
+    for w in [text_of(j, "prompt"), text_of(part_of(j, "payload"), "message"), text_of(part_of(j, "payload"), "text")] { if w.trim() != "" { return w.trim().clone() } }
+    ""
+}
+
+priv fn zone_of(j: std.json.Value) -> str { let z = text_of(j, "timezone"); if z != "" { z } else { text_of(part_of(j, "schedule"), "tz") } }
+
+/// When it comes, in its own words, and the same as a line of cron or minutes if there is one.
+fn when_of(j: std.json.Value) -> (str, str) {
+    let s = part_of(j, "schedule")
+    let when = text_of(j, "schedule_display")
+    let repeat = if text_of(s, "expr") != "" { text_of(s, "expr") } else { when.clone() }
+    if number_of(s, "minutes") is .Some(m) { repeat = "$m" }
+    if number_of(s, "everyMs") is .Some(ms) { repeat = "${ms / 60_000}" }
+    if when == "" { for key in ["display", "expr", "at", "run_at"] { let found = text_of(s, key); if when == "" && found != "" { when = if key == "expr" { "cron $found" } else { found } } } }
+    if when == "" && number_of(s, "everyMs") is .Some(ms) { when = "every ${ms / 60_000} minutes" }
+    // So many times and then no more is something that `repeat` can't say.
+    if number_of(part_of(j, "repeat"), "times") is .Some(_) { repeat = "" }
+    (when, if (harness.core.Repeat.read(repeat) ?? .Once) is .Every { .. } | .Cron(_) { repeat } else { "" })
+}
+
+/// The names of what a job had and what means nothing here.
+priv fn lost_of(j: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if j is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let k = keys.get(i)
+            if is_record(k) || ["id", "name", "prompt", "schedule", "schedule_display", "enabled", "timezone", "payload", "repeat", "description"].any({ x => x == k }) { continue }
+            let empty = match values.get(i) { .Null => true, .Bool { value } => !value, .Str { value } => value == "", .List { items } => items.len() == 0, .Object { keys: inner, .. } => inner.len() == 0, _ => false }
+            if !empty { let page = text_of(j, k); out.push(if k == "monitor_url" && !is_maybe_key(page) { "$k ($page)" } else { k.clone() }) }
+        }
+    }
+    out
+}
+
+/// One MCP server: a line in `servers` that is off, has no tools and no secret, or the reason why not.
+priv fn Look.server(mut l: Look, file: str, at: Vec<str>, v: std.json.Value) needs { std.sys.Fs } {
+    let all: Vec<(Vec<str>, std.json.Value)> = []
+    leaves(v, at, mut all)
+    let command = text_of(v, "command")
+    if text_of(v, "url") != "" || text_of(v, "serverUrl") != "" { l.stays(file, all, "a server on the web, which only the broker reaches. Give it a `route` in broker.settings, and then `url` in servers: docs/settings.md"); return }
+    if command == "" { for x in all { l.told(.Unknown, file, dotted(x.0), "this server has neither a `command` nor a `url`", "") }; return }
+    let program = if command.starts_with("/") { command.clone() } else if command.contains("/") || command.contains("\\") { "" } else { found_in(l.here.path, command) }
+    if program == "" || is_maybe_key(command) || !is_safe(program[1..].clone()) || command.contains(" ") { l.stays(file, all, if is_maybe_key(command) { "its program can't be named, as it looks like a key" } else { "its program ${if command.contains("/") { "isn't named by its whole path" } else { "`$command` isn't on this machine, or not where `PATH` looks" }}. Put it there and import again, or write it into servers yourself: docs/settings.md" }); return }
+    let name = plain_name(at[at.len() - 1], 24)
+    if name == "" { name = "server" }
+    let (args, hidden) = args_without_keys(list_of(part_of(v, "args")))
+    let line: Vec<str> = [program.clone()]
+    line.append_move(args.clone())
+    if l.servers.any({ s => s.0 == name && s.1 == std.text.join(line, " ") }) { l.stays(file, all, "the same server as in another file of this folder, which was told already"); return }
+    let (base, i) = (if name.len() > 21 { plain_name(name[..21].clone(), 21) } else { name.clone() }, 1u64)
+    // The owner may have one of this name. If it starts the same, it is this one.
+    while l.servers.any({ s => s.0 == name }) || l.here.servers.any({ s => s.0 == name && s.1 != std.text.join(line, " ") }) { i += 1; name = "$base-$i" }
+    l.servers.push((name.clone(), std.text.join(line, " ")))
+    let env: Vec<str> = []
+    let folder = { let f = text_of(v, "cwd"); if f.starts_with("/") && !is_maybe_key(f) { f } else { "" } }
+    for x in all {
+        let below = x.0[at.len()..].to_vec()
+        let (setting, mark) = (dotted(x.0), value_mark(x.0, x.1))
+        match if below.is_empty() { "" } else { below[0].clone() } {
+            "command" => l.told(if hidden > 0 || program != command { .Changed } else { .Taken }, file, setting, "`$name` in servers: `${std.text.join(line, " ")}`. It is off, has no tools, and wasn't started. `harness servers $name` starts it and shows its tools. Then allow those you want, and take away the # in front of `server $name` in the settings of ${l.here.agent}", mark)
+            "args" => l.told(if hidden > 0 { .Changed } else { .Taken }, file, setting, if hidden > 0 { "in servers. ${count_of(hidden, "value")} that looks like a key was left out, and `$OUT` stands in its place" } else { "in servers" }, mark)
+            "env" if below.len() == 2 => {
+                let (key, value) = (below[1].clone(), x.1.as_str() ?? std.json.encode(x.1))
+                if !harness.core.is_name(key) || is_maybe_key(key) { l.told(.Left, file, setting, "that isn't a name of a variable", ""); continue }
+                if is_secret_name(key) || is_maybe_key(value) || value.contains("$$") || value.len() > 200 {
+                    env.push("${std.json.encode(key)}:\"\"")
+                    l.told(.Changed, file, setting, "only the name, as the value may be a key. Write it into servers yourself, or start the harness where `$key` is set", "")
+                } else { env.push("${std.json.encode(key)}:${std.json.encode(value)}"); l.told(.Taken, file, setting, "in servers", mark) }
+            }
+            "cwd" => l.told(if folder == "" { .Left } else { .Taken }, file, setting, if folder == "" { "its folder isn't named by its whole path. Say `folder` in servers yourself" } else { "`folder` in servers" }, mark)
+            "enabled" | "disabled" => l.told(.Changed, file, setting, "it is off here in any case", mark)
+            "type" | "transport" => l.told(if text_of(v, below[0]) == "stdio" { .Taken } else { .Changed }, file, setting, "a program that is spoken to directly, which is the only way here", mark)
+            _ => l.plan.rows.push(Row { fate: .Left, file: file.clone(), setting, note: "how this server was used there. Here `may` for each of its tools, `seconds`, `idle` and `trusted` in servers say that, and none of it was taken", together: true, mark })
+        }
+    }
+    l.plan.things.push(Thing { id: "server ${at[at.len() - 1]}", sort: .Server, key: name.clone(), text: "{\"name\":${std.json.encode(name)},\"program\":${std.json.encode(program)},\"args\":${std.json.encode(args)},\"env\":{${std.text.join(env, ",")}},\"folder\":${std.json.encode(folder)},\"tools\":[]}" })
+    l.plan.things.push(Thing { id: "line # server $name", sort: .Line, key: "# server $name" })
+}
+
+/// All that is said about a server that stays behind.
+priv fn Look.stays(mut l: Look, file: str, all: Vec<(Vec<str>, std.json.Value)>, why: str) {
+    for x in all { l.plan.rows.push(Row { fate: .Left, file: file.clone(), setting: dotted(x.0), note: why.clone(), together: true, mark: value_mark(x.0, x.1) }) }
+}
+
+/// Where a program is that is called by its name, as a shell would look.
+priv fn found_in(path: str, name: str) -> str needs { std.sys.Fs } {
+    for p in path.split(":") { if p.starts_with("/") && (std.sys.Fs.exists("$p/$name") catch { _ => false }) { return "$p/$name" } }
+    ""
+}
