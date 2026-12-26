@@ -92,6 +92,21 @@ def test_a_life_is_erased_only_when_its_name_is_typed_again():
             for f in files: assert b"zebra" not in open(f"{folder}/{f}", "rb").read(), f
     finally: h.run("stop"); h.close()
 
+def test_a_message_that_is_too_long_for_the_model_is_read_piece_by_piece():
+    """The provider says what fits. What doesn't is there to read on, and the next message is answered as ever."""
+    found = []
+    def brain(a):
+        if len(a.all) > 60_000: return 400, "prompt is too long: 210000 tokens > 200000 maximum"
+        last = a.last; cut = re.search(r"more\(call: (\d+), from: (\d+)\)", last) or re.search(r"Go on with from: (\d+)", last)
+        if "NEEDLE" in last: return say("The needle is in it.")
+        if cut: found[:] = [cut[1]] if cut.lastindex == 2 else found; return call("more", call=int(found[0]), **{"from": int(cut[cut.lastindex])})
+        return say("hello")
+    h = Home(brain)
+    try:
+        c = h.start(); assert "needle is in it" in c.ask("START " + "hay " * 25_000 + " NEEDLE " + "hay " * 25_000 + " END where is it?")
+        assert c.ask("hi") == "hello" and "START" in h.run("log", "ada").stdout
+    finally: h.close()
+
 def test_a_note_outlives_a_kill():
     def brain(a):
         if "blue" in a.last: return call("remember", key="color", text="likes blue")
