@@ -34,7 +34,7 @@ def test_sms_the_number_of_a_question_cant_be_worked_out():
     try:
         k.home.start(); k.start().up(); k.writes(OWNER, "tell them"); code = k.code(k.hears("needs your yes"))
         # The attacker knows the agent's name and that calls are counted, and forges the owner's number. They never see her answers.
-        known = [f"{int(hashlib.sha256(f'{xxh64(f"ada asks {n}".encode())}-{part}'.encode()).hexdigest(), 16) % 1_000_000:06}" for n in range(1, 40) for part in range(2)]
+        letters = [f"{xxh64(b'ada asks %d' % n)}-{part}" for n in range(1, 40) for part in range(2)]; known = [f"{int(hashlib.sha256(l.encode()).hexdigest(), 16) % 1_000_000:06}" for l in letters]
         assert code not in known, f"the number is {code}, and somebody who never saw it has it as guess {known.index(code) + 1}"
         # It stays the same when it is sent again, or the first of the two wouldn't count.
         k.kill(); k.start().up(); k.writes(OWNER, f"yes {code}"); k.hears("Allowed."); k.hears("all her secrets", "+4915100000999")

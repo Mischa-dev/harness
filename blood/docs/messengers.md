@@ -163,7 +163,7 @@ Whoever finds the address can knock there. What isn't signed with the app's secr
 3. Start it, and `pair owner`. It asks Twilio every 5 seconds what came, which costs nothing. `every 30` in `settings` makes that slower.
 
 - **An odd letter costs more than twice as much.** A part has 153 letters of the old alphabet, or 67 if there is one letter that isn't in it, such as an emoji or ł. She writes quotes and dashes in the plain way for that reason. A long answer is ten parts. Twilio's counter never cuts an emoji that is made of several, and this one does. In 600 random texts full of those, or of letters that are put together such as in Hindi, it was at most 2 parts of some 33 too low. In 1,500 others it was the same (`sms-segments-calculator` 1.3.1).
-- **`STOP` is Twilio's word.** It then sends that number nothing more, until it says `START`. From you it stops her as well. To stop only her: `/stop`.
+- **`STOP` is Twilio's word.** It then sends that number nothing more, until it says `START`. `CANCEL`, `END`, `QUIT`, `STOPALL`, `UNSUBSCRIBE`, `REVOKE` and `OPTOUT` do the same when they are all of a text, so don't answer her with one of them. From you it stops her as well. To stop only her: `/stop`.
 - To send pictures, Twilio has to fetch them from you. `address https://YOUR.ADDRESS` in `settings` switches that on, with the port 8795 behind it. Each has an address that can't be guessed, and is gone after a day. Without it no file goes out, and only the channel's own log says so.
 - There are no calls. With one of its own that would be another program.
 
