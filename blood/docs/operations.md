@@ -36,3 +36,34 @@ limit, the limit as it is now, how often the money ran out, how often you gave i
 log doesn't say what the limit was on an earlier day.
 
 What a copy brought along stays on its bill as `before it was a copy`, since the store says so. It isn't in sums over several agents.
+
+## Whether everyone is well
+
+```
+harness health                 OK, WARNING or CRITICAL, and what it is about
+harness health --json          one line of JSON for a monitor
+```
+
+It ends with 0 if all is well, 1 for a warning and 2 if something is wrong, as Nagios and its relatives want it. For the others,
+cron does: `*/5 * * * * harness health > /tmp/health || YOUR-WAY-TO-TELL-YOU < /tmp/health`.
+
+| `check` | wrong when |
+|-|-|
+| `running` | nobody listens at the socket, or nothing is answered within 10 seconds |
+| `broker` | the program with the keys doesn't listen |
+| `settings` | a file has a mistake, so somebody can't be woken. With the line |
+| `store` | a life can't be read, or the history is damaged after the last tidying |
+| `stuck` | somebody has something to do, and nothing has happened to them for 30 minutes (`--stuck MINUTES`): a model that doesn't answer, a tool that runs on, a letter that nobody took, a reminder that didn't come |
+| `model` | four calls in a row had no answer, or the provider refuses what it is asked |
+| `channel` | words for Telegram or another channel have been in the agent's `out` folder for that long |
+| `disk` | under 200 MB are free, and a warning under 1,000 (`--disk MB`), or hardly any more files fit |
+| `clock` | the last thing that happened to somebody is in the future, or it is before 2026 |
+| `paused` | a warning: the day's money is used up, or somebody paused it |
+| `yes` | only a note: something waits for your yes |
+
+It reads the store and knocks at two sockets. The harness answers from memory. No agent wakes, no model is asked, nothing is
+written, and the harness itself knows nothing of it, so there is no new wakeup while everyone rests.
+
+What it can't see: a clock that jumped ahead and stayed there, as nothing says what the right time is. Damage far back in a life:
+`harness replay` and `harness backup` read all of it. A channel's program that brings nothing in, as nobody knows that there was
+something. A provider that went down while nobody asked it anything: `harness doctor` asks, and that costs a call.

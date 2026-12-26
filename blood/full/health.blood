@@ -1,0 +1,197 @@
+/// `harness health`: whether everyone is well, for a monitor that asks now and then. It reads what is on the disk and knocks at two
+/// sockets. No agent is woken, no model is asked, and nothing is written.
+namespace harness.full
+
+const HEALTH: str = """
+harness health             whether everyone is well. Ends with 0 if so, 1 for a warning, 2 if something is wrong
+  --json                   as one line of JSON
+  --stuck MINUTES          how long somebody may have something to do without anything happening. 30 without it
+  --disk MB                how much room there has to be. 1000 without it, and a fifth of it is the end
+"""
+
+const MINUTE: i64 = 60_000
+
+/// So many calls to a model that failed in a row are more than a hiccup. The fourth try is some 15 seconds after the first.
+const HICCUPS: u64 = 4
+
+/// Clocks of machines differ by a little, and that is no jump.
+const AHEAD: i64 = MINUTE
+
+/// No clock is right that says it is before this was written: 2026-01-01.
+const LONG_AGO: i64 = 1_767_225_600_000
+
+/// `statvfs` of glibc, on machines with 64 bits.
+pub extern service Disks { priv fn statvfs(path: std.ffi.CStr, mut out: Disk) -> i32 = "statvfs"; }
+
+@repr(C)
+priv struct Disk {
+    size: u64 = 0, piece: u64 = 0, all: u64 = 0, free: u64 = 0, room: u64 = 0, files: u64 = 0, files_free: u64 = 0, files_room: u64 = 0
+    id: u64 = 0, flags: u64 = 0, longest: u64 = 0, a: u64 = 0, b: u64 = 0, c: u64 = 0
+}
+
+@derive(Eq, Copy)
+enum Level { Fine, Known, Warning, Wrong }
+
+fn Level.name(l: Level) -> str { match l { .Fine => "ok", .Known => "note", .Warning => "warning", .Wrong => "critical" } }
+fn Level.code(l: Level) -> u8 { match l { .Fine | .Known => 0, .Warning => 1, .Wrong => 2 } }
+
+/// One thing that was looked at. It has names of agents and channels, and never what anybody said.
+struct Finding { check: str, level: Level, who: str = "", what: str }
+
+struct Limits { stuck: i64 = 1_800_000, disk: u64 = 1_000 }
+
+fn health_command(root: str, args: Vec<str>) -> u8 needs { Plain, Disks } fails { std.sys.IoError, Oops } {
+    let args = args.clone()
+    let json = take_flag(mut args, "--json")
+    let limits = Limits {}
+    limits.stuck = whole_number(mut args, "--stuck", 30)?.to_i64() * MINUTE
+    limits.disk = whole_number(mut args, "--disk", 1_000)?
+    if !args.is_empty() { fail oops(HEALTH.trim()) }
+    let found = health(root, limits)
+    let worst: Level = .Fine
+    for f in found { if f.level.code() > worst.code() { worst = f.level } }
+    if json { say("${health_line(found, worst)}\n"); return worst.code() }
+    let bad = [f.clone() for f in found if f.level.code() > 0]
+    // The first line is all that some monitors show.
+    say("${if worst == .Fine { "OK: everyone is well" } else { "${worst.name().upper()}: ${bad.len()} ${if bad.len() == 1 { "thing" } else { "things" }}" }}\n")
+    for f in found { if f.level != .Fine { say("${f.level.name()}  ${if f.who == "" { "" } else { "${plain(f.who)}: " }}${f.what}\n") } }
+    worst.code()
+}
+
+priv fn whole_number(mut args: Vec<str>, name: str, usual: u64) -> u64 fails { Oops } {
+    let text = take_value(mut args, name)?
+    if text == "" { return usual }
+    let n: Option<u64> = try text.parse_u64()
+    if n is .Some(v) && v > 0 && v <= 1_000_000_000 { v } else { fail oops("`$name` is a number from 1.") }
+}
+
+priv fn health_line(found: Vec<Finding>, worst: Level) -> str needs { std.sys.Clock } {
+    let checks: Vec<str> = []
+    for x in found {
+        let f = harness.agent.Fields {}
+        f.text("check", x.check)
+        f.text("level", x.level.name())
+        if x.who != "" { f.text("who", x.who) }
+        f.text("what", x.what)
+        checks.push(f.end())
+    }
+    let f = harness.agent.Fields {}
+    f.text("health", worst.name())
+    f.number("at", now())
+    f.list("checks", checks)
+    f.end()
+}
+
+fn health(root: str, limits: Limits) -> Vec<Finding> needs { Plain, Disks } {
+    let out: Vec<Finding> = []
+    clock_and_disk(root, limits, mut out)
+    let runs = answers(socket_of(root))
+    if !runs { out.push(.{ check: "running", level: .Wrong, what: "it isn't running. `harness up` starts it" }) } else {
+        out.push(if is_ready(root) { .{ check: "running", level: .Fine, what: "it answers" } } else { .{ check: "running", level: .Wrong, what: "it runs and doesn't answer. `harness restart`" } })
+    }
+    let home = harness.home.Home.read(root) catch { harness.settings.Problem { file, line, what } => {
+        out.push(.{ check: "settings", level: .Wrong, what: "$file:$line: $what" })
+        return out
+    } }
+    if runs && address_of(home) is .Unix(at) && !answers(at) { out.push(.{ check: "broker", level: .Wrong, what: "the program that holds the keys doesn't answer, so no model can be asked" }) }
+    let names = harness.host.agents_in(root) catch { _ => { out.push(.{ check: "store", level: .Wrong, what: "$root/agents can't be read" }); return out } }
+    for n in names {
+        let _ = home.agent(n, now()) catch { harness.settings.Problem { file, line, what } => { out.push(.{ check: "settings", level: .Wrong, who: n.clone(), what: "it can't be woken: $file:$line: $what" }); continue } }
+        waiting_to_go_out(root, n, limits, mut out)
+    }
+    let folders: Vec<str> = []
+    for n in names { let f = harness.host.store_with(root, n) ?? harness.host.store_of(root); if !folders.contains(f) { folders.push(f) } }
+    for f in folders {
+        try { lives_in(root, f, names, limits, runs, mut out)? } catch {
+            harness.store.Corrupt { at } => out.push(.{ check: "store", level: .Wrong, what: "it is damaged at $at. Restore it from a backup" })
+            harness.agent.Unreadable {} => out.push(.{ check: "store", level: .Wrong, what: "a life in $f is from a newer version of this program" })
+            std.sys.IoError { path, kind } => out.push(.{ check: "store", level: .Wrong, what: "$path: ${kind.message()}" })
+        }
+    }
+    if !out.any({ f => f.check == "store" }) { out.push(.{ check: "store", level: .Fine, what: "${names.len()} agents can be read" }) }
+    if !out.any({ f => f.check == "settings" }) { out.push(.{ check: "settings", level: .Fine, what: "no mistakes" }) }
+    out
+}
+
+priv fn clock_and_disk(root: str, limits: Limits, mut out: Vec<Finding>) needs { Disks, std.sys.Clock } {
+    if now() < LONG_AGO { out.push(.{ check: "clock", level: .Wrong, what: "the machine says it is ${harness.core.clock_text(now())}" }) }
+    let d = Disk {}
+    let there = provide { std.mem.Arena } {
+        let path: Option<std.ffi.CStr> = try std.ffi.CStr.from_str(root)
+        if path is .Some(p) { Disks.statvfs(p, mut d) == 0 } else { false }
+    }
+    if !there { out.push(.{ check: "disk", level: .Warning, what: "nobody says how much room there is" }); return }
+    let room = d.room.saturating_mul(d.piece) / 1_000_000
+    let files = d.files > 0 && d.files_room < 10_000
+    let level: Level = if room < limits.disk / 5 || files && d.files_room < 1_000 { .Wrong } else if room < limits.disk || files { .Warning } else { .Fine }
+    out.push(.{ check: "disk", level, what: if files { "there is room for ${d.files_room} more files" } else { "$room MB are free" } })
+}
+
+/// Words for a channel stay in the agent's `out` folder until the channel says that they are there.
+priv fn waiting_to_go_out(root: str, name: str, limits: Limits, mut out: Vec<Finding>) needs { std.sys.Fs, std.sys.Clock } {
+    let folder = "${harness.host.home_of(root, name)}/out"
+    let (many, oldest) = (0u64, now())
+    for e in std.sys.Fs.list(folder) catch { _ => [] } {
+        if !e.name.ends_with(".json") { continue }
+        let stat = std.sys.Fs.stat("$folder/${e.name}") catch { _ => continue }
+        let at = stat.modified.ns / 1_000_000
+        if now() - at < limits.stuck { continue }
+        many += 1
+        oldest = std.num.min<i64>(oldest, at)
+    }
+    if many > 0 { out.push(.{ check: "channel", level: .Wrong, who: name.clone(), what: "$many ${if many == 1 { "message hasn't" } else { "messages haven't" }} gone out for ${how_long(now() - oldest)}. Does the channel run?" }) }
+}
+
+fn how_long(ms: i64) -> str {
+    let m = ms / MINUTE
+    if m < 120 { "$m minutes" } else if m < 48 * 60 { "${m / 60} hours" } else { "${m / 60 / 24} days" }
+}
+
+/// More names than this aren't looked for: the count is what matters then.
+const LATE: u64 = 1_000
+
+priv fn lives_in(root: str, folder: str, names: Vec<str>, limits: Limits, runs: bool, mut out: Vec<Finding>)
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    if !std.sys.Fs.exists("$folder/table")? { return }
+    let store = harness.store.look_at(folder)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let own = [n.clone() for n in names if harness.host.store_with(root, n)? == folder]
+        if folder == harness.host.store_of(root) { let _ = harness.host.learn(root, own, true) }
+        for n in own { if harness.agent.peek(n)? is .Some(s) { how_is(n, s, mut out) } }
+        // Whoever has something to do is due from the moment it came, or from the last thing that happened to them.
+        let late = harness.store.late_in(store, std.num.max<i64>(now() - limits.stuck, 1).to_u64(), LATE)?
+        for n in late {
+            let boss = harness.core.boss_of(n)
+            if !own.contains(boss) { continue }
+            let s = harness.agent.peek(n)? ?? harness.core.State {}
+            // Nobody waits for a worker any more whose boss let it go.
+            if n != boss && harness.host.job_of(n)? is .None { continue }
+            out.push(.{ check: "stuck", level: if runs { .Wrong } else { .Warning }, who: n.clone(), what: held_up(s) })
+        }
+    }
+}
+
+/// What somebody is at who should have gone on long ago.
+priv fn held_up(s: harness.core.State) -> str needs { std.sys.Clock } {
+    let since = if s.at == 0 { "" } else { " for ${how_long(now() - s.at)}" }
+    if s.asking { return "it has waited$since for its model" }
+    for c in s.calls { if c.phase is .Started | .Allowed { .. } { return "`${plain(c.name)}` has been running$since" } }
+    for c in s.aside { if c.phase is .Started | .Allowed { .. } { return "`${plain(c.name)}` has been running$since" } }
+    let late = [d.at for d in s.due if d.at < now()]
+    if !late.is_empty() { return "${late.len()} of its reminders should have come by now" }
+    "it has something to do, and nothing has happened$since"
+}
+
+priv fn how_is(name: str, s: harness.core.State, mut out: Vec<Finding>) needs { std.sys.Clock } {
+    if s.at > now() + AHEAD { out.push(.{ check: "clock", level: .Wrong, who: name.clone(), what: "the last thing that happened to it is ${how_long(s.at - now())} in the future, so a clock was wrong then or is now" }) }
+    if s.paused is .Some(why) {
+        let money = why == harness.core.NO_MONEY
+        out.push(.{ check: "paused", level: .Warning, who: name.clone(), what: "${if money { "today's money is used up" } else { "it is paused" }}${if s.inbox.is_empty() { "" } else { ", and ${s.inbox.len()} messages wait" }}" })
+        return
+    }
+    if s.refused > 0 { out.push(.{ check: "model", level: .Wrong, who: name.clone(), what: "the provider refuses what it asks. `harness log` says why" }) }
+    else if s.failures >= HICCUPS { out.push(.{ check: "model", level: .Wrong, who: name.clone(), what: "no answer from its model ${s.failures} times in a row" }) }
+    let asked = s.aside.count({ c => c.phase is .Held { .. } })
+    if asked > 0 { out.push(.{ check: "yes", level: .Known, who: name.clone(), what: "$asked ${if asked == 1 { "thing waits" } else { "things wait" }} for your yes" }) }
+}

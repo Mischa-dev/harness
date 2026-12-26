@@ -2,7 +2,7 @@
 /// `harness-part` don't carry it.
 namespace harness.full
 
-pub fn keep_program() -> u8 needs { Plain } {
+pub fn keep_program() -> u8 needs { Plain, Disks } {
     let args = std.os.args()
     let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
     if args.is_empty() { std.sys.Stdio.eprintln(BACKUP); std.sys.Stdio.eprintln(SERVICE); return 2 }
@@ -19,6 +19,7 @@ pub fn keep_program() -> u8 needs { Plain } {
             "rename" if args.len() == 3 => rename_agent(root, args[1], args[2])?
             "copy" => copy_agent(root, rest)?
             "cost" => cost_command(root, rest)?
+            "health" => return health_command(root, rest)?
             _ => { std.sys.Stdio.eprintln("`harness ${plain(args[0])}` doesn't go like that. `harness help` says how."); return 2 }
         }
         0

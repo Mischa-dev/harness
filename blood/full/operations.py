@@ -76,3 +76,55 @@ def test_the_bill_shows_the_day_on_which_the_money_ran_out():
         day = [r for r in rows(h.run("cost", "ada", "--json")) if "limit_of" in r][-1]; assert day["ran_out"] == 1 and day["limit_now"] == 120_000 and 0 < day["spent"] <= 120_000, day
         assert "ran out once" in h.run("cost").stdout; c.close()
     finally: h.close()
+
+def health(h, *more):
+    out = h.run("health", "--json", *more); v = json.loads(out.stdout); assert out.returncode == {"ok": 0, "warning": 1, "critical": 2}[v["health"]], out
+    return v["health"], {(c["check"], c.get("who", "")): c for c in v["checks"]}
+
+def test_a_monitor_asks_how_everyone_is_and_wakes_nobody():
+    down = []
+    h = Home(lambda a: 503 if down else say("ok"))
+    try:
+        assert h.run("new", "bob").returncode == 0; h.run("stop")
+        level, found = health(h); assert level == "critical" and "isn't running" in found[("running", "")]["what"], found
+        c = h.start(); c.ask("SECRETWORD"); time.sleep(0.5)
+        n, before = len(h.provider.asked), tree(h.path + "/store")
+        for _ in range(5): level, found = health(h); assert level == "ok" and all(f["level"] == "ok" for f in found.values()), found
+        out = h.run("health"); assert out.returncode == 0 and out.stdout == "OK: everyone is well\n", out
+        assert len(h.provider.asked) == n and tree(h.path + "/store") == before and {("disk", ""), ("store", ""), ("settings", "")} < set(found)
+        # Little room, words that no channel took, and a question for the owner of the machine.
+        level, found = health(h, "--disk", "900000000"); assert level == "critical" and "MB are free" in found[("disk", "")]["what"], found
+        os.makedirs(h.agent + "/out", exist_ok=True); old = time.time() - 7200
+        for name in ("1.json", "2.sent", "3.json"): open(h.agent + "/out/" + name, "w").write("{}")
+        for name in ("1.json", "2.sent"): os.utime(h.agent + "/out/" + name, (old, old))
+        level, found = health(h); assert level == "critical" and found[("channel", "ada")]["what"].startswith("1 message hasn't gone out for 2 hours"), found
+        os.rename(h.agent + "/out/1.json", h.agent + "/out/1.sent"); assert health(h)[0] == "ok"
+        # It runs and does nothing.
+        os.kill(h.host.pid, signal.SIGSTOP)
+        try: level, found = health(h); assert level == "critical" and "doesn't answer" in found[("running", "")]["what"], found
+        finally: os.kill(h.host.pid, signal.SIGCONT)
+        assert health(h)[0] == "ok"
+        # A mistake in the settings, with its line.
+        h.edit("agents/bob/settings", lambda s: "dayly_limit 5\n" + s); level, found = health(h); assert level == "critical" and "bob/settings:1" in found[("settings", "bob")]["what"], found
+        h.edit("agents/bob/settings", lambda s: s.replace("dayly_limit 5\n", ""))
+        # The provider is down. One hiccup is nothing.
+        down.append(1); c.send(to="ada", say="again"); found = once_there(lambda: (lambda f: f if ("model", "ada") in f else None)(health(h)[1]), 60)
+        assert re.match(r"no answer from its model [4-9] times", found[("model", "ada")]["what"]) and health(h)[0] == "critical", found
+        assert "SECRETWORD" not in h.run("health").stdout + h.run("health", "--json").stdout
+        for wrong in (("--disk", "much"), ("--stuck", "0"), ("now",)): out = h.run("health", *wrong); assert out.returncode == 1 and out.stderr, out
+        c.close(); h.stop()
+        # A store that can't be read isn't well either.
+        log = max(glob.glob(h.path + "/store/*.log"), key=os.path.getsize); kept = open(log, "rb").read(); end = len(kept.rstrip(b"\0"))
+        open(log, "wb").write(kept[:end // 4] + b"\xff" * 40 + kept[end // 4 + 40:]); level, found = health(h); assert level == "critical" and "damaged" in found[("store", "")]["what"], found
+        open(log, "wb").write(kept); assert health(h)[1][("store", "")]["level"] == "ok"
+    finally: h.close()
+
+def test_health_tells_who_is_stuck_and_in_what():
+    h = Home(lambda a: say("ok"))
+    try:
+        c = h.start(); c.ask("hi"); h.provider.delay = 100; c.send(to="ada", say="slow one"); n = len(h.provider.asked); once_there(lambda: len(h.provider.asked) > n); time.sleep(1)
+        assert health(h, "--stuck", "1")[0] == "ok"
+        level, found = once_there(lambda: (lambda x: x if x[0] != "ok" else None)(health(h, "--stuck", "1")), 80)
+        assert level == "critical" and found[("stuck", "ada")]["what"] == "it has waited for 1 minutes for its model" and health(h)[0] == "ok", found
+        h.provider.delay = 0; c.close(); h.kill()
+    finally: h.close()
