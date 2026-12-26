@@ -95,7 +95,8 @@ class Server:
             self.bringing.add(id_)
         def go():
             words = t["text"]; words = "Said through MCP:\n" + words if words.strip() in ("/stop", "/resume") else words; taken = False
-            try: taken = self.channel.bring(self.name, id_, words, to=self.agent, name=self.name, at=f"{self.name}/{id_}")
+            # It may have been kept for a while, and the name may be the owner's by now.
+            try: taken = not self.is_mine() and self.channel.bring(self.name, id_, words, to=self.agent, name=self.name, at=f"{self.name}/{id_}")
             except Refused as e: self.channel.warn(e)
             with self.alone():
                 now = self.tasks.get(id_); now.pop("text", None)        # The answer may be there before `bring` comes back.

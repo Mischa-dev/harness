@@ -328,6 +328,8 @@ def test_a_number_makes_an_account_yours(K):
             k.writes(OWNER, k.to_bot(number), k.room); k.hears("This is Garden", k.room); assert f"person Garden\naccount {k.name}:{k.place}\n" in open(k.home.path + "/people").read()
         number = re.search(r"\d{8}", k.do("pair", "Eve").stdout)[0]
         for n in range(5): k.writes(EVE, f"{int(number) ^ n + 1:08}")
+        # What is said at once may come in another order, and the right one would count before the fifth.
+        until(lambda: json.load(open(k.folder + "/pairing"))["tries"] == 5, 15)
         k.writes(EVE, number); time.sleep(1); assert "Eve" not in open(k.home.path + "/people").read()
     finally: k.close()
 

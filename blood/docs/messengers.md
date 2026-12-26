@@ -180,7 +180,7 @@ You need an account of a Workspace, Business or Enterprise. With an ordinary Goo
 
 ## What gets lost, and what comes twice
 
-Each adapter was killed before every single step of a delivery: a question in, then an answer in pieces and a file out, 334 runs in all. In half of them on Discord the stand-in had also forgotten what it had taken before. Another test kills the adapter and the harness at random moments while answers of the service get lost. Nothing was lost, and nothing came twice. With the real ones it depends on what they keep:
+Each adapter was killed before every single step of a delivery: a question in, then an answer in pieces and a file out, some 330 runs in all. In half of them on Discord the stand-in had also forgotten what it had taken before. Another test kills the adapter and the harness at random moments while answers of the service get lost. Nothing was lost, and nothing came twice. With the real ones it depends on what they keep:
 
 | | A message to her | A message from her |
 | --- | --- | --- |

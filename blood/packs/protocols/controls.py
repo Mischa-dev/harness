@@ -6,6 +6,7 @@ OWNER, WRONG, MANY, TOOL = "never counts as the owner", "says it wrong", "severa
 BREAKS = [
     ("it starts for a name that is the owner's", 'if self.is_mine(): sys.exit(', "if False: sys.exit(", OWNER),
     ("a name that becomes the owner's goes on", 'if self.is_mine(): return self.shown(', "if False: return self.shown(", OWNER),
+    ("what was kept goes in as the owner's", "taken = not self.is_mine() and self.channel", "taken = self.channel", OWNER),
     ("one reads the answer to another", 'if not t or t["peer"] != self.name: return self.shown(None, "There is no such question", True)', 'if not t: return self.shown(None, "There is no such question", True)', OWNER),
     ("a program can stop her", 'if words.strip() in ("/stop", "/resume") else words', "if False else words", OWNER),
     ("a second question goes under the first", 'if t and t["words"] != digest(words): return', "if False: return", OWNER),
