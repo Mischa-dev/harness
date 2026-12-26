@@ -143,6 +143,6 @@ The script goes by how the code of Blood 0.0.19 looks. It compares every line it
 
 What didn't help, all measured on `tiny`: other settings of the linker (merging the same functions, more passes, less inlining), 1.3 KB at most. Always calling what drops a string, 4.5 KB more, because LLVM often sees that there is nothing to drop. Finding out in one place where a string is kept, 30 KB more. Code for processors without AVX2 doesn't compile, because Blood uses its registers. Sharing code from the first byte saved in all programs gives 8 KB, and opening an agent took longer on the clock, so only the rare programs have it.
 
-The same source can give a program that is 3 KB larger or smaller, depending on the folder it is built in. A step of that size says nothing.
+The same source can give a program that is 3 KB larger or smaller, depending on what was built in that folder before. A step of that size says nothing. [In a new copy it is the same every time](install.md#build-the-archives).
 
 To have the size of before: `tiny` and the library have no parts, no interpreter and no Responses format in them. `tools/gate.py` builds the programs of the baseline into `bin/fixed`.

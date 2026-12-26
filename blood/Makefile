@@ -24,6 +24,17 @@ small:
 arm64:
 	$(MAKE) OUT=bin/arm64 FLAGS="--release --opt z --lto full --target aarch64-linux-gnu" -B all
 
+# An archive of each profile, with its checksum and licences, in dist/. `make archives PROFILES=minimal` makes one. Nothing is published.
+# The programs are built in a new copy, so that the same source gives the same bytes. That takes some ten minutes.
+PROFILES ?=
+archives:
+	@python3 profiles/archive.py $(PROFILES) --build
+archives-arm64:
+	@python3 profiles/archive.py $(PROFILES) --build --platform linux-arm64
+# From one of them to a first answer, updates and out again, on a plain Ubuntu without anything. ARM=1 does it through qemu-user.
+clean-machine:
+	@python3 profiles/test.py clean $(if $(ARM),--arm64)
+
 # Blood knows what changed, so make always asks it.
 $(OUT)/%: FORCE
 	@mkdir -p $(OUT) && cd $* && blood build harness.$*.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
@@ -174,4 +185,4 @@ report:
 baseline:
 	@tools/baseline.sh
 
-.PHONY: all small arm64 test demo evaluate scale baseline benchmark gate small-now compare stress report context-bench intelligence-bench FORCE
+.PHONY: all small arm64 archives archives-arm64 clean-machine test demo evaluate scale baseline benchmark gate small-now compare stress report context-bench intelligence-bench FORCE

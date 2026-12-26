@@ -18,18 +18,21 @@ After that you talk with it. Tell it "every weekday at eight, tell me what is du
 
 ## Try it
 
-There is no download yet, so you build it. That takes a few minutes, once:
+You need Linux with glibc on x86-64 or ARM64, and an archive with its `install.sh` and `SHA256SUMS`. **Nothing is offered for download yet**, so somebody [builds the archives](docs/install.md#build-the-archives) once. The machine that gets one needs no compiler, no Python and no root:
 
 ```sh
-tools/get-blood.sh                      # the pinned compiler, in ~/.blood
-export PATH="$HOME/.blood/bin:$PATH"
-blood pkg fetch
-make small && export PATH="$PWD/bin:$PATH"
-
-harness                                 # asks whose model and which, tries it, and then you talk
+sh install.sh harness-minimal-0.1.0-linux-x86_64.tar.gz
+export PATH="$HOME/harness/bin:$PATH"
+harness init http://127.0.0.1:11434 pretend </dev/null
+harness ask "Are you there?"
+harness doctor
 ```
 
-`make demo` is a tour with a pretend model, without a key or cost. With Nix, `nix develop` in this folder gives you the compiler and everything else, and `nix build` makes the programs.
+The third line is for a model on this machine that needs no key, and `pretend` is its name there. For Anthropic it is `harness init anthropic MODEL < key`. Or type only `harness`, and it asks whose model and which, tries it, and then you talk.
+
+These five commands took less than half a second together on a plain Ubuntu 24.04 without a network, with a pretend model that answers at once. `profiles/clean.py` types them there as they stand here. [docs/install.md](docs/install.md) has the rest: other profiles, updates, taking it away, Nix, ARM64, Mac and Windows.
+
+From this repository, `make demo` is a tour with a pretend model, without a key or cost.
 
 | You want | |
 | --- | --- |
@@ -126,6 +129,7 @@ store/                   everything that ever happened to anyone
 
 ## Read on
 
+- [docs/install.md](docs/install.md): archives, profiles, updates, Nix, ARM64, and what there is for Mac and Windows
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
 - [docs/embedding.md](docs/embedding.md): an agent inside your own program, in C, Rust or Python

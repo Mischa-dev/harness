@@ -60,8 +60,8 @@ fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.Io
     } else { for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } } }
     if only == "" {
         // The store is in it as lives. What starts with `harness.` is there while it runs, and what starts with a dot isn't finished.
-        for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && e.name != "cache" && e.name != "agents.lock" && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
-        if std.sys.Fs.exists("$root/keys")? { if keys { bag.take("keys")? } else { bag.left_keys.append_move([p[root.len() + 1..].clone() for p in files_below("$root/keys")?]) } }
+        for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && e.name != "cache" && e.name != "agents.lock" && !e.name.starts_with("broker.sock") && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
+        if std.sys.Fs.exists("$root/keys")? { if keys { bag.take("keys")? } else { bag.no_keys()? } }
         for s in bag.secret { if !s.starts_with("$root/") { bag.left.push("$s, a key outside of $root") } }
     } else { bag.left.push("Models, keys, servers, parts and channels, as they are the home's") }
     bag.pack.add("left-out", 0o600, false, std.bytes.of_str(std.text.join(bag.left_keys, "\n")))?
@@ -76,6 +76,17 @@ fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.Io
     if keys { say("The keys are in it. Whoever has this file can use them.\n") }
     if !bag.left_keys.is_empty() { say("Left out, as they are keys (--with-keys takes them):\n"); for l in bag.left_keys { say("  ${plain(l)}\n") } }
     if !bag.left.is_empty() { say("Left out:\n"); for l in bag.left { say("  ${plain(l)}\n") } }
+}
+
+/// Leaves the keys out. Where a model needs none, `init` writes this word, and without it the broker wouldn't start again.
+priv fn Bag.no_keys(mut b: Bag) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let any = false
+    for p in files_below("${b.root}/keys")? {
+        let name = p[b.root.len() + 1..].clone()
+        if std.text.from_utf8_lossy(std.sys.Fs.read(p)?) != "none\n" { b.left_keys.push(name); continue }
+        if !any { b.pack.add("home/keys", 0o700, true, [])?; any = true }
+        b.pack.add("home/$name", 0o600, false, std.bytes.of_str("none\n"))?
+    }
 }
 
 fn take_flag(mut args: Vec<str>, name: str) -> bool {

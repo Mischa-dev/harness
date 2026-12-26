@@ -124,7 +124,6 @@ What you do before it works, after the harness itself is built. Counted where th
 |---|---:|---|---:|---|
 | What my old agent knew, could do and did by the clock comes along (start-import) | 6 |  | 2 |  |
 | I write to it on Discord (reach-discord) | 6 | an account at Discord; Python |  | a bot's token |
-| I get it running with one command, without building anything (start-install) | 5 | Linux; git; a C compiler; the pinned Blood compiler | 2 | internet; bash |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | 5 | an account at Telegram | 3 | a bot's token |
 | It is in our Slack (reach-slack) | 5 | a workspace where you may add an app; Python |  | an app in the workspace |
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
@@ -142,6 +141,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | 4 | a key from the host; git |  | an account at GitHub |
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
+| I get it running with one command, without building anything (start-install) | 3 | Linux with glibc 2.34; an archive that somebody built | 2 | internet; bash |
 | It comes back by itself after the machine restarts (start-service) | 3 | systemd | 1 |  |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | 3 |  |  |  |
 | Another service wakes it when something happens there (reach-webhook) | 3 | a way in from outside |  |  |
@@ -175,7 +175,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 |---|---|---|---:|---:|---:|---:|---:|---|---|
 | It comes back by itself after the machine restarts (start-service) | a week | ○ | 5 | 3 | 5 | 1 | 12 | After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file. | Restart a machine or a container with a real systemd, and look who is there. |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | an hour | ◐ | 5 | 3 | 4 | 1 | 11 | The first channel nearly everybody asks for. It is written and hardened, and nobody has seen it work. | The owner tries it once with a real bot, with a list of ten things to look at. Then `harness service` keeps it up. |
-| I get it running with one command, without building anything (start-install) | an hour | ◔ | 5 | 5 | 3 | 2 | 11 | Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them. | Release archives for x86-64 and ARM64 with checksums, and a short install script that a test runs in an empty container. |
+| I get it running with one command, without building anything (start-install) | an hour | ◔ | 5 | 5 | 3 | 2 | 11 | Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them. | Choose a licence, sign the archives and offer them. Then let a few people who never saw it install it, with a watch. |
 | I connect a server with tools that somebody else made (ext-mcp) | an hour | ◔ | 5 | 4 | 3 | 2 | 10 | The largest shelf of ready things there is, and we make people walk around it three times. | `harness server add` with a command or an address, which asks for the tools, shows them and writes both files. Then the sign-in. |
 | What my old agent knew, could do and did by the clock comes along (start-import) | an hour | ◔ | 5 | 4 | 4 | 3 | 10 | This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken. | OpenClaw's routines without a command of its own, so out of its SQLite file. Then somebody's own profile, with their yes. |
 | It reads my mail and tells me what needs me (office-mail-read) | a week | ◐ | 5 | 4 | 4 | 3 | 10 | Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have. | One real mailbox from each of three providers. Then signing in with OAuth. |
@@ -233,9 +233,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I can remove it, and know that nothing is left | **◔** | ○ | ○ | ? | ○ | ○ | ? | ? | ? | ◔ | ◔ | ○ |
 | One command tells me what is wrong and what to do about it | **●** | ● | ● | ? | ? | ○ | ○ | ○ | ○ | ○ | ○ | – |
 
-- `start-install` partial. Use: tools/get-blood.sh, blood pkg fetch, make small. 1 test. There is no download. You build it with a pinned pre-alpha compiler, some minutes. The test begins with programs that are already built.
-- `start-mac-windows` missing. No test. Linux only. WSL2 may work and was never tried here.
-- `start-small-machine` partial. Use: make arm64. 1 test. 6.5 MB and about 1 MB of memory are measured on x86-64. The ARM64 programs are made in CI, and no board was tried.
+- `start-install` partial. Use: sh install.sh ARCHIVE, harness. 3 tests. Nothing is offered for download, and nothing is signed. Somebody builds the archives with `make archives`. From there it is one command and the line with PATH, tried on a plain Ubuntu 24.04 without a compiler or root.
+- `start-mac-windows` missing. No test. Linux only. docs/install.md has what is Linux only, with file and line, and what the compiler says for a Mac. WSL 2 and a Linux machine inside a Mac weren't tried.
+- `start-small-machine` partial. Use: make archives-arm64, sh install.sh ARCHIVE. 1 test. 6.4 MB of programs and about 3.5 MB of memory for host and broker after an answer are measured on x86-64. The ARM64 archive goes the whole way through qemu-user, and CI tests on an ARM64 server. No board was tried.
 - `start-subscription` missing. No test. API keys only. Some providers also forbid their subscriptions in other programs, so this isn't only our choice.
 - `start-without-key` partial. Use: make demo; harness init http://127.0.0.1:11434/v1 MODEL. 1 test. The tour uses a pretend model. A model on your own machine works without a key, if you have one. No free model of ours.
 - `start-guided` verified end-to-end. Use: harness; harness init PROVIDER MODEL. 2 tests. Asks for the provider, the key and the model. Nothing about channels, tools or what you had before.

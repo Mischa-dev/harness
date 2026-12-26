@@ -8,7 +8,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     let wrong: u64 = 0
     let home = harness.home.Home.read(root)?
     for m in home.models {
-        if m.profile.price.output == 0 { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit. Give them with: harness model price ${m.name} INPUT OUTPUT\n"); wrong += 1 }
+        if m.profile.price.output == 0 && !is_here(root, m.profile.path) { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit. Give them with: harness model price ${m.name} INPUT OUTPUT\n"); wrong += 1 }
     }
     let servers_text: Option<Vec<u8>> = try std.sys.Fs.read("$root/servers")
     let problems: Vec<str> = []
@@ -55,6 +55,17 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0
+}
+
+/// Whether this model runs on this machine or next to it, as the broker's settings say. Nobody sends a bill for that one.
+priv fn is_here(root: str, path: str) -> bool needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$root/broker.settings") catch { _ => return false }
+    let mine = false
+    for l in std.text.from_utf8_lossy(bytes).lines() {
+        if l.trim().starts_with("route ") { mine = path.starts_with("/${l.trim()[6..].trim()}/") }
+        if mine && l.trim().starts_with("upstream http://") { return true }
+    }
+    false
 }
 
 /// The names of the broker's keys.

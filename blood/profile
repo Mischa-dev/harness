@@ -1,0 +1,9 @@
+#!/bin/sh
+# profiles/profiles.py says what this does. Here is only what to say where there is no Python.
+at=$(dirname "$(readlink -f "$0")")
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    echo "The packs are written in Python, and this machine has no python3 of 3.11 or newer. On Debian and Ubuntu: sudo apt install python3
+The harness itself doesn't need it." >&2
+    exit 1
+fi
+exec python3 -B "$at/profiles/profiles.py" "$@"

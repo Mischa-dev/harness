@@ -11,7 +11,7 @@ fn init(root: str, provider: str, model: str, cost: (str, str)) needs { Machine 
     make_home(root, w, key, model, cost, "ada", "")?
     warn_of(root, .None, w, key, model)?
     say("\nYour harness is in $root.\n\n")
-    if cost.1 == "0" { say("Tell it what the model costs, so that the daily limit works:  harness model price main INPUT OUTPUT\n") }
+    if cost.1 == "0" && w.upstream.starts_with("https://") { say("Tell it what the model costs, so that the daily limit works:  harness model price main INPUT OUTPUT\n") }
     say("See if the model answers:  harness model try\nSay who ada is:            $root/agents/ada/agent.md\nTalk:                      harness chat\n")
 }
 

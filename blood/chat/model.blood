@@ -98,7 +98,7 @@ priv fn listed_at(broker: harness.net.Address, w: Way) -> Vec<str> needs { Machi
     }
     if r.status == 401 || r.status == 403 { fail oops(why_not(.Rejected { status: r.status, code: "", said: "" }, "", "its key")) }
     // The broker says this when it finds nobody at the address, and a server in between when it does.
-    if r.status == 502 || r.status == 504 { fail oops(NOT_THERE) }
+    if r.status == 502 || r.status == 504 { fail oops("$NOT_THERE${no_certificates()}") }
     let parsed: Option<std.json.Value> = if r.status == 200 { try std.json.Value.parse_bytes(body.view_of()) } else { .None }
     let .Some(v) = parsed else { fail oops("$NO_LIST Its documentation does.") }
     let .Some(data) = v.get_view("data") else { fail oops("$NO_LIST Its documentation does.") }
@@ -121,6 +121,12 @@ priv fn why_not(f: harness.wire.Failure, model: str, key: str) -> str {
     }
 }
 
+/// A system that was made as small as possible often lacks these, and then every provider looks as if it weren't there.
+priv fn no_certificates() -> str needs { std.sys.Fs } {
+    let there = ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt"].any({ p => std.sys.Fs.exists(p) ?? false })
+    if there { "" } else { " This system has no certificates to know providers by. On Debian and Ubuntu: sudo apt install ca-certificates" }
+}
+
 /// Asks a model for one word, and says how that went. This is the only call here that costs something.
 fn try_model(root: str, name: str) needs { Machine } fails { std.sys.IoError, harness.settings.Problem, Oops } {
     let home = harness.home.Home.read(root)?
@@ -133,7 +139,7 @@ fn try_model(root: str, name: str) needs { Machine } fails { std.sys.IoError, ha
     let before = std.sys.Clock.now()
     let _ = c.ask(m.profile, ask) { _ => {} } catch {
         harness.net.Cancelled {} => fail oops("it was stopped")
-        f => fail oops(why_not(f, m.profile.model, "$root/keys/main"))
+        f => fail oops("${why_not(f, m.profile.model, "$root/keys/main")}${if f is .Unavailable { .. } { no_certificates() } else { "" }}")
     }
     say("${m.profile.model} answers, in ${(std.sys.Clock.now() - before) / 1_000_000} ms.\n")
 }
