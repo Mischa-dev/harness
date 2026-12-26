@@ -126,12 +126,14 @@ def test_what_is_broken_or_a_trap():
     assert "too large" in use("read", "e.xlsx", fails=True)
 
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for name, test in list(globals().items()):
-        if not name.startswith("test_") or not all(w in name for w in sys.argv[1:]): continue
+        if not name.startswith("test_") or not all(w in name for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         here = tempfile.mkdtemp(prefix="office-")
         try: test(); print("ok   ", name[5:].replace("_", " "))
         except Skip as e: print("left out, for want of", e, "    ", name[5:].replace("_", " "))
         except Exception: bad += 1; print("FAILS", name); traceback.print_exc()
         finally: shutil.rmtree(here)
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

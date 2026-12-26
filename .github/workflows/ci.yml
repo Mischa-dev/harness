@@ -59,13 +59,15 @@ jobs:
       # The searches through all states need more than the usual 30 seconds.
       - run: blood test --timeout=300
       - run: make
+      # Whether a test program was forgotten here.
+      - run: python3 tools/suites.py --missing
       - run: python3 full/e2e.py
+      # What reviewers found, as they found it.
+      - run: python3 reviews/desk.py && python3 reviews/shelf.py
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
       - run: python3 full/desk.py
       - run: python3 tools/shelf.py --check
-      - run: python3 examples/embedded/test.py
-      - run: python3 packs/voice/tests/test_sound.py && python3 packs/voice/tests/test.py
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py
@@ -73,6 +75,42 @@ jobs:
       - run: python3 demo/assurance.py
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py
+      - run: python3 evals/test_evals.py
+      # As root, because the broker hides its memory from everyone else, and that is tested too.
+      - run: |
+          sudo sed -i "1i 127.0.0.1 $(hostname)" /etc/hosts
+          sudo python3 broker/e2e.py bin/broker
+      - run: bin/exam exam/scenarios
+      - run: make bin/iq-ask && python3 iq/test_iq.py
+      - run: python3 demo/demo.py --fast && python3 demo/git.py && python3 demo/server.py
+      # Its Node is the one the runner brings.
+      - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
+
+  # What is built on it: packs, agents of other kinds, and parts in other languages.
+  packs:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    env:
+      # What `make` builds. By themselves some of the tests take the small build in bin/small.
+      HARNESS_BIN: ${{ github.workspace }}/blood/bin
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap poppler-utils ffmpeg strace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: make
+      - run: python3 examples/embedded/test.py
+      - run: python3 packs/voice/tests/test_sound.py && python3 packs/voice/tests/test.py
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
       - run: python3 consumers/test.py
       # The messengers, with a stand-in for each service.
@@ -98,17 +136,34 @@ jobs:
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
       - run: python3 sdk/tests/github.py
-      - run: python3 evals/test_evals.py
-      # As root, because the broker hides its memory from everyone else, and that is tested too.
+
+  # The programs as they are shipped: built for size, with their code changed on the way.
+  shipped:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    env:
+      # What is shipped.
+      HARNESS_BIN: ${{ github.workspace }}/blood/bin/small
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
       - run: |
-          sudo sed -i "1i 127.0.0.1 $(hostname)" /etc/hosts
-          sudo python3 broker/e2e.py bin/broker
-      - run: bin/exam exam/scenarios
-      - run: make bin/iq-ask && python3 iq/test_iq.py
-      - run: python3 demo/demo.py --fast
-      # Its Node is the one the runner brings.
-      - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap poppler-utils ffmpeg strace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
       - run: make small OUT=bin/small && ls -l bin/small
+      - run: python3 full/e2e.py
+      - run: python3 agents/test.py
+      - run: python3 full/desk.py
+      - run: python3 examples/embedded/test.py
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:
@@ -122,11 +177,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/harness-proofs
-          key: proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/proofs/get-tools.sh') }}
+          key: proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/proofs/get-tools.sh', 'blood/proofs/small/get-z3.sh') }}
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: proofs/get-tools.sh
       - run: blood pkg fetch
       - run: make proofs
+      # What is shipped goes through a script that changes its code. `make rewriting` looks at all programs, this at two.
+      - run: proofs/small/get-z3.sh && python3 proofs/small/check.py --broken
 
   # Everything that proofs/ledger.json claims is there, says what it said, went as far as it is said to, and was held
   # against all it can be since its files changed. assure.yml does the rest once a week.

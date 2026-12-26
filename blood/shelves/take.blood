@@ -21,29 +21,45 @@ fn stock_of(root: str, shelf: Shelf) -> Stock needs { Machine } fails { Wrong } 
     if old != "" { bytes = std.sys.Fs.read_regular_bounded(kept, MOST_INDEX) catch { _ => fail Wrong { why: old, away: true } } }
     let text = std.text.from_utf8_lossy(bytes.view_of())
     let all = read_index(text)?
-    remember(root, shelf, all)?
+    remember(root, shelf.name, all)?
     if old == "" { let _ = try { std.sys.Fs.make_dir_all(cache())?; std.sys.Fs.write_atomic(kept, bytes.view_of())? } }
     Stock { shelf: shelf.clone(), all, old }
 }
 
-/// Holds what a shelf says against what it said before, and writes down what is new.
-fn remember(root: str, shelf: Shelf, all: Vec<Package>) needs { std.sys.Fs } fails { Wrong } {
-    let file = "$root/shelf/seen/${shelf.name}"
-    let known = Map.new<str, str>()
+/// The same, and only once for each shelf.
+fn stock_in(root: str, shelf: Shelf, mut known: Vec<Stock>) -> Stock needs { Machine } fails { Wrong } {
+    for s in known { if s.shelf.name == shelf.name { return s.clone() } }
+    let s = stock_of(root, shelf)?
+    known.push(s.clone())
+    s
+}
+
+/// Holds what a shelf says against what it said before, and gives what is new. It writes nothing, because only the shelf itself says what is on it.
+fn compared(root: str, shelf: str, all: Vec<Package>) -> str needs { std.sys.Fs } fails { Wrong } {
+    let file = "$root/shelf/seen/$shelf"
+    // Each as it is written there, and once more without its sum.
+    let known = Set.new<str>()
     let old = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => { let none: Vec<u8> = []; none }, std.sys.IoError { kind, .. } => fail wrong("$file can't be read: ${kind.message()}") }
-    let before = std.text.from_utf8_lossy(old)
-    for l in before.lines() { let at = l.rfind(" ") ?? continue; known.insert(l[..at].clone(), l[at + 1..].clone()) }
     let more = ""
+    for l in std.text.from_utf8_lossy(old).lines() { let at = l.rfind(" ") ?? continue; let _ = known.insert(l[..at].clone()); let _ = known.insert(l.clone()) }
     for p in all {
-        if known.lookup(p.called()) is .Some(sum) {
-            if sum != p.sum { fail wrong("${p.called()} isn't what it was.\n  before  $sum\n  now     ${harness.line.one_line(p.sum)}\nA version never changes, so somebody changed what you would get. Nothing is taken from this shelf.\nIf you know why, take it away and add it again: harness part shelf remove ${shelf.name}") }
+        if known.contains(p.called()) {
+            if !known.contains("${p.called()} ${p.sum}") { fail wrong("${p.called()} isn't what it was.\n  before  ${sum_in(std.text.from_utf8_lossy(old), p.called())}\n  now     ${harness.line.one_line(p.sum)}\nA version never changes, so somebody changed what you would get. Nothing is taken from this shelf.\nIf you know why, take it away and add it again: harness part shelf remove $shelf") }
         } else if p.odd == "" { more.push("${p.called()} ${p.sum}\n") }
     }
-    if more == "" { return }
-    let _ = try {
+    more
+}
+
+priv fn sum_in(seen: str, what: str) -> str { for l in seen.lines() { if l.starts_with("$what ") { return l[what.len() + 1..].clone() } }; "" }
+
+fn remember(root: str, shelf: str, all: Vec<Package>) needs { std.sys.Fs } fails { Wrong } {
+    try {
         std.sys.Fs.make_dir_all("$root/shelf/seen")?
-        std.sys.Fs.write_atomic(file, std.bytes.of_str("$before$more"))?
-    } catch { std.sys.IoError { path, kind } => fail wrong("$path: ${kind.message()}") }
+        let lock = harness.line.alone(root)?
+        defer std.sys.Fs.close_quiet(move lock)
+        let more = compared(root, shelf, all)?
+        if more != "" { std.sys.Fs.write_atomic("$root/shelf/seen/$shelf", std.bytes.of_str("${text_of("$root/shelf/seen/$shelf")}$more"))? }
+    } catch { std.sys.IoError { path, kind } => fail wrong("$path: ${kind.message()}"), e => fail e }
 }
 
 /// The folder with this package, unpacked and checked. Nothing in it has run, and nothing of it was written before all of it was looked at.
@@ -118,5 +134,6 @@ fn files_in(folder: str, all: bool) -> Vec<harness.pack.File> needs { std.sys.Fs
 
 priv fn is_whole(at: str, p: Package) -> bool needs { std.sys.Fs } {
     let files: Result<Vec<harness.pack.File>, Wrong> = try files_in(at, true)
-    files is .Ok(f) && harness.pack.digest(f) == p.sum
+    // A shelf can give an old sum to a new version, and then these are the files of the old one.
+    files is .Ok(f) && harness.pack.digest(f) == p.sum && why_not(p, f) is .None
 }

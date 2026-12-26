@@ -24,6 +24,15 @@ pub fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } 
     std.sys.Fs.write_atomic(path, std.bytes.of_str("${text.trim_end()}\n"))?
 }
 
+/// Whoever changes a settings file of this home, or a part, does it while they hold this, and reads the file again once they do. Otherwise the change of
+/// somebody who did it in between would be gone. Give it back before you wait for anybody.
+pub fn alone(root: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("$root/.lock", .ReadWriteCreate)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive)?
+    fd
+}
+
 /// For a key. Nobody else can read the file, not even for a moment.
 pub fn put_secret(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let how: std.sys.OpenHow = .CreateNew

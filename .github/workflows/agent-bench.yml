@@ -24,3 +24,9 @@ jobs:
         run: agent-bench/bench check-lock
       - name: Test
         run: agent-bench/bench test
+      # What was published follows from its raw record, and a record with one word changed doesn't pass.
+      - name: Check what was published
+        run: |
+          python3 agent-bench/published/check.py
+          cp -r agent-bench/published /tmp/published && sed -i '100s/true/false/' /tmp/published/pilot/raw.jsonl
+          ! python3 /tmp/published/check.py

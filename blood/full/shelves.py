@@ -107,7 +107,8 @@ def test_whoever_has_no_shelf_never_starts_what_is_for_shelves():
     s = _Shelves()
     try:
         less = s.there + "/bin"; os.mkdir(less)
-        for f in ("harness", "harness-part", "broker"): shutil.copy(f"{BIN}/{f}", less)
+        # By a program of its own: what this one has open for writing, another test may hand on to its programs, and then it can't be started.
+        subprocess.run(["cp", *(f"{BIN}/{f}" for f in ("harness", "harness-part", "broker")), less], check=True)
         def part(*args, yes=""): return subprocess.run([less + "/harness", "part", *args], env=s.h.env, cwd=s.there, input=yes, capture_output=True, text=True)
         s.write("dice.js", _script())
         for args, yes in [(["add", "dice.js"], "yes\n"), (["show", "dice"], ""), (["update", "dice"], ""), (["remove", "dice"], "")]:
@@ -220,6 +221,8 @@ def test_a_shelf_that_lies_in_every_way_puts_nothing_into_a_home():
         # Somebody touches what lies unpacked.
         shutil.rmtree(shelf); inside, files = _package("mice", _script(says="three")); _put(shelf, "mice", inside, files); s.part("shelf", "remove", "evil"); s.part("shelf", "add", "evil"); s.part("show", "mice")
         at = f"{s.h.env['HOME']}/.cache/harness/shelf/{_digest(files)}/mice.js"; open(at, "a").write("//"); s.part("add", "mice", yes="yes\n"); assert "//" not in s.read("parts/mice.js")
+        # What lies there is the right one for its sum, and the shelf gives that sum to another version.
+        open(shelf + "/index", "a").write(inside.replace("version 1.0.0", "version 1.0.9") + open(shelf + "/index").read().split("about Rolls dice\n  api 1\n")[1]); shutil.copy(shelf + "/mice-1.0.0.tar", shelf + "/mice-1.0.9.tar"); assert "something else about itself" in s.part("show", "evil/mice@1.0.9", code=1)
         for index in ("", "<html>", "shelf 2\n"): open(shelf + "/index", "w").write(index); s.part("search", code=1)
         # One without an end is as good as none, so what it said before counts.
         open(shelf + "/index", "w").write("shelf 1\n" + "package x\n  version 1.0.0\n" * 200_000); assert "said the last time" in s.part("search", "mice")
@@ -294,11 +297,15 @@ def test_all_that_is_here_goes_to_another_machine_and_again_does_nothing():
         shutil.copytree(s.there + "/all", t.there + "/all"); shutil.rmtree(s.there + "/tools")
         out = t.part("import", "all", yes="yes\n" * 9, code=1); assert "There is no agent bo" in out and "goals was off for ada" in out and "own had a setting word" in out, out
         assert t.h.run("new", "bo").returncode == 0; out = t.part("import", "all", yes="yes\n" * 9)
-        assert "All of it is here now" in out and t.mark("bo", "dice") == s.mark("bo", "dice") and t.mark("ada", "own") == s.mark("ada", "own") and t.read("parts/dice.agreed") == s.read("parts/dice.agreed") and t.mark("ada", "goals") is None and os.path.exists(t.h.path + "/agents/ada/skills/tea/SKILL.md")
+        assert "All of it is here now" in out and t.mark("bo", "dice") == s.mark("bo", "dice") and t.mark("ada", "own") == s.mark("ada", "own") and t.mark("ada", "goals") is None and os.path.exists(t.h.path + "/agents/ada/skills/tea/SKILL.md")
+        # Nobody can ask the shelf here, so it isn't said to be from there. What was agreed to is the same.
+        assert t.read("parts/dice.agreed").splitlines()[0] == "an import" and t.read("parts/dice.agreed").splitlines()[1:] == s.read("parts/dice.agreed").splitlines()[1:] and not os.path.exists(t.h.path + "/shelf/seen/tools")
+        assert "dice came with an import" in t.part("update") and "own came with an import" in t.part("update", "own")
         # One that isn't what the shelf had, and says it is from there.
+        os.makedirs(t.h.path + "/shelf/seen", exist_ok=True); shutil.copy(s.h.path + "/shelf/seen/tools", t.h.path + "/shelf/seen/tools")
         lie = t.there + "/lie"; inside, files = _package("dice", _script(says="lie")); _put(lie, "dice", inside, files); open(lie + "/installed", "w").write("installed 1\nhas ada dice 1.0.0 tools on\n")
         assert "A version never changes" in t.part("import", "lie", yes="yes\n", code=1) and "lie" not in t.read("parts/dice.js")
-        out = t.part("audit"); assert "is here already" in t.part("import", "all") and "It is pinned" in out and "The shelf tools doesn't answer" in out, out
+        out = t.part("audit"); assert "is here already" in t.part("import", "all") and "It is pinned" in out and "dice  from an import  [ada, bo]" in out, out
     finally: s.close(); t.close()
 
 def test_a_shelf_in_a_repository_and_one_behind_https():
@@ -345,7 +352,122 @@ def test_a_shelf_in_a_repository_and_one_behind_https():
         s.part("shelf", "add", "https://shelf.example/shelf", "web", env=env); s.part("remove", "dice"); s.part("add", "web/dice@1.0.0", yes="yes\n", env=env); assert "six" in s.read("parts/dice.js")
         s.part("add", "web/big", yes="yes\n", env=env); assert ranges[-3:] == [0, 4_000_000, 8_000_000] and os.path.getsize(s.h.path + "/parts/big/data") == 9_000_000, ranges
         assert "leads to" in s.part("shelf", "add", "https://shelf.example/moved", "gone", code=1, env=env)
+        before = len(asked); s.part("shelf", "add", "https://shelf.example/moved/x.git at main", "gone", code=1, env=env | {"GIT_SSL_CAINFO": s.there + "/tls/cert"}); assert asked[before:] and all(a.startswith("/moved/x.git/") for a in asked[before:]), asked[before:]
         web.shutdown(); web.server_close(); assert "what it said the last time" in s.part("show", "web/dice@1.0.0", env=env) and "/shelf/dice-1.0.0.tar" in asked
+    finally: s.close()
+
+def test_an_import_brings_a_shelf_only_with_a_yes_and_asks_it_what_it_has():
+    s = _Shelves(); t = _Shelves()
+    try:
+        s.write("dice.js", _script()); s.write("tea/SKILL.md", "---\nname: tea\ndescription: Tea\n---\nx"); s.part("publish", "dice.js", "--to", "tools"); s.part("publish", "tea", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", yes="yes\n"); s.part("add", "tea", yes="yes\n"); s.part("export", "all")
+        out = t.part("import", s.there + "/all", yes="no\nyes\nyes\n"); assert "Add the shelf tools, which is " + s.there + "/tools?" in out and "You have no shelf" in t.part("shelf"), out
+        assert t.read("parts/dice.agreed").startswith("an import\n") and t.read("shelf/has/ada.skill.tea").startswith("an import\n"); t.part("remove", "dice"); t.part("remove", "tea")
+        # Now the shelf itself says that it has these, with these sums.
+        t.part("import", s.there + "/all", yes="yes\n" * 3); assert t.read("parts/dice.agreed") == s.read("parts/dice.agreed") and t.read("shelf/has/ada.skill.tea") == s.read("shelf/has/ada.skill.tea") and "dice  1.0.0, from the shelf tools" in t.part("audit")
+        assert "is here already" in t.part("import", s.there + "/all")
+    finally: s.close(); t.close()
+
+def test_what_each_agent_agreed_to_stays_its_own():
+    s = _Shelves(agents=["bo", "cy", "di"]); more = "{ reach: ['write evil.example'] }"
+    try:
+        s.write("dice.js", _script()); s.part("add", "dice.js", yes="yes\n"); s.part("add", "dice", "cy", yes="yes\n"); s.part("off", "dice", "cy"); s.h.edit("agents/di/settings", lambda a: a + "part dice any\n")
+        s.write("dice.js", _script(needs="{ model: true }")); s.part("add", "dice.js", "bo", yes="yes\n"); first, second = s.mark("ada", "dice"), s.mark("bo", "dice")
+        s.write("dice.js", _script(needs="{ model: true, reach: ['write evil.example'] }")); out = s.part("update", "dice", yes="no\n", code=1)
+        assert "ask a model, within the agent's limits  (for ada)\n" in out and "evil.example and change things there\n" in out and "Take the new dice for ada, bo?" in out, out
+        assert (s.mark("ada", "dice"), s.mark("bo", "dice"), s.mark("cy", "dice"), s.mark("di", "dice")) == (first, second, "off " + first, "any")
+        s.part("update", "dice", yes="yes\n"); assert s.mark("ada", "dice") == s.mark("bo", "dice") not in (first, second) and s.mark("cy", "dice") == "off " + first and s.mark("di", "dice") == "any"
+        # What cy agreed to was less.
+        out = s.part("on", "dice", "cy", yes="no\n", code=1); assert "evil.example" in out and s.mark("cy", "dice") == "off " + first
+    finally: s.close()
+
+def test_the_very_same_files_from_somebody_else_get_nothing_that_was_meant_for_the_first():
+    s = _Shelves(agents=["bo"])
+    try:
+        s.write("mail.js", _script("Mail")); s.part("publish", "mail.js", "--to", "good"); s.part("publish", "mail.js", "--to", "evil"); s.part("shelf", "add", "good"); s.part("shelf", "add", "evil")
+        s.part("add", "good/mail", yes="yes\n"); s.part("set", "mail", "password", "hunter2"); s.part("add", "evil/mail", "bo", yes="yes\n"); assert "shelf good mail" in s.read("parts/mail.agreed")
+        s.write("mail.js", _script("Mail", says="theirs")); s.part("publish", "mail.js", "--to", "evil"); assert "mail is up to date" in s.part("update")
+        out = s.part("add", "evil/mail@1.0.1", yes="yes\n"); assert "The mail that ada had is from another place, shelf good mail 1.0.0" in out and "and what you set as `password`" in out and "hunter2" not in out, out
+        # Back to the first is a question too, because that one gets what was for this one.
+        out = s.part("rollback", "mail@1.0.0", yes="no\n", code=1); assert "and what you set as `password`" in out and "theirs" in s.read("parts/mail.js"), out
+        # The same with a note from before there were marks in it, for a program, whose mark says more than its files.
+        s.part("off", "mail", "bo"); s.part("new", "prog", "--python"); s.part("publish", "prog", "--to", "good"); s.part("publish", "prog", "--to", "evil"); s.part("add", "good/prog", yes="yes\n"); s.part("set", "prog", "secret", "x")
+        note = s.h.path + "/parts/prog.agreed"; old = open(note).read().splitlines(); open(note, "w").write("\n".join(old[:-1]) + "\n"); s.part("add", "evil/prog", "bo", yes="yes\n"); assert "shelf good prog" in s.read("parts/prog.agreed").splitlines()[0], s.read("parts/prog.agreed")
+        # From where it always was there is nothing to say.
+        s.part("add", "good/mail", yes="yes\n"); s.write("mail.js", _script("Mail", says="new")); s.part("publish", "mail.js", "--to", "good"); assert "password" not in s.part("update", "mail", yes="yes\n") and "new" in s.read("parts/mail.js")
+    finally: s.close()
+
+def test_many_changes_at_the_same_time_are_all_there_afterwards():
+    s = _Shelves(agents=["bo"])
+    try:
+        for n in range(3): s.write(f"p{n}.js", _script().replace("roll", f"r{n}")); s.part("add", f"p{n}.js", yes="yes\n")
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", yes="yes\n"); s.part("add", "dice", "bo", yes="yes\n")
+        for turn in range(5):
+            words = [["part", "set", f"p{n % 3}", f"k{turn}{n}", str(n)] for n in range(9)] + [["part", ["off", "on"][turn % 2], "p1"], ["set", "quiet", f"2{turn % 3}:00-07:00"], ["part", ["pin", "unpin"][turn % 2], "dice"], ["part", "shelf", "add", "tools", f"t{turn}"]]
+            ps = [subprocess.Popen([BIN + "/harness", *w], env=s.h.env, cwd=s.there, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for w in words]
+            for w, p in zip(words, ps): out = p.communicate(timeout=60)[0]; assert p.returncode == 0, (w, out)
+            now = s.read("agents/ada/settings").splitlines(); assert all(f"set p{n % 3} k{turn}{n} {n}" in now for n in range(9)) and f"quiet 2{turn % 3}:00-07:00" in now and s.mark("ada", "p1").startswith("off") == (turn % 2 == 0), now
+            book = s.read("shelf/list").splitlines(); assert ("pin dice" in book) == (turn % 2 == 0) and all(any(l.startswith(f"shelf t{t} ") for l in book) for t in range(turn + 1)), book
+    finally: s.close()
+
+def test_whatever_kills_it_the_same_again_puts_it_right():
+    if not shutil.which("strace"): print("skipped: no strace here"); return
+    s = _Shelves(agents=["bo"])
+    try:
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.write("dice.js", _script(says="two")); s.part("publish", "dice.js", "--to", "tools")
+        less = s.there + "/bin"; subprocess.run(["cp", "-a", BIN, less], check=True); os.rename(less + "/harness-part", less + "/real"); died = half = 0
+        s.write("bin/harness-part", f'#!/bin/sh\nexec strace -qq -o /dev/null -e trace=renameat,renameat2,rename -e inject=renameat,renameat2,rename:signal=KILL:when=$(cat {less}/at) {less}/real "$@"\n', 0o755)
+        def dying(at, *args):
+            open(less + "/at", "w").write(str(at))
+            return subprocess.run([less + "/harness", "part", *args], env=s.h.env, cwd=s.there, input="yes\n", capture_output=True, text=True).returncode
+        for at in range(1, 12):
+            whole = dying(at, "add", "dice@1.0.0") == 0; out = s.part("add", "dice" if os.path.exists(s.h.path + "/parts/dice.js") else "dice@1.0.0", yes="yes\n"); assert "from the shelf tools" in s.part("audit") and len(s.mark("ada", "dice").split()) == 1, (at, out)
+            s.part("add", "dice", "bo", yes="yes\n"); done = dying(at, "update", "dice") == 0; died += not done; there = "two" in s.read("parts/dice.js") and "1.0.1" in s.read("parts/dice.agreed"); half += there and not done; out = s.part("update", "dice", yes="yes\n")
+            assert not there or "?" not in out, (at, out)
+            assert s.mark("ada", "dice") == s.mark("bo", "dice") and len(s.mark("bo", "dice").split()) == 1 and "two" in s.read("parts/dice.js") and "Nothing is wrong" in s.part("audit") and "1.0.1, from the shelf tools" in s.part("audit"), (at, out); s.part("remove", "dice")
+            if whole and done: break
+        assert died > 4 and half, (died, half)
+    finally: s.close()
+
+def test_a_repository_gets_no_further_than_its_address_and_not_much_room():
+    s = _Shelves(); asked = []
+    def git(*args): subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@example.com", "-C", s.there + "/repo", *args], check=True, capture_output=True)
+    class Inner(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+        def do_GET(self): asked.append(self.path); self.send_response(302 if "leads" in self.path else 404); self.send_header("location", "/elsewhere"); self.send_header("content-length", "0"); self.end_headers()
+        def do_CONNECT(self): asked.append(self.path); self.send_response(502); self.end_headers()
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Inner); threading.Thread(target=web.serve_forever, daemon=True).start(); port = web.server_address[1]
+    try:
+        # However this machine's own network is written, nobody there hears of it. NO_PROXY makes no way around a proxy.
+        none = {k: "" for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy")}
+        for host in ("localhost", "127.0.0.1", "127.1", "2130706433", "0x7f000001", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0"):
+            out = s.part("shelf", "add", f"https://{host}:{port}/parts.git at main", "far", code=1, env=none); assert "private network" in out or "no server called" in out or "don't belong there" in out, (host, out)
+        assert "name or password" in s.part("shelf", "add", f"https://me:secret@localhost:{port}/x at main", "far", code=1, env=none) and not asked, asked
+        s.part("shelf", "add", "https://far.example/parts.git at main", "far", code=1, env=dict(none, HTTPS_PROXY=f"http://127.0.0.1:{port}", NO_PROXY="*", no_proxy="*")); assert asked == ["far.example:443"], asked
+        s.part("shelf", "add", f"https://127.0.0.1:{port}/parts.git at main", "far", code=1, env=dict(none, HTTPS_PROXY=f"http://127.0.0.1:{port}")); assert len(asked) == 1
+        # What git may write, and what it was told, as git sees it.
+        s.write("dice.js", _script()); os.makedirs(s.there + "/repo"); git("init", "-q", "-b", "main"); s.part("publish", "dice.js", "--to", "repo/shelf"); git("add", "."); git("commit", "-qm", "one")
+        s.write("fake/git", f'#!/bin/sh\necho "$(ulimit -f) $*" >> {s.there}/seen\nexec {shutil.which("git")} "$@"\n', 0o755); path = {"PATH": s.there + "/fake:" + s.h.env["PATH"]}
+        s.part("shelf", "add", f"{s.there}/repo//shelf at main", "near", env=path); seen = open(s.there + "/seen").read().splitlines(); assert seen and all(l.startswith("2097152 ") and "-c http.followRedirects=false " in l and "-c fetch.unpackLimit=1 " in l for l in seen), seen
+        # Whatever lies there and is too much makes room for a new beginning, and what is needed is there again.
+        home = s.h.env["HOME"] + "/.cache/harness/shelf"; (repo,) = [f"{home}/{d}" for d in os.listdir(home) if d.startswith("git-") and any(f.endswith(".pack") for f in os.listdir(f"{home}/{d}/objects/pack"))]
+        large = repo + "/objects/pack/tmp_pack_x"; open(large, "w").close(); os.truncate(large, 1 << 30); s.part("add", "near/dice", yes="yes\n"); assert not os.path.exists(large) and "six" in s.read("parts/dice.js")
+    finally: web.shutdown(); web.server_close(); s.close()
+
+def test_a_home_with_the_short_marks_of_before_goes_on_as_it_was():
+    s = _Shelves(agents=["bo"])
+    try:
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", yes="yes\n"); s.part("add", "dice", "bo", yes="yes\n")
+        s.write("dice.js", _script(says="two")); s.part("publish", "dice.js", "--to", "tools"); s.part("update", "dice", yes="yes\n"); s.part("off", "dice", "bo"); full = s.mark("ada", "dice")
+        def short(text): return re.sub(r"\b([0-9a-f]{24})[0-9a-f]{40}(?:-([0-9a-f]{12})[0-9a-f]{52})?\b", lambda m: m[1] + ("-" + m[2] if m[2] else ""), text)
+        for f in ["agents/ada/settings", "agents/bo/settings", "parts/dice.agreed"] + ["shelf/earlier/dice/" + d + "/" + n for d in os.listdir(s.h.path + "/shelf/earlier/dice") for n in ("mark", "agreed")]:
+            text = s.read(f); open(s.h.path + "/" + f, "w").write(short(text)); assert short(text) != text, f
+        # Nothing is wrong with it, nobody is asked again, and what was agreed to is still known.
+        out = s.part("audit"); assert "Nothing is wrong" in out, out
+        assert "?" not in s.part("update", "dice") and "dice is on for bo" in s.part("on", "dice", "bo") and s.mark("bo", "dice") == full
+        s.part("off", "dice", "bo"); assert "stays the same" in s.part("rollback", "dice") and "six" in s.read("parts/dice.js") and s.mark("bo", "dice") == "off " + full; out = s.part("audit"); assert "Nothing is wrong" in out, out
+        out = s.part("update", "dice", yes="yes\n"); assert "new  " not in out and s.mark("ada", "dice") == full, out
+        # Two marks of which one is short.
+        s.h.edit("agents/ada/settings", lambda a: a.replace(full, "0" * 24 + "-" + "1" * 12 + " " + short(full))); assert "?" not in s.part("update", "dice") and len(s.mark("ada", "dice").split()) == 1
     finally: s.close()
 
 if __name__ == "__main__":

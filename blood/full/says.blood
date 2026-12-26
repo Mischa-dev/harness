@@ -29,7 +29,7 @@ fn would(root: str, name: str, from: str) needs { Machine } fails { std.sys.IoEr
                 .Ok(.None) => {}
                 .Ok(.Some(s)) => {
                     let more: Vec<str> = []
-                    for (heading, lines) in s.consent() { for x in lines { more.push("  $heading ${harness.line.one_line(x)}") } }
+                    for (heading, lines) in s.consent() { for x in lines { more.push("  $heading ${harness.line.spelled_line(x)}") } }
                     fail oops("${l.name} says something else about itself than its author wrote down. What it says now:\n${std.text.join(more, "\n")}")
                 }
                 .Err(b) => fail broken(place, b)

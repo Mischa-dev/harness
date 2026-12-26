@@ -99,6 +99,10 @@ test:
 proofs:
 	python3 proofs/check.py --all
 
+# Whether each program still does the same after tools/small-clang changed its code. proofs/small/get-z3.sh gets Z3 first.
+.PHONY: rewriting
+rewriting:
+	python3 proofs/small/check.py --all --broken
 # Holds everything that proofs/ledger.json claims: what is quick for every change, or all of it. The second also breaks
 # models and programs on purpose, and writes down what the files were, so the first can say when it has to run again.
 assure:

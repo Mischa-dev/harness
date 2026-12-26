@@ -8,6 +8,7 @@ make assure                   # the gate for every change: the list, the proofs,
 make assure-heavy             # the rest of what is claimed, with every way to break it. Writes evidence.json
 proofs/assure.py --stale      # the same, only for claims whose files changed since
 make proofs                   # only this folder: proofs, traces, broken models and compiled code
+make rewriting                # something else: whether tools/small-clang keeps what a program does. docs/size.md, "Whether the programs still do the same"
 ```
 
 ## The list

@@ -939,3 +939,30 @@ Why does a long life take so much room? Of 7.8 KB for a turn with long texts, 3.
 
 Looking for what this could break, we found something that was broken already. `harness remove` overwrites every state of the agent, and finds them by going from each to the one before. When a file in the middle had been dropped, the way ended there. If an older file was still needed by somebody else, the words of the agent that was removed
 stayed in it. The same code is in the version of phase one, where it takes files of 64 MB. Now a file is only dropped after everything it leads to is overwritten. An empty file used to be dropped without a look inside.
+
+## A message that stopped everything after it (26 December 2026)
+
+What happens if someone pastes a whole book? The message went to the model as it was. The provider refused it as too long, the harness asked the same thing four times more and paused, and the message stayed in the conversation. So every later one was
+refused with it, also a plain "hi". Only `/new` helped, if the owner knew of it.
+
+Now a message over 256 KB is shown by its start and its end, with the words for `more` that read on, as it is with long results. And when a provider refuses with words about length, everything long in sight is cut that way before the next try. We tried 100 KB, 1 MB and 8 MB
+against a pretend provider that refuses anything over 400 KB: all three were answered, and so was the message after them. What a model makes of a book that it reads in pieces wasn't tried.
+
+## What an agent holds at rest (26 December 2026)
+
+After a restart with a long life behind it the harness held 8.5 MB and gave none of it back until somebody wrote. It tidied up only after it had done something, and waking up didn't count. Now it does: 1.6 MB.
+
+What is left varies between two values, about 2.2 and 3.6 MB for the same life. Blood keeps up to 1 MB of working memory for each thread, and whether three or four threads were ever needed is luck. Our code can't change that.
+
+## A worker that could read its owner's checks (26 December 2026)
+
+An agent may give its worker checks of its own. If it called one of them like a check of the owner, the owner's files for that check were laid beside the work, and a line such as `cat` printed them to the worker. Hidden tests are only worth something as long as nobody
+has read them. Such a name is refused now, and a line that an agent wrote never gets files of the owner.
+
+## Whoever leaves last (26 December 2026)
+
+Each pack left a home as it had found it, and was tested for that alone. We put eight packs into one home and took them out in 14 different orders. Nobody ever took anything away from another one, but in 4 of the first 6 orders, with six packs, an empty folder or an empty list of servers stayed, because
+none of them had made it. Now the last one takes along what is empty. With one order the voice pack did harm: if the last line of the settings had no end when it came, going away glued that line to the next pack's,
+so the owner's time zone and that pack's part were both gone. It keeps the end of the line now. `packs/together.py` tries all this in CI.
+
+Two pieces of work that were tested apart met in the same way. One brings a single agent out of a backup, the other makes agents from definitions in Git. Together the agent came back without its definition, and that is where its checks and prohibitions are. It brings them along now.

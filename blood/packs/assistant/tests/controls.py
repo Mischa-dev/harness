@@ -15,13 +15,15 @@ BREAKS = [
     ("no quiet hours", "settings", "quiet 22:00-07:30", "quiet 22:00-22:01", "waits_for_the_morning"),
 ]
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for what, part, old, new, test in BREAKS:
-        if not all(w in what for w in sys.argv[1:]): continue
+        if not all(w in what for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         with tempfile.TemporaryDirectory(prefix="assistant-control-") as d:
             shutil.copytree(PACK, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("tests")); at = f"{d}/{part}"; text = open(at).read(); assert text.count(old) == 1, (what, text.count(old)); open(at, "w").write(text.replace(old, new))
             out = subprocess.run([sys.executable, HERE + "/test.py", test], env={**os.environ, "ASSISTANT_PACK": d}, capture_output=True, text=True, timeout=120)
             # It has to fail in what the test looks at, and not because the broken part can't be added.
             seen = "FAILS" in out.stdout and ("AssertionError" in out.stderr or "TimeoutError" in out.stderr) and "in add\n" not in out.stderr; bad += not seen
             print("noticed    " if seen else "NOT NOTICED", what, flush=True)
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

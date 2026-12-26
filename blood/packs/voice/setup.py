@@ -32,7 +32,10 @@ def add(path, text):
     old = read(path); new = ("" if old.endswith("\n") or not old else "\n") + text; put(path, old + new); return new
 def cut(path, text):
     old = read(path)
-    if text and text in old: put(path, old.replace(text, "", 1))
+    if not text or text not in old: return
+    before, after = old.split(text, 1)
+    # The line before ours may have had no end. If somebody wrote more since, theirs would stand behind it on the same line.
+    put(path, before + ("\n" if text.startswith("\n") and after else "") + after)
 
 def services(): return json.loads(read(PART + "/services.json", "{}"))
 

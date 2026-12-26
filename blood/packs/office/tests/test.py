@@ -146,9 +146,10 @@ def real_from_one_end_to_the_other(o, dovecot, radicale):
     assert "home" in o.found.lower() and "BEGIN:VCALENDAR" in text
 
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     def one(name, test, o):
-        global bad
+        global bad, ran
+        ran += 1
         try:
             o = o()
             try: test(o)
@@ -156,11 +157,12 @@ if __name__ == "__main__":
             print("ok   ", name, flush=True)
         except Exception: bad += 1; print("FAILS", name, flush=True); traceback.print_exc()
     for name, test in list(globals().items()):
-        if name.startswith("test_") and all(w in name for w in sys.argv[1:]): one(name[5:].replace("_", " "), test, Office)
+        if name.startswith("test_") and all(w in name for w in " ".join(sys.argv[1:]).split()): one(name[5:].replace("_", " "), test, Office)
     if not os.environ.get("OFFICE_REAL"): print("      not with real servers, since OFFICE_REAL isn't set")
     elif not sys.argv[1:] or "real" in sys.argv[1:]:
         import real
         d, r = real.Dovecot(os.environ["OFFICE_REAL"]), real.Dav(os.environ["OFFICE_REAL"], "radicale")
         try: one("with Dovecot and Radicale", lambda o: real_from_one_end_to_the_other(o, d, r), lambda: Office(url=r.origin, places={"imap": d.imap, "smtp": d.smtp, "password": d.password}))
         finally: d.close(); r.close()
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

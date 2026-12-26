@@ -8,9 +8,11 @@ const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.cr
 // ---- Words from others ----
 
 // Marks that nobody sees, or that turn text around. In what someone has to say yes to they are spelled out.
-const TRICKS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu;
-const clean = text => String(text).replace(/\r\n/g, "\n").replace(TRICKS, c => c === "\u200d" ? c : "");
-const spelled = text => String(text).replace(TRICKS, c => "\\u{" + c.codePointAt(0).toString(16).padStart(4, "0") + "}");
+const TRICKS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
+// What chooses how the sign before it looks does nothing after a letter.
+const SILENT = new RegExp(TRICKS.source + "|[\\ufe00-\\ufe0d]|(?<!\\p{Extended_Pictographic})[\\ufe0e\\ufe0f](?!\\u20e3)", "gu");
+const clean = text => String(text).replace(/\r\n/g, "\n").replace(TRICKS, c => c === "\u200c" || c === "\u200d" ? c : "");
+const spelled = text => String(text).replace(SILENT, c => "\\u{" + c.codePointAt(0).toString(16).padStart(4, "0") + "}");
 const brief = (text, most) => { const line = clean(text).replace(/\s+/g, " ").trim(); return line.length > most ? line.slice(0, most - 1) + "\u2026" : line; };
 
 const sentence = text => { const t = clean(text); return t.charAt(0).toUpperCase() + t.slice(1); };
