@@ -142,13 +142,15 @@ fn without(text: str, words: str) -> str {
     out
 }
 
+priv fn wipe_due(mut all: Vec<Due>, words: str) { for d in mut all { d.text = without(d.text, words); d.key = without(d.key, words) } }
+
 /// Takes the words out of whatever comes up by itself. The conversation goes as a whole, before the
 /// next turn, and what is in the log is struck by its number.
 fn State.wipe(mut s: State, words: str) {
     for a in mut s.inbox { a.text = without(a.text, words) }
     s.wipe_parts(words)
-    for d in mut s.due { d.text = without(d.text, words); d.key = without(d.key, words) }
-    for d in mut s.parts.paused { d.text = without(d.text, words); d.key = without(d.key, words) }
+    wipe_due(mut s.due, words)
+    wipe_due(mut s.parts.paused, words)
     for w in mut s.workers { w.task = without(w.task, words) }
     s.handoff = without(s.handoff, words)
     s.edit_turn { mut t => if t.owed is .Some(a) { t.owed = .Some(Arrival { text: without(a.text, words), ..a.clone() }) } }

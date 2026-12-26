@@ -130,9 +130,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
 
         .Planned { due } => {
-            s.drop_due(due.key)
-            // Nothing goes by what the clock was before, and this goes by what it is.
-            if !s.goes_by_clock() { s.parts.clock = .None }
+            s.room_for(due.key)
             s.due.push(due.clone())
         }
         .Fired { key, next } => s.fire(key, next)
@@ -140,8 +138,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Clocked { offset } => s.set_clock(offset)
         .Suspended { key, yes } => s.suspend(key, yes)
         .Laid { due } => {
-            s.drop_due(due.key)
-            if !s.goes_by_clock() { s.parts.clock = .None }
+            s.room_for(due.key)
             s.parts.paused.push(due.clone())
         }
         .Noted { key, text } => {

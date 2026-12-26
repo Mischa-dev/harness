@@ -352,7 +352,9 @@ pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
 /// It is for a time of the owner's day, and not for so many minutes from some other time.
 priv fn Due.is_by_clock(d: Due) -> bool { d.at != NEWS && !(d.repeat is .Every { .. }) }
 
-fn State.goes_by_clock(s: State) -> bool { s.due.any({ d => d.is_by_clock() }) || s.parts.paused.any({ d => d.is_by_clock() }) }
+fn State.goes_by_clock(s: State) -> bool { any_by_clock(s.due) || any_by_clock(s.parts.paused) }
+
+priv fn any_by_clock(all: [Due]) -> bool { all.any({ d => d.is_by_clock() }) }
 
 /// The clocks were changed, or the owner is somewhere else now, since something was planned by them.
 priv fn State.clock_is_off(s: State, rules: Rules) -> bool {
@@ -367,12 +369,12 @@ fn State.set_clock(mut s: State, offset: i32) {
     s.parts.clock = .Some(offset)
     if by == 0 { return }
     let at = s.at
-    for d in mut s.due { d.move_by(by, at, offset) }
-    for d in mut s.parts.paused { d.move_by(by, at, offset) }
+    move_by(mut s.due, by, at, offset)
+    move_by(mut s.parts.paused, by, at, offset)
 }
 
-priv fn Due.move_by(mut d: Due, by: i64, now: i64, offset: i32) {
-    if d.is_by_clock() { d.at = if d.repeat is .Cron(c) && c.is_hourly() { c.after(now - 60_000, offset) ?? d.at } else { d.at + by } }
+priv fn move_by(mut all: Vec<Due>, by: i64, now: i64, offset: i32) {
+    for d in mut all { if d.is_by_clock() { d.at = if d.repeat is .Cron(c) && c.is_hourly() { c.after(now - 60_000, offset) ?? d.at } else { d.at + by } } }
 }
 
 /// Puts away what is due under `key`, or brings it back. Whatever repeats and was missed meanwhile isn't made up for.
@@ -389,6 +391,14 @@ fn State.suspend(mut s: State, key: str, yes: bool) {
 
 /// Whatever is due under `key` is gone, also if it was paused.
 fn State.drop_due(mut s: State, key: str) {
-    s.due.retain { d => d.key != key }
-    s.parts.paused.retain { d => d.key != key }
+    drop_in(mut s.due, key)
+    drop_in(mut s.parts.paused, key)
 }
+
+/// Before something is planned under `key`. If nothing else goes by what the clock was, this goes by what it is.
+fn State.room_for(mut s: State, key: str) {
+    s.drop_due(key)
+    if !s.goes_by_clock() { s.parts.clock = .None }
+}
+
+priv fn drop_in(mut all: Vec<Due>, key: str) { all.retain { d => d.key != key } }
