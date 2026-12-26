@@ -92,3 +92,6 @@ new packs, 37 mended holes. All of it was tried on open tasks. This is the quest
 
 $3 at most, after `held-1` and out of the money that is kept for judgements. We expect no difference, and the same cost within a tenth. These sets have been judged on twice before, only by their totals. So a lead of the new one is worth little here, and
 a loss counts in full. Nothing about what an agent sees is changed afterwards for the sake of a number. If there is a loss, the cause is looked for on open tasks. Nothing new about others can come from this: what is said about them comes from `held-1`, whose tasks nobody has seen.
+
+**Changed on 26 December 2026 at 23:05 UTC, before its first call:** it runs before `held-1` and not after it, because the seeds of `held-1` can't exist before 6:00 the next morning
+([why](../../agent-bench/published/held-1/PLAN.md)). The programs are the same as were named for `held-1`, commit `e2a1564`. There is enough money for both at their most.
