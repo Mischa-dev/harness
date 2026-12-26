@@ -6,7 +6,7 @@ Usage: e2e.py BROKER_BINARY [unittest arguments]
 Nothing leaves this machine and no real key is used. Every byte the broker sends to a caller or
 prints is kept, and the last check looks for the keys in all of it.
 """
-import contextlib, fcntl, http.client, os, random, re, resource, secrets, shutil, signal, socket, ssl, stat, subprocess, sys
+import ctypes, struct, contextlib, fcntl, http.client, os, random, re, resource, secrets, shutil, signal, socket, ssl, stat, subprocess, sys
 import tempfile, threading, time, unittest
 
 BROKER = None
@@ -1126,6 +1126,23 @@ class Process(Case):
         self.assertEqual(answer.status, 200, answer.body)
         self.assertEqual(b.stop(), 0)
         self.assertFalse(os.path.exists(b.socket))
+
+    def test_a_socket_that_is_there_can_be_called(self):
+        """It gets its name when it listens, and not before. The time in between is too short to be hit by trying, so this looks at how the name came."""
+        libc = ctypes.CDLL(None, use_errno=True); CREATED, MOVED_HERE = 0x100, 0x80
+        write("key", KEY + "\n"); conf = write("soon.conf", settings(socket=path("soon.sock")))
+        watch = libc.inotify_init1(os.O_NONBLOCK); self.assertGreaterEqual(watch, 0)
+        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.path.dirname(conf).encode(), CREATED | MOVED_HERE), 0)
+        p = subprocess.Popen([BROKER, conf], stderr=subprocess.DEVNULL)
+        try:
+            while not os.path.exists(path("soon.sock")): self.assertIsNone(p.poll(), "it ended before it had a socket")
+            with socket.socket(socket.AF_UNIX) as s: s.connect(path("soon.sock"))
+            seen, raw = [], os.read(watch, 65536)
+            while raw:
+                _, how, _, n = struct.unpack_from("iIII", raw); seen.append((raw[16:16 + n].rstrip(b"\0").decode(), how)); raw = raw[16 + n:]
+            self.assertIn(("soon.sock", MOVED_HERE), seen); self.assertNotIn(("soon.sock", CREATED), seen)
+        finally: p.terminate(); p.wait(); os.close(watch)
+        self.assertFalse(os.path.exists(path("soon.sock~")))
 
     def test_a_file_in_the_sockets_place_is_kept(self):
         write("precious", "x")
