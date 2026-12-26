@@ -1,7 +1,7 @@
 """Attacks of a review on the doors where others knock: WhatsApp, text messages, Google Chat, and the harness as an MCP server.
 Most failed until their hole was closed, and the others held from the start. Everything they talk to is pretended, and on this machine.
 `HARNESS_BIN=$PWD/bin python3 reviews/doors.py [WORDS]`"""
-import base64, hashlib, hmac, importlib.util, json, os, re, shutil, socket, sys, tempfile, threading, time, traceback
+import base64, glob, hashlib, hmac, importlib.util, json, os, re, shutil, socket, sys, tempfile, threading, time, traceback
 sys.dont_write_bytecode = True; BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PACKS = BLOOD + "/packs"
 sys.path.insert(0, BLOOD + "/full")
 from e2e import call, newest, png, results, say, until
@@ -288,6 +288,24 @@ def test_mcp_one_that_doesnt_listen_keeps_nobody_waiting():
             for n in range(3000): a.begin("tools/list")
         except (BlockingIOError, BrokenPipeError): pass
         r = c.call("ask", words="and me?"); assert "and me?" in r["structuredContent"].get("answer", ""), r; c.close(); a.p.kill(); a.p.wait()
+    finally: h.close()
+
+def test_mcp_an_answer_that_nobody_got_isnt_asked_for_twice():
+    """The program gives up, the answer comes, and then it asks the same again. She would do it a second time, and be paid for it."""
+    h = P.Home(P.brain); P.know(h, "bo"); heard = lambda w: sum(w in json.dumps(a.messages[-1]) for a in h.provider.asked)
+    try:
+        h.start().close()
+        for how in ("killed", "cancelled"):
+            words = f"slowly {how}"; c = P.Mcp(h); q = c.begin("tools/call", name="ask", arguments={"words": words}); until(lambda: heard(words) == 1, 20)
+            # Another one carries the answers, so that it comes while nobody waits for it.
+            other = P.Mcp(h, "cy")
+            if how == "killed": c.p.kill(); c.p.wait(); c = None
+            else: c.put(method="notifications/cancelled", params={"requestId": q})
+            done = lambda: any(t["state"] == "COMPLETED" and not t.get("told") for t in (json.load(open(f)) for f in glob.glob(h.path + "/channels/mcp/tasks/*.json")))
+            until(done, 20); c = c or P.Mcp(h); r = c.call("ask", words=words); assert words in r["structuredContent"]["answer"] and heard(words) == 1, (how, heard(words))
+            # Once it has the answer, the same words are a new question, also right after it.
+            for n in (2, 3): c.call("ask", words=words); assert heard(words) == n, (how, n, heard(words))
+            c.close(); other.close()
     finally: h.close()
 
 def test_mcp_one_that_starts_while_another_works():

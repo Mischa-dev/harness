@@ -37,7 +37,7 @@ class Server:
         self.name, self.channel = name, Channel("mcp"); self.wait = int(self.channel.setting("wait", "45")); self.agent = agent or self.channel.agent(); self.channel.speaks(self.say)
         # Without this the channel asks its settings, where nobody has to say which one if it was said here.
         self.channel.agent = lambda: self.agent
-        self.tasks, self.turn, self.ids, self.began, self.going, self.bringing = Shared(os.path.join(self.channel.folder, "tasks")), threading.Lock(), threading.Lock(), False, {}, set()
+        self.tasks, self.turn, self.ids, self.began, self.going, self.bringing, self.told = Shared(os.path.join(self.channel.folder, "tasks")), threading.Lock(), threading.Lock(), False, {}, set(), set()
         if not os.path.isdir(f"{self.channel.home}/agents/{self.agent}"): sys.exit(f"There is no agent called {self.agent}.")
         if self.is_mine(): sys.exit(f"mcp:{name} is in `people` as yours. Another program must not count as you, so give it a name of its own there.")
 
@@ -74,7 +74,7 @@ class Server:
             if t["state"] == "COMPLETED": raise Never("that question has its answer already")
             if m.file: raise Never("files don't go out through MCP")
             # We carry the answers of other agents too, and the channel puts their name in front.
-            self.tasks.put({**t, "state": "COMPLETED", "at": time.time(), "said": m.text if m.agent == self.agent else m.text.removeprefix(f"{m.agent}: "), "by": m.id})
+            self.tasks.put({**t, "state": "COMPLETED", "at": time.time(), "said": m.text if m.agent == self.agent else m.text.removeprefix(f"{m.agent}: "), "by": m.id, "told": False})
 
     # To her.
 
@@ -86,8 +86,15 @@ class Server:
             t = self.tasks.open(self.name)
             # A client that gave up waiting asks the same again. That is the same question.
             if t and t["words"] != digest(words): return self.shown(t, f"She is still at your question {t['id']}. Look for that with `answer` first", True)
+            t = t or self.untold(digest(words))
             if not t: t = {"id": uuid.uuid4().hex[:24], "peer": self.name, "words": digest(words), "state": "WORKING", "at": time.time(), "said": ""}; self.tasks.put({**t, "text": words})
         return self.until(t["id"], over)
+
+    def untold(self, words):
+        """The same question whose answer came when nobody waited any more. After an hour it is asked anew, since the answer may be old."""
+        for name in os.listdir(self.tasks.folder):
+            t = self.tasks.get(name.removesuffix(".json"))
+            if t and t["peer"] == self.name and t["words"] == words and t["state"] == "COMPLETED" and t.get("told") is False and t["id"] not in self.told and t["at"] > time.time() - 3600: return t
 
     def bring(self, id_):
         """In a thread, since it goes on until the harness is there. Killed between the note and this it would wait for ever, so
@@ -177,7 +184,14 @@ class Server:
         except Exception as e: self.channel.warn(f"{type(e).__name__}: {e}"); out = {"error": {"code": -32603, "message": "Something broke here"}}
         with self.ids: self.going.pop(id_, None); silent = stopped.is_set()
         # Whoever has said that they don't wait any more gets nothing.
+        said = out.get("result", {}).get("structuredContent", {}); got = said.get("question") if not silent and said.get("state") == "answered" else None
+        # It is known here before they can ask again, and noted when it is out. Killed between the two, they get the same answer once more.
+        if got: self.told.add(got)
         if not silent: self.put(id=id_, **out)
+        if got:
+            with self.alone():
+                t = self.tasks.get(got)
+                if t and t.get("told") is False: self.tasks.put({**t, "told": True})
 
     def run(self):
         threading.Thread(target=self.carry, daemon=True).start()
