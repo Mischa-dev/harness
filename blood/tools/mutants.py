@@ -230,7 +230,7 @@ MUTANTS = [
     ("a part's yes counts whatever it looked at", "prover/seen.blood", "if holds && tests < r.least {", "if false {"),
     ("what a check finds is lost", "prover/prove.blood", "    .{ subject, ..found }", "    .{ subject, outcome: .Passed, ..found }"),
     ("a file that stays the same may change", "prover/prove.blood", "told_if(w.mark.ends_with(\" ${now.kept(r)}\"),", "told_if(true,"),
-    ("the owner's own tests are the agent's", "prover/prove.blood", "l.lay(r.name, l.place)?)? != mark", "l.lay(r.name, \"\")?)? != mark"),
+    ("the owner's own tests are the agent's", "prover/prove.blood", "let (files, grown) = l.lay(r.name, l.place)?", "let (files, grown) = l.lay(r.name, \"\")?"),
     ("a worker says what its agent's programs may do", "prover/prove.blood", "let no = hired && match", "let no = false && match"),
     ("a test that passed before proves a repair", "checks/coding/.coding.py", "elif was == 0:", "elif False:"),
     ("the agent may change the old tests", "checks/coding/.coding.py", "elif touched:", "elif False:"),

@@ -516,6 +516,10 @@ def heavy(ledger, tool, only, done):
         _, says = mutants.run(("nothing", file, line, line))
         fail([] if says == "NOT CAUGHT" else [says], "the tests with real programs, where nothing is broken")
         print("tests: checks/test.py and proof/test.py passed", flush=True)
+    if any(name in mutants.ATTACKS and f"core:{name}" in controls for name, *_ in mutants.MUTANTS):
+        ran = subprocess.run([sys.executable, "reviews/claims.py"], cwd=ROOT, env={**os.environ, "HARNESS_BIN": str(ROOT / "bin/small")}, capture_output=True, text=True)
+        fail([ran.stdout[-2000:] + ran.stderr[-1000:]] if ran.returncode else [], "the attacks of reviews/claims.py, where nothing is broken")
+        print("tests: reviews/claims.py passed", flush=True)
     missed, left = [], [m for m in mutants.MUTANTS if f"core:{m[0]}" in controls]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for a, b in pool.map(mutants.run, left):

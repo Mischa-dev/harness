@@ -64,6 +64,8 @@ jobs:
       - run: python3 full/e2e.py
       # What reviewers found, as they found it.
       - run: python3 reviews/desk.py && python3 reviews/shelf.py
+      # And how a third one got something called verified that wasn't, and past the gate of the proofs.
+      - run: python3 reviews/claims.py
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
       - run: python3 full/desk.py
