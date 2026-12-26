@@ -277,8 +277,9 @@ priv fn most_telling(said: str) -> str {
 
 /// Lays the owner's files over a copy. They win, so whoever did the work can't have changed what judges it. A link of the owner's
 /// to a file stands for what is in that file now, which may be something that grows while the agent works. What was laid is
-/// added to `sum`, and without `to` that is all.
-pub fn lay_over(from: str, to: str, mut sum: std.crypto.Sha256) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+/// added to `sum`, and without `to` that is all. What is in files behind links goes to `grown` instead, and it says how many there are.
+pub fn lay_over(from: str, to: str, mut sum: std.crypto.Sha256, mut grown: std.crypto.Sha256) -> u64 needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let links: u64 = 0
     let all = std.sys.Fs.list(from)?
     harness.small.sort(mut all) { a, b => a.name < b.name }
     for e in all {
@@ -291,7 +292,7 @@ pub fn lay_over(from: str, to: str, mut sum: std.crypto.Sha256) needs { std.sys.
                 if there is .Some(_) { std.sys.Fs.remove(b)? }
                 std.sys.Fs.create_dir_mode(b, 0o755)?
             }
-            lay_over(a, b, mut sum)?
+            links += lay_over(a, b, mut sum, mut grown)?
             sum.update(b"up\n")
         } else {
             if there is .Some(_) { std.sys.Fs.remove_tree(b)? }
@@ -299,10 +300,19 @@ pub fn lay_over(from: str, to: str, mut sum: std.crypto.Sha256) needs { std.sys.
             let st = std.sys.Fs.stat(real)?
             if !(st.kind is .File) { fail std.sys.IoError { path: a, kind: .IsDir } }
             let runs = st.mode & 0o111 != 0
-            sum.update(std.bytes.of_str("${if runs { "program" } else { "file" }} ${e.name.len()} ${e.name} ${st.len}\n"))
+            let what = std.bytes.of_str("${if runs { "program" } else { "file" }} ${e.name.len()} ${e.name} ${st.len}\n")
             let file = std.os.open(real, std.os.O_RDONLY, 0)?
             defer std.os.close_quiet(move file)
-            let _ = copied(file, b, runs, mut sum)?
+            if e.kind is .Symlink {
+                links += 1
+                sum.update(std.bytes.of_str("link ${e.name.len()} ${e.name} ${real.len()} $real\n"))
+                grown.update(what)
+                let _ = copied(file, b, runs, mut grown)?
+            } else {
+                sum.update(what)
+                let _ = copied(file, b, runs, mut sum)?
+            }
         }
     }
+    links
 }

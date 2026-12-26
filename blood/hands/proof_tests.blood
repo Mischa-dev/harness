@@ -130,20 +130,27 @@ test "the owner's files win over what is there, also over links" {
         put(to, "b", "a file where a folder belongs")?
         std.sys.Fs.symlink("../outside", "$to/tests")?
         std.sys.Fs.symlink("../outside/a", "$from/kept")?
-        let (only, laid) = (std.crypto.Sha256.new(), std.crypto.Sha256.new())
-        harness.hands.lay_over(from, "", mut only)?
-        harness.hands.lay_over(from, to, mut laid)?
-        let was = only.finish()
-        assert std.enc.hex_str(was) == std.enc.hex_str(laid.finish())
+        let (only, laid, behind, there) = (std.crypto.Sha256.new(), std.crypto.Sha256.new(), std.crypto.Sha256.new(), std.crypto.Sha256.new())
+        assert harness.hands.lay_over(from, "", mut only, mut behind)? == 1
+        assert harness.hands.lay_over(from, to, mut laid, mut there)? == 1
+        let (was, grown) = (only.finish(), behind.finish())
+        assert std.enc.hex_str(was) == std.enc.hex_str(laid.finish()) && std.enc.hex_str(grown) == std.enc.hex_str(there.finish())
         assert std.sys.Fs.read_text("$to/kept")? == "untouched" && std.sys.Fs.stat("$to/kept")?.kind is .File
         assert std.sys.Fs.read_text("$to/tests/a")? == "mine"
         assert std.sys.Fs.read_text("$to/b/c")? == "mine"
         assert std.sys.Fs.read_text("${t.path()}/outside/a")? == "untouched"
-        // Behind the link is something else now, and that it is.
+        // Behind the link is something else now, and that it is. The owner's own files are what they were.
         put(t.path(), "outside/a", "touched")?
-        let again = std.crypto.Sha256.new()
-        harness.hands.lay_over(from, "", mut again)?
-        assert std.enc.hex_str(was) != std.enc.hex_str(again.finish())
+        let (again, more) = (std.crypto.Sha256.new(), std.crypto.Sha256.new())
+        let _ = harness.hands.lay_over(from, "", mut again, mut more)?
+        assert std.enc.hex_str(was) == std.enc.hex_str(again.finish()) && std.enc.hex_str(grown) != std.enc.hex_str(more.finish())
+        // A link to another file is another rule.
+        put(t.path(), "outside/b", "touched")?
+        std.sys.Fs.remove("$from/kept")?
+        std.sys.Fs.symlink("../outside/b", "$from/kept")?
+        let (other, same) = (std.crypto.Sha256.new(), std.crypto.Sha256.new())
+        let _ = harness.hands.lay_over(from, "", mut other, mut same)?
+        assert std.enc.hex_str(was) != std.enc.hex_str(other.finish())
     }
 }
 

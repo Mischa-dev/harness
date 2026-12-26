@@ -136,7 +136,8 @@ priv fn digest_at(l: Look, path: str) -> str needs { Eyes } fails { harness.hand
 }
 
 /// The work at one moment. What a rule names may not be part of the work otherwise, or be kept from the agent. So each of
-/// these is looked at by itself, and what the work is called says how all of them were.
+/// these is looked at by itself, and what the work is called says how all of them were. So it is with files that the owner linked
+/// into the folder of a check: they may grow while the agent works, as the sources do that it opened. No path begins as they do here.
 @derive(bind.Pack)
 struct Now {
     tree: str = ""
@@ -150,6 +151,7 @@ fn Look.now(l: Look, to: str, did: str, mut shy: str) -> Now needs { Eyes } fail
     let t = harness.hands.Tally {}
     let n = Now { tree: l.hands.digest(l.aside, to, mut t)?, did: if l.sees() { did.clone() } else { "" } }
     for r in l.rules { if r.kind is .Same | .File { for p in r.words { if !n.named.any({ x => x.0 == p }) { n.named.push((p.clone(), digest_at(l, "${l.walls.root}/$p")?)) } } } }
+    for r in l.rules { if r.kind is .Run { let (_, grown) = l.lay(r.name, "")?; if grown != "" { n.named.push(("\n${r.name}", grown)) } } }
     if !l.hides.is_empty() && !t.hidden.is_empty() {
         let left = l.walls.secret_paths.clone()
         // The owner may have the same line.
@@ -190,14 +192,15 @@ priv fn Look.files(l: Look, name: str) -> str needs { std.sys.Fs } fails { harne
     "$from/checks/$name"
 }
 
-/// Lays the files of a check over a copy, or only looks at them. What it says is about the very bytes that were laid.
-priv fn Look.lay(l: Look, name: str, to: str) -> str needs { Eyes } fails { harness.hands.Unseen } {
+/// Lays the files of a check over a copy, or only looks at them. What it says is about the very bytes that were laid: those of
+/// the files that are there, and those behind links, or nothing if there are none.
+fn Look.lay(l: Look, name: str, to: str) -> (str, str) needs { Eyes } fails { harness.hands.Unseen } {
     let from = l.files(name)?
     let there: Option<std.sys.Stat> = try std.sys.Fs.stat(from)
-    if there is .None { return "nothing" }
-    let sum = std.crypto.Sha256.new()
-    harness.hands.lay_over(if there is .Some(s) && s.kind is .Symlink { std.sys.Fs.resolve(from) ?? from } else { from }, to, mut sum) catch { _ => fail harness.hands.Unseen { why: "$from can't be read" } }
-    std.enc.hex_str(sum.finish()).clone()
+    if there is .None { return ("nothing", "") }
+    let (sum, grown) = (std.crypto.Sha256.new(), std.crypto.Sha256.new())
+    let links = harness.hands.lay_over(if there is .Some(s) && s.kind is .Symlink { std.sys.Fs.resolve(from) ?? from } else { from }, to, mut sum, mut grown) catch { _ => fail harness.hands.Unseen { why: "$from can't be read" } }
+    (std.enc.hex_str(sum.finish()).clone(), if links == 0 { "" } else { std.enc.hex_str(grown.finish()).clone() })
 }
 
 /// What a rule is made of now, with `files` to judge by. If any of it changes, what was found before says nothing any more.
@@ -209,7 +212,7 @@ priv fn Look.mark(l: Look, r: harness.home.Rule, files: str) -> str needs { Eyes
     short(made)
 }
 
-priv fn Look.marked(l: Look, r: harness.home.Rule) -> str needs { Eyes } fails { harness.hands.Unseen } { l.mark(r, if r.kind is .Run { l.lay(r.name, "")? } else { "" })? }
+priv fn Look.marked(l: Look, r: harness.home.Rule) -> str needs { Eyes } fails { harness.hands.Unseen } { l.mark(r, if r.kind is .Run { l.lay(r.name, "")?.0 } else { "" })? }
 
 /// Everything there is to look with, for one agent.
 priv fn Look.of(root: str, me: harness.home.Agent, walls: harness.policy.Policy, hands: harness.hands.Hands) -> Look needs { std.sys.Process, std.sys.Fs } fails { harness.settings.Problem } {
@@ -298,10 +301,12 @@ priv fn Look.run(l: Look, r: harness.home.Rule, mark: str, g: harness.core.Goal,
     std.sys.Fs.remove_tree(l.place)?
     std.sys.Fs.make_dir_all(l.place)?
     let shy = ""
-    let subject = l.now(l.place, did.calls, mut shy)?.subject()
+    let now = l.now(l.place, did.calls, mut shy)?
+    let subject = now.subject()
     if shy != "" { return .{ subject, ..unclear(shy) } }
     clear("${l.place}/$EVIDENCE")?
-    if l.mark(r, l.lay(r.name, l.place)?)? != mark { return .{ subject, ..unclear("What it goes by changed while it was looked at.") } }
+    let (files, grown) = l.lay(r.name, l.place)?
+    if l.mark(r, files)? != mark || grown != "" && now.at("\n${r.name}") != grown { return .{ subject, ..unclear("What it goes by changed while it was looked at.") } }
     if r.before && !l.lay_before(g.base)? { return .{ subject, ..unclear("The work as it was before isn't there any more.") } }
     if r.did { l.lay_did(did)? }
     let found = l.hands.check(l.place, r.words, r.least, r.seconds)
