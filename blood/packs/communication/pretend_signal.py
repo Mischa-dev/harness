@@ -15,10 +15,11 @@ class Signal(StandIn):
         self.at, self.limit, self.typed, self.fetched, self.first, self.streams = 0, Limit(20, 2), 0, [], 0, 0
     def now(self): self.at = max(self.at + 1, int(time.time() * 1000)); return self.at
 
-    def writes(self, user, text, group=None, files=(), mention=False):
+    def writes(self, user, text, group=None, files=(), mention=False, others=()):
         with self.news:
             t = self.now(); m = {"timestamp": t, "message": ("\ufffc " if mention else "") + text, "expiresInSeconds": 0, "viewOnce": False}
             if mention: m["mentions"] = [{"name": NUMBER, "number": NUMBER, "uuid": ME, "start": 0, "length": 1}]
+            for u in others: m["message"] += " \ufffc"; m.setdefault("mentions", []).append({"name": self.names[u], "number": None, "uuid": u, "start": len(m["message"]) - 1, "length": 1})
             if group: m["groupInfo"] = {"groupId": group, "groupName": self.groups[group], "revision": 1, "type": "DELIVER"}
             for name, data in files: id = f"f{len(self.files)}.bin"; self.files[id] = data; m.setdefault("attachments", []).append({"id": id, "filename": name, "contentType": "text/plain", "size": len(data)})
             e = {"envelope": {"source": user, "sourceNumber": None, "sourceUuid": user, "sourceName": self.names[user], "sourceDevice": 1, "timestamp": t, "serverReceivedTimestamp": t, "dataMessage": m}, "account": NUMBER}

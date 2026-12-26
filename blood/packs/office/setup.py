@@ -116,25 +116,29 @@ def tidy(home, agent):
         if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
 
 def remove():
-    for part in ("mailroom", "diary"):
-        has = lambda who: re.search(rf"(?m)^part {part}\b", read(settings(who)))
-        if not has(a.agent) and not os.path.exists(f"{HOME}/parts/{part}.agreed"): continue
-        # Someone else may have it as well.
-        r = harness("part", *(["off", part, a.agent] if any(has(x) for x in os.listdir(HOME + "/agents") if x != a.agent) else ["remove", part]), capture_output=True, text=True)
-        if r.returncode: raise SystemExit(f"The part {part} couldn't be taken out, and nothing else was touched: {(r.stdout + r.stderr).strip()}")
-        print("  took out the part", part)
-    for path, how in ((settings(a.agent), lambda t: re.sub(r"(?m)^server (mail|post)\n", "", t)), (HOME + "/broker.settings", without_route)):
+    # What can do something goes first and what guards it last, so that nothing is ever left without its guard.
+    calendar = os.path.isdir(f"{HOME}/office/{a.agent}/diary")
+    for path, how in ((settings(a.agent), lambda t: re.sub(r"(?m)^server (mail|post)\n", "", t)), *([(HOME + "/broker.settings", without_route)] if calendar else [])):
         t = read(path)
         if how(t) != t: put(path, how(t))
     all_ = json.loads(read(HOME + "/servers", '{"servers": []}')); left = [x for x in all_["servers"] if not any(f"{HOME}/office/{a.agent}/" in y for y in x.get("args", []))]
     if not left and set(all_) == {"servers"} and os.path.exists(HOME + "/servers"): os.remove(HOME + "/servers"); print("  erased", HOME + "/servers")
     elif left != all_["servers"]: put(HOME + "/servers", json.dumps({**all_, "servers": left}, indent=2) + "\n")
-    for path in (f"{HOME}/office/{a.agent}", f"{HOME}/keys/diary"):
+    for path in (*([f"{HOME}/keys/diary"] if calendar else []), f"{HOME}/office/{a.agent}"):
         if os.path.isdir(path): shutil.rmtree(path); print("  erased", path)
         elif os.path.exists(path): os.remove(path); print("  erased", path)
     if os.path.isdir(HOME + "/office") and not os.listdir(HOME + "/office"): os.rmdir(HOME + "/office")
+    left = []
+    for part in ("mailroom", "diary"):
+        has = lambda who: re.search(rf"(?m)^part {part}\b", read(settings(who))); others = any(has(x) for x in os.listdir(HOME + "/agents") if x != a.agent)
+        if not has(a.agent) and (others or not os.path.exists(f"{HOME}/parts/{part}.agreed")): continue
+        # Someone else may have it as well.
+        r = harness("part", *(["off", part, a.agent] if others else ["remove", part]), capture_output=True, text=True)
+        if r.returncode: left.append(f"The part {part} couldn't be taken out: {(r.stdout + r.stderr).strip()}")
+        else: print("  took out the part", part)
     tidy(HOME, a.agent)
     print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. Then withdraw the password at your provider.")
+    if left: raise SystemExit("\n".join(left))
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["mail", "calendar", "remove"]); p.add_argument("agent")
 for o in ("user", "name", "imap", "smtp", "zone", "url", "calendar", "me", "ca-file"): p.add_argument("--" + o)

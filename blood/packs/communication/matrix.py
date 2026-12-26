@@ -8,8 +8,8 @@ What is said here about Matrix is from https://github.com/matrix-org/matrix-spec
 `@ada:example.org` is `matrix:ada@example.org`, and `!abc:example.org` is `matrix:+room.abc+3aexample.org`. What an address can't
 have is a `+` and two hex digits. A thread is the room, `/` and the event it began with.
 """
-import hashlib, json, re, time, urllib.parse
-from gateway import Declined, Gateway, Later, Route, ask
+import hashlib, html, json, re, time, urllib.parse
+from gateway import Declined, Gateway, Gone, Later, Route, ask
 
 WAIT = 50                # How long the server may keep a question open until something happens, in seconds.
 FORGETS = 600            # The specification doesn't say how long a server knows a transaction. After so long, look.
@@ -130,6 +130,11 @@ class Matrix(Gateway):
         if about.get("m.in_reply_to") and text.startswith("> "): text = re.sub(r"\A(?:> .*\n)+\n?", "", text)
         mine = (self.me, *([self.my_name] if self.my_name else []))
         meant = private or (self.me in (c["m.mentions"].get("user_ids") or []) if isinstance(c.get("m.mentions"), dict) else any(n in text for n in mine))
+        # An app writes what they call themselves into the words, and says beside it who that is.
+        called = {html.unescape(name): urllib.parse.unquote(id) for id, name in re.findall(r'<a href="https://matrix\.to/#/([^"?/]+)[^"]*">([^<]+)</a>', str(c.get("formatted_body") or ""))}
+        for id in (c["m.mentions"].get("user_ids") or []) if isinstance(c.get("m.mentions"), dict) else (): called.setdefault(everybody.get(id, ""), id)
+        for name, id in called.items():
+            if name.strip("@ ") and id.startswith("@") and id != self.me: text = text.replace(name, self.called(account(id), name).removeprefix("" if name[0] == "@" else "@"))
         for n in mine: text = re.sub(rf"\A\s*@?{re.escape(n)}[:,]?\s+", "", text)
         files = []
         if c.get("msgtype") not in ("m.text", "m.emote") and str(c.get("url", "")).startswith("mxc://"):
@@ -151,8 +156,13 @@ class Matrix(Gateway):
 
     def room(self, to):
         if to.startswith("+room."): return "!" + decoded(to[6:].split("/")[0])
-        if to not in self.of: self.notes.put("of", to, self.api("POST", "/createRoom", {"is_direct": True, "invite": [user_of(to)], "preset": "trusted_private_chat"})["room_id"])
+        if to not in self.of or not self.is_private(self.of[to], user_of(to)): self.notes.put("of", to, self.api("POST", "/createRoom", {"is_direct": True, "invite": [user_of(to)], "preset": "trusted_private_chat"})["room_id"])
         return self.of[to]
+
+    def is_private(self, room, user):
+        """Whether nobody else is there now. A room can fill up, so the server is asked each time before something is said for one alone."""
+        try: return set(self.api("GET", f"/rooms/{room}/joined_members")["joined"]) <= {self.me, user}
+        except Declined: return False
 
     def say_in(self, room, content, id, what="send/m.room.message"):
         """The same transaction is the same event, however often it is sent. That is the whole protection against saying it twice."""
@@ -161,7 +171,7 @@ class Matrix(Gateway):
     def put(self, to, content, id, again, since):
         room, thread = self.room(to), to.partition("/")[2]; content["m.mentions"] = {}      # So nobody's phone rings because of a name in it.
         if thread: root = "$" + decoded(thread); content["m.relates_to"] = {"rel_type": "m.thread", "event_id": root, "is_falling_back": True, "m.in_reply_to": {"event_id": root}}
-        return again and time.time() - since > FORGETS and self.said_before(room, id, since) or self.say_in(room, content, id)
+        return again and time.time() - since > FORGETS and self.said_before(room, id, since) or f"{room} {self.say_in(room, content, id)}"
 
     def said_before(self, room, id, since):
         """An event tells the one who sent it, and nobody else, which transaction it came with."""
@@ -169,7 +179,7 @@ class Matrix(Gateway):
         while True:
             got = self.api("GET", f"/rooms/{room}/messages", query={"dir": "b", "limit": 100, **({"from": at} if at else {})})
             for e in got.get("chunk", []):
-                if (e.get("unsigned") or {}).get("transaction_id") == one: return e["event_id"]
+                if (e.get("unsigned") or {}).get("transaction_id") == one: return f"{room} {e['event_id']}"
                 if e.get("origin_server_ts", 0) < (since - 60) * 1000: return ""
             at = got.get("end")
             if not at or not got.get("chunk"): return ""
@@ -177,9 +187,11 @@ class Matrix(Gateway):
     def post(self, to, text, id, again, since, code=None): return self.put(to, {"msgtype": "m.text", "body": text}, id, again, since)
 
     def edit(self, to, ref, text, id):
-        self.say_in(self.room(to), {"msgtype": "m.text", "body": "* " + text, "m.mentions": {}, "m.new_content": {"msgtype": "m.text", "body": text, "m.mentions": {}}, "m.relates_to": {"rel_type": "m.replace", "event_id": ref}}, id)
+        room, _, event = ref.rpartition(" ")
+        if room != self.room(to): raise Gone
+        self.say_in(room, {"msgtype": "m.text", "body": "* " + text, "m.mentions": {}, "m.new_content": {"msgtype": "m.text", "body": text, "m.mentions": {}}, "m.relates_to": {"rel_type": "m.replace", "event_id": event}}, id)
 
-    def delete(self, to, ref, id): self.say_in(self.room(to), {}, id, f"redact/{ref}")
+    def delete(self, to, ref, id): room, _, event = ref.rpartition(" "); self.say_in(room or self.room(to), {}, id, f"redact/{event}")
 
     def upload(self, to, file, id, again, since):
         with open(file["path"], "rb") as f: data = f.read()

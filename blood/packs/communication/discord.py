@@ -157,7 +157,7 @@ class Discord(Gateway):
         if not meant and self.here.setting("overhear", "no") != "yes": return
         names, text, at, title = {u["id"]: u.get("global_name") or u["username"] for u in m.get("mentions", [])}, m.get("content", ""), "", ""
         text = re.sub(rf"^\s*<@!?{me}>[,:]?\s*", "", text)
-        text = re.sub(r"<@!?(\d+)>", lambda x: "@" + names.get(x[1], x[1]), text)
+        text = re.sub(r"<@!?(\d+)>", lambda x: self.called(x[1], names.get(x[1])), text)
         if guild:
             p = self.place(m["channel_id"]); title = f"#{p['name']}" + (f" on {p['in']}" if p["in"] else "")
             at = f"c.{p['parent']}/{m['channel_id']}" if p["type"] in (10, 11, 12) and p["parent"] else f"c.{m['channel_id']}"

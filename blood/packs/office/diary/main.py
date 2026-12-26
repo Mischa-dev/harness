@@ -86,12 +86,15 @@ class Found:
         # It stands for this very version. When anybody changes something, it stands for nothing any more.
         self.number = int(hashlib.sha256(f"{href}\n{version}\n{time.key.value() if time.key else ''}".encode()).hexdigest()[:14], 16) % 9_000_000_000 + 1_000_000_000
 
+# What goes wrong with one event that somebody wrote never takes the others along.
+ODD = (ical.Odd, AttributeError, ArithmeticError, LookupError, TypeError, ValueError)
+
 def found(host, since, until):
     """All between two moments, and how many couldn't be understood."""
     out, odd = [], 0
     for href, version, text in between(host, since, until):
         try: c = ical.Calendar(text, HOME); out += [Found(href, version, c, t) for t in c.times(since, until)]
-        except (ical.Odd, AttributeError, OverflowError): odd += 1
+        except ODD: odd += 1
     return sorted(out, key=lambda f: f.time.start), odd
 
 def day(text):
@@ -174,7 +177,7 @@ def diary(input, host):
 def understood(run):
     def safe(input, host):
         try: return run(input, host)
-        except (ical.Odd, AttributeError, OverflowError): raise Failed("That event is written in a way that can't be understood here, so nothing was changed. Your owner has to change it themselves.")
+        except ODD: raise Failed("That event is written in a way that can't be understood here, so nothing was changed. Your owner has to change it themselves.")
     return safe
 
 
@@ -259,13 +262,14 @@ def changed(f, input, host):
     if theirs(e) and any(input.get(k) for k in ("title", "start", "end", "where", "notes")): raise Failed("Somebody else invited to this, so only they can change it. You can answer it, or remove it.")
     if input.get("answer") and not attendee(e): raise Failed("Your owner isn't among those who were invited, so there is nothing to answer.")
     if input.get("end") and not input.get("start"): raise Failed("with a new `end`, say `start` too")
-    every = every and c.master is not None
-    if every and series: e = c.master
     if input.get("remove"):
         if every or not series: return None, t
         if e is not c.master: c.box.boxes.remove(e)
-        if c.master is None: return None, t
+        # Whoever is invited to some dates of a series has only those, all of them in one file.
+        if c.master is None: return (c if any(b.name == "VEVENT" for b in c.box.boxes) else None), t
         c.master.lines.append(t.key.line("EXDATE")); stamp(c.master, host, 0 if theirs(c.master) else 1); return c, t
+    if every and series and c.master is None and not input.get("answer"): raise Failed("Only some dates of this one are in the calendar, so each has to be changed on its own.")
+    if every and series: e = c.master or e
     if series and not every and e is c.master:
         # From now on this one is otherwise than the rest (3.8.4.4).
         e = c.master.copy(); e.drop("RRULE", "RDATE", "EXDATE"); e.put(t.key.line("RECURRENCE-ID")); c.box.boxes.append(e)

@@ -36,7 +36,7 @@ def plain(v, given):
 class Diary:
     def __init__(self, url, zone="Europe/Amsterdam", now="2026-03-20T08:00"):
         global PLACE
-        self.tools, stub = {}, types.ModuleType("harness_part"); PLACE = json.dumps({"url": url, "zone": zone, "me": USER}); self.now = dt.datetime.fromisoformat(now + "+00:00").timestamp() * 1000
+        self.tools, self.plain, stub = {}, False, types.ModuleType("harness_part"); PLACE = json.dumps({"url": url, "zone": zone, "me": USER}); self.now = dt.datetime.fromisoformat(now + "+00:00").timestamp() * 1000
         def tool(name, about, inputs, reads=False, ask=None): return lambda f: self.tools.update({name: (f, ask, reads)}) or f
         stub.part, stub.tool, stub.serve, stub.Failed = lambda **m: setattr(self, "needs", m["needs"]), tool, lambda: None, Failed; sys.modules["harness_part"] = stub
         spec = importlib.util.spec_from_file_location("diary_main", PART + "/main.py"); m = importlib.util.module_from_spec(spec); real = open
@@ -124,6 +124,30 @@ def test_a_wrong_name_is_told_and_nobodys_words_get_into_the_question(d, s):
 
 def test_what_cant_be_understood_is_counted_and_left_alone(d, s):
     s.have("a", *MEETING[:2], "RRULE:FREQ=YEARLY;BYWEEKNO=13", "SUMMARY:Odd"); s.have("b", *MEETING); got = d.use("diary", **{"from": "2026-03-25"}); assert "1 more couldn't be understood" in got and "Stand-up" in got, got; assert d.use("diary", **{"from": "2026-03-25", "find": "stand"})["could not be understood"] == 1
+
+def test_an_invitation_that_only_takes_time(d, s):
+    """Whatever a stranger wrote, a look takes a moment and shows the rest. `d.main.ical` alone reads them, since the pretend calendar would be slow too."""
+    import time
+    zone = lambda rule, n: "BEGIN:VTIMEZONE\r\nTZID:Z\r\n" + f"BEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\nRRULE:{rule}\r\nEND:STANDARD\r\n" * n + "END:VTIMEZONE\r\n"
+    file = lambda *ls, zone="": "BEGIN:VCALENDAR\r\n" + zone + "BEGIN:VEVENT\r\nSUMMARY:x\r\n" + "\r\n".join(ls) + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    many = ",".join(f"2026040{n % 9 + 1}T{n % 24:02}{n % 60:02}{n // 60 % 60:02}" for n in range(60_000)); at = "DTSTART:20260401T100000"
+    for name, text in {"since the year 1": file("DTSTART:00010101T100000", "RRULE:FREQ=DAILY;COUNT=9999999"), "each lasts for ever": file(at, "DTEND:99990101T100000", "RRULE:FREQ=DAILY"), "each lasts long": file("DTSTART:10010401T100000", "DTEND:20260401T100000", "RRULE:FREQ=DAILY"),
+            "never": file("DTSTART:00010101T100000", "RRULE:FREQ=YEARLY;BYMONTHDAY=31;BYMONTH=2,2,2,2,2,2,2,2,2,2,2,2;COUNT=9"), "many dates": file(at, "RDATE:" + many), "a zone that turns daily": file("DTSTART;TZID=Z:20200401T100000", "RRULE:FREQ=DAILY", zone=zone("FREQ=DAILY", 200)),
+            "a zone in a thousand parts": file("DTSTART;TZID=Z:20200401T100000", "RRULE:FREQ=DAILY", zone=zone("FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9;BYDAY=1SU", 1000)), "a zone in many parts": file("DTSTART;TZID=Z:20200401T100000", "DTEND;TZID=Z:20230101T100000", "RRULE:FREQ=DAILY", zone=zone("FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9;BYDAY=1SU", 300))}.items():
+        begin = time.time()
+        try: got = len(d.main.ical.Calendar(text, d.main.HOME).times(dt.datetime(2026, 4, 1), dt.datetime(2026, 6, 1)))
+        except d.main.ODD as e: got = type(e).__name__
+        took = time.time() - begin; print(f"      {name}: {got}, {took:.2f} s"); assert took < 3, (name, took)
+    # What people do have goes on: a birthday from long ago, and every day for years.
+    for ls, n in ((["DTSTART;VALUE=DATE:19010402", "RRULE:FREQ=YEARLY"], 1), (["DTSTART:19990101T080000", "RRULE:FREQ=DAILY"], 61), (["DTSTART:20200101T080000", "RRULE:FREQ=DAILY;COUNT=3000"], 61)): assert len(d.main.ical.Calendar(file(*ls), d.main.HOME).times(dt.datetime(2026, 4, 1), dt.datetime(2026, 6, 1))) in (n, n + 1), ls
+
+def test_some_dates_of_a_series(d, s):
+    """Without the series itself. What the question says is what happens, for one and for all of them."""
+    one = lambda day: [f"RECURRENCE-ID:202604{day}T070000Z", f"DTSTART:202604{day}T070000Z", f"DTEND:202604{day}T080000Z", "SUMMARY:Board", "ORGANIZER:mailto:eve@example.com", f"ATTENDEE:mailto:{USER}"]
+    s.have("a", *one("01"), others=[one("08")]); what = lambda **more: dict(event=d.find("2026-04-01", "board")[0]["event"], on="2026-04-01", called="Board", all=True, **more)
+    assert "ALL of its repeats" in d.asks("diary_change", **what(answer="yes")); d.use("diary_change", **what(answer="yes")); assert next(iter(s.events.values()))[1].count("PARTSTAT=ACCEPTED") == 2
+    assert "ALL of its repeats" in d.asks("diary_change", **what(remove=True)); d.use("diary_change", **what(remove=True)); assert not s.events
+    s.have("b", *one("01")[:4], others=[one("08")[:4]]); assert "changed on its own" in d.use("diary_change", **what(title="x")) and "SUMMARY:x" not in str(s.events)
 
 def test_an_account_that_is_gone(d, s):
     s.password = "another"; assert "password may have been withdrawn" in d.use("diary") and "password may have been withdrawn" in d.use("diary_add", title="x", start="2026-04-01"); s.password = PASSWORD; s.path = "/elsewhere/"; assert "no such calendar any more" in d.use("diary")

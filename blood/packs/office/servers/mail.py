@@ -20,6 +20,9 @@ class No(Exception):
     """It didn't work, in words of ours. Those of the mail server are never in it, because nobody has read them."""
 
 
+class NoFolder(No): pass
+
+
 class Settings:
     def __init__(self, path):
         self.path, self.all = path, {}
@@ -122,7 +125,7 @@ class Box:
         """Opens a folder to look and never to change, and says which numbering it has (RFC 3501, 2.3.1.1)."""
         if self.at == name: return self.age
         try: self.do("select", folder_raw(name), True)
-        except No: raise No("there is no such folder. They are: " + ", ".join(n for n, m in self.folders() if "\\noselect" not in m))
+        except No: raise NoFolder("there is no such folder") from None
         self.at, self.age = name, (self.way.response("UIDVALIDITY")[1] or [b""])[0]
         self.age = (self.age or b"").decode()
         return self.age
@@ -201,13 +204,16 @@ class Reader:
             "mail": {"type": "integer"}, "folder": {"type": "string"}, "file": {"type": "integer", "description": "1 is the first"}, "from": {"type": "integer", "description": "where to go on in a long one"}}, "required": ["mail"]}},
     ]
     def when(self, m, line):
-        try: at = email.utils.parsedate_to_datetime(header(m, "Date"))
-        except (TypeError, ValueError, IndexError): at = None
-        if at is None or at.tzinfo is None:
-            got = re.search(rb'INTERNALDATE "([^"]+)"', line)
-            if not got: return "no date"
-            at = datetime.datetime.strptime(got[1].decode().strip(), "%d-%b-%Y %H:%M:%S %z")
-        return at.astimezone(self.s.zone()).strftime("%Y-%m-%d %H:%M")
+        """By the mail itself, or else by the server. A sender can write any date, also one that no calendar has."""
+        for read in (lambda: email.utils.parsedate_to_datetime(header(m, "Date")), lambda: datetime.datetime.strptime(re.search(rb'INTERNALDATE "([^"]+)"', line)[1].decode().strip(), "%d-%b-%Y %H:%M:%S %z")):
+            try:
+                at = read()
+                if at.tzinfo: return at.astimezone(self.s.zone()).strftime("%Y-%m-%d %H:%M")
+            except (TypeError, ValueError, IndexError, OverflowError): pass
+        return "no date"
+    def enter(self, folder):
+        try: return self.box.enter(folder)
+        except NoFolder: raise No("there is no such folder. They are: " + ", ".join(n for n, m in self.box.folders() if "\\noselect" not in m)) from None
     def known(self, folder, age):
         """The server may number a folder anew (RFC 3501, 2.3.1.1). A number from before would then be another mail."""
         path = self.s.path + ".seen"
@@ -226,7 +232,7 @@ class Reader:
             what.append((f"{name} {d.day}-{MONTHS[d.month - 1]}-{d.year}", None))
         what += [(k.upper(), more[k]) for k in ("from", "to", "subject") if more.get(k)]
         what += [("TEXT", quoted or bare) for quoted, bare in re.findall(r'"([^"]+)"|(\S+)', words)]
-        found = self.box.search(folder, what); most = max(1, min(int(most), 30)); self.known(folder, self.box.age)
+        self.enter(folder); found = self.box.search(folder, what); most = max(1, min(int(most), 30)); self.known(folder, self.box.age)
         if not found: return "No mail fits."
         got = self.box.fetch(found[-most:], "(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO DATE SUBJECT MESSAGE-ID)])")
         out, ids = [], {}
@@ -238,7 +244,7 @@ class Reader:
             out.append(f"mail {n}: {self.when(m, line)}{'' if SEEN in line else ', unread'}, from {header(m, 'From')[:120]}{', to ' + header(m, 'To')[:120] if folder.upper() != 'INBOX' else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
         return f"{len(found)} fit{', and these are the newest' if len(found) > len(got) else ''}. The number of each mail is needed to read or answer it.\n" + "\n".join(out)
     def read(self, mail, folder="INBOX", file=0, **more):
-        age = self.box.enter(folder)
+        age = self.enter(folder)
         if not self.known(folder, age): raise No("the mail server has given all mails new numbers. Search again")
         got = self.box.fetch([mail], "(UID RFC822.SIZE)")
         if mail not in got: raise No(f"there is no mail {mail} in {folder} any more")
@@ -302,9 +308,11 @@ class Writer:
             self.box.enter("INBOX"); got = self.box.fetch([answers], "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES)])").get(answers)
             if not got: raise No(f"there is no mail {answers} in INBOX, so it can't be answered. Search again, or leave out `answers`")
             theirs = email.message_from_bytes(got[1], policy=email.policy.compat32)
-            ids = lambda name: re.findall(r"<[^<>\s]{1,300}>", str(theirs.get(name, "")))
+            ids = lambda name: re.findall(r"<[!-;=?-~]{1,300}>", str(theirs.get(name, "")))
             if last := ids("Message-ID")[:1]: m["In-Reply-To"] = last[0]; m["References"] = " ".join((ids("References") + last)[-10:])
-        m.set_content(text)
+        # Whatever can't be written down as a mail shows here, before anybody notes that it is on its way.
+        try: m.set_content(text); m.as_bytes()
+        except (ValueError, LookupError): raise No("there are characters in it that no mail can carry") from None
         return m, mid, to + cc
     def put(self, folder, m, marks):
         try: self.box.do("append", folder_raw(folder), marks, imaplib.Time2Internaldate(time.time()), m.as_bytes())
@@ -388,7 +396,9 @@ class Writer:
             # From here on it may have gone out, whatever happens. RFC 5321, 4.5.3.2.6 wants ten minutes of patience for this answer.
             try: way.sock.settimeout(float(self.s.get("patience", "60"))); way.send(raw + b".\r\n"); code = way.getreply()[0]
             except (OSError, smtplib.SMTPException): raise ConnectionError
-            if code != 250: raise No("nothing was sent: the mail server refused the mail" + ("" if code >= 500 else " for now. Try again later"))
+            # Only a whole answer says what became of it. What was cut short, or isn't one, says nothing.
+            if not 200 <= code < 300 and not 400 <= code < 600: raise ConnectionError
+            if code >= 400: raise No("nothing was sent: the mail server refused the mail" + ("" if code >= 500 else " for now. Try again later"))
         finally:
             try: way.close()
             except OSError: pass
@@ -411,6 +421,8 @@ def serve(kit):
                 out = got if isinstance(got, dict) else {"content": [{"type": "text", "text": got}]}
             except No as e: out = {"content": [{"type": "text", "text": str(e)}], "isError": True}
             except ConnectionError: out = {"content": [{"type": "text", "text": "the line to the mail server broke. Try again later"}], "isError": True}
+            # No mail, however odd, takes the mailbox away. The kind of the error is a word of Python's, and the rest might be a stranger's.
+            except Exception as e: kit.box.close(); out = {"content": [{"type": "text", "text": f"something went wrong in here ({type(e).__name__})" + ("" if isinstance(kit, Reader) else ". Look whether it is there or went out before you try again")}], "isError": True}
         elif what != "ping": print(json.dumps({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32601, "message": "unknown method"}}), flush=True); continue
         print(json.dumps({"jsonrpc": "2.0", "id": q["id"], "result": out}), flush=True)
 
