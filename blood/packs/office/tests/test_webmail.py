@@ -49,6 +49,10 @@ def test_searches_and_reads(d):
     n = d.number("grüße"); one = d.read("read", mail=n); assert 'Grüße, 100% "so" {3}' in one and "File 1: a.pdf" in one, one; f = d.read("read", mail=n, file=1); assert f["resource"]["blob"] == "JVBERi0x", f
     assert "1 fit" in d.read("search", folder="reisen & mehr"); no = d.read("search", folder="Nope"); assert "Reisen & mehr" in no and "NO: " in no, no; assert len([m for m in d.box.mails_.values() if "UNREAD" in m["labels"]]) == 1, "marked as read"
 
+def test_words_and_days_and_unread_at_once(d):
+    for i in range(1, 7): d.box.arrive("bo@example.com", f"Bill {i}", "Pay", date=f"Mon, 0{i} Jun 2026 09:00:00 +0000", labels=["INBOX", "UNREAD"] if i % 2 else ["INBOX"])
+    seen = lambda **q: re.findall(r"Bill \d", d.read("search", words="pay", **q)); assert seen(since="2026-06-03", before="2026-06-06") == ["Bill 5", "Bill 4", "Bill 3"] and seen(since="2026-06-03", unread=True) == ["Bill 5", "Bill 3"] and seen(unread=True, most=2) == ["Bill 5", "Bill 3"]
+
 def test_numbers_stay_and_strange_ones_are_refused(d):
     a = d.box.arrive("bo@example.com", "Lunch", "one"); n = d.number("one"); d.again("read"); assert d.number("one") == n and "one" in d.read("read", mail=n); assert "NO: there is no mail 7 that was shown" in d.read("read", mail=7); del d.box.mails_[a]; assert "any more" in d.read("read", mail=n)
     # Two that would have the same number don't get it.
@@ -69,7 +73,8 @@ def test_sends_once_and_answers_in_the_thread(d):
     q = d.box.arrive("bo@example.com", "Lunch — ñ", "?", mid="<q@example.com>", more=[("References", "<p@example.com>")]); n = d.number("lunch"); what = {**MAIL, "subject": "Re: Lunch — ñ", "answers": n, "cc": ["li@example.org"]}; assert d.write("send", **what) == "Sent."
     (to, raw), = d.box.went; time.sleep(0.5); m, = d.box.all("SENT"); assert to == ["bo@example.com", "li@example.org"] and m["In-Reply-To"] == "<q@example.com>" and m["References"] == "<p@example.com> <q@example.com>" and m.get_content().replace("\r\n", "\n") == MAIL["text"] and not d.box.drafts, m
     assert d.kind != "google" or [x["thread"] for x in d.box.mails_.values()] == [q, q]; d.again("write"); assert "went out already" in d.write("send", **what) and len(d.box.went) == 1; assert d.write("send", **what, again=True) == "Sent." and len(d.box.went) == 2
-    # Another subject is another thread there.
+    # Another subject is another thread there, and so is an answer to a mail that has no name.
+    m = d.box.mails_[d.box.arrive("bo@example.com", "Odd", "odd")]; m["raw"] = re.sub(rb"(?m)^Message-ID: .*\r\n", b"", m["raw"]); del m["mail"]["Message-ID"]; assert d.write("send", to=["bo@example.com"], subject="Re: Odd", text="x", answers=d.number("odd")) == "Sent."
     assert d.write("send", **{**what, "subject": "Dinner"}) == "Sent."; assert "NO: nothing was sent: there is no mail 7" in d.write("send", **{**what, "answers": 7})
 
 def test_a_lost_answer_is_looked_up(d):

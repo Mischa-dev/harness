@@ -142,7 +142,7 @@ class Writer(mail.Writer):
         self.thread = str(got.get("threadId") or ""), bare(mail.header(m, "Subject")); return m
     def mail(self, *args, **what): self.thread = None; m, mid, people = super().mail(*args, **what); m[MARK] = mid[1:41]; return m, mid, people
     def make(self, m):
-        got = self.box.ask("POST", "drafts", {"message": {"raw": base64.urlsafe_b64encode(m.as_bytes()).decode(), **({"threadId": self.thread[0]} if self.thread and self.thread[0] and self.thread[1] == bare(mail.header(m, "Subject")) else {})}})
+        got = self.box.ask("POST", "drafts", {"message": {"raw": base64.urlsafe_b64encode(m.as_bytes()).decode(), **({"threadId": self.thread[0]} if self.thread and self.thread[0] and m["References"] and self.thread[1] == bare(mail.header(m, "Subject")) else {})}})
         if not got: raise No("Gmail refused that")
         return f"draft={plain(str(got['id']))}/{plain(str(got['message']['id']))}"
     def marked(self, label, mid):
