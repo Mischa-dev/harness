@@ -158,14 +158,16 @@ priv fn Run.answer(r: Run, op: std.json.Value, mut t: Trace) -> Result<std.json.
     t.asked += 1
     let asks = harness.own.text(op, "op")
     // A look at a call that is about to be made knows no agent, so what the part keeps is read from the disk.
-    if r.me.name == "" && (asks == "get" || asks == "keys") {
-        let me = nobody()
-        for k in Web.kept(r.part.agent, r.part.name) { me.state.apply(.{ at: 0, event: .Put { part: k.part.clone(), key: k.key.clone(), text: k.text.clone(), outside: k.outside } }) }
-        return try Run { me, ..r }.keep(asks, op, mut t)
-    }
+    if r.me.name == "" && (asks == "get" || asks == "keys") { return r.kept(asks, op, mut t) }
     if harness.own.text(op, "what") == "tools" { t.tools = "[${std.text.join([spec_json(s) for s in r.gate().specs() if r.uses(s.name)], ",")}]" }
     let wants: Result<Wants, harness.script.ToolProblem> = try r.serve(op, r.looks(op, t), mut t)
     match move wants { .Ok(w) => try r.reach(w, op, mut t), .Err(e) => .Err(e) }
+}
+
+priv fn Run.kept(r: Run, asks: str, op: std.json.Value, mut t: Trace) -> Result<std.json.Value, harness.script.ToolProblem> needs { Web } {
+    let me = nobody()
+    for k in Web.kept(r.part.agent, r.part.name) { me.state.apply(.{ at: 0, event: .Put { part: k.part.clone(), key: k.key.clone(), text: k.text.clone(), outside: k.outside } }) }
+    try Run { me, ..r }.keep(asks, op, mut t)
 }
 
 /// Hears a line from a program.
@@ -199,6 +201,28 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
     needs { harness.policy.Toolbox, Web, std.sys.Fs } fails { harness.script.ToolProblem } {
     match wants {
         .Have(v) => v.clone()
+        .Pages { .. } | .File(_) | .Give { .. } | .Note(_) => r.fetches(wants, mut t)?
+        .Tools { calls, together } => {
+            let results: Vec<str> = []
+            for c in calls {
+                let verdict = r.gate().clear(c.name, c.arguments, false, 0)
+                let done = try {
+                    let cleared = r.allowed(c.name, verdict, t)?
+                    let out = harness.policy.Toolbox.run(cleared, r.me) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
+                    r.took(out, mut t)?
+                }
+                if !together { return value_of(calls[0].name, (move done)?) }
+                results.push(result_of(c.id, done)?)
+            }
+            json(results_of(results))
+        }
+        .Words(asked) => fail r.think(op, asked, [s.clone() for s in r.gate().specs() if r.uses(s.name)], mut t)
+    }
+}
+
+/// The half of it that uses no tool. It needs less, so there is one copy of it in the program and not one for every layer of tools.
+priv fn Run.fetches(r: Run, wants: Wants, mut t: Trace) -> std.json.Value needs { Web } fails { harness.script.ToolProblem } {
+    match wants {
         .Pages { asks, together } => {
             let going: Vec<Fetch> = []
             for a in asks { if a is .Ok(ask) { r.hold(ask, mut t)?; going.push(ask.clone()) } }
@@ -227,21 +251,6 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             if own { t.spoken = true } else { t.hears(FILES) }
             json("{\"type\":${std.json.encode(got.media)},\"spoken\":$own,\"size\":${got.bytes.len()},\"data\":\"${std.enc.base64_str(got.bytes.view_of(), .Standard)}\"}")
         }
-        .Tools { calls, together } => {
-            let results: Vec<str> = []
-            for c in calls {
-                let verdict = r.gate().clear(c.name, c.arguments, false, 0)
-                let done = try {
-                    let cleared = r.allowed(c.name, verdict, t)?
-                    let out = harness.policy.Toolbox.run(cleared, r.me) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
-                    r.took(out, mut t)?
-                }
-                if !together { return value_of(calls[0].name, (move done)?) }
-                results.push(result_of(c.id, done)?)
-            }
-            json(results_of(results))
-        }
-        .Words(asked) => fail r.think(op, asked, [s.clone() for s in r.gate().specs() if r.uses(s.name)], mut t)
         .Give { data, asked } => {
             let (id, event) = Web.give(r.me.home, r.me.name, r.me.call, data, t.outside) catch { harness.policy.ToolFailed { why } => fail wrong(why) }
             t.gave.push(id.clone())
@@ -250,6 +259,7 @@ priv fn Run.reach(r: Run, wants: Wants, op: std.json.Value, mut t: Trace) -> std
             .Str(id)
         }
         .Note(events) => { Web.note(r.me.name, events) catch { harness.policy.ToolFailed { why } => fail wrong(why) }; .Null }
+        _ => .Null
     }
 }
 
