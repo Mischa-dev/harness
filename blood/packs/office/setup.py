@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Sets up the office for one of your agents, and takes it away again. You run this yourself, never an agent.
+
+    setup.py mail AGENT        your mail: it asks for the address, the two servers and the password, and tries them
+    setup.py calendar AGENT    your calendar: it finds your calendars at an address, and you choose one
+    setup.py remove AGENT      takes away all that it put here, with the passwords
+
+It writes into the home of your harness (~/.harness, or HARNESS_HOME), and shows what. Passwords are asked for without
+showing them, and are kept in files that only you can read. README.md says what your provider needs."""
+import argparse, base64, getpass, http.client, json, os, re, shutil, ssl, subprocess, sys, urllib.parse, xml.etree.ElementTree as xml, zoneinfo
+HERE = os.path.dirname(os.path.abspath(__file__)); HOME = os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness"); sys.dont_write_bytecode = True
+D, C = "{DAV:}", "{urn:ietf:params:xml:ns:caldav}"
+MAY = {"search": "read", "read": "read", "draft": "act", "send": "ask"}
+
+def put(path, text, secret=False):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f: f.write(text)
+    if not secret and os.path.exists(path): os.chmod(path + ".new", os.stat(path).st_mode & 0o777)
+    os.replace(path + ".new", path); print("  wrote", path)
+
+def read(path, other=""): return open(path, encoding="utf-8").read() if os.path.exists(path) else other
+def ask(given, words, other=""): return given or input(f"{words}{f' [{other}]' if other else ''}: ").strip() or other
+def password(): return getpass.getpass("Password for this program (it isn't shown): ") if sys.stdin.isatty() else b"".join(iter(lambda: os.read(0, 1).strip(b"\n"), b"")).decode()   # Not a byte more, since a question may follow.
+def harness(*args, **more): return subprocess.run([a.harness, *args], env={**os.environ, "HARNESS_HOME": HOME}, **more)
+def settings(agent): return f"{HOME}/agents/{agent}/settings"
+def zone(agent): return next((l.split(None, 1)[1].strip() for l in read(settings(agent)).splitlines() if l.startswith("zone ")), "")
+def clock():
+    z = a.zone or zone(a.agent) or ask(None, "Your time zone, such as Europe/Paris")
+    try: zoneinfo.ZoneInfo(z)
+    except Exception: raise SystemExit(f"`{z}` isn't a time zone. It is written like Europe/Paris or America/New_York.")
+    return z
+def lines(path, *new):
+    text = read(path); more = [l for l in new if l not in text.splitlines()]
+    if more: put(path, text.rstrip("\n") + "\n" + "\n".join(more) + "\n")
+
+def mail():
+    sys.path.insert(0, HERE + "/servers"); import mail as server
+    user = ask(a.user, "Your address"); at = user.split("@")[-1]; me = ask(a.name, "Your name, as others see it", "-")
+    imap, smtp = ask(a.imap, "The server for reading (IMAP)", f"imap.{at}"), ask(a.smtp, "The server for sending (SMTP), with :587 if it isn't port 465", f"smtp.{at}"); z = clock()
+    place = f"{HOME}/office/{a.agent}"; text = f"user {user}\n" + (f"name {me}\n" if me != "-" else "") + f"password_file password\nimap {imap}\nsmtp {smtp}\n" + (f"zone {z}\n" if z else "") + "".join(l + "\n" for l in a.line)
+    put(place + "/password", password() + "\n", True); put(place + "/mail", text, True)
+    s = server.Settings(place + "/mail"); w = server.Writer(s); box = w.box; box.open(); drafts, sent = box.drafts(), box.sent(); box.close()
+    print(f"  the mailbox opens. Drafts go into {drafts or 'NOTHING: add `drafts NAME` to that file'}, and what was sent into {sent or 'NOTHING: add `sent NAME` to that file'}")
+    all_ = json.loads(read(HOME + "/servers", '{"servers": []}')); names = {"mail": "read", "post": "write"}
+    for x in all_["servers"]:
+        if x["name"] in names and place + "/mail" not in x.get("args", []): raise SystemExit(f"There is another server called {x['name']} in {HOME}/servers. Rename or remove that one first.")
+    all_["servers"] = [x for x in all_["servers"] if x["name"] not in names] + [{"name": n, "program": sys.executable, "args": ["-B", HERE + "/servers/mail.py", place + "/mail", kind], **({"trusted": True, "seconds": 180} if n == "post" else {})} for n, kind in names.items()]
+    put(HOME + "/servers", json.dumps(all_, indent=2) + "\n")
+    for n in names:
+        r = harness("servers", n, capture_output=True, text=True)
+        if r.returncode: raise SystemExit(r.stdout + r.stderr)
+    all_ = json.loads(read(HOME + "/servers"))
+    for x in all_["servers"]:
+        for t in x["tools"] if x["name"] in names else (): t["may"] = MAY[t["name"]]
+    put(HOME + "/servers", json.dumps(all_, indent=2) + "\n")
+    if harness("part", "add", HERE + "/parts/mailroom.js", a.agent).returncode: raise SystemExit("Without that part a question doesn't say in words what would be sent. So nothing was given to the agent.")
+    lines(settings(a.agent), "server mail", "server post"); print(f"\n{a.agent} can read your mail, and send some when you say yes. Now: harness restart")
+
+def dav(method, url, user, word, body, depth="0"):
+    """Follows where it is sent, to https alone, or on this machine."""
+    for _ in range(6):
+        u = urllib.parse.urlsplit(url)
+        if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost"): raise SystemExit(f"{url} isn't https, so the password doesn't go there.")
+        c = http.client.HTTPSConnection(u.hostname, u.port, timeout=30, context=ssl.create_default_context(cafile=a.ca_file)) if u.scheme == "https" else http.client.HTTPConnection(u.hostname, u.port, timeout=30)
+        try: c.request(method, u.path or "/", body, {"Depth": depth, "Content-Type": "application/xml; charset=utf-8", "Authorization": "Basic " + base64.b64encode(f"{user}:{word}".encode()).decode()}); r = c.getresponse(); text = r.read()
+        except OSError as e: raise SystemExit(f"{u.hostname} can't be reached: {e}")
+        if r.status in (301, 302, 307, 308):
+            new = urllib.parse.urljoin(url, r.getheader("location"))
+            # Only a neighbour gets the password as well.
+            if urllib.parse.urlsplit(new).hostname.split(".")[-2:] != u.hostname.split(".")[-2:]: raise SystemExit(f"{u.hostname} sends us on to {new}. If that is right, give that address yourself.")
+            url = new; continue
+        if r.status in (401, 403): raise SystemExit(f"{u.hostname} doesn't take the password. README.md says which providers want one made for this program, and which take none at all.")
+        return url, r.status, xml.fromstring(text) if r.status == 207 else None
+    raise SystemExit("That address leads round in a circle.")
+
+def calendar():
+    other = next((x for x in (os.listdir(HOME + "/office") if os.path.isdir(HOME + "/office") else ()) if x != a.agent and os.path.isdir(f"{HOME}/office/{x}/diary")), None)
+    if other: raise SystemExit(f"{other} has a calendar here already, and there can be one for each harness. Take that away first: setup.py remove {other}")
+    url, user = ask(a.url, "The address of your calendar server (CalDAV)"), ask(a.user, "Your user name there, mostly your address"); z = clock(); word = password()
+    if "://" not in url: url = "https://" + url
+    head = '<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop>'; look = lambda at, what, depth="0": dav("PROPFIND", at, user, word, head + what + "</D:prop></D:propfind>", depth)
+    want = "<D:resourcetype/><D:displayname/><C:supported-calendar-component-set/><D:current-user-principal/><C:calendar-home-set/>"
+    def href(top, name): x = top.find(f".//{name}/{D}href") if top is not None else None; return None if x is None else x.text.strip()
+    at, status, top = look(url, want); found = []
+    if (top is None or href(top, D + "current-user-principal") is None) and not (top is not None and top.find(f".//{C}calendar") is not None): at, status, top = look(urllib.parse.urljoin(at, "/.well-known/caldav"), want)   # RFC 6764
+    if top is not None and (p := href(top, D + "current-user-principal")) and top.find(f".//{D}resourcetype/{C}calendar") is None:
+        at, _, top = look(urllib.parse.urljoin(at, p), "<C:calendar-home-set/>"); at = urllib.parse.urljoin(at, href(top, C + "calendar-home-set") or "")
+    at, status, top = look(at, want, "1")
+    for r in top.iter(D + "response") if top is not None else ():
+        kinds = [x.get("name") for x in r.iter(C + "comp")]
+        if r.find(f".//{D}resourcetype/{C}calendar") is not None and (not kinds or "VEVENT" in kinds): found.append((urllib.parse.urljoin(at, r.findtext(D + "href").strip()), r.findtext(f".//{D}displayname") or ""))
+    if not found: raise SystemExit("There is no calendar at that address.")
+    for i, (u, n) in enumerate(found): print(f"  {i + 1}  {n or 'no name'}   {u}")
+    n = int(ask(a.calendar, "Which one", "1")) if len(found) > 1 else 1; url = found[n - 1][0]; u = urllib.parse.urlsplit(url); place = f"{HOME}/office/{a.agent}"
+    if re.search(r"%(?!40)", u.path): raise SystemExit("That calendar has an address with escapes in it, which the broker doesn't let through. Make one with a plain name.")
+    put(f"{HOME}/keys/diary", base64.b64encode(f"{user}:{word}".encode()).decode() + "\n", True); text = without_route(read(HOME + "/broker.settings"))
+    put(HOME + "/broker.settings", text.rstrip("\n") + f"\n\nroute diary\nupstream {u.scheme}://{u.netloc}\nkey_header Authorization: Basic\nkey_file keys/diary\n")
+    shutil.rmtree(place + "/diary", ignore_errors=True); shutil.copytree(HERE + "/diary", place + "/diary", ignore=shutil.ignore_patterns("__pycache__", "place.json"))
+    kits = [f"{x}/sdk/python/harness_part.py" for x in (HERE, HERE + "/../..", os.path.dirname(os.path.realpath(shutil.which(a.harness) or a.harness)))]; kit = next((k for k in kits if os.path.exists(k)), None)
+    if not kit: raise SystemExit("harness_part.py isn't beside your harness. It is in the folder sdk/python of what you installed.")
+    shutil.copy(kit, place + "/diary")
+    put(place + "/diary/place.json", json.dumps({"url": url.replace("%40", "@"), "zone": z, "me": user if "@" in user else a.me or ""}) + "\n"); 
+    if harness("part", "add", place + "/diary", a.agent).returncode:
+        # Without a yes no key stays here either.
+        put(HOME + "/broker.settings", without_route(read(HOME + "/broker.settings"))); os.remove(f"{HOME}/keys/diary"); shutil.rmtree(place + "/diary"); raise SystemExit("The calendar wasn't given to the agent. The password for it is erased again.")
+    print("\nNow: harness restart")
+
+def without_route(text): return re.sub(r"(?ms)\n?^route diary$.*?(?=^route |\Z)", "", text)
+
+def remove():
+    for part in ("mailroom", "diary"):
+        has = lambda who: re.search(rf"(?m)^part {part}\b", read(settings(who)))
+        if not has(a.agent) and not os.path.exists(f"{HOME}/parts/{part}.agreed"): continue
+        # Someone else may have it as well.
+        r = harness("part", *(["off", part, a.agent] if any(has(x) for x in os.listdir(HOME + "/agents") if x != a.agent) else ["remove", part]), capture_output=True, text=True)
+        if r.returncode: raise SystemExit(f"The part {part} couldn't be taken out, and nothing else was touched: {(r.stdout + r.stderr).strip()}")
+        print("  took out the part", part)
+    for path, how in ((settings(a.agent), lambda t: re.sub(r"(?m)^server (mail|post)\n", "", t)), (HOME + "/broker.settings", without_route)):
+        t = read(path)
+        if how(t) != t: put(path, how(t))
+    all_ = json.loads(read(HOME + "/servers", '{"servers": []}')); left = [x for x in all_["servers"] if not any(f"{HOME}/office/{a.agent}/" in y for y in x.get("args", []))]
+    if not left and set(all_) == {"servers"} and os.path.exists(HOME + "/servers"): os.remove(HOME + "/servers"); print("  erased", HOME + "/servers")
+    elif left != all_["servers"]: put(HOME + "/servers", json.dumps({**all_, "servers": left}, indent=2) + "\n")
+    for path in (f"{HOME}/office/{a.agent}", f"{HOME}/keys/diary"):
+        if os.path.isdir(path): shutil.rmtree(path); print("  erased", path)
+        elif os.path.exists(path): os.remove(path); print("  erased", path)
+    if os.path.isdir(HOME + "/office") and not os.listdir(HOME + "/office"): os.rmdir(HOME + "/office")
+    print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. Then withdraw the password at your provider.")
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["mail", "calendar", "remove"]); p.add_argument("agent")
+for o in ("user", "name", "imap", "smtp", "zone", "url", "calendar", "me", "ca-file"): p.add_argument("--" + o)
+p.add_argument("--line", action="append", default=[], help="one more line for the settings of the mail, such as `copy yes`"); p.add_argument("--harness", default="harness", help="where the program is")
+if __name__ == "__main__":
+    a = p.parse_args()
+    if not os.path.isdir(f"{HOME}/agents/{a.agent}"): raise SystemExit(f"There is no {a.agent} in {HOME}.")
+    try: {"mail": mail, "calendar": calendar, "remove": remove}[a.what]()
+    except (KeyboardInterrupt, EOFError): raise SystemExit("\nStopped.")
+    except Exception as e:
+        if type(e).__name__ == "No": raise SystemExit(f"It didn't work: {e}")
+        raise
