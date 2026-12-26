@@ -976,3 +976,5 @@ Somebody who hadn't written them looked for what the packs promise and don't kee
 **"It failed" is a claim too.** Half an answer counted as a no, so the mail went out again. Only a whole answer says anything. The rest is "nobody knows", and then one looks.
 
 **Somebody else's words come in by the side door.** We guard what people write. They also got in as a display name, the name of a file, a folder or a server, and as the text of an error. A tool that is spared the reader may say only what stands in its own source.
+
+One test failed now and then, also before all this. It was right: a messenger emptied its list of people before it read the file again, so in that moment the owner was a stranger to it, and their message was gone. A test that fails sometimes has found something until somebody shows what.

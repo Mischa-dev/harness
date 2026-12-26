@@ -70,18 +70,19 @@ class People:
         try: s = os.stat(self.file); now = (s.st_mtime_ns, s.st_size, s.st_ino)
         except OSError: now = None
         if now == self.was: return self
-        self.was, self.all, self.teams, self.strangers, self.wrong, who = now, {}, set(), 0, False, None
+        known, teams, strangers, wrong, who = {}, set(), 0, False, None
         try: lines = open(self.file, encoding="utf-8", errors="replace").read().splitlines() if now else []
-        except OSError: lines, self.wrong = [], True
+        except OSError: lines, wrong = [], True
         for l in lines:
             word, _, value = l.strip().partition(" "); value = value.strip()
             if not word or word.startswith("#"): continue
             if word == "person": who = value
-            elif word == "account" and who: self.all.setdefault(value, who)
-            elif word == "team": self.teams.add(value)
-            elif word == "strangers" and value.isdigit(): self.strangers = int(value)
-            elif word != "approve": self.wrong = True
-        return self
+            elif word == "account" and who: known.setdefault(value, who)
+            elif word == "team": teams.add(value)
+            elif word == "strangers" and value.isdigit(): strangers = int(value)
+            elif word != "approve": wrong = True
+        # All at once. Whoever looks from another thread meanwhile would find nobody there, and leave a message of the owner as a stranger's.
+        self.__dict__.update(was=now, all=known, teams=teams, strangers=strangers, wrong=wrong); return self
     def name(self, account):
         """What the owner calls them, `""` for a colleague who isn't in the file, `None` for a stranger."""
         whole = account.split("/")[0]

@@ -2,7 +2,7 @@
 
     python3 packs/communication/test.py [words of a test's name]
 """
-import html, json, os, pathlib, re, signal, subprocess, sys, time
+import html, json, os, pathlib, re, signal, subprocess, sys, tempfile, threading, time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "full")]
 import e2e
@@ -424,6 +424,20 @@ def test_one_owner_on_two_services_at_once():
     finally:
         for k in (a, b): k.kill()
         a.close(); b.close(); h.close()
+
+def test_two_who_look_at_the_people_at_once():
+    """After a start a pressed button and a message ask at the same time who somebody is."""
+    import gateway
+    with tempfile.TemporaryDirectory() as d:
+        open(d + "/people", "w").write("person owner\naccount discord:111\n"); people, inside, seen = gateway.People(d), threading.Event(), []
+        def slow(*a, **k):
+            if threading.current_thread() is first: inside.set(); time.sleep(0.5)
+            return open(*a, **k)
+        gateway.open = slow
+        try:
+            first = threading.Thread(target=people.look); first.start(); assert inside.wait(5); seen.append(people.look().name("discord:111")); first.join()
+        finally: del gateway.open
+        assert seen == ["owner"] and people.look().name("discord:111") == "owner", seen
 
 def test_pieces():
     from gateway import pieces_of, utf16
