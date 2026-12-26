@@ -539,7 +539,7 @@ $ harness part test owl
 ok
 ```
 
-`main.py` is 24 lines for a channel and 19 for a model, and works against what `test.py` pretends. Nothing of it needs a network. Change both to what the other side really says.
+`main.py` is 23 lines for a channel and 19 for a model, and works against what `test.py` pretends. Nothing of it needs a network. Change both to what the other side really says.
 
 `beside.json` is what the owner reads before anything runs. A model called `quill`, whose service speaks a format of its own, says:
 
