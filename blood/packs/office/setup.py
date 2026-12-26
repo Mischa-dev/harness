@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Sets up the office for one of your agents, and takes it away again. You run this yourself, never an agent.
 
-    setup.py mail AGENT        your mail: it asks for the address, the two servers and the password, and tries them
+    setup.py mail AGENT        your mail: it asks for the address, the two servers and the password, and tries them. For Gmail
+                               you can type `harness sign in google --change` first and say `--url google` here. Then no
+                               password is asked for
     setup.py calendar AGENT    your calendar: it finds your calendars at an address, and you choose one. For Google's or
                                Outlook's, type `harness sign in google --change` (or microsoft) first, and give `google`
                                or `microsoft` as the address. Then no password is asked for
@@ -37,13 +39,27 @@ def lines(path, *new):
     if more: put(path, text.rstrip("\n") + "\n" + "\n".join(more) + "\n")
 
 def mail():
+    if a.url == "google": return gmail()
+    if a.url: raise SystemExit("Only `--url google` is known for mail. Leave it out for a mailbox with a password.")
     sys.path.insert(0, HERE + "/servers"); import mail as server
     user = ask(a.user, "Your address"); at = user.split("@")[-1]; me = ask(a.name, "Your name, as others see it", "-")
     imap, smtp = ask(a.imap, "The server for reading (IMAP)", f"imap.{at}"), ask(a.smtp, "The server for sending (SMTP), with :587 if it isn't port 465", f"smtp.{at}"); z = clock()
     place = f"{HOME}/office/{a.agent}"; text = f"user {user}\n" + (f"name {me}\n" if me != "-" else "") + f"password_file password\nimap {imap}\nsmtp {smtp}\n" + (f"zone {z}\n" if z else "") + "".join(l + "\n" for l in a.line)
     put(place + "/password", password() + "\n", True); put(place + "/mail", text, True)
     s = server.Settings(place + "/mail"); w = server.Writer(s); box = w.box; box.open(); drafts, sent = box.drafts(), box.sent(); box.close()
-    print(f"  the mailbox opens. Drafts go into {drafts or 'NOTHING: add `drafts NAME` to that file'}, and what was sent into {sent or 'NOTHING: add `sent NAME` to that file'}")
+    print(f"  the mailbox opens. Drafts go into {drafts or 'NOTHING: add `drafts NAME` to that file'}, and what was sent into {sent or 'NOTHING: add `sent NAME` to that file'}"); servers()
+
+def gmail():
+    key = (a.sign_in or "google") + "-mail"; signed("google", key); z = clock(); place = f"{HOME}/office/{a.agent}"
+    user = str(look("google", key, "/gmail/v1/users/me/profile", "mail").get("emailAddress") or ""); me = ask(a.name, "Your name, as others see it", "-")
+    if "@" not in user: raise SystemExit("Gmail didn't say whose mailbox that is.")
+    put(place + "/mail", f"kind google\nuser {user}\n" + (f"name {me}\n" if me != "-" else "") + f"route {key}\nbroker {HOME}/broker.sock\nzone {z}\n" + "".join(l + "\n" for l in a.line), True)
+    if os.path.exists(place + "/password"): os.remove(place + "/password"); print("  erased", place + "/password")
+    print(f"  the mailbox of {user} opens"); servers()
+
+def servers():
+    """Tells the harness of both servers for the mail, and gives them to the agent."""
+    place = f"{HOME}/office/{a.agent}"
     all_ = json.loads(read(HOME + "/servers", '{"servers": []}')); names = {"mail": "read", "post": "write"}
     for x in all_["servers"]:
         if x["name"] in names and place + "/mail" not in x.get("args", []): raise SystemExit(f"There is another server called {x['name']} in {HOME}/servers. Rename or remove that one first.")
@@ -126,26 +142,32 @@ def through(key, path):
     except ValueError: return 0, {}
     finally: c.close()
 
-def cloud(kind):
-    key = a.sign_in or kind; again = f"harness sign in {kind} --change" + (f" --as {key}" if key != kind else "")
+def again(kind): return f"harness sign in {kind} --change" + (f" --as {a.sign_in}" if a.sign_in and a.sign_in != kind else "")
+
+def signed(kind, key):
+    """Where the sign-in leads, if there is one."""
     route = re.search(rf"(?ms)^route {re.escape(key)}\nupstream (\S+)$.*?^key_file keys/signin/", read(HOME + "/broker.settings"))
-    if not route: raise SystemExit(f"You aren't signed in there yet, and a password doesn't help. Type this first, and then this again:\n\n  {again}\n  harness restart")
-    z = clock(); lists, who = CLOUDS[kind]
-    def look(path):
-        status, got = through(key, path)
-        if status == 200: return got
-        if status in (401, 404): raise SystemExit(f"The sign-in is over, or your harness doesn't know it yet. Type `harness restart` and try again, and if that doesn't help:\n\n  {again}\n  harness restart")
-        raise SystemExit(f"{kind} didn't let us look at your calendars (status {status}). " + ("Is the Google Calendar API switched on in your project, and did you leave the tick at the calendar when you signed in? docs/signin.md has the steps." if kind == "google" and status == 403 else "Try again later."))
-    all_ = look(lists); found = [(str(x["id"]), str(x.get("summary") or x.get("name") or "no name"), bool(x.get("primary") or x.get("isDefaultCalendar")), x.get("accessRole", "writer") in ("owner", "writer") and x.get("canEdit", True)) for x in all_.get("items") or all_.get("value") or ()]
+    if not route: raise SystemExit(f"You aren't signed in there yet, and a password doesn't help. Type this first, and then this again:\n\n  {again(kind)}\n  harness restart")
+    return route[1]
+
+def look(kind, key, path, what="calendar"):
+    status, got = through(key, path)
+    if status == 200: return got
+    if status in (401, 404): raise SystemExit(f"The sign-in is over, or your harness doesn't know it yet. Type `harness restart` and try again, and if that doesn't help:\n\n  {again(kind)}\n  harness restart")
+    raise SystemExit(f"{kind} didn't let us look at your {what} (status {status}). " + (f"Is the {'Google Calendar' if what == 'calendar' else 'Gmail'} API switched on in your project, and did you leave the tick at the {what} when you signed in? docs/signin.md has the steps." if kind == "google" and status == 403 else "Try again later."))
+
+def cloud(kind):
+    key = a.sign_in or kind; url = signed(kind, key); z = clock(); lists, who = CLOUDS[kind]
+    all_ = look(kind, key, lists); found = [(str(x["id"]), str(x.get("summary") or x.get("name") or "no name"), bool(x.get("primary") or x.get("isDefaultCalendar")), x.get("accessRole", "writer") in ("owner", "writer") and x.get("canEdit", True)) for x in all_.get("items") or all_.get("value") or ()]
     # Holidays and birthdays have addresses that the broker doesn't let through, and nothing to change.
     found = sorted((x for x in found if re.fullmatch(r"[A-Za-z0-9_@.=+-]+", x[0])), key=lambda x: not x[2])
     if not found: raise SystemExit("There is no calendar of yours there.")
     for i, (id, name, _, change) in enumerate(found): print(f"  {i + 1}  {''.join(c if c.isprintable() else ' ' for c in name)}{'' if change else '   (only to look at)'}")
     try: id = found[int(ask(a.calendar, "Which one", "1")) - 1][0] if len(found) > 1 else found[0][0]
     except (ValueError, IndexError): raise SystemExit("That isn't one of them.")
-    me = a.me or (next((x[0] for x in found if x[2]), "") if who is None else (lambda w: w.get("mail") or w.get("userPrincipalName") or "")(look(who)))
+    me = a.me or (next((x[0] for x in found if x[2]), "") if who is None else (lambda w: w.get("mail") or w.get("userPrincipalName") or "")(look(kind, key, who)))
     if "@" not in me: me = ask(None, "Your own address there")
-    withdraw(); give({"kind": kind, "url": route[1], "key": key, "calendar": id, "me": me}, z)
+    withdraw(); give({"kind": kind, "url": url, "key": key, "calendar": id, "me": me}, z)
 
 def withdraw():
     """Takes away the password of a calendar over CalDAV, if there is one. A sign-in stays: other parts may use it, and `harness sign out` ends it."""

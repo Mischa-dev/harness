@@ -8,10 +8,10 @@ marked with BELIEVED. They refuse what those texts don't allow, and say in `comp
 Each has the same few things a test can do to it: `have` puts an event there as another program would, `lose` is as in standins.py,
 `meanwhile` runs something just before a method, `slow` answers so many times that this is too much, `denies` is what the key is refused
 with, and `mails` is who was written to."""
-import datetime as dt, hashlib, http.server, json, os, re, sys, threading, urllib.parse
+import base64, datetime as dt, email, email.policy, email.utils, hashlib, http.server, json, os, re, sys, threading, urllib.parse
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../diary"))
 import ical
-from standins import USER, Server
+from standins import USER, Mailbox, Server
 
 KEY = "ya29.a-key-that-nobody-sees"
 UTC = dt.timezone.utc
@@ -29,6 +29,8 @@ class Event:
 
 class Way(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # What an address may say more than once.
+    many = set()
     def log_message(self, *_): pass
     def complain(self, what): self.server.complaints.append(what)
     def give(self, status, body=None, **more):
@@ -38,8 +40,8 @@ class Way(http.server.BaseHTTPRequestHandler):
     def hang_up(self): self.close_connection = True; self.connection.close()
     def go(self):
         srv, n = self.server, int(self.headers.get("content-length") or 0); raw = self.rfile.read(n).decode(); at = urllib.parse.urlsplit(self.path); path = urllib.parse.unquote(at.path)
-        asked = urllib.parse.parse_qsl(at.query, keep_blank_values=True, strict_parsing=bool(at.query)); q = dict(asked); srv.log.append((self.command, path, q, dict(self.headers), raw))
-        if len(q) != len(asked): self.complain("the same word twice in an address")
+        asked = urllib.parse.parse_qsl(at.query, keep_blank_values=True, strict_parsing=bool(at.query)); q = {k: [w for n, w in asked if n == k] if k in self.many else v for k, v in asked}; srv.log.append((self.command, path, q, dict(self.headers), raw))
+        if len(q) != len({k if k in self.many else (k, i) for i, (k, _) in enumerate(asked)}): self.complain("the same word twice in an address")
         with srv.lock:
             if self.headers.get("authorization") != "Bearer " + srv.key: return self.deny(401)
             if srv.slow: srv.slow -= 1; return self.deny(429)
@@ -411,3 +413,91 @@ class Graph(Cloud):
         if e.rules: out |= {"exceptionOccurrences": [{"id": self.under(id, e, k), "subject": x.title} for k, x in e.apart.items() if not x.gone], "cancelledOccurrences": [f"OID.{id}.{k.date()}" for k, x in e.apart.items() if x.gone]}
         return out
 Event.online, Event.pattern = False, None
+
+
+# Gmail, from https://gmail.googleapis.com/$discovery/rest?version=v1, revision 20261214.
+
+class GmailWay(Way):
+    many = {"metadataHeaders", "labelIds"}
+    deny = GoogleWay.deny
+    def wrong(self, what): self.complain("Gmail: " + what); self.give(400, {"error": {"code": 400, "message": BAD, "errors": [{"reason": "invalidArgument"}]}})
+    def not_there(self): self.give(404, {"error": {"code": 404, "message": BAD, "errors": [{"reason": "notFound"}]}})
+    def finish(self, what, work):
+        """As `done`, but a test says at what."""
+        srv = self.server
+        if srv.lost("nothing " + what): return self.hang_up()
+        if before := srv.meanwhile.pop(what, None): before()
+        got = work()
+        if srv.lost("answer " + what): return self.hang_up()
+        self.give(200 if got is not None else 204, got)
+    def answer(self, srv, path, q, body):
+        top = "/gmail/v1/users/me/"; how = self.command
+        if not path.startswith(top): self.complain(f"no such address: {path}"); return self.not_there()
+        at = path.removeprefix(top).split("/")
+        if (how, at) == ("GET", ["profile"]): return self.give(200, {"emailAddress": USER, "messagesTotal": len(srv.mails_), "historyId": "1"})
+        if (how, at) == ("GET", ["labels"]): return self.give(200, {"labels": [{"id": i, "name": i, "type": "system"} for i in ("INBOX", "SENT", "DRAFT", "SPAM", "TRASH", "UNREAD")] + [{"id": i, "name": n, "type": "user"} for i, n in srv.labels.items()]})
+        if (how, at) == ("GET", ["messages"]): return self.list(srv, q)
+        if how == "GET" and at[0] == "messages" and len(at) == 2:
+            m = srv.mails_.get(at[1]); kind = q.get("format", "full")
+            if set(q) - {"format", "metadataHeaders"} or kind not in ("minimal", "full", "raw", "metadata") or "metadataHeaders" in q and kind != "metadata": return self.wrong(f"asked for with {q}")
+            return self.give(200, srv.shown(at[1], m, kind, q.get("metadataHeaders"))) if m else self.not_there()
+        if (how, at) == ("POST", ["drafts"]):
+            if set(body) != {"message"} or not {"raw"} <= set(body["message"]) <= {"raw", "threadId"}: return self.wrong(f"a draft with {body}")
+            raw = base64.b64decode(body["message"]["raw"], altchars=b"-_", validate=True); m = email.message_from_bytes(raw, policy=email.policy.default); thread = body["message"].get("threadId")
+            if re.search(rb"[^\r]\n", raw) or not raw.isascii(): return self.wrong("a mail that isn't one (RFC 5322)")
+            if thread:
+                old = [x for x in srv.mails_.values() if x["thread"] == thread]; plain = lambda s: re.sub("(?i)^re: ", "", str(s))
+                if not old or not m["References"] or not m["In-Reply-To"] or plain(m["Subject"]) != plain(old[0]["mail"]["Subject"]): return self.wrong("`the following criteria must be met` for a thread")
+            def make(): id = srv.keep(raw, {"DRAFT"}, thread); srv.count += 1; d = f"r-{srv.count}9"; srv.drafts[d] = id; return {"id": d, "message": {"id": id, "threadId": srv.mails_[id]["thread"], "labelIds": ["DRAFT"]}}
+            return self.finish("draft", make)
+        if (how, at) == ("POST", ["drafts", "send"]):
+            if set(body) != {"id"}: return self.wrong(f"sending with {body}")
+            if body["id"] not in srv.drafts: return self.not_there()
+            m = srv.mails_[srv.drafts[body["id"]]]["mail"]; to = email.utils.getaddresses([str(m[k]) for k in ("To", "Cc", "Bcc") if m[k]])
+            if not to: return self.wrong("nobody to send it to")
+            if any(a.startswith("nobody@") for _, a in to): return self.give(400, {"error": {"code": 400, "message": BAD, "errors": [{"reason": "invalidArgument"}]}})
+            def send():
+                old = srv.mails_.pop(srv.drafts.pop(body["id"])); raw = old["raw"]
+                # BELIEVED: it may put a Message-ID of its own in place of ours, and leaves lines alone that it doesn't know.
+                raw = re.sub(rb"(?im)^Message-ID:.*?\r\n", b"Message-ID: <CA+%d@mail.gmail.com>\r\n" % srv.count, raw); srv.went.append(([a for _, a in to], raw)); id = srv.keep(raw, {"SENT"}, old["thread"]); return {"id": id, "threadId": old["thread"], "labelIds": ["SENT"]}
+            return self.finish("send", send)
+        if at[0] == "drafts" and len(at) == 2 and how in ("GET", "DELETE"):
+            if at[1] not in srv.drafts: return self.not_there()
+            id = srv.drafts[at[1]]
+            if how == "GET": return self.give(200, {"id": at[1], "message": srv.shown(id, srv.mails_[id], q.get("format", "full"), None)})
+            return self.finish("delete", lambda: (srv.mails_.pop(id), srv.drafts.pop(at[1])) and None)
+        self.complain(f"{how} {path}"); self.not_there()
+    def list(self, srv, q):
+        if set(q) - {"q", "maxResults", "pageToken", "includeSpamTrash", "labelIds"} or not 1 <= int(q.get("maxResults", 100)) <= 500: return self.wrong(f"a list with {q}")
+        labels = set(q.get("labelIds", ())); known = {"INBOX", "SENT", "DRAFT", "SPAM", "TRASH", "UNREAD", "STARRED", "IMPORTANT"} | set(srv.labels)
+        if labels - known: return self.wrong(f"no such label: {labels}")
+        fits = [id for id, m in srv.mails_.items() if labels <= m["labels"] and (q.get("includeSpamTrash") == "true" or not m["labels"] & {"SPAM", "TRASH"}) and self.fits(m, q.get("q", ""))]; fits.sort(key=lambda i: -srv.mails_[i]["at"])
+        at = int(q.get("pageToken", "p0")[1:]); n = min(int(q.get("maxResults", 100)), srv.page); out = {"resultSizeEstimate": 7}
+        if fits[at:at + n]: out["messages"] = [{"id": i, "threadId": srv.mails_[i]["thread"]} for i in fits[at:at + n]]
+        if len(fits) > at + n: out["nextPageToken"] = f"p{at + n}"
+        self.give(200, out)
+    def fits(self, m, q):
+        """As the search box of Gmail, by whole words. Only what stands in quotes is safe from being an order."""
+        words = lambda s: " " + " ".join(re.findall(r"\w+", str(s).lower())) + " "; x = m["mail"]; body = x.get_body(preferencelist=("plain", "html"))
+        for key, text, bare in re.findall(r'(?:(\w+):)?(?:"([^"]*)"|(\S+))', q):
+            if key in ("after", "before") and bare.isdigit(): ok = m["at"] > int(bare) if key == "after" else m["at"] < int(bare)
+            elif bare: self.complain(f"not in quotes: {q}"); return False
+            elif key in ("from", "to", "subject"): ok = words(text) in words(x[key])
+            elif key: self.complain(f"an order that we never give: {q}"); return False
+            else: ok = words(text) in words(" ".join([str(x["From"]), str(x["To"]), str(x["Subject"]), body.get_content() if body else ""]))
+            if not ok: return False
+        return True
+
+class Gmail(Cloud):
+    kind = "google"
+    def __init__(self): self.mails_, self.drafts, self.went, self.labels = {}, {}, [], {"Label_7": "Reisen & mehr"}; super().__init__(GmailWay)
+    def keep(self, raw, labels, thread=None, at=None):
+        self.count += 1; id = f"19b{self.count:013x}"; self.mails_[id] = {"raw": raw, "mail": email.message_from_bytes(raw, policy=email.policy.default), "labels": set(labels), "thread": thread or id, "at": at or 1_790_000_000 + self.count}; return id
+    def arrive(self, *args, labels=("INBOX", "UNREAD"), **more):
+        box = Mailbox(); box.arrive(*args, **more); m, = box.folders["INBOX"]["mails"]; return self.keep(m["raw"], labels, at=m["at"])
+    def all(self, label): return [m["mail"] for m in self.mails_.values() if label in m["labels"]]
+    def shown(self, id, m, kind, names):
+        out = {"id": id, "threadId": m["thread"], "labelIds": sorted(m["labels"]), "snippet": BAD, "sizeEstimate": len(m["raw"]), "internalDate": str(int(m["at"] * 1000)), "historyId": "9"}
+        if kind == "raw": out["raw"] = base64.urlsafe_b64encode(m["raw"]).decode()
+        if kind in ("metadata", "full"): out["payload"] = {"mimeType": "text/plain", "headers": [{"name": k, "value": str(v)} for k, v in m["mail"].items() if not names or k.lower() in {n.lower() for n in names}]}
+        return out

@@ -33,6 +33,7 @@ packs/office/tests/test.py
 packs/office/tests/test_mail.py
 packs/office/tests/test_diary.py
 packs/office/tests/test_clouds.py
+packs/office/tests/test_gmail.py
 packs/office/tests/test_signed.py
 packs/office/tests/test_documents.py
 packs/research/tests/test_forms.py
