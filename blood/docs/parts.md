@@ -471,6 +471,7 @@ The [examples](../sdk/examples), which are ready to run in `sdk/examples` beside
 
 For both:
 
+- What a part says about itself is read by whoever has to agree to it: up to 2,000 bytes in a line, such as what a tool is for, and 40,000 in all.
 - A part keeps 64 KB in each agent, with the keys. `harness part remove` erases it, and `off` doesn't.
 - A job takes at most 1,000 steps and is given 1 MB of answers. Start a new job or a worker for more.
 - An agent has at most 32 jobs at a time. The same command, with the same words, isn't started twice while it is waiting.

@@ -215,8 +215,14 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
         if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\", a number of minutes or a cron line" } }
         s.routines.push((harness.own.text(each, "name"), when))
     }
+    let all: u64 = 0
+    for (_, lines) in s.consent() { for l in lines { all += l.len(); if l.len() > MOST_LINE || all > MOST_LINES { fail Broken { why: "what it says about itself is too long to be read by whoever has to agree to it: up to $MOST_LINE bytes in a line and $MOST_LINES in all, and this line isn't: ${harness.core.brief(l)}" } } } }
     s
 }
+
+/// The most that an owner is asked to read before a yes.
+const MOST_LINE: u64 = 2_000
+const MOST_LINES: u64 = 40_000
 
 priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
     let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice"), beside: truth(v, "beside") }

@@ -260,9 +260,10 @@ priv fn new_part(name: str, language: str) needs { Machine } fails { std.sys.IoE
     say("$start is a part that works. Next:\n\n$build  harness part test $start\n  harness part try $start greet '{\"who\":\"Bo\"}'\n  harness part add $start\n")
 }
 
-/// Waits for a yes, and for nothing like it.
-priv fn agreed(question: str) needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
-    say("\n$question Type yes: ")
+/// Waits for a yes, and for nothing like it. Whoever reads this and is no person, such as `harness desk`, says what the question has to end
+/// with, because words of a part can look like the end of one.
+priv fn agreed(question: str) needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, Oops } {
+    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
     let typed = std.bytes.Bytes.new()
     loop {
         // What comes after this line may be the answer to the next question, of another program.
