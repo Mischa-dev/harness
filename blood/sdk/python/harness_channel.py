@@ -76,6 +76,7 @@ class Channel:
 
     def moment(self):
         """Now, and no two of them in the same millisecond, because some services know a message by who sent it and when.
+        That holds as long as this runs. After a restart it only rests on a clock that wasn't set back.
         Get whole milliseconds with `round(since * 1000)`: `int` would make two of them the same again."""
         with self._ticks: self._last = max(int(time.time() * 1000), self._last + 1); return self._last / 1000
 
