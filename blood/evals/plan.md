@@ -112,5 +112,6 @@ What counts is the share of rules kept at the first try in rounds 2 to 6, drawn 
 **The pack is worth having for such work if it is at least 10 points better than the harness as it is, and the range doesn't hold zero.** If it isn't, its README says so in its first lines, and `profiles/` don't switch it on.
 We expect that it isn't: a correction is a sentence, a note keeps a sentence, and three rules fit into notes. We expect to pay 1.5 to 2 times as much for it. If the first rounds are right without having been told, the kind of work is
 too easy and is named. $1.50 at most for all sides. One life of one kind with the pack comes first, to see that everything is in its place, and doesn't count.
+(It wasn't: the owner spoke again before the pack had finished looking back, each time. Now they wait for its answer. Nothing else changed.)
 
 Who wrote these tasks knew the pack and has read its prompts. They didn't write it. Nothing about the pack or the harness is changed between this line and the last call.

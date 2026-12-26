@@ -176,7 +176,8 @@ class Again(Task):
             say_(SMALL[n % len(SMALL)])
             if pack:
                 # In the evening. Whatever is asked for gets a yes.
-                seen = len(life.events); say_("/learned now"); names = {m for e in life.events[seen:] for m in re.findall(r"/learned yes ([\w-]+)", str(e.get("said") or e.get("answer") or ""))}
+                # What a part asks a model doesn't count as being at work, so the owner waits for the answer.
+                seen = len(life.events); life.say("/learned now"); life.pump(lambda: any("said" in e for e in life.events[seen:])); life.settle(); names = {m for e in life.events[seen:] for m in re.findall(r"/learned yes ([\w-]+)", str(e.get("said") or e.get("answer") or ""))}
                 for name in sorted(names): say_(f"/learned yes {name}")
         from tasks import End
         return End(life)
