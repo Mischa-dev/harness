@@ -26,6 +26,19 @@ def test_the_page_shows_a_whole_question_or_none():
         if w: w.close()
         h.run("stop"); h.close()
 
+_NODE = """const src = require("fs").readFileSync(process.argv[1], "utf8"), js = src.slice(src.indexOf('r##"') + 4, src.indexOf('"##')).replace('"use strict";', "");
+globalThis.document = {getElementById: () => null, createElement: tag => ({tag, kids: [], append(...k) { this.kids.push(...k); }})};
+const show = e => typeof e === "string" ? e : (e.textContent ?? "") + e.kids.map(show).join("");
+console.log(new Function(js + "\\nreturn inline;")()(process.argv[2]).map(show).join(""));"""
+
+def test_where_a_link_goes_is_there_to_read():
+    if not shutil.which("node"): print("skipped: no node here"); return
+    words = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "front/words.blood")
+    def seen(text): out = subprocess.run(["node", "-e", _NODE, words, text], capture_output=True, text=True); assert out.returncode == 0, out.stderr; return out.stdout.strip()
+    assert seen("[your bank](https://l.co/x)") == "your bank (l.co)"
+    # `l.co` is in the middle of the words, so it counts as shown.
+    shown = seen("[https://www.paypal.com/login](https://l.co/x)"); assert "(l.co)" in shown, shown
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
