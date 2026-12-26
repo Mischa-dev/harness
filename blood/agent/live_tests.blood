@@ -575,6 +575,18 @@ test "what the owner wants wiped never comes up again, and a note about it goes 
     }
 }
 
+test "words are wiped from a call too, however its JSON writes them" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "Note it."))
+        Lab.script(calls("remember", "{\"key\":\"n\",\"text\":\"\\u00dcnit \\\"Seven\\\"\"}"))
+        let _ = live()?
+        Lab.arrive(owner("2", "Wipe that."))
+        Lab.script(calls("forget", "{\"words\":\"Ünit \\\"Seven\\\"\"}"))
+        // The note, and the call that made it.
+        assert live()?.1.struck.len() == 2
+    }
+}
+
 test "only the owner can have something wiped" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         Lab.arrive(owner("1", "The code is 7391."))

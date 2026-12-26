@@ -45,9 +45,9 @@ The part `followup` sees who writes to the agent, through a chat or as a colleag
 
 ## Quiet hours
 
-What you ask is always answered, and a reminder that you asked for comes at its time, at night too. Everything else waits until the quiet hours end, and then comes as one message. It also waits if the day's number of messages is used up. This is in the harness, and a model can get around it in two ways. It may call something urgent. Then it comes at night, up to three a day more than `unasked_per_day`. And it may write to your own account by its address, such as `telegram:7`. The harness takes that for a person like any other, so it comes at once and isn't counted.
+What you ask is always answered, and a reminder that you asked for comes at its time, at night too. Everything else waits until the quiet hours end, and then comes as one message. It also waits if the day's number of messages is used up. This is in the harness. A model that writes to your own account by its address, such as `telegram:7`, is told to write to `owner`, so that is no way around it. But it may call something urgent. Then it comes at night, up to three a day more than `unasked_per_day`.
 
-With the part `urgent` the second way is closed, as soon as you have written from that account once, and what is urgent is for you to say:
+With the part `urgent` it is for you to say what is urgent:
 
 ```sh
 harness part set urgent if "school, hospital, burst pipe" bea

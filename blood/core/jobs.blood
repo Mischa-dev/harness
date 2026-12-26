@@ -84,8 +84,10 @@ priv fn State.give_raw(mut s: State, call: Call, text: str) {
 /// Takes wiped words out of what parts keep. What a job was given can't be changed without its code
 /// losing its way, so a job that has them ends.
 fn State.wipe_parts(mut s: State, words: str) {
-    for t in mut s.parts.things { t.text = without(t.text, words) }
-    for a in mut s.parts.acts { a.what = without(a.what, words) }
+    // What is kept under a name with the words in it goes whole, as another name would be nobody's.
+    s.parts.things.retain { t => !has(t.key, words) }
+    for t in mut s.parts.things { t.text = without_in_json(t.text, words) }
+    for a in mut s.parts.acts { a.what = without_in_json(a.what, words) }
     s.parts.added = without(s.parts.added, words)
     s.parts.nudge = without(s.parts.nudge, words)
     s.wipe_goal(words)
@@ -100,7 +102,17 @@ fn State.wipe_parts(mut s: State, words: str) {
     }
 }
 
-priv fn has(text: str, words: str) -> bool { without(text, words) != text }
+priv fn has(text: str, words: str) -> bool { without_in_json(text, words) != text }
+
+/// The same, where the text is JSON or has some in it, which writes a quote or a new line in another way.
+priv fn without_in_json(text: str, words: str) -> str {
+    let plain = without(text, words)
+    let inside = in_json(words)
+    if inside == words { plain } else { without(plain, inside) }
+}
+
+/// Words as they stand between the quotes of a JSON text.
+pub fn in_json(words: str) -> str { let all = std.json.encode(words); all[1..all.len() - 1].clone() }
 
 /// Whether this job has ever asked what is new.
 fn State.listens(s: State, n: u64) -> bool { if s.place_of(n) is .Some(i) { s.parts.jobs[i].did.any({ d => d.what is .News(_) }) } else { false } }
