@@ -17,7 +17,7 @@ By proof, for lives of any length, about models that are compared with the progr
 
 By model checking, up to a bound: every order of messages, replies, answers, crashes, stops and lapses of time, 8 steps deep, through the real `apply`, `next` and `recover`. That is a bound and not a proof. Something that needs nine steps would be missed. Another search goes on from each of these states until whoever waits has an answer.
 
-[guarantees.md](guarantees.md) has each claim with how it is held, what it assumes, how many states were seen, and what isn't covered. It is made from one list, and `make assure` fails when that list says more than is so.
+[guarantees.md](guarantees.md) has each claim with how it is held, what it assumes, how many states were seen, and what isn't covered. It is made from one list, and `make assure` fails when a claim, an assumption, a limit or what holds it changes and nobody says why, or when what holds it doesn't any more. Whether the words say no more than the checks show is for a reader to judge.
 
 ## Tested
 

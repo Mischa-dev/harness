@@ -1962,7 +1962,8 @@
     "core/fold.blood"
    ],
    "owner": "core/fold.blood",
-   "next": "Compare the estimate with counts that providers returned"
+   "next": "Compare the estimate with counts that providers returned",
+   "eased": "Nothing was taken away. The limits say now which other claim is about a single long message."
   },
   {
    "id": "N-BYTES",
@@ -2087,7 +2088,8 @@
     "full/move.blood"
    ],
    "owner": "full/move.blood",
-   "next": "An import of every kind of file with rights in it, and the settings before and after compared"
+   "next": "An import of every kind of file with rights in it, and the settings before and after compared",
+   "eased": "Nothing was taken away. What an import does to files that are there has a claim of its own now, and what isn't held is named."
   },
   {
    "id": "T-BACKUP",
@@ -2166,7 +2168,8 @@
     "front/ask.blood"
    ],
    "owner": "web/ask.blood",
-   "next": "The page's state as a pure function, every order of clicks and events up to a bound"
+   "next": "The page's state as a pure function, every order of clicks and events up to a bound",
+   "eased": "The file is in front/ now, and the program with it."
   },
   {
    "id": "Q-SUMS",
