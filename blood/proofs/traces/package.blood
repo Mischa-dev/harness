@@ -1,0 +1,9 @@
+/// Writes down what the real core does, event by event, for the proven models to be compared with.
+Package {
+    name: "traces"
+    version: "0.1.0"
+    entry: "harness.traces.main"
+    deps: [Dep { name: "core" }]
+    caps: [.Env, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Stdio]
+}

@@ -1,0 +1,60 @@
+namespace harness.traces
+
+const DAY: i64 = 86_400_000
+const T: i64 = 20_000 * DAY + 3_600_000
+
+struct Life { s: harness.core.State = .{}, rules: harness.core.Rules }
+
+fn Life.note(mut l: Life, at: i64, move event: harness.core.Event) { l.s.apply(.{ at, event }) }
+fn Life.asks(l: Life, now: i64) -> bool { harness.core.next(l.s, l.rules, now) is .Ask }
+fn wants(mut l: Life, now: i64) { l.note(now, .Heard { key: "k${l.s.heard.len()}", from: "O", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" }) }
+fn turn(mut l: Life, now: i64, cost: u64) {
+    wants(mut l, now)
+    l.note(now, .Asked { reserve: l.rules.reserve, offset: 0 })
+    l.note(now, .Replied { reply: .{ parts: [.Text("x")], usage: .{}, stop: .Done }, cost })
+    for c in l.s.aside.clone() { l.note(now, .Finished { call: c.n, text: "ok", failed: false }) }
+}
+
+test "A: a clock that was ahead" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    // One event with a clock two days ahead.
+    turn(mut l, T + 2 * DAY, 0)
+    let n: u64 = 0
+    for _ in 0..50 { wants(mut l, T); if !l.asks(T) { break }; turn(mut l, T, 10); n += 1 }
+    dbg(n); dbg(l.s.budget.spent)
+    assert false
+}
+test "B: midnight" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    turn(mut l, T, 50)
+    wants(mut l, T)
+    l.note(T, .Asked { reserve: 10, offset: 0 })
+    let n: u64 = 0
+    let night = T + DAY
+    for i in 0..8 { if l.s.money(l.rules, night) >= 50 + 10 { n += 1; l.note(night, .Hired { worker: .{ n: i + 1, task: "", changes: [], limit: 50 } }) } }
+    dbg(n); dbg(l.s.budget.spent)
+    l.note(night, .Replied { reply: .{ parts: [.Text("x")], usage: .{}, stop: .Done }, cost: 0 })
+    dbg(l.s.money(l.rules, night))
+    turn(mut l, night, 10)
+    dbg(l.s.budget.spent)
+    assert false
+}
+test "C: resume" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    turn(mut l, T, 0)
+    l.note(T, .Hired { worker: .{ n: 1, task: "", changes: [], limit: 50 } })
+    l.note(T, .Resumed)
+    for _ in 0..6 { wants(mut l, T); assert l.asks(T); turn(mut l, T, 10) }
+    wants(mut l, T); assert !l.asks(T)
+    l.note(T, .Returned { worker: 1, text: "", cost: 0 })
+    let n: u64 = 6
+    for _ in 0..50 { wants(mut l, T); if !l.asks(T) { break }; turn(mut l, T, 10); n += 1 }
+    dbg(n)
+    assert false
+}
+test "D: total" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 600, total_limit: 60 } }
+    turn(mut l, T, 50)
+    dbg(l.s.money(l.rules, T))
+    assert false
+}

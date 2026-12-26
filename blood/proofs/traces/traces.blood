@@ -1,0 +1,2 @@
+namespace harness.traces
+pub fn main() needs { std.sys.Stdio } { }
