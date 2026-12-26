@@ -255,9 +255,11 @@ def test_the_jobs_of_openclaw_are_read_out_of_its_database_and_nothing_else_is()
                 if wal:
                     # What was written after that and never finished isn't there, and what a cut leaves over isn't either.
                     db.execute("BEGIN"); db.execute("DELETE FROM cron_jobs"); assert set(told()) == {j["name"] for j in jobs if j["name"] != "Job 7"}; db.execute("COMMIT"); assert told() == {}
-                    kept = {f: open(f, "rb").read() for f in (path, path + "-wal")}; db.close(); shutil.rmtree(old + "/state"); os.makedirs(old + "/state")
-                    for f, b in kept.items(): open(f, "wb").write(b if f == path else b[:-page // 2])
-                    assert set(told()) == {j["name"] for j in jobs if j["name"] != "Job 7"}, (page, "cut")
+                    kept = {f: open(f, "rb").read() for f in (path, path + "-wal")}; db.close()
+                    for how in (lambda b: b[:-page // 2], lambda b: b[:-1] + bytes([b[-1] ^ 1])):
+                        shutil.rmtree(old + "/state"); os.makedirs(old + "/state")
+                        for f, b in kept.items(): open(f, "wb").write(b if f == path else how(b))
+                        assert set(told()) == {j["name"] for j in jobs if j["name"] != "Job 7"}, (page, "cut, or another byte")
         # Damage and nonsense end with the way to do it by hand, and never with anything else.
         fresh(); jobs_file(path, [job(i, "w" * 700) for i in range(9)], 1024); good = open(path, "rb").read(); hint = 0
         for i in range(60):

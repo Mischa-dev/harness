@@ -9,3 +9,12 @@ test "a value is shown only if it can't be anything else" {
     for v in ["0.5", "22:00-08:00", "80000", "yes", "openai", "5m"] { assert is_open(v) }
     for v in ["", " ", "no all", "hunter2", "4929123456781234", "sam", "1h30", "http://a"] { assert !is_open(v) }
 }
+
+test "settings are named, and what they say only if a number can't be anybody's word" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/settings", std.bytes.of_str("daily_limit 5\nrun git push https://sam:hunter2@example.com\nrun ls\nquiet hunter2\nhunter3 7\n"))?
+        let out: Vec<str> = []
+        settings_in("settings", "/settings", mut out)
+        assert out == ["settings: daily_limit 5, run x2, quiet, 1 that this program doesn't know"]
+    }
+}

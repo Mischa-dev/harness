@@ -111,7 +111,7 @@ priv fn is_open(value: str) -> bool {
     WORDS.contains(" $value ") && !value.contains(" ") || value != "" && value.len() <= 11 && std.bytes.of_str(value).all({ b => b >= '0' && b <= '9' || b == '.' || b == ':' || b == '-' })
 }
 
-priv fn settings_in(name: str, file: str, mut out: Vec<str>) needs { std.sys.Fs } {
+fn settings_in(name: str, file: str, mut out: Vec<str>) needs { std.sys.Fs } {
     let read: Option<Vec<u8>> = try std.sys.Fs.read(file)
     let .Some(bytes) = read else { out.push("$name: isn't there"); return }
     let (said, seen, times, other): (Vec<str>, Vec<str>, Vec<u64>, u64) = ([], [], [], 0)

@@ -29,6 +29,10 @@ test "decisions are the same with the same rules, and the first other one is fou
     let u = Tape { r: Again { rules: .{ steps: 0 } } }
     u.live()
     assert u.places[1].is_same() && !u.places[5].is_same() && u.places[5].step.starts_with("note GaveUp") && u.places[5].was == "ask"
+    // What a call sets aside is what was noted then, and not what it would be by today's prices.
+    let v = Tape { r: Again { rules: .{ daily_limit: 100, reserve: 1_000 } } }
+    v.live()
+    assert v.places.all({ p => p.is_same() })
     // The state is the same, as it is made of what was noted.
     for i in 0..t.places.len() { assert t.places[i].hash == u.places[i].hash }
 }
