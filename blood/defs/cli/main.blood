@@ -298,7 +298,7 @@ priv fn settle(root: str, s: Said, m: harness.defs.Made, w: Option<harness.defs.
     // What was asked and refused once isn't asked again each time.
     let refused = harness.defs.refused_in(text_at("${agent_folder(root, p.agent)}/from")?)
     if here && w is .Some(w) && s.give.is_empty() && p.not_given.any({ n => !refused.contains(n) }) {
-        let give = ask_which(w, p)?
+        let give = ask_which(p)?
         if !give.is_empty() {
             let more = planned(root, p.does, p.agent, p.source, p.commit, w, give, p.take)?.plan
             apply(root, more)?
@@ -336,18 +336,17 @@ priv fn typed() -> str needs { std.sys.Stdio } {
 }
 
 /// Everything, nothing, or one after the other.
-priv fn ask_which(w: harness.defs.Whole, p: harness.defs.Plan) -> Vec<str> needs { std.sys.Stdio } fails { harness.settings.Problem } {
+priv fn ask_which(p: harness.defs.Plan) -> Vec<str> needs { std.sys.Stdio } fails { harness.settings.Problem } {
     say("\nGive it what it asks for? all / some / no: ")
     match typed() {
         "all" => [n.clone() for n in p.not_given]
         "no" => []
         "some" => {
             let out: Vec<str> = []
-            for a in w.wishes() {
-                if !p.not_given.contains(a.line) { continue }
-                say("  ${plain(if a.name.starts_with("part ") { a.name } else { a.line })}? yes / no: ")
+            for n in p.not_given {
+                say("  ${plain(harness.defs.short(n))}? yes / no: ")
                 let t = typed()
-                if t == "yes" || t == "y" { out.push(a.line.clone()) }
+                if t == "yes" || t == "y" { out.push(n.clone()) }
             }
             out
         }
@@ -370,6 +369,7 @@ priv fn apply_file(root: str, file: str, agree: str) -> u8 needs { Hands } fails
         say("\nGive it that? yes / no: ")
         if typed() != "yes" { fail oops("Nothing was changed.") }
     }
+    if !there { say("${p.agent}, from ${plain(p.source)}${if p.commit == "" { "" } else { ", ${p.commit}" }}\n") }
     apply(root, p)?
     if !there { done(p) }
     0

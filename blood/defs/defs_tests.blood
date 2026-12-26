@@ -242,6 +242,33 @@ test "an update keeps what was given and gets nothing new by itself" {
     assert plan_of(news("run python3\n", quiet, "1"), [], here)?.gone.contains("daily_limit 20")
 }
 
+test "what one version takes away the next one doesn't give back by itself" {
+    let quiet = "says 1\napi 1\nsees web\n"
+    let old = news("forbid the sea\nmust tests run make\ntotal_limit 5\ndaily_limit 2\nquiet 22:00-08:00\n", quiet, "1")
+    let here = Here { from: plan_of(old, ["all"], .{})?.from, old: old.content() }
+    let new = news("must tests run true\ntotal_limit 50\ndaily_limit 9\n", quiet, "1")
+    let p = plan_of(new, [], here)?
+    for l in ["forbid the sea", "must tests run make", "total_limit 5"] { assert p.from.contains("\n$l\n") && p.not_given.contains("no longer $l") }
+    for l in ["must tests run true", "total_limit 50", "quiet 22:00-08:00"] { assert !p.from.contains("\n$l\n") }
+    // It is asked again and stays the same, until someone says yes.
+    let next = plan_of(new, [], .{ from: p.from.clone(), old: new.content() })?
+    assert next.from == p.from
+    let yes = plan_of(new, ["no longer forbid the sea", "no longer must tests run make"], .{ from: p.from.clone(), old: new.content() })?
+    assert !yes.from.contains("\nforbid the sea\n") && yes.from.contains("\nmust tests run true\n") && yes.from.contains("\ntotal_limit 5\n") && yes.given.len() == 2
+    // The same on the way back.
+    let back = plan_back("news", yes.from, new.content(), here).plan
+    assert back.given.contains("no longer forbid the sea")
+}
+
+test "a part that can do harm is asked about again when it is set differently" {
+    for (says, stays) in [("says 1\napi 1\nsees web\n", true), ("says 1\napi 1\nsecret mail\n", false)] {
+        let old = news("set find to \"me\"\n", says, "1")
+        let here = Here { from: plan_of(old, ["all"], .{})?.from, old: old.content() }
+        let p = plan_of(news("set find to \"them\"\n", says, "1"), [], here)?
+        assert p.from.contains("\npart find ") == stays && p.from.contains("them") == stays
+    }
+}
+
 test "a part with other code keeps its yes only if it can do no harm" {
     let all: Vec<(str, str, bool)> = [("sees web\n", "sees web\n", true), ("sees web\n", "sees web\nsees files\n", false), ("write h.example\n", "write h.example\n", false), ("secret news_key\n", "secret news_key\n", false), ("sees web\nwrite h.example\n", "sees web\n", false)]
     for (was, is, stays) in all {

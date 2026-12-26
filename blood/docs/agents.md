@@ -135,7 +135,7 @@ $ harness agent rollback news
 $ harness agent doctor
 ```
 
-An update keeps what you gave. What is new is asked for, and what the new version doesn't ask for any more is gone. A part whose code has changed keeps its yes only if it asks for the same as before and has no key, no address where it can change something, and isn't a program. `update NAME at TAG` goes to another version, and `--from SOURCE` says that it has moved. It has to have the same `id`, unless you say `--other`.
+An update keeps what you gave. What is new is asked for, and what the new version doesn't ask for any more is gone. A part whose code has changed keeps its yes only if it asks for the same as before and has no key, no address where it can change something, and isn't a program. The same goes when such a part is set differently. What the version you have forbids, or says has to hold, goes on if the new one leaves it out, until you say yes to `no longer forbid …`. `update NAME at TAG` goes to another version, and `--from SOURCE` says that it has moved. It has to have the same `id`, unless you say `--other`.
 
 `rollback` goes to the version before, and once more forward again. What it had then and doesn't have now needs your yes again. It never touches what the agent knows: it remembers what it did as the newer one.
 

@@ -120,13 +120,14 @@ def test_an_update_that_wants_more_doesnt_get_it_by_itself():
         w.examples(); source = f"{w.url}//news"
         w.agent("install", f"{source} at main", "--give", "part shelf", "--agree", agreed(w, "install", f"{source} at main", "--give", "part shelf"))
         w.edit("news/agent.md", "daily_limit 2\n", "daily_limit 50\nrun *\nunprotect .git\nlook_every 5\nturns_per_hour 0\n")
+        w.edit("shared/careful/agent.md", "forbid delete anything that you didn't make\n", "")
         w.edit("shared/parts/shelf.js", 'part({ about: "Keeps a list of what to read" })', 'part({ about: "Keeps a list of what to read", needs: { reach: ["write example.com"], secrets: ["mail"] } })')
         assert w.h.run("part", "check", str(w.repo / "shared/parts/shelf.js"), "--write").returncode == 0
         w.commit()
         shown = w.agent("update", "news", "--preview")
-        for more in ("run *", "look_every 5", "daily_limit 50", "unprotect .git", "turns_per_hour 0", "part shelf"): assert more in shown.split("Asked for, and not given")[1].split("Different")[0], (more, shown)
+        for more in ("run *", "look_every 5", "daily_limit 50", "unprotect .git", "turns_per_hour 0", "part shelf", "no longer forbid delete"): assert more in shown.split("Asked for, and not given")[1].split("Different")[0], (more, shown)
         w.agent("update", "news")
-        lines = w.came("news").splitlines()
+        lines = w.came("news").splitlines(); assert "forbid delete anything that you didn't make" in lines
         assert not [l for l in lines if l.split()[0] in ("run", "unprotect", "look_every", "daily_limit", "turns_per_hour", "part", "set")], lines
         w.ask("news"); assert "run" not in w.tools() and "shelve" not in w.tools(), w.tools()
         # Saying yes to everything at once needs the number of this very plan.

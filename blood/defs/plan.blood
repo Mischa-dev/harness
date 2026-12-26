@@ -81,10 +81,20 @@ pub fn Whole.wishes(w: Whole) -> Vec<Ask> {
         if p.name == TIMES { continue }
         let says = [("${s.0} ${s.1}") for s in p.says.shows]
         if p.says.about != "" { says.insert(0, p.says.about.clone()) ?? () }
+        for v in sets_of(w.lines, p.name) { says.push("is set to $v") }
         out.push(.{ name: "part ${p.name}", line: "part ${p.name} ${p.says.agreed}", why: says })
     }
     out
 }
+
+/// How a part is set, such as `deep 3`.
+priv fn sets_of(lines: Vec<harness.settings.Setting>, part: str) -> Vec<str> { [l.value[part.len() + 1..].clone() for l in lines if l.name == "set" && l.value.starts_with("$part ")] }
+
+/// What an earlier version took away, or its owner's money, and the new one doesn't. To let go of it is something new as well.
+priv fn let_go(from: str, now: Vec<harness.settings.Setting>) -> Vec<str> {
+    ["$NO_LONGER${l.name} ${l.value}" for l in harness.settings.read("", from) if (stays(l.name) || l.name == "total_limit") && !now.any({ n => n.name == l.name && n.value == l.value })]
+}
+priv const NO_LONGER: str = "no longer "
 
 priv fn why(l: harness.settings.Setting) -> str {
     match l.name {
@@ -139,6 +149,8 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
     let definition = digest(content)
     let before = given_in(here.from)
     let all = w.wishes()
+    let was = harness.settings.read("", here.from)
+    for l in let_go(here.from, w.lines) { all.push(.{ name: l.clone(), line: l.clone(), why: ["the version you have says so, and this one doesn't. Without your yes it goes on"] }) }
     for g in give { if g != "all" && !all.any({ a => matches(a, [g.clone()]) }) { fail odd(agent, "doesn't ask for `${shown(g)}`, so it can't be given") } }
     for t in take { if !all.any({ a => matches(a, [t.clone()]) }) { fail odd(agent, "doesn't ask for `${shown(t)}`, so there is nothing to take away") } }
     let changes: Vec<Change> = []
@@ -159,6 +171,14 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
                 else { why = ["also: ${s.0} ${s.1}" for s in n.shows if !o.shows.contains(s)]; if why.is_empty() { why = ["asks for less than before, and its code is another"] } }
             }
         }
+        if kept && a.name.starts_with("part ") {
+            let name = a.name[5..].clone()
+            let (then, now) = (sets_of(was, name), sets_of(w.lines, name))
+            if then != now {
+                if w.parts.any({ p => p.name == name && p.says.is_strong() }) { kept = false; why.insert(0, "it is set differently than before") ?? () }
+                else { changes.push(.{ sign: "differs", what: a.name.clone(), why: ["is set to $s" for s in now if !then.contains(s)] }) }
+            }
+        }
         // Less than what it had is nothing new.
         if !kept { for b in before { if less(a.line, b) { kept = true } } }
         if matches(a, take) { not_given.push(a.line.clone()); if kept { gone.push(a.line.clone()); changes.push(.{ sign: "gone", what: a.name.clone(), why: ["you take this away"] }) }; continue }
@@ -172,6 +192,11 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
         if !same { gone.push(b.clone()); changes.push(.{ sign: "gone", what: short(b), why: ["it doesn't ask for this any more"] }) }
     }
     compare(here.old, content, mut changes)
+    for o in was {
+        let at = place_of(o.name) ?? continue
+        if o.name == "set" || o.name == "total_limit" || !(known()[at].kind is .Counts | .Upto { .. }) || w.lines.any({ l => l.name == o.name && l.value == o.value }) { continue }
+        changes.push(.{ sign: "differs", what: o.name.clone(), why: ["it was ${o.value}, and ${if w.value(o.name) == "" { "nothing is said about it now" } else { "is ${w.value(o.name)} now" }}"] })
+    }
     let from = from_file(definition, source, commit, w, has, not_given, model_for(w, here, mut changes))
     beside(w, here, has, mut changes)
     let p = Plan {
@@ -189,6 +214,7 @@ pub fn plan_back(agent: str, to: str, then: Vec<File>, here: Here) -> Made {
     let gone = [b.clone() for b in before if !after.contains(b)]
     let changes = [Change { sign: "new", what: short(g), why: ["it had this then, and doesn't have it now"] } for g in given]
     for g in gone { changes.push(.{ sign: "gone", what: short(g), why: ["it didn't have this then"] }) }
+    for l in let_go(here.from, harness.settings.read("", to)) { given.push(l.clone()); changes.push(.{ sign: "new", what: l.clone(), why: ["it wasn't held to this then"] }) }
     compare(here.old, then, mut changes)
     let p = Plan {
         plan: 1, rules: RULES, does: "rollback", agent: agent.clone(), source: noted(to, "source"), commit: noted(to, "commit"), give: [], take: [],
@@ -231,13 +257,18 @@ priv fn from_file(definition: str, source: str, commit: str, w: Whole, has: Vec<
     for h in has { if h.starts_with("every ") { out.push("came $h\n"); times.push(h.split(" ")[1].clone()) } }
     for n in not_given { out.push("came without $n\n") }
     if model != "" { out.push("model $model\n") }
+    // What goes on although this version doesn't say it any more.
+    let still = [n[NO_LONGER.len()..].clone() for n in not_given if n.starts_with(NO_LONGER)]
+    let held = harness.settings.read("", std.text.join(still, "\n"))
     let has_part: Vec<str> = []
     for h in has { if h.starts_with("part ") { has_part.push(h.split(" ")[1].clone()) } }
     for l in w.lines {
         let kind = known()[place_of(l.name) ?? 0].kind
         if kind is .About | .Source || l.name == "set" || l.name == "every" { continue }
+        if held.any({ h => key_of(h) == key_of(l) || h.name == "total_limit" && l.name == h.name }) { continue }
         if !asks(l) || has.contains("${l.name} ${l.value}") { out.push("${l.name} ${l.value}\n") }
     }
+    for s in still { out.push("$s\n") }
     for p in w.parts {
         if p.name == TIMES && !times.is_empty() || has_part.contains(p.name) { out.push("part ${p.name} ${p.says.agreed}\n") }
         if has_part.contains(p.name) { for l in w.lines { if l.name == "set" && l.value.starts_with("${p.name} ") { out.push("set ${l.value}\n") } } }
