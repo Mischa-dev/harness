@@ -9,18 +9,19 @@ import standins
 from standins import USER, PASSWORD
 
 class Failed(Exception): pass
-SOURCE = "".join(open(os.path.join(PART, f), encoding="utf-8").read() for f in ("main.py", "ical.py"))
+SOURCE = "".join(open(os.path.join(PART, f), encoding="utf-8").read() for f in sorted(os.listdir(PART)) if f.endswith(".py"))
 
 class Host:
-    def __init__(self, now): self.time, self.outside = now, False
+    def __init__(self, now, keys={}): self.time, self.outside, self.keys = now, False, {"diary": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode(), **keys}
     def now(self): return self.time
     def fetch(self, url, method="GET", headers={}, body=None, secret=None):
         u = urllib.parse.urlsplit(url); assert re.fullmatch(r"([A-Za-z0-9/@._~:!$&'()*+,=-]|%(?!2[EF35]|5C|3[BF]|[01]|7F)[0-9A-F]{2})*", u.path) and ".." not in u.path, f"the broker refuses {u.path}"
         c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
-        try: c.request(method, u.path, body and body.encode(), {**headers, "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()}); r = c.getresponse(); text = r.read().decode()
+        assert re.fullmatch(r"[!-~]*", u.query) and not u.fragment and not (method == "GET" and body is not None), url
+        try: c.request(method, u.path + (u.query and "?" + u.query), body and body.encode(), {**headers, "Authorization": self.keys[secret]}); r = c.getresponse(); text = r.read().decode()
         except (OSError, http.client.HTTPException): raise Failed("no answer")
         finally: c.close()
-        self.outside = True; return {"status": r.status, "text": text, "headers": dict(r.getheaders())}
+        self.outside = True; return {"status": r.status, "text": text}
 
 def plain(v, given):
     left = [48, 4]
@@ -34,15 +35,15 @@ def plain(v, given):
     return go(v)
 
 class Diary:
-    def __init__(self, url, zone="Europe/Amsterdam", now="2026-03-20T08:00"):
+    def __init__(self, url, zone="Europe/Amsterdam", now="2026-03-20T08:00", keys={}, **more):
         global PLACE
-        self.tools, self.plain, stub = {}, False, types.ModuleType("harness_part"); PLACE = json.dumps({"url": url, "zone": zone, "me": USER}); self.now = dt.datetime.fromisoformat(now + "+00:00").timestamp() * 1000
+        self.tools, self.plain, stub = {}, False, types.ModuleType("harness_part"); PLACE = json.dumps({"url": url, "zone": zone, "me": USER, **more}); self.keys = keys; self.now = dt.datetime.fromisoformat(now + "+00:00").timestamp() * 1000
         def tool(name, about, inputs, reads=False, ask=None): return lambda f: self.tools.update({name: (f, ask, reads)}) or f
         stub.part, stub.tool, stub.serve, stub.Failed = lambda **m: setattr(self, "needs", m["needs"]), tool, lambda: None, Failed; sys.modules["harness_part"] = stub
         spec = importlib.util.spec_from_file_location("diary_main", PART + "/main.py"); m = importlib.util.module_from_spec(spec); real = open
         m.open = lambda path, *a, **k: __import__("io").StringIO(PLACE) if path.endswith("place.json") else real(path, *a, **k); spec.loader.exec_module(m); self.main = m
     def go(self, f, input):
-        h = Host(self.now)
+        h = Host(self.now, self.keys)
         try: got = f(input, h)
         except Failed as e: got = "NO: " + str(e); assert not h.outside or str(e) in SOURCE, f"a reader would have to read: {e}"
         else: self.plain = not h.outside or plain(got, json.dumps(input, ensure_ascii=False))
@@ -176,7 +177,7 @@ def real_everything(d, s, kind):
         e, = d.find("2026-04-08", "stand"); assert "others are still there" in d.use("diary_change", event=e["event"], on="2026-04-08", called="Stand-up", remove=True)["done"]
         got = [(e["day"], e["from"]) for e in d.find("2026-03-25", "stand", 22)]; assert got == [("2026-03-25", "09:00"), ("2026-04-01", "11:00"), ("2026-04-15", "09:00")], got; say("moves one and takes one out")
         # Two at once: another program writes between our look and our change.
-        e, = d.find("2026-04-15", "stand"); href, tag, text = d.main.one(Host(d.now), next(iter(d.main.between(Host(d.now), dt.datetime(2026, 4, 14), dt.datetime(2026, 4, 16))))[0]); look = d.main.the_one; w = d.main
+        e, = d.find("2026-04-15", "stand"); href, tag, text = d.main.service.one(Host(d.now), next(iter(d.main.service.between(Host(d.now), dt.datetime(2026, 4, 14), dt.datetime(2026, 4, 16))))[0]); look = d.main.the_one; w = d.main
         def late(host, input): f = look(host, input); st, *_ = s.ask("PUT", href, text.replace("Room", "Hall"), Content_Type="text/calendar; charset=utf-8", If_Match=tag); assert st in (201, 204), st; return f
         w.the_one = late; got = d.use("diary_change", event=e["event"], on="2026-04-15", called="Stand-up", title="Mine"); assert "in the meantime" in got, got; w.the_one = look; assert "Hall" in d.use("diary", **{"from": "2026-04-15"}); say("doesn't write over what somebody changed meanwhile")
         assert "isn't there like this any more" in d.use("diary_change", event=e["event"], on="2026-04-15", called="Stand-up", title="Mine")
@@ -203,7 +204,7 @@ for text in json.load(sys.stdin):
     for e in recurring_ical_events.of(icalendar.Calendar.from_ical(text)).between(dt.datetime(2026, 2, 26, 23, tzinfo=dt.timezone.utc), dt.datetime(2026, 4, 29, 22, tzinfo=dt.timezone.utc)):
         s = e["DTSTART"].dt; out.append([str(e["SUMMARY"]), s.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") if isinstance(s, dt.datetime) else s.strftime("%Y%m%d")])
 print(json.dumps(sorted(out)))"""
-    texts = [t for _, _, t in d.main.between(Host(d.now), since, until) if "hard" in t]; assert len(texts) == len(hard), "the server left one out"; lib = json.loads(subprocess.run([sys.executable, "-I", "-c", code, os.environ["OFFICE_REAL"] + "/py"], input=json.dumps(texts), capture_output=True, text=True, check=True).stdout); lib = [tuple(x) for x in lib]
+    texts = [t for _, _, t in d.main.service.between(Host(d.now), since, until) if "hard" in t]; assert len(texts) == len(hard), "the server left one out"; lib = json.loads(subprocess.run([sys.executable, "-I", "-c", code, os.environ["OFFICE_REAL"] + "/py"], input=json.dumps(texts), capture_output=True, text=True, check=True).stdout); lib = [tuple(x) for x in lib]
     assert ours == lib, (sorted(set(ours) - set(lib)), sorted(set(lib) - set(ours))); say(f"sees the same {len(ours)} times as the library recurring_ical_events")
 
 if __name__ == "__main__":

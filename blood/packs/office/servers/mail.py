@@ -8,7 +8,7 @@ They are two servers, because what they say is of two kinds. A mail has the word
 goes over them before the agent hears of it. What `write` says are only its own words, so it can say exactly
 whether a mail went out. ../README.md says how both are set up, and what the lines in SETTINGS are.
 """
-import base64, datetime, email, email.message, email.policy, email.utils, fcntl, hashlib, html, imaplib, json, os, re, smtplib, ssl, sys, time, zoneinfo
+import base64, datetime, email, email.message, email.policy, email.utils, fcntl, hashlib, html, imaplib, importlib, json, os, re, smtplib, ssl, sys, time, zoneinfo
 
 imaplib._MAXLINE = 10_000_000   # A search in a large mailbox answers with one long line.
 PAGE, LARGEST_MAIL, LARGEST_FILE = 12_000, 40_000_000, 1_400_000
@@ -29,7 +29,7 @@ class Settings:
         for line in open(path, encoding="utf-8"):
             name, _, value = line.strip().partition(" ")
             if name and not name.startswith("#"): self.all[name] = value.strip()
-        for name in ("user", "password_file"):
+        for name in ("user", "broker" if "kind" in self.all else "password_file"):
             if name not in self.all: raise No(f"{path} needs a line `{name} …`")
     def get(self, name, default=""): return self.all.get(name, default)
     def yes(self, name): return self.get(name) == "yes"
@@ -203,9 +203,9 @@ class Reader:
         {"name": "read", "description": "Read one mail of your owner by its number. With `file` you get one of its files instead.", "inputSchema": {"type": "object", "properties": {
             "mail": {"type": "integer"}, "folder": {"type": "string"}, "file": {"type": "integer", "description": "1 is the first"}, "from": {"type": "integer", "description": "where to go on in a long one"}}, "required": ["mail"]}},
     ]
-    def when(self, m, line):
+    def when(self, m, theirs):
         """By the mail itself, or else by the server. A sender can write any date, also one that no calendar has."""
-        for read in (lambda: email.utils.parsedate_to_datetime(header(m, "Date")), lambda: datetime.datetime.strptime(re.search(rb'INTERNALDATE "([^"]+)"', line)[1].decode().strip(), "%d-%b-%Y %H:%M:%S %z")):
+        for read in (lambda: email.utils.parsedate_to_datetime(header(m, "Date")), theirs):
             try:
                 at = read()
                 if at.tzinfo: return at.astimezone(self.s.zone()).strftime("%Y-%m-%d %H:%M")
@@ -234,22 +234,27 @@ class Reader:
         what += [("TEXT", quoted or bare) for quoted, bare in re.findall(r'"([^"]+)"|(\S+)', words)]
         self.enter(folder); found = self.box.search(folder, what); most = max(1, min(int(most), 30)); self.known(folder, self.box.age)
         if not found: return "No mail fits."
+        arrived = lambda line: lambda: datetime.datetime.strptime(re.search(rb'INTERNALDATE "([^"]+)"', line)[1].decode().strip(), "%d-%b-%Y %H:%M:%S %z")
         got = self.box.fetch(found[-most:], "(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO DATE SUBJECT MESSAGE-ID)])")
+        return f"{len(found)} fit{', and these are the newest' if len(found) > len(got) else ''}." + self.listed([(n, email.message_from_bytes(raw, policy=email.policy.default), arrived(line), SEEN not in line, int((re.search(rb"RFC822\.SIZE (\d+)", line) or [0, 0])[1])) for n, (line, raw) in sorted(got.items(), reverse=True)], folder.upper() != "INBOX")
+    def listed(self, mails, to):
+        """A line for each `(number, its head, when it came, unread, size)`, and whom it is to if that isn't clear."""
         out, ids = [], {}
-        for n in sorted(got, reverse=True):
-            line, raw = got[n]; m = email.message_from_bytes(raw, policy=email.policy.default); mid = header(m, "Message-ID")
+        for n, m, arrived, unread, size in mails:
+            mid = header(m, "Message-ID")
             if mid and mid in ids: out[ids[mid]] += f" (it came twice, also as {n})"; continue
             if mid: ids[mid] = len(out)
-            size = int((re.search(rb"RFC822\.SIZE (\d+)", line) or [0, 0])[1])
-            out.append(f"mail {n}: {self.when(m, line)}{'' if SEEN in line else ', unread'}, from {header(m, 'From')[:120]}{', to ' + header(m, 'To')[:120] if folder.upper() != 'INBOX' else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
-        return f"{len(found)} fit{', and these are the newest' if len(found) > len(got) else ''}. The number of each mail is needed to read or answer it.\n" + "\n".join(out)
+            out.append(f"mail {n}: {self.when(m, arrived)}{', unread' if unread else ''}, from {header(m, 'From')[:120]}{', to ' + header(m, 'To')[:120] if to else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
+        return " The number of each mail is needed to read or answer it.\n" + "\n".join(out)
     def read(self, mail, folder="INBOX", file=0, **more):
         age = self.enter(folder)
         if not self.known(folder, age): raise No("the mail server has given all mails new numbers. Search again")
         got = self.box.fetch([mail], "(UID RFC822.SIZE)")
         if mail not in got: raise No(f"there is no mail {mail} in {folder} any more")
         if int((re.search(rb"RFC822\.SIZE (\d+)", got[mail][0]) or [0, 0])[1]) > LARGEST_MAIL: raise No("that mail is too large to read here")
-        m = email.message_from_bytes(self.box.fetch([mail], "(UID BODY.PEEK[])")[mail][1], policy=email.policy.default); files = files_of(m)
+        return self.shown(mail, self.box.fetch([mail], "(UID BODY.PEEK[])")[mail][1], file, more)
+    def shown(self, mail, raw, file, more):
+        m = email.message_from_bytes(raw, policy=email.policy.default); files = files_of(m)
         if file:
             if not 1 <= file <= len(files): raise No(f"that mail has {len(files)} files")
             data = files[file - 1].get_payload(decode=True) or b""
@@ -305,15 +310,17 @@ class Writer:
         stands_for = json.dumps([kind, n, me, sorted(a.lower() for a in to), sorted(a.lower() for a in cc), subject, text, answers or 0])
         m["Message-ID"] = mid = f"<{hashlib.sha256(stands_for.encode()).hexdigest()[:40]}@{me.split('@')[-1]}>"
         if answers:
-            self.box.enter("INBOX"); got = self.box.fetch([answers], "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES)])").get(answers)
-            if not got: raise No(f"there is no mail {answers} in INBOX, so it can't be answered. Search again, or leave out `answers`")
-            theirs = email.message_from_bytes(got[1], policy=email.policy.compat32)
+            theirs = self.answered(answers)
             ids = lambda name: re.findall(r"<[!-;=?-~]{1,300}>", str(theirs.get(name, "")))
             if last := ids("Message-ID")[:1]: m["In-Reply-To"] = last[0]; m["References"] = " ".join((ids("References") + last)[-10:])
         # Whatever can't be written down as a mail shows here, before anybody notes that it is on its way.
         try: m.set_content(text); m.as_bytes()
         except (ValueError, LookupError): raise No("there are characters in it that no mail can carry") from None
         return m, mid, to + cc
+    def answered(self, n):
+        self.box.enter("INBOX"); got = self.box.fetch([n], "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID REFERENCES)])").get(n)
+        if not got: raise No(f"there is no mail {n} in INBOX, so it can't be answered. Search again, or leave out `answers`")
+        return email.message_from_bytes(got[1], policy=email.policy.compat32)
     def put(self, folder, m, marks):
         try: self.box.do("append", folder_raw(folder), marks, imaplib.Time2Internaldate(time.time()), m.as_bytes())
         except ConnectionError:
@@ -345,8 +352,8 @@ class Writer:
             n = 0
             while True:
                 m, mid, people = again_if_cut(self.box, lambda: self.mail("send", n, **what)); state, at = book.all.get(mid, ("", 0))
-                if state == "began":
-                    # Somebody was cut off here before. Look first.
+                if state == "began" or state.startswith("draft="):
+                    # Somebody was cut off here before, by this way or by that of a sign-in. Look first.
                     if self.look_for(mid): book.note(mid, "sent"); state = "sent"
                     elif not again: raise No(self.unknown(at))
                 if state in ("", "refused"): break
@@ -429,5 +436,9 @@ def serve(kit):
 
 if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[2] not in ("read", "write"): raise SystemExit(__doc__)
-    try: serve((Reader if sys.argv[2] == "read" else Writer)(Settings(sys.argv[1])))
+    try:
+        s, kit = Settings(sys.argv[1]), sys.modules[__name__]
+        # The same names there as here, so that its errors are ours.
+        if s.get("kind"): sys.modules["mail"] = kit; kit = importlib.import_module({"google": "gmail", "microsoft": "outlook"}[s.get("kind")])
+        serve((kit.Reader if sys.argv[2] == "read" else kit.Writer)(s))
     except No as e: raise SystemExit(str(e))

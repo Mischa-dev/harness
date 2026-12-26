@@ -69,10 +69,12 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **12. It doesn't read my mail** (`office-mail-read`, `office-mail-send`). Hermes and OpenClaw users name this first.
 *Built:* `packs/office` reads over IMAP through the reader, writes drafts, and sends over SMTP after a yes that shows the mail in words. It is an MCP server, since a part can `fetch` over HTTP only, and mail isn't HTTP.
 *What is lacking:* one real mailbox from each of three providers. Dovecot is all that it met so far. And signing in with OAuth, which Microsoft asks for.
+*Since then:* Gmail and Outlook too, by their own interfaces and after `harness sign in`, tried only with pretended ones.
 
 **13. The calendar is read from an address, untried, and never written** (`office-calendar-read`, `office-calendar-write`).
 *Built:* `packs/office` reads and writes over CalDAV, and each change asks with the time in words. For that `host.fetch` got REPORT, which counts as reading.
-*What is lacking:* one real calendar from each of two providers. Radicale and Xandikos are all that it met so far. Google's calendar takes only OAuth, so there it stays with reading from an address.
+*What is lacking:* one real calendar from each of two providers. Radicale and Xandikos are all that it met so far.
+*Since then:* those of Google and of Outlook too, by their own interfaces and after `harness sign in`. Only pretended ones were there to try it with. What of it is believed and not known is [listed](../packs/office/README.md#what-is-known-of-google-and-outlook-and-what-is-only-believed).
 
 **14. "On the first of the month" can't be said** (`time-words`). `repeat` knows once, daily, weekdays, weekly and minutes.
 *Smallest:* a cron line in `repeat`, in the zone of the owner.

@@ -1,9 +1,10 @@
-"""Your calendar, read and changed over CalDAV (RFC 4791). ../setup.py writes `place.json` beside this file:
+"""Your calendar, read and changed over CalDAV, or at Google or Microsoft. ../setup.py writes `place.json` beside this file:
 
     {"url": "https://caldav.example.com/calendars/me/home/", "zone": "Europe/Amsterdam", "me": "me@example.com"}
+    {"kind": "google", "url": "https://www.googleapis.com", "calendar": "me@example.com", "key": "google", "zone": "Europe/Amsterdam", "me": "me@example.com"}
 
-The harness's broker has the password, under `route diary`. This file never sees it."""
-import datetime as dt, hashlib, json, os, re, urllib.parse, xml.etree.ElementTree as xml
+The harness's broker has the password or the key. This file never sees it."""
+import datetime as dt, hashlib, importlib, json, os, re
 import ical
 from ical import DAY, WEEK, When, line
 from harness_part import part, tool, serve, Failed
@@ -12,79 +13,25 @@ try: PLACE = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file_
 except OSError: PLACE = {"url": "https://calendar.invalid/", "zone": "UTC", "me": ""}
 URL, ZONE, ME = PLACE["url"].rstrip("/") + "/", PLACE["zone"], PLACE.get("me", "").lower()
 HOME = ical.zone(ZONE) or ical.zone("UTC")
-HOST = re.match(r"(?:https://|(?=http://))([^/]*(?://[^/]*)?)", URL)[1]
-part(about="Your calendar: looks into it, and changes it after your yes", needs={"reach": ["talk " + HOST], "secrets": ["diary"]})
+# How it is done there: on_dav.py says what each of them has to know.
+service = importlib.import_module({"google": "on_google", "microsoft": "on_graph"}.get(PLACE.get("kind"), "on_dav"))
+part(about="Your calendar: looks into it, and changes it after your yes", needs={"reach": ["talk " + service.begin(PLACE, HOME)], "secrets": [service.KEY]})
 
 DAYS = ["Monday ", "Tuesday ", "Wednesday ", "Thursday ", "Friday ", "Saturday ", "Sunday "]
 MONTHS = ["January ", "February ", "March ", "April ", "May ", "June ", "July ", "August ", "September ", "October ", "November ", "December "]
-D = "{DAV:}"; C = "{urn:ietf:params:xml:ns:caldav}"
 
 # What goes wrong after looking into the calendar has to be a sentence that stands here. With a word of somebody else in it,
 # or a number, it would have to go to a reader first, and might come out as something else.
-
-
-# Talking to the server.
-
-def report(host, body):
-    """One REPORT: `[(address, version, calendar)]`."""
-    try: r = host.fetch(URL, method="REPORT", secret="diary", body='<?xml version="1.0" encoding="utf-8"?>' + body, headers={"Depth": "1", "Content-Type": "application/xml; charset=utf-8"})
-    except Failed: raise Failed("The calendar can't be reached. Try again later.")
-    if r["status"] in (401, 403): raise Failed("The calendar doesn't let us in. The password may have been withdrawn, or the account is gone.")
-    if r["status"] in (404, 410): raise Failed("There is no such calendar any more.")
-    if r["status"] != 207: raise Failed("The calendar gave no answer that makes sense. Try again later.")
-    if "<!DOCTYPE" in r["text"] or "<!ENTITY" in r["text"]: raise Failed("The calendar gave no answer that makes sense. Try again later.")
-    try: top = xml.fromstring(r["text"])
-    except xml.ParseError: raise Failed("The calendar gave no answer that makes sense. Try again later.")
-    out = []
-    for one in top.iter(D + "response"):
-        for p in one.iter(D + "propstat"):
-            data = p.find(f"{D}prop/{C}calendar-data")
-            if " 200" in (p.findtext(D + "status") or "") and data is not None and data.text: out.append((one.findtext(D + "href").strip(), (p.findtext(f"{D}prop/{D}getetag") or "").strip(), data.text))
-    return out
-
-ASKED = '<D:prop><D:getetag/><C:calendar-data/></D:prop>'
-
-def between(host, since, until):
-    s = "%Y%m%dT%H%M%SZ"
-    return report(host, f'<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">{ASKED}<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT">'
-        f'<C:time-range start="{since.strftime(s)}" end="{until.strftime(s)}"/></C:comp-filter></C:comp-filter></C:filter></C:calendar-query>')
-
-def one(host, href):
-    got = report(host, f'<C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">{ASKED}<D:href>{href.replace("&", "&amp;").replace("<", "&lt;")}</D:href></C:calendar-multiget>')
-    return got[0] if got else None
-
-# What the broker lets nobody escape: an end of the path, a way up, a query, a second escape, or nothing that one can see.
-MARKS = r"(?i)%(?![0-9a-f]{2})|%([01][0-9a-f]|7f|2e|2f|5c|3b|3f|23|25[0-9a-f%])"
-
-def address(href):
-    """The whole address. The broker takes no escape that stands for a mark, so those that needn't be there are taken out."""
-    url = urllib.parse.urljoin(URL, re.sub(r"%([0-9A-Fa-f]{2})", lambda m: chr(int(m[1], 16)) if re.match(r"[A-Za-z0-9@._~:!$&'()*+,=-]", chr(int(m[1], 16))) else m[0], href))
-    if re.search(MARKS, url) or not re.fullmatch(r"[!-~]+", url): raise Failed("This one has a name on the server that can't be used here. Your owner has to change it themselves.")
-    return url
-
-def send(host, method, href, version, body=None):
-    """Whether it was taken. `None` means that nobody knows, because the answer didn't come."""
-    if version.startswith("W/"): raise Failed("This server doesn't say exactly which version it has, so a change could wipe out somebody else's. Nothing was changed.")
-    how = {"If-Match": version} if version else {"If-None-Match": "*"}
-    if body is not None: how["Content-Type"] = "text/calendar; charset=utf-8"
-    url = address(href)
-    try: r = host.fetch(url, method=method, secret="diary", headers=how, **({"body": body} if body is not None else {}))
-    except Failed: return None
-    if r["status"] in (200, 201, 204): return True
-    if r["status"] == 412: return False
-    if r["status"] == 401: raise Failed("The calendar doesn't let us in. The password may have been withdrawn, or the account is gone.")
-    if r["status"] == 403: raise Failed("The calendar refused it. It may be one that you can only read.")
-    if r["status"] >= 500: return None
-    raise Failed("The calendar refused it. Nothing was changed.")
 
 
 # What is there, and which is meant.
 
 class Found:
     def __init__(self, href, version, calendar, time):
-        self.href, self.version, self.calendar, self.time = href, version, calendar, time
+        # `own`: how many of its repeats were changed on their own, where that isn't in the calendar itself. `fixed`: why all can't be moved at once.
+        self.href, self.version, self.calendar, self.time, self.own, self.fixed = href, version, calendar, time, 0, ""
         # It stands for this very version. When anybody changes something, it stands for nothing any more.
-        self.number = int(hashlib.sha256(f"{href}\n{version}\n{time.key.value() if time.key else ''}".encode()).hexdigest()[:14], 16) % 9_000_000_000 + 1_000_000_000
+        self.number = int(hashlib.sha256(f"{href}\n{version}\n{time.key.value() if time.key else ''}\n{time.start}\n{time.end}\n{time.event.text('SUMMARY')}".encode()).hexdigest()[:14], 16) % 9_000_000_000 + 1_000_000_000
 
 # What goes wrong with one event that somebody wrote never takes the others along.
 ODD = (ical.Odd, AttributeError, ArithmeticError, LookupError, TypeError, ValueError)
@@ -92,7 +39,7 @@ ODD = (ical.Odd, AttributeError, ArithmeticError, LookupError, TypeError, ValueE
 def found(host, since, until):
     """All between two moments, and how many couldn't be understood."""
     out, odd = [], 0
-    for href, version, text in between(host, since, until):
+    for href, version, text in service.between(host, since, until):
         try: c = ical.Calendar(text, HOME); out += [Found(href, version, c, t) for t in c.times(since, until)]
         except ODD: odd += 1
     return sorted(out, key=lambda f: f.time.start), odd
@@ -104,6 +51,7 @@ def day(text):
 def the_one(host, input):
     since = HOME.utc(day(input["on"])); fits = [f for f in found(host, since, HOME.utc(day(input["on"]) + DAY))[0] if f.number == input["event"]]
     if len(fits) != 1: raise Failed("That event isn't there like this any more. Somebody may have changed it since you looked, or it is on another day. Nothing was changed. Look again.")
+    if input.get("all") and fits[0].time.key: service.whole(host, fits[0])
     return fits[0]
 
 def attendee(event): return next((l for l in event.all("ATTENDEE") if ME and l.value.lower().removeprefix("mailto:") == ME), None)
@@ -145,8 +93,8 @@ def span(input, zone):
     return start, end, whole
 
 
-@tool("diary", "Look into your owner's calendar. Each event has a number, which `diary_change` needs. With `find` you only get the times and numbers of those with these words in their title, exact and at once.",
-      {"from?": "string a day such as 2026-05-31, today if you don't say", "days?": "integer 7 if you don't say, at most 62", "find?": "string"}, reads=True)
+@tool("diary", "Look into your owner's calendar. Each event has a number, which `diary_change` needs. With `find` you only get the times and numbers of those with these words in their title, and with `free` when nothing is on, exact and at once.",
+      {"from?": "string a day such as 2026-05-31, today if you don't say", "days?": "integer 7 if you don't say, at most 62", "find?": "string", "free?": "integer only the gaps of at least so many minutes, from 7:00 to 22:00"}, reads=True)
 def diary(input, host):
     first = day(input["from"]) if input.get("from") else wall(dt.datetime.fromtimestamp(host.now() / 1000, dt.timezone.utc).replace(tzinfo=None)).replace(hour=0, minute=0, second=0, microsecond=0)
     until = first + max(1, min(int(input.get("days") or 7), 62)) * DAY
@@ -157,6 +105,7 @@ def diary(input, host):
             a, b = f.time.when.at if f.time.whole else wall(f.time.start), wall(f.time.end)
             return {"event": f.number, "day": a.strftime("%Y-%m-%d"), **({"all day": True} if f.time.whole else {"from": a.strftime("%H:%M"), "until": b.strftime("%H:%M")}), **({"repeats": True} if f.time.key else {})}
         return {"found": [short(f) for f in fits[:8]], **({"more": len(fits) - 8} if len(fits) > 8 else {}), **({"could not be understood": odd} if odd else {})}
+    if input.get("free"): return gaps(all_, odd, first, until, int(input["free"]), dt.datetime.fromtimestamp(host.now() / 1000, dt.timezone.utc).replace(tzinfo=None))
     out, name = [], ""
     for f in all_:
         t, e = f.time, f.time.event; a = t.when.at if t.whole else wall(t.start); shown = max(a, first)
@@ -172,6 +121,19 @@ def diary(input, host):
     if not out and not odd: return "Nothing is on."
     if odd: out.append(f"{odd} more couldn't be understood, so they aren't here. Your owner should look for themselves.")
     return f"All times are on the clock of {ZONE}. The number of an event is needed to change it.\n" + "\n".join(out)
+
+
+def gaps(all_, odd, first, until, least, now):
+    """When nothing is on. What is cancelled, was declined or says that it takes no time isn't in the way."""
+    busy = [f.time for f in all_ if not f.time.gone and f.time.event.text("TRANSP").upper() != "TRANSPARENT" and not ((a := attendee(f.time.event)) and a.more.get("PARTSTAT", "").upper() == "DECLINED")]; out = []
+    while first < until:
+        # Never what is past already, and from a full five minutes on.
+        at, end = max(HOME.utc(first.replace(hour=7)), now + (dt.datetime.min - now) % dt.timedelta(minutes=5)), HOME.utc(first.replace(hour=22))
+        for a, b in [*((t.start, t.end) for t in busy), (end, end)]:
+            if min(a, end) - at >= max(least, 1) * dt.timedelta(minutes=1): out.append({"day": str(first.date()), "from": wall(at).strftime("%H:%M"), "until": wall(min(a, end)).strftime("%H:%M")})
+            at = max(at, b)
+        first += DAY
+    return {"free": out[:12], **({"more": len(out) - 12} if len(out) > 12 else {}), **({"could not be understood": odd} if odd else {})}
 
 
 def understood(run):
@@ -216,7 +178,7 @@ def new(input):
     c.boxes.append(e); return c, e, a, end, uid, guests
 
 def asks_add(input, host):
-    c, e, a, end, _, guests = new(input); t = ical.Time(None, e, a, a.utc(), a.utc(end), None)
+    c, e, a, end, _, guests = new(input); service.takes(ical.write(c)); t = ical.Time(None, e, a, a.utc(), a.utc(end), None)
     out = ["Put into the calendar: ", input["title"], ". ", *spell(t)]
     if a.name not in (None, "Z", ZONE): out += [f" ({a.at:%H:%M} in {a.name})"]
     elif not t.whole and a.zone.wall(a.utc() + dt.timedelta(hours=1)) == a.at: out.append(" (the clocks go back that night, and this is the first of the two)")
@@ -231,9 +193,9 @@ def asks_add(input, host):
     "invite?": "string[] addresses", "again?": "boolean there is one just like it, and a second is wanted"}, ask=asks_add)
 def add(input, host):
     c, e, a, end, uid, _ = new(input); stamp(e, host, 0)
-    href = urllib.parse.urlsplit(URL).path + uid + ".ics"; went = send(host, "PUT", href, "", ical.write(c)); there = one(host, href)
+    went, look = service.add(host, uid, ical.write(c)); there = seen(look, went)
     if not there: raise Failed("The answer of the calendar got lost, and the event isn't there. Nothing was added. You can try again." if went is None else "The calendar took it, and doesn't show it. Tell your owner to look.")
-    return said(there, "It was there already, and is only there once." if went is False else "It is in the calendar.", lambda t: t.start == a.utc() or bool(e.one("RRULE")), a.utc())
+    return said(host, there, "It was there already, and is only there once." if went is False else "It is in the calendar.", lambda t: t.start == a.utc() or bool(e.one("RRULE")), a.utc())
 
 def stamp(e, host, step):
     now = dt.datetime.fromtimestamp(host.now() / 1000, dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -241,10 +203,16 @@ def stamp(e, host, step):
     try: e.put(line("SEQUENCE", str(int(e.text("SEQUENCE") or 0) + step)))
     except ValueError: raise Failed("That event can't be understood, so it can't be changed here.")
 
-def said(there, words, fits, around):
+def seen(look, went):
+    """Looks at what became of it. If that can't be done, nobody may think that nothing happened."""
+    try: return look()
+    except Failed: raise Failed("The calendar took it, but can't be looked at now. Don't do it again. Look later." if went else "Nobody knows if anything was changed: the calendar can't be looked at now. Look later, before you try again.")
+
+def said(host, there, words, fits, around):
     """What is there now, seen by looking, with nothing in it that has to be read first."""
-    href, version, text = there
-    for f in sorted((Found(href, version, c, t) for c in [ical.Calendar(text, HOME)] for t in c.times(around - DAY, around + 2 * DAY)), key=lambda f: f.time.start):
+    try: all_ = [Found(href, version, c, t) for href, version, text in service.times(host, there, around - DAY, around + 2 * DAY) for c in [ical.Calendar(text, HOME)] for t in c.times(around - DAY, around + 2 * DAY)]
+    except Failed: all_ = []
+    for f in sorted(all_, key=lambda f: f.time.start):
         if fits(f.time) and f.time.start >= around: 
             a = f.time.when.at if f.time.whole else wall(f.time.start)
             return {"done": words, "event": f.number, "day": a.strftime("%Y-%m-%d"), **({"all day": True} if f.time.whole else {"from": a.strftime("%H:%M"), "until": wall(f.time.end).strftime("%H:%M")})}
@@ -269,6 +237,7 @@ def changed(f, input, host):
         if c.master is None: return (c if any(b.name == "VEVENT" for b in c.box.boxes) else None), t
         c.master.lines.append(t.key.line("EXDATE")); stamp(c.master, host, 0 if theirs(c.master) else 1); return c, t
     if every and series and c.master is None and not input.get("answer"): raise Failed("Only some dates of this one are in the calendar, so each has to be changed on its own.")
+    if f.fixed and input.get("start"): raise Failed(f.fixed)
     if every and series: e = c.master or e
     if series and not every and e is c.master:
         # From now on this one is otherwise than the rest (3.8.4.4).
@@ -324,6 +293,7 @@ def asks_change(input, host):
     if not set(called.lower().split()) & set(title.split()) and called.lower() != title: out.append(" (careful: there it is called something else)")
     out += [", ", *spell(t)]
     if series: out.append(". ALL of its repeats, those before too" if every else ". Only this one, and the others stay")
+    if f.own and not input.get("remove"): out += [", but not those that were changed on their own: ", f.own]
     if input.get("start"): out += [". New time: ", *spell(after)]
     for key, words in (("title", ". New title: "), ("where", ". New place: "), ("notes", ". New notes: ")):
         if input.get(key): out += [words, given(input[key])]
@@ -338,22 +308,19 @@ def asks_change(input, host):
 @understood
 def change(input, host):
     f = the_one(host, input); c, after = changed(f, input, host); body = c and ical.write(c.box)
-    went = send(host, "DELETE" if c is None else "PUT", f.href, f.version or fail(), body)
+    went = service.send(host, "DELETE" if c is None else "PUT", f.href, f.version or fail(), body)
     if went is False: raise Failed("Somebody changed it in the meantime, so nothing was changed. Look again.")
-    there = one(host, f.href)
+    there = seen(lambda: service.one(host, f.href), went)
     if c is None:
         if there: raise Failed("The answer of the calendar got lost, and the event is still there. Nothing was removed. You can try again." if went is None else "The calendar took it, and still shows the event. Tell your owner to look.")
-        return "It is out of the calendar."
+        return "It is out of the calendar. The others are still there." if service.APART and f.time.key and not input.get("all") else "It is out of the calendar."
+    if not there and went and input.get("answer") == "no": return "It is declined, and out of the calendar."
     if not there: raise Failed("The event isn't there any more. Tell your owner to look.")
-    if there[1] == f.version: raise Failed("The answer of the calendar got lost, and nothing was changed. You can try again." if went is None else "The calendar took it, and still shows what was there before. Tell your owner to look.")
-    if went is None and not same(there[2], body): raise Failed("The answer of the calendar got lost, and somebody changed the event since. Look again to see how it is now.")
-    return said(there, "It is out of the calendar. The others are still there." if input.get("remove") else "It is changed.", lambda t: (t.key and t.key.utc()) == (after.key and after.key.utc()) or t.start == after.start, after.start)
+    as_sent = service.settled(there[2], body)
+    if there[1] == f.version and not as_sent: raise Failed("The answer of the calendar got lost, and nothing was changed. You can try again." if went is None else "The calendar took it, and still shows what was there before. Tell your owner to look.")
+    if went is None and not as_sent: raise Failed("The answer of the calendar got lost, and somebody changed the event since. Look again to see how it is now.")
+    return said(host, there, "It is out of the calendar. The others are still there." if input.get("remove") else "It is changed.", lambda t: (t.key and t.key.utc()) == (after.key and after.key.utc()) or t.start == after.start, after.start)
 
 def fail(): raise Failed("This server doesn't say which version it has, so a change could wipe out somebody else's. Nothing was changed.")
-
-def same(there, sent):
-    """Whether what is there is what was sent. A server may add to it, and put it into another order."""
-    facts = lambda text: sorted(sorted((l.name, l.value) for l in e.lines if l.name in ("DTSTART", "DTEND", "SUMMARY", "LOCATION", "DESCRIPTION", "RRULE", "EXDATE", "RECURRENCE-ID", "DTSTAMP")) for e in ical.Calendar(text, HOME).events)
-    return facts(there) == facts(sent)
 
 serve()
