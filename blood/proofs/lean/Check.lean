@@ -1,0 +1,154 @@
+/-
+Has the proven models do what `traces` says the real core did, and compares. `lean --run Check.lean FILE`.
+A line that differs is printed with what the model makes of it. Fails if there is one, or if there is nothing to compare.
+-/
+import Lean.Data.Json
+import Budget
+import Approval
+open Lean
+namespace Harness.Check
+
+abbrev Got := Except String
+
+def field (j : Json) (i : Nat) : Got Json := j.getArrVal? i
+def list {α} (f : Json → Got α) (j : Json) : Got (List α) := do (← j.getArr?).toList.mapM f
+def word (j : Json) : Got W := return BitVec.ofInt 64 (← j.getInt?)
+def zone (j : Json) : Got (BitVec 32) := return BitVec.ofInt 32 (← j.getInt?)
+
+/-! ### Money -/
+
+def worker (j : Json) : Got Budget.Worker := return { n := ← (← field j 0).getNat?, limit := ← word (← field j 1), day := ← word (← field j 2) }
+
+def money (j : Json) : Got Budget.S := return {
+  time := ← word (← field j 0), day := ← word (← field j 1), spent := ← word (← field j 2), total := ← word (← field j 3)
+  reserved := ← word (← field j 4), asking := ← (← field j 5).getBool?, workers := ← list worker (← field j 6) }
+
+/-- Without what the program doesn't know. -/
+def bare (s : Budget.S) : Budget.S :=
+  { s with epoch := 0, callCost := 0, callEpoch := 0, workers := s.workers.map fun w => { w with cost := 0, epoch := 0 } }
+
+def moneyEvent (j : Json) : Got Budget.Event := do
+  let a := field j
+  match ← (← a 0).getStr? with
+  | "asked" => return .asked (← word (← a 1)) (← zone (← a 2)) (← (← a 3).getBool?) 0
+  | "drove" => return .drove (← zone (← a 1)) (← (← a 2).getBool?)
+  | "replied" => return .replied (← word (← a 1))
+  | "failed" => return .failed (← (← a 1).getBool?)
+  | "cut" => return .cut (← word (← a 1))
+  | "halted" => return .halted
+  | "parted" => return .parted
+  | "resumed" => return .resumed (← (← a 1).getBool?)
+  | "spent" => return .spent (← word (← a 1)) (← zone (← a 2))
+  | "hired" => return .hired (← (← a 1).getNat?) (← word (← a 2)) 0
+  | "returned" => return .returned (← (← a 1).getNat?) (← word (← a 2))
+  | "dismissed" => return .dismissed (← (← a 1).getNat?)
+  | "other" => return .other
+  | x => throw s!"no event {x}"
+
+/-! ### Calls -/
+
+def phase (j : Json) : Got Approval.Phase := do
+  match ← (← field j 0).getStr? with
+  | "waiting" => return .waiting
+  | "started" => return .started
+  | "unread" => return .unread
+  | "done" => return .done
+  | "held" => return .held (← (← field j 1).getInt?)
+  | "allowed" => return .allowed (← (← field j 1).getInt?)
+  | x => throw s!"no phase {x}"
+
+def call (j : Json) : Got Approval.Call := return {
+  n := ← (← field j 0).getNat?, what := ← (← field j 1).getNat?, say := ← (← field j 2).getBool?
+  job := ← (← field j 3).getNat?, code := ← (← field j 4).getBool?, phase := ← phase (← field j 5) }
+
+def wish (j : Json) : Got Approval.Wish := return {
+  what := ← (← field j 0).getNat?, say := ← (← field j 1).getBool?, job := ← (← field j 2).getNat?, code := ← (← field j 3).getBool? }
+
+def calls (j : Json) : Got Approval.S := return {
+  numbered := ← (← field j 0).getNat?, calls := ← list call (← field j 1), aside := ← list call (← field j 2) }
+
+def callEvent (j : Json) : Got Approval.Event := do
+  let a := field j
+  let n : Got Nat := do (← a 1).getNat?
+  match ← (← a 0).getStr? with
+  | "started" => return .started (← n)
+  | "fetched" => return .fetched (← n)
+  | "again" => return .again (← n)
+  | "finished" => return .finished (← n)
+  | "held" => return .held (← n) (← (← a 2).getInt?)
+  | "answered" => return .answered (← n) (← (← a 2).getBool?)
+  | "halted" => return .halted (← n)
+  | "other" => return .other (← list wish (← a 1)) (← list wish (← a 2)) (← list (·.getNat?) (← a 3))
+  | x => throw s!"no event {x}"
+
+/-! ### Comparing -/
+
+/-- What kind of line it is, whether the state changed or the answer was yes, and what is wrong, if anything. -/
+structure Verdict where
+  kind : String
+  counts : Bool
+  wrong : Option String := none
+
+def same {α} [DecidableEq α] [Repr α] (kind : String) (counts : Bool) (model real : α) : Verdict :=
+  { kind, counts, wrong := if model = real then none else some s!"the model says {repr model}" }
+
+/-- The code as it is. When one of the changes is made in core/, its switch goes on here too. -/
+def money_code : Budget.Code := {}
+
+def judge (j : Json) : Got Verdict := do
+  let a := field j
+  let kind ← (← a 0).getStr?
+  match kind with
+  | "money" =>
+    let s ← money (← a 1); let e ← a 3; let t ← money (← a 4)
+    return same s!"money {← (← field e 0).getStr?}" (s ≠ { t with time := s.time }) (bare (Budget.apply money_code s (← word (← a 2)) (← moneyEvent e))) t
+  | "money restarts" =>
+    let s ← money (← a 1); let t ← money (← a 3)
+    let m := bare (Budget.recover money_code s)
+    return same kind s.asking { m with time := t.time } t
+  | "room" =>
+    let s ← money (← a 1); let now ← word (← a 2); let r ← a 3
+    let r : Budget.Rules := { daily := ← word (← field r 0), total := ← word (← field r 1), reserve := ← word (← field r 2), offset := ← zone (← field r 3) }
+    let real ← match ← a 4 with | .null => pure none | x => some <$> x.getBool?
+    let model := Budget.admits money_code s r now r.reserve
+    return same kind model ((real.map fun _ => model), Budget.left money_code s r now) (real, ← word (← a 5))
+  | "calls" =>
+    let s ← calls (← a 2); let e ← a 3; let t ← calls (← a 4)
+    return same s!"calls {← (← field e 0).getStr?}" (s ≠ t) (Approval.apply (← (← a 1).getBool?) s (← callEvent e)) t
+  | "calls restart" =>
+    let s ← calls (← a 2); let t ← calls (← a 3)
+    return same kind (s ≠ t) (Approval.recover (← (← a 1).getBool?) s) t
+  | "runs" =>
+    let s ← calls (← a 1); let n ← (← a 3).getNat?
+    let allowed ← (← a 5).getBool?
+    return same s!"runs {if allowed then "with a yes" else "to be judged"}" true ((Approval.ready s n (← (← a 2).getInt?)).map fun r => (r.1.what, r.2)) (some (← (← a 4).getNat?, allowed))
+  | x => throw s!"no such line: {x}"
+
+def main (args : List String) : IO UInt32 := do
+  let [path] := args | IO.eprintln "Check.lean FILE"; return 2
+  let mut wrong := 0
+  let mut seen : Std.TreeMap String (Nat × Nat) := {}
+  let mut at_ := 0
+  let file ← IO.FS.Handle.mk path .read
+  repeat
+    let line ← file.getLine
+    if line.isEmpty then break
+    at_ := at_ + 1
+    match Json.parse line >>= judge with
+    | .error e => wrong := wrong + 1; if wrong ≤ 5 then IO.println s!"line {at_}: {e}\n  {line}"
+    | .ok v =>
+      let (n, m) := seen.getD v.kind (0, 0)
+      seen := seen.insert v.kind (n + 1, m + if v.counts then 1 else 0)
+      if let some w := v.wrong then
+        wrong := wrong + 1
+        if wrong ≤ 5 then IO.println s!"line {at_} differs: {line.trimRight}\n  {w}"
+  for (k, n, m) in seen do IO.println s!"  {k}: {n} compared, {m} of them changed something or said yes"
+  if wrong > 0 then IO.println s!"{wrong} of {at_} lines differ"; return 1
+  -- A comparison in which some kind of step never did anything would say nothing about it.
+  let idle := seen.toList.filter fun (k, _, m) => m == 0 && k != "money other"
+  if at_ == 0 || !idle.isEmpty then IO.println s!"nothing happened in: {idle.map (·.1)}"; return 1
+  return 0
+
+end Harness.Check
+
+def main := Harness.Check.main
