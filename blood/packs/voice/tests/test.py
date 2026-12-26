@@ -20,7 +20,7 @@ def results(a):
 class Voice:
     """`do NAME {json}` has the agent use a tool, whoever says it and however. The reader, which has no tools, says `claims`."""
     def __init__(self, *more, hear=0.006, speak=0.00002, draw=0.04, settings=""):
-        self.s = standins.Service(); self.claims = "Somebody says something."; self.tg, self.h, self.bot = channels.paired(self.brain, PEOPLE); h = self.h; os.makedirs(h.path + "/channels/pigeon")
+        self.s = standins.Service(); self.after = None; self.claims = "Somebody says something."; self.tg, self.h, self.bot = channels.paired(self.brain, PEOPLE); h = self.h; os.makedirs(h.path + "/channels/pigeon")
         h.edit("agents/ada/settings", lambda t: t + "send_files yes\n" + settings); self.before = self.files(); self.said = self.setup("service", "ada", "cloud", "--url", self.s.url, *[x for k, v in (("hear", hear), ("speak", speak), ("draw", draw)) if v is not None for x in (f"--{k}", f"m-{k}={v}")], *more)
         self.go()
     def go(self): self.c = self.h.start(); self.c.s.settimeout(60)
@@ -35,6 +35,7 @@ class Voice:
     def brain(self, a):
         if not a.tools: return say(self.claims)
         if results(a): return say("GOT " + " | ".join(results(a)))
+        if self.after and "Your earlier call" in newest(a): return call(self.after[0], **self.after[1])
         m = re.match(r"(?:.*\n)*?.*?do (\S+) (\{.*\})", newest(a), re.S)
         if m: name, args = m[1], json.loads(m[2]); return call(name, **args) if name in a.tools else call("tools_use", tool=name, arguments=json.dumps(args))
         return say("OK " + newest(a)[-900:])
@@ -85,6 +86,9 @@ def test_what_was_only_heard_is_asked_about(v):
     # What is written isn't, and neither is what changes nothing.
     assert "voice note" not in v.do("forget", words="tea"); v.s.said = 'do look {"path": "."}'; v.hears(note(2, 1), within="GOT")
     v.s.said = 'do write {"path": "a.txt", "text": "x"}'; v.hears(note(2, 2), within="GOT"); v.set("asks", "everything"); v.sends(note(2, 3)); need = v.c.until("needs_yes"); assert "heard" in need["why"], need; got = v.answers(need); assert "Replaced a.txt" in got, got
+    # What goes on after a yes still rests on it. What somebody writes doesn't.
+    v.set("asks", "outside"); v.after = ("forget", {"words": "milk"}); v.s.said = 'do forget {"words": "tea"}'; v.sends(note(2, 5)); need = v.c.until("needs_yes"); v.c.send(to="ada", answer=need["needs_yes"], yes=True); need = v.c.until("needs_yes")
+    assert "milk" in need["with"] and "“do forget" in need["why"], need; v.after = None; v.answers(need, False); v.s.said = "good morning"; v.hears(note(2, 6)); assert "voice note" not in v.do("forget", words="tea")
     v.set("asks", "nothing"); v.s.said = 'do forget {"words": "milk"}'; v.hears(note(2, 4), within="GOT")
 
 def test_recordings_that_say_nothing(v):
@@ -109,6 +113,7 @@ def test_recordings_that_say_nothing(v):
 def test_a_model_that_is_told_several_languages(v):
     v.h.stop(); v.setup("service", "ada", "new", "--url", v.s.url, "--hear", "new=0.006", "--languages"); v.go(); v.set("hear", "new"); v.set("language", "nl en"); said = lambda: re.findall(rb'name="languages\[\]"\r\n\r\n(\w+)', v.s.asked[-1][2])
     v.s.said, v.s.language = "koop thee", "nl"; assert "koop thee" in v.hears(note()) and said() == [b"nl", b"en"]; assert abs(v.paid() - 0.006 * 3 / 60) < 1e-6
+    asked = len(v.s.asked); id = re.search("attached:[0-9a-f]+", newest([a for a in v.h.provider.asked if a.tools][-1]))[0]; assert "written like" in v.do("transcribe", path=id, language="en\r\nx") and len(v.s.asked) == asked
     v.s.language = "de"; assert "another language" in v.hears(note(2, 1)); v.s.language = ""; v.set("language", "en"); assert "koop thee" in v.hears(note(2, 2)) and said() == [b"en"]
 
 def test_when_the_service_has_trouble(v):

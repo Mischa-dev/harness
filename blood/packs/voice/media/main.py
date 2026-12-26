@@ -42,7 +42,9 @@ class Chosen:
     def run(self, host, cost, **what):
         """Does it, and settles what it cost. Answers with what came of it and the job."""
         job = Job(host, self.service, self.options, cost, **what); count(host, self.kind, cost)
-        try: got = getattr(self.code, self.kind)(job)
+        try:
+            got = getattr(self.code, self.kind)(job)
+            if self.kind == "hear" and not (isinstance(got, dict) and isinstance(got.get("text"), str)): raise ValueError("`hear` gives {\"text\": ...}")
         except Trouble: raise
         except (Failed, sound.Unheard): job.paid = 0; raise
         except Exception: traceback.print_exc(); raise Trouble(f"`{self.name}` broke. `harness part log media` has more", job.paid > 0) from None
@@ -77,6 +79,7 @@ def hear(host, id, language="", paid_ok=True):
         if not paid_ok and cost > ask_above(host): raise Trouble(f"it can cost {money(cost)}, and above {money(ask_above(host))} you are asked first. Tell me to transcribe {id}, and you will be")
         mark = "begun " + hashlib.sha256(data).hexdigest()[:16]; before = host.own and host.get(mark)
         wanted = str(setting(host, "language", "")).split(); language = language or (wanted[0] if len(wanted) == 1 else "")
+        if not all(re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?", l) for l in [*wanted, *filter(None, [language])]): raise Trouble("a language is written like `en`")
         got, job = chosen.run(host, cost, room=where, mark=mark if cost else "", sound=s, came=(f["type"], data), language=language, languages=wanted)
     text = " ".join(str(got["text"]).split()); spoken = str(got.get("language") or "").lower()
     if not re.search(r"\w", re.sub(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|<[^>]*>", "", text)): raise Trouble("nobody speaks in it", job.paid > 0)
@@ -111,8 +114,8 @@ def arrive(m, host):
 
 @on("turn")
 def turn(t, host):
-    # A turn that no voice note is in rests on what somebody wrote.
-    if ", heard as:) " not in t["text"] and host.get("heard"): host.remove("heard")
+    # It rests on what was written once somebody writes. A call that got its yes, or a worker that is done, only goes on with what was said.
+    if host.get("heard") and ", heard as:) " not in t["text"] and any(f != "the runtime" and not f.startswith("worker:") for f in t["from"]): host.remove("heard")
 
 @on("call")
 def guard(c, host):
