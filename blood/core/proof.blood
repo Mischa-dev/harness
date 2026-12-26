@@ -224,7 +224,27 @@ fn State.finish(mut s: State, words: str) {
         let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
         g.claim = .Some(unsealed(words))
         s.parts.goal = .Some(g)
-    } else { s.leave(unsealed(words)) }
+    } else { s.leave(if s.has_answered() { "" } else { unsealed(words) }) }
+}
+
+/// What `say` answers if it went to whoever waits for the answer of this turn. Models end with a report of all they did.
+/// It went to the same person, who got their answer twice and also read what was done for others.
+pub const ANSWERED: str = "Sent. That was your answer to them, so what you write at the end now goes to nobody. If they have to hear more, use `say` again."
+
+/// Whether it was told so since the last message came in.
+fn State.has_answered(s: State) -> bool {
+    let i = s.messages.len()
+    let ids: Vec<str> = []
+    while i > 0 {
+        i -= 1
+        for p in s.messages[i].parts { match p {
+            .Text(_) => if s.messages[i].role == .User { return false }
+            .Result { id, text, failed: false } => if text == ANSWERED { ids.push(id.clone()) }
+            .Call { id, name, .. } => if name == SAY && ids.contains(id) { return true }
+            _ => {}
+        } }
+    }
+    false
 }
 
 /// How the line begins that only the harness writes.

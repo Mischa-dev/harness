@@ -86,6 +86,7 @@ class Adapter:
             if got.get("gone"): self.end = {"ended": -1, "out": "", "err": "the sandbox is gone"}
             elif "ended" in got: self.end = got
         return self.end is not None
+    def failed(self): """Did the program itself end with an error?"""; return bool(self.end and self.end["ended"] and not self.end.get("gone"))
     def answer(self):
         e = self.end or {"ended": -1, "out": "", "err": ""}
         if e["ended"]: self.troubles.append(f"ended with {e['ended']}: {e['err'][-1200:].strip()}\n{e['out'][-800:].strip()}")

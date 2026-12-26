@@ -67,7 +67,8 @@ pub fn speak(root: str, name: str, key: str, to: str, text: str, files: Vec<harn
     }
     line.push("}")
     let gone = leave_out(root, name, key, to, line)?
-    if harness.core.is_owner(to) { Office.tell(name, line) }
+    // After a crash nobody knows whether this was heard, so it is said again, and the key tells that it is the same.
+    if harness.core.is_owner(to) { Office.tell(name, if key == "" { line } else { "${line[..line.len() - 1]},\"key\":${std.json.encode(key)}}" }) }
     gone
 }
 

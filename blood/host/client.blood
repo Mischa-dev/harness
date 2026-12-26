@@ -144,7 +144,7 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     }
     let kin = harness.own.text(ask, "watch")
     if kin != "" { c.kin = kin; c.say("", "{\"kept\":\"watch\"}"); return true }
-    if names_in(ask, "new") is .Some(names) { c.say("", "{\"new\":${Office.add_all(names)}}"); return true }
+    if names_in(ask, "new") is .Some(names) { c.say("", "{\"new\":${Office.add_all(names, false)}}"); return true }
     c.sent += 1
     let key = "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}"
     if names_in(ask, "to") is .Some(names) {

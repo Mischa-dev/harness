@@ -112,10 +112,10 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
     if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
 }
 
-layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>): harness.host.Staff
+layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
-        try { live(root, known, seen, name, mut a)? } catch {
+        try { live(root, known, seen, apart_of, name, mut a)? } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
             Oops { what } => fail harness.host.Unfit { why: what }
             _ => ?
@@ -126,9 +126,14 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
     fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
 }
 
+fn nobody_woken() -> Shared<Mutex<Vec<harness.home.Apart>>> { Shared.new_mutex<Vec<harness.home.Apart>>([]) }
+
+/// For how many agents it is kept what their work area can't be around.
+priv const MOST_WOKEN: u64 = 64
+
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
-priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
+priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.tasks.Tasks }
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
     Broker.up()?
@@ -137,7 +142,18 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
         harness.agent.Unreadable {} => .None
         e => fail e
     }
-    let me = home.agent(harness.core.boss_of(name), now())?
+    let boss = harness.core.boss_of(name)
+    let was: Option<harness.home.Apart> = apart_of.with_mutex { mut all => if all.find_index({ w => w.who == boss }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
+    let was = was ?? harness.home.Apart {}
+    let stamp = was.stamp
+    let me = home.agent_again(boss, now(), was)?
+    if me.stamp != stamp {
+        apart_of.with_mutex { mut all =>
+            all.retain { w => w.who != boss }
+            if all.len() >= MOST_WOKEN { let _ = all.try_remove(0) }
+            all.push(.{ who: boss.clone(), stamp: me.stamp, places: me.policy.apart.clone() })
+        }
+    }
     std.sys.Fs.make_dir_all(me.policy.root)?
     let system = me.system.clone()
     let rules = me.rules

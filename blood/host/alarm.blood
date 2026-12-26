@@ -1,0 +1,50 @@
+/// Wakes the watching thread at a time of day. A wait that only counts how long it took stands still while the machine
+/// sleeps, and doesn't notice when somebody sets the clock: a reminder came as much later as a laptop had been shut.
+/// This is one timer of the kernel on the clock on the wall, so it costs nothing until it goes off.
+namespace harness.host
+
+/// The kernel's timers.
+pub extern service Timers {
+    priv fn timerfd_create(clock: i32, flags: i32) -> i32 = "timerfd_create";
+    priv fn timerfd_settime(fd: i32, flags: i32, to: TimerSpec, old: u64) -> i32 = "timerfd_settime";
+}
+
+/// `struct itimerspec`: how often again, which is never here, and when.
+@repr(C)
+struct TimerSpec { again_s: i64 = 0, again_ns: i64 = 0, at_s: i64 = 0, at_ns: i64 = 0 }
+
+/// The clock on the wall is number 0.
+const WALL: i32 = 0
+/// Not passed on to other programs, and a read never waits.
+const ALONE: i32 = 0x8_0800
+/// At a time instead of after one, and also as soon as the clock is set.
+const AT_A_TIME: i32 = 3
+
+pub linear struct Alarm {
+    priv timer: std.os.Fd
+    /// When it goes off, in milliseconds since 1970, or 0.
+    priv at: i64
+}
+
+fn Alarm.close(move a: Alarm) needs { std.sys.Fs } { let Alarm { timer, .. } = move a; std.sys.Fs.close_quiet(move timer) }
+
+fn Alarm.open() -> Alarm needs { Timers } fails { std.sys.IoError } {
+    let raw = Timers.timerfd_create(WALL, ALONE)
+    if raw < 0 { fail std.sys.IoError { path: "timer", kind: .Other { code: 0 } } }
+    Alarm { timer: std.os.from_raw(raw), at: 0 }
+}
+
+/// Goes off at `at`, or not at all if that is 0. False if that can't be relied on this time: right after the clock was
+/// set the kernel says so once.
+fn Alarm.set(mut a: Alarm, at: i64) -> bool needs { Timers } {
+    if a.at == at { return true }
+    a.at = at
+    let to = TimerSpec { at_s: at / 1_000, at_ns: at % 1_000 * 1_000_000 }
+    Timers.timerfd_settime(a.timer.borrow().raw_fd(), AT_A_TIME, to, 0) == 0
+}
+
+/// It went off, or the clock was set.
+fn Alarm.hush(mut a: Alarm) needs { Timers } {
+    a.at = -1
+    let _ = a.set(0)
+}

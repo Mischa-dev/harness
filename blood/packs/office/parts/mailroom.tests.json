@@ -1,0 +1,10 @@
+[
+  { "name": "says who gets it and what it says", "on": "call", "input": { "name": "post__send", "args": { "to": ["bo@example.com", "li@example.com"], "cc": ["x@example.org"], "subject": "Lunch", "text": "Twelve?" } },
+    "gives": { "ask": "A mail in your name to bo@example.com, li@example.com, with a copy to x@example.org. Subject: “Lunch”. It can't be taken back. It says:\nTwelve?" } },
+  { "name": "also when it is called in the long way", "on": "call", "input": { "name": "tools_use", "args": { "tool": "post__send", "arguments": "{\"to\":[\"bo@example.com\"],\"subject\":\"Hi\",\"text\":\"Yo\",\"again\":true}" } },
+    "gives": { "ask": "A mail in your name to bo@example.com. Subject: “Hi”. The same went out before, and this sends it ONCE MORE. It can't be taken back. It says:\nYo" } },
+  { "name": "only where the owner allows", "on": "call", "config": { "only": "example.com" }, "input": { "name": "post__send", "args": { "to": ["bo@example.com", "eve@example.net"], "subject": "Hi", "text": "Yo" } },
+    "gives": { "refuse": "Your owner allows mails only to example.com, and not to eve@example.net." } },
+  { "name": "asks also where the arguments can't be read", "on": "call", "input": { "name": "tools_use", "args": { "tool": "post__send", "arguments": "{" } }, "gives": { "ask": "A mail in your name to . Subject: “”. It can't be taken back. It says:\n" } },
+  { "name": "lets the rest be", "on": "call", "input": { "name": "post__draft", "args": { "to": ["bo@example.com"] } }, "gives": null }
+]
