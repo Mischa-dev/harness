@@ -34,6 +34,7 @@ function shorter(l,    a) {
     if (l ~ /^  %uwb_tp_/) return enter(number(l, "%uwb_tp_"))
     if (l ~ /^  %uwe_tp_/) return leave(number(l, "%uwe_tp_"))
     if (l ~ /^  br i1 %srdeep_/) return retain(number(l, "%srdeep_"))
+    if (l ~ /^  %bdcp_/) return free(number(l, "%bdcp_"))
     if (l ~ /^  %veql_[0-9]+ = icmp eq i64 %strl_[0-9]+, %strl_[0-9]+/) return same(number(l, "%veql_"), l)
     if (l ~ /^  %r_[0-9]+ = call fastcc i8 @blood\$std\.Show_for_str_/) return show(l)
     if (l ~ /^  store { ptr, i64, i64 } %(rh[0-9]+_r2|stsv2_[0-9]+), ptr %areg_/) { a = l; sub(/^.*, ptr /, "", a); sub(/,.*/, "", a); lent[a] = number(l, "%rh"); lent_at[a] = at }
@@ -150,6 +151,18 @@ function show(l,    given, n, from, whole) {
     print "  br label %sddn_" n place()
     used["show"] = 1; at += 7
     return 1
+}
+
+# Frees what a list holds.
+function free(n,    from, each) {
+    from = line[at]; sub(/^.*, ptr /, "", from); sub(/,.*/, "", from)
+    if (!long("bddn_" n ":", 9) || !learn("bddn_" n ":", "blood$std.rt.buf_free_sized$")) return 0
+    match(line[known], /, i64 [0-9]+\)/); if (!RSTART) return 0
+    each = substr(line[known], RSTART + 6) + 0
+    print "  call fastcc void @small.free(ptr " from ", i64 " each ")" place()
+    print "  br label %bddn_" n place()
+    used["free"] = 1
+    return skip("bddn_" n ":")
 }
 
 # Whether two strings are the same. How a short one is kept in its own place is looked at in there, for the first of them.
@@ -290,6 +303,18 @@ function helpers(    push_slow, grow_slow) {
         "  %low = zext i32 %what to i64\n" \
         "  %both = or i64 %high, %low\n" \
         "  store i64 %both, ptr %at, align 8\n" \
+        "  br label %done\n" \
+        "done:\n" \
+        "  ret void\n}"
+    if (used["free"]) print "define linkonce_odr hidden fastcc void @small.free(ptr nocapture readonly %a, i64 %each) noinline #0 {\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 2\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %none = icmp eq i64 %room, 0\n" \
+        "  br i1 %none, label %done, label %some\n" \
+        "some:\n" \
+        "  %p = load ptr, ptr %a, align 8\n" \
+        "  %i = ptrtoint ptr %p to i64\n" \
+        "  %r = call fastcc i8 " name["blood$std.rt.buf_free_sized$"] "(i64 %i, i64 %room, i64 %each)\n" \
         "  br label %done\n" \
         "done:\n" \
         "  ret void\n}"
