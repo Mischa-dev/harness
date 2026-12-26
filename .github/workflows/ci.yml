@@ -66,6 +66,7 @@ jobs:
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py
+      - run: python3 checks/delegation/test.py && python3 checks/delegation/controls.py
       - run: python3 demo/assurance.py
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py
@@ -82,6 +83,8 @@ jobs:
       - run: for t in test test_mail test_diary test_documents; do python3 packs/office/tests/$t.py || exit 1; done
       # What it learns and forgets, and a week with an assistant, with a clock that is moved on. Then each is broken in one place at a time.
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
+      # Crews and their board, which is stopped at each step it takes. The last line plays one agent against a crew, for free.
+      - run: python3 packs/teams/tests/test.py && python3 packs/teams/tests/controls.py && python3 packs/teams/compare.py --shapes apart,same
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
       - run: python3 sdk/tests/github.py

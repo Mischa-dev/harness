@@ -32,7 +32,7 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `should …` | the same, but it is only told, and decides nothing |
 | `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
 
-Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
+Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them itself, though [a worker of its can](limits.md), if its task has a line of the same name. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
 
 A check says what it found with its end: 0 for yes, 77 for "I can't tell", anything else for no. What it writes to `.evidence`, such as pictures, is kept for you, and `harness proof ada` says where.
 
@@ -54,6 +54,7 @@ cp -r checks/coding agents/ada/checks/code
 | [page](../checks/page/.page.py) | somebody with a mouse and a keyboard gets through the page in a real browser, and it still knows everything after it was loaded again and its server started again. Pictures are kept for you |
 | [actions](../checks/actions/witness.js) | what was sent is really there at the service, once, with the right words and at the right moment. It is a part |
 | [research](../checks/research/.research.py) | each source was really opened, each quote is in it, and each number follows from its data |
+| [delegation](../checks/delegation/README.md) | everything that any worker was hired for still holds at the end, over days and restarts, whoever changed it since, no two of them say different things, and the whole holds too. `setup.py add AGENT` puts it in |
 | [cited](../packs/research/README.md#the-check) | the same for an agent with the library of the pack `research`, which kept what each source said. `setup.py research AGENT --report FILE` writes its line |
 
 Each says at its top how it is used and what it can't tell. `python3 checks/test.py` shows each of them refusing work that only looks right: code whose own tests pass while it is broken, a booking whose answer got lost and that was made twice, a button that is there and can't be seen, a report whose average is wrong.
@@ -88,6 +89,8 @@ If nothing was changed in a turn, nothing is checked, and an answer to "what tim
 An agent with a `must` is told that it can hold its workers to something too. A line of its own in the task, such as `must tests run python3 -m unittest`, is checked by the harness before the report comes, and the report ends with what was found. The programs are only those that the agent may run itself.
 
 A worker with a copy of the work area (`git yes`) is held to your `must` lines as well, because its copy becomes a branch. In the work area that all share it is held only to what it was hired for: half of the work can't pass all tests yet. While workers are at it, her own answers say `not yet` and nothing is checked. When the last of them is through, the whole is checked against all that you asked for at the start, however well each half held by itself. What counts in the end is the work as a whole, which is checked when the agent answers you, whatever its workers said.
+
+A worker's own lines are checked once, when it is done. Nobody looks at them again after a later worker or the next request has changed the same files. [The check `delegation`](../checks/delegation/README.md) does.
 
 ## What each word means
 
