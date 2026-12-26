@@ -1,0 +1,79 @@
+/// The inbox: whatever waits for the owner, of all agents. And one question, which looks the same wherever it is.
+namespace harness.desk
+
+const INBOX: str = r##"
+// ---- One question ----
+
+// All of what the call was given stands above the buttons, with every mark that nobody sees spelled out.
+function question(name, q, said) {
+  const key = `${name} ${q.call}`, list = make("dl", {className: "args"});
+  let args; try { args = JSON.parse(q.with); } catch {}
+  const words = v => (typeof v === "string" ? v : JSON.stringify(v, null, 1)).split("\n").map(spelled).join("\n");
+  if (args && typeof args === "object" && !Array.isArray(args)) { for (const [k, v] of Object.entries(args)) list.append(make("dt", {textContent: spelled(k)}), make("dd", {textContent: words(v)})); if (!Object.keys(args).length) list.append(make("dd", {textContent: "(nothing)"})); }
+  else list.append(make("dd", {textContent: spelled(q.with)}));
+  const e = make("article", {className: "question"}); e.dataset.key = key;
+  const answer = yes => async () => { await tell({to: name, answer: q.call, yes}); e.classList.add("done"); told(`You said ${yes ? "yes" : "no"} to ${gist(q.tool, q.with)}.`); said?.(yes); look(); };
+  const always = any => async () => { await change("allow", name, {call: q.call, any}); told("It won't ask for that again."); said?.(true); look(); };
+  const more = row(button("Always allow exactly this", always(false), {line: true, at: key + " this"}), button(`Always allow all of ${spelled(q.tool)}`, always(true), {line: true, at: key + " all"})); more.hidden = true;
+  const ever = button("Don't ask again\u2026", b => { more.hidden = !more.hidden; b.setAttribute("aria-expanded", String(!more.hidden)); }, {line: true, at: key + " ever"}); ever.setAttribute("aria-expanded", "false");
+  const yes = button("Allow", answer(true), {kind: "yes", line: true, label: `Allow ${brief(q.tool, 60)} for ${name}`, at: key + " yes"}), no = button("Don't allow", answer(false), {line: true, label: `Don't allow ${brief(q.tool, 60)} for ${name}`, at: key + " no"});
+  const why = make("p", {className: "why"}), why_ = q.why || whys.get(key); if (why_) why.textContent = "Why it asks: " + clean(why_);
+  e.append(make("h3", {tabIndex: -1, textContent: `${name} wants to use ${spelled(q.tool)}`}), list, why, row(yes, no, ever), more);
+  // It may have come up under a finger that was on its way to something else.
+  if (!seen.has(key)) { seen.add(key); e.classList.add("new"); setTimeout(() => e.classList.remove("new"), 600); }
+  return e;
+}
+const seen = new Set();
+// A yes counts only if the question was there for a moment.
+document.addEventListener("click", e => { if (e.target.closest?.(".question.new button, .question.done button")) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+// ---- The inbox ----
+
+// What the walls or the owner refused lately, from the ends of the lives.
+const REFUSED = /^(Not run: |The owner didn't answer in time)/;
+async function refusals(names) {
+  const out = [];
+  await Promise.all(names.map(async name => {
+    const v = await want("life", name, {last: 200}).catch(() => null); if (!v) return; offset = v.offset;
+    const calls = new Map(v.things.filter(t => t.kind === "call").map(t => [t.call, t]));
+    for (const t of v.things) if (t.kind === "asks" && t.text) whys.set(`${name} ${t.call}`, t.text);
+    for (const t of v.things) if (t.kind === "answer" && !t.yes) out.push({name, at: t.at, n: t.n, what: calls.get(t.call), why: "You said no"});
+    for (const t of v.things) if (t.kind === "result" && t.failed && REFUSED.test(t.text)) out.push({name, at: t.at, n: t.n, what: calls.get(t.call), why: t.text});
+  }));
+  return out.sort((a, b) => b.at - a.at).slice(0, 20);
+}
+PAGES.inbox = {
+  title: "Inbox",
+  async draw(box) {
+    home = await ours({do: "home"}); take(await want("agents"));
+    const good = agents.filter(a => !a.wrong), names = good.slice(0, 40).map(a => a.name);
+    const [past, proofs] = await Promise.all([refusals(names), Promise.all(names.map(n => want("proof", n).catch(() => ({}))))]);
+    const asks = good.flatMap(a => a.questions.map(q => question(a.name, q, () => after(q)))), judges = proofs.flatMap((p, i) => p.verdict ? p.checks.filter(c => c.outcome === "waiting").map(c => judge(names[i], c)) : []);
+    const paused = good.filter(a => a.paused).map(a => make("article", {className: "entry"}, make("h3", {}, leads(to("talk", a.name), a.name)), make("p", {textContent: `It stopped, because ${clean(a.paused)}.`}), small("If it goes on, it may use what ran out once more. What it may use in all is in its settings."),
+      row(button("Go on", async () => { await tell({to: a.name, resume: true}); told(`${a.name} goes on.`); look(); fresh(); }, {line: true, label: `${a.name} goes on`}), leads(to("settings", a.name), "Its settings"))));
+    const wrong = home.agents.filter(a => a.wrong).map(a => make("article", {className: "entry"}, make("h3", {textContent: a.name}), make("p", {textContent: `It can't run, because there is a mistake in ${clean(a.wrong.file)}${a.wrong.line ? `, line ${a.wrong.line}` : ""}: ${clean(a.wrong.what)}.`}), row(leads(to("settings", a.name), "Put it right"))));
+    const parts = broke.map(b => make("article", {className: "entry"}, make("h3", {textContent: `${b.agent}: the part ${clean(b.part)} has a problem`}), make("p", {textContent: clean(b.why)}), row(leads(to("parts", b.agent), "Its parts"), small(ago(b.at)))));
+    if (asks.length) box.append(section("Waiting for your yes", ...asks));
+    if (judges.length) box.append(section("For you to judge", ...judges));
+    if (wrong.length || parts.length) box.append(section("Something is wrong", ...wrong, ...parts));
+    if (paused.length) box.append(section("Paused", ...paused));
+    if (!box.children.length) box.append(make("div", {className: "empty"}, make("p", {textContent: agents.length ? "Nothing waits for you." : "There is no agent yet. In a terminal, harness new NAME makes one."}), ...agents.length ? [small("Questions, checks that are yours to judge, and agents that stopped come up here by themselves.")] : []));
+    if (past.length) box.append(section("Refused lately", make("ul", {className: "plain"}, ...past.map(p => make("li", {className: "entry"}, make("p", {}, make("b", {textContent: p.name}), " ", p.what ? gist(p.what.tool, p.what.text) : "a call"), small(`${sentence(p.why.replace(/^Not run: /, ""))}${/[.]$/.test(p.why) ? "" : "."} ${when(p.at)}`), " ", leads(to("log", p.name, {at: p.n}), "In the log", {className: "aside"}))))));
+  },
+  known() { const now = agents.flatMap(a => (a.questions ?? []).map(q => `${a.name} ${q.call}`)).join() + "|" + agents.filter(a => a.paused).map(a => a.name).join(); if (now !== this.was) { this.was = now; if ($("view").querySelector(".sheet")) this.quick(); } },
+  // The questions change at once, wherever the focus is. The rest can wait.
+  quick() { const there = new Set(agents.flatMap(a => (a.questions ?? []).map(q => `${a.name} ${q.call}`))); for (const e of $("view").querySelectorAll(".question")) if (!there.has(e.dataset.key)) after(null, e); fresh(); },
+  hear(v) { if ("proof" in v || "broke" in v) fresh(); },
+};
+// The next question gets the focus of the one that is answered.
+function after(q, e = document.querySelector(`.question.done`)) {
+  if (!e) return; const had = e.contains(document.activeElement), next = e.nextElementSibling?.matches(".question") ? e.nextElementSibling : e.previousElementSibling?.matches(".question") ? e.previousElementSibling : null, all = e.parentElement;
+  e.remove(); if (all && !all.querySelector(".question")) { if (all.id !== "questions") all.remove(); }
+  if (had) (next?.querySelector("h3") ?? $("title")).focus();
+}
+function judge(name, c) {
+  const why = make("textarea", {rows: 2}), form = make("div", {hidden: true}, field("What is wrong with it", why, `${name} hears this and tries again.`), row(button("Send this back", async () => { if (!why.value.trim()) { why.focus(); throw new Error("Say what is wrong, so that something can be done about it."); } await change("judge", name, {check: c.name, yes: false, why: why.value.trim()}); why.blur(); told("Sent back."); fresh(); }, {line: true, at: `${name} ${c.name} back`})));
+  return make("article", {className: "entry"}, make("h3", {textContent: `${name}: ${clean(c.name)}`}), make("p", {textContent: clean(c.said || "Only you can say whether this holds.")}),
+    row(button("It holds", async () => { await change("judge", name, {check: c.name, yes: true}); told("Written down."); fresh(); }, {kind: "yes", line: true, label: `${c.name} holds, for ${name}`}), button("It doesn't\u2026", () => { form.hidden = false; why.focus(); }, {line: true, label: `${c.name} doesn't hold, for ${name}`}), ...at.agent ? [] : [leads(to("work", name), "Its work")]), form);
+}
+"##
