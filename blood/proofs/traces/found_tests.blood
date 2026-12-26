@@ -1,60 +1,142 @@
+/// What the proofs found, played with the real code. Each of these shows something that is WRONG today and passes as
+/// long as it is. Whoever mends one turns its last lines around, and sets its switch in `Code` in the Lean model.
+/// The numbers are those in proofs/README.md.
 namespace harness.traces
 
 const DAY: i64 = 86_400_000
-const T: i64 = 20_000 * DAY + 3_600_000
+const NOON: i64 = 20_000 * DAY + DAY / 2
 
 struct Life { s: harness.core.State = .{}, rules: harness.core.Rules }
 
 fn Life.note(mut l: Life, at: i64, move event: harness.core.Event) { l.s.apply(.{ at, event }) }
-fn Life.asks(l: Life, now: i64) -> bool { harness.core.next(l.s, l.rules, now) is .Ask }
-fn wants(mut l: Life, now: i64) { l.note(now, .Heard { key: "k${l.s.heard.len()}", from: "O", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" }) }
-fn turn(mut l: Life, now: i64, cost: u64) {
-    wants(mut l, now)
-    l.note(now, .Asked { reserve: l.rules.reserve, offset: 0 })
-    l.note(now, .Replied { reply: .{ parts: [.Text("x")], usage: .{}, stop: .Done }, cost })
-    for c in l.s.aside.clone() { l.note(now, .Finished { call: c.n, text: "ok", failed: false }) }
+
+fn Life.hears(mut l: Life, at: i64) {
+    l.note(at, .Heard { key: "k${l.s.heard.len()}", from: "Sam", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
 }
 
-test "A: a clock that was ahead" {
-    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
-    // One event with a clock two days ahead.
-    turn(mut l, T + 2 * DAY, 0)
+/// Whether it makes a model call now, if somebody writes. The call is made, and costs `cost`.
+fn Life.turn(mut l: Life, at: i64, cost: u64) -> bool {
+    l.hears(at)
+    if !(harness.core.next(l.s, l.rules, at) is .Ask) { return false }
+    l.note(at, .Asked { reserve: l.rules.reserve, offset: 0 })
+    l.note(at, .Replied { reply: .{ parts: [.Text("ok")], usage: .{}, stop: .Done }, cost })
+    for c in l.s.aside.clone() { l.note(at, .Finished { call: c.n, text: "", failed: false }) }
+    true
+}
+
+/// How many calls of 10 it makes before it stops.
+fn Life.turns(mut l: Life, at: i64, most: u64) -> u64 {
     let n: u64 = 0
-    for _ in 0..50 { wants(mut l, T); if !l.asks(T) { break }; turn(mut l, T, 10); n += 1 }
-    dbg(n); dbg(l.s.budget.spent)
-    assert false
+    for _ in 0..most { if !l.turn(at, 10) { break }; n += 1 }
+    n
 }
-test "B: midnight" {
+
+/// Hires as full/crew.blood does: if there is enough for a day.
+fn Life.hire(mut l: Life, at: i64, limit: u64) -> bool {
+    if l.s.money(l.rules, at) < limit + l.rules.reserve { return false }
+    l.note(at, .Hired { worker: .{ n: l.s.hired + 1, task: "", changes: [], limit } })
+    true
+}
+
+test "the limit holds on an ordinary day, and on the next" {
     let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
-    turn(mut l, T, 50)
-    wants(mut l, T)
-    l.note(T, .Asked { reserve: 10, offset: 0 })
-    let n: u64 = 0
-    let night = T + DAY
-    for i in 0..8 { if l.s.money(l.rules, night) >= 50 + 10 { n += 1; l.note(night, .Hired { worker: .{ n: i + 1, task: "", changes: [], limit: 50 } }) } }
-    dbg(n); dbg(l.s.budget.spent)
-    l.note(night, .Replied { reply: .{ parts: [.Text("x")], usage: .{}, stop: .Done }, cost: 0 })
-    dbg(l.s.money(l.rules, night))
-    turn(mut l, night, 10)
-    dbg(l.s.budget.spent)
-    assert false
-}
-test "C: resume" {
+    assert l.turns(NOON, 50) == 6 && l.s.budget.spent == 60
     let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
-    turn(mut l, T, 0)
-    l.note(T, .Hired { worker: .{ n: 1, task: "", changes: [], limit: 50 } })
-    l.note(T, .Resumed)
-    for _ in 0..6 { wants(mut l, T); assert l.asks(T); turn(mut l, T, 10) }
-    wants(mut l, T); assert !l.asks(T)
-    l.note(T, .Returned { worker: 1, text: "", cost: 0 })
-    let n: u64 = 6
-    for _ in 0..50 { wants(mut l, T); if !l.asks(T) { break }; turn(mut l, T, 10); n += 1 }
-    dbg(n)
-    assert false
+    assert l.turns(NOON, 3) == 3 && l.turns(NOON + DAY, 50) == 6
 }
-test "D: total" {
+
+test "PB-1: after one event with a clock that was a day ahead, nothing holds back what is spent" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    assert l.turn(NOON + DAY, 0)
+    // The clock is right again. The log's time isn't: it is the latest there was.
+    assert l.turns(NOON, 50) == 50 && l.s.budget.spent == 500
+}
+
+test "PB-2: workers hired after midnight, in a turn from before it, are charged to yesterday" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    assert l.turn(NOON, 50)
+    // Yesterday's money is nearly gone. Each of these finds the whole of a new day.
+    for _ in 0..8 { assert l.hire(NOON + DAY, 50) }
+    // The new day knows nothing of the 400.
+    assert l.turns(NOON + DAY, 50) == 6
+}
+
+test "PB-3: what a worker leaves goes to an allowance that never paid for it" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    assert l.turn(NOON, 0) && l.hire(NOON, 50)
+    l.note(NOON, .Resumed)
+    assert l.turns(NOON, 50) == 6
+    l.note(NOON, .Returned { worker: 1, text: "", cost: 0 })
+    assert l.turns(NOON, 50) == 5
+}
+
+test "PB-4: a worker can be given more than is left for ever" {
     let l = Life { rules: .{ reserve: 10, daily_limit: 600, total_limit: 60 } }
-    turn(mut l, T, 50)
-    dbg(l.s.money(l.rules, T))
-    assert false
+    assert l.turn(NOON, 50) && l.hire(NOON, 500) && l.s.budget.total == 550
+    assert !l.turn(NOON, 0)
+}
+
+test "PB-5: a call can cost a millionth of a dollar more than was set aside for it" {
+    provide { std.sys.MemFs } {
+        for f in ["/h", "/h/agents", "/h/agents/ada"] { std.sys.Fs.create_dir(f)? }
+        std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  format openai\n  path /v1/chat/completions\n  id one\n  context 100001\n  max_output 10000\n  input 0.15\n  output 0.6\n"))?
+        let home = harness.home.Home.read("/h")?
+        let a = home.agent("ada", NOON)?
+        let .Some(m) = home.model("main") else { assert false; return }
+        let cost = m.profile.cost(.{ input: 100_001 + 10_000, output: 10_000 })
+        assert cost == a.rules.reserve + 1
+    }
+}
+
+layer harness.policy.Toolbox.Look: harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> { [.{ name: "look", description: "", parameters: "{\"type\":\"object\"}" }] }
+    fn effects(_name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } { [] }
+    fn run(_call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } { .{ text: "" } }
+}
+
+fn Life.replies(mut l: Life, calls: Vec<str>) {
+    l.hears(NOON)
+    l.note(NOON, .Asked { reserve: 0, offset: 0 })
+    l.note(NOON, .Replied { reply: .{ parts: [.Call { id: "c$n", name: calls[n].clone(), arguments: "{}" } for n in 0..calls.len()], usage: .{}, stop: .Calls }, cost: 0 })
+}
+
+fn Life.restarts(mut l: Life) { for e in l.s.recover() { l.note(NOON, e.clone()) } }
+
+test "PA-1: one yes runs a call twice, if that only looks" {
+    provide { std.sys.MemFs, harness.policy.Toolbox.Look } {
+        let policy = harness.policy.Policy.conservative("/work")
+        policy.approval_required.push("look")
+        let g = harness.policy.Gate.new(policy)
+        assert g.clear("look", "{}", false, 1) is .Ask(_)
+        // `Agent.run` in agent/live.blood writes `Started` only for what isn't repeatable.
+        assert g.clear("look", "{}", true, 1) is .Go(cleared) && cleared.repeatable()
+    }
+    let l = Life { rules: .{} }
+    l.replies(["look"])
+    l.note(NOON, .Held { call: 1, why: "", until: NOON + DAY })
+    l.note(NOON, .Answered { call: 1, yes: true })
+    assert harness.core.next(l.s, l.rules, NOON) is .Run { call, allowed: true } && call.n == 1
+    l.restarts()
+    assert harness.core.next(l.s, l.rules, NOON) is .Run { call, allowed: true } && call.n == 1
+}
+
+test "PA-2: it asks for a yes without end, and does nothing else" {
+    let l = Life { rules: .{} }
+    l.replies(["say", "buy"])
+    assert harness.core.next(l.s, l.rules, NOON) is .Run { call, allowed: false } && call.n == 1
+    l.note(NOON, .Held { call: 1, why: "", until: NOON + DAY })
+    l.note(NOON, .Answered { call: 1, yes: true })
+    assert harness.core.next(l.s, l.rules, NOON) is .Run { call, allowed: true } && call.n == 1
+    l.note(NOON, .Started { call: 1, messages: 1 })
+    l.restarts()
+    // The words may have gone out, so they go again, and need a yes again.
+    let before = l.s.clone()
+    for i in 0..100i64 {
+        assert harness.core.next(l.s, l.rules, NOON + i) is .Run { call, allowed: false } && call.n == 1
+        l.note(NOON, .Held { call: 1, why: "", until: NOON + DAY })
+        assert l.s == before
+    }
+    // Not even a yes helps. Only stopping the turn does.
+    l.note(NOON, .Answered { call: 1, yes: true })
+    assert l.s == before
 }
