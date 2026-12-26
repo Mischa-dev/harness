@@ -240,6 +240,16 @@ def test_what_is_wrong_is_said_with_what_to_do_about_it():
         s.write("home/parts/worn/part.json", '{"api": 1, "run": ["no-such-program"]}'); assert "it can't say what it is" in s.part("doctor", code=1)
     finally: s.close()
 
+def test_going_back_twice_goes_back_two_versions():
+    s = _Shelves()
+    try:
+        for n in range(1, 7): s.write("dice.js", _script(says=f"no{n}")); s.part("publish", "dice.js", "--to", "tools", "--version", f"1.{n}.0"); n > 1 or s.part("shelf", "add", "tools"); s.part(*(["update", "dice"] if n > 1 else ["add", "dice"]), yes="yes\n")
+        # Three are kept, and nothing is asked, since all may do the same.
+        for n in (5, 4, 3): assert f"It is at 1.{n}.0" in s.part("rollback", "dice") and f"no{n}" in s.read("parts/dice.js")
+        s.part("rollback", "dice", code=1); assert len(os.listdir(s.h.path + "/shelf/earlier/dice")) == 3
+        assert "It is at 1.6.0" in s.part("rollback", "dice@1.6.0") and "no6" in s.read("parts/dice.js")
+    finally: s.close()
+
 def test_the_same_name_on_two_shelves_is_a_question_and_never_a_surprise():
     s = _Shelves()
     try:

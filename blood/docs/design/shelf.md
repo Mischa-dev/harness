@@ -150,6 +150,10 @@ A skill or a check takes the same way without the marks: a finished folder is ex
 | S2 | Reading an index that was written gives the same | R |
 | N1 | A home without a shelf never starts `harness-shelf` for `add`, `update` and `show` | T |
 
+The tests are `pack/pack_tests.blood` (D), `shelves/choose_tests.blood` and `index_tests.blood` (V, S2), `full/land_tests.blood` for parts and `shelves/place_tests.blood` for skills and checks (U1), and `full/shelves.py` with real programs (the rest, with a shelf that lies in 38 ways). What is broken on purpose is at the end of `tools/mutants.py`.
+
+Not checked: a repository over `ssh://`, any shelf on a real server, and anything but Linux.
+
 ## 9. Left out
 
 | | Why |
@@ -159,4 +163,5 @@ A skill or a check takes the same way without the marks: a finished folder is ex
 | Compressed archives | One more reader for strangers' bytes. Git and https compress on the way |
 | Programs for several machines in one package | `run` is one line. A compiled part is published under a name for each |
 | Two people who publish into one folder at the same moment | The index of the second wins, and the first has to publish again. With a repository, Git says so |
+| A word when something that others need is removed | `remove` takes it away, and the part that needed it goes on without it. A shelf that doesn't answer couldn't tell |
 | Taking a version back | Remove its block. Who has it keeps it, and `audit` says so |
