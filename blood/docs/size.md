@@ -84,7 +84,7 @@ What was tried to get it back: one path through the layers instead of three (−
 | --- | --- | --- | --- |
 | `harness` | 2,392,016 | 2,391,824 | the words that go to `harness-keep`, and a line of help. Both built in the same folder |
 | `chat` | 792,400 | 793,744 | a page of help, and what the shell completes |
-| `harness-keep` | 1,073,632 | 1,431,568 | +357,936. It starts only for these words |
+| `harness-keep` | 1,073,632 | 1,432,400 | +358,768. It starts only for these words |
 
 `harness-keep` was under its budget of 1,236,998 bytes and is over it now. That one was provisional, and wasn't changed. A program of its own would be larger in total: what they share with the rest of `harness-keep`, the core, the store, the home and what every program of Blood has, was some 380 KB of it by its symbols, counted a few commits before.
 
