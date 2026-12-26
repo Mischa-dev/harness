@@ -377,7 +377,7 @@ def heavy(ledger, tool, only, done):
     chosen = [c for c in ledger["claims"] if c["id"] in only]
     print(f"heavy: {len(chosen)} claims{f', of which {len(done.parts)} parts are done from before' if done.parts else ''}", flush=True)
     broken = {str(Path(m[1]).parent) for m in mutants.MUTANTS if "/" in m[1] and any(f"core:{m[0]}" in c["controls"] for c in chosen)}
-    for package in sorted({*packages_in(ledger, only), *(p for p in broken if files_of(p))} - {"core", "proofs/traces"}):
+    for package in sorted({*packages_in(ledger, only), *(p for p in broken if any("_tests" in f.name for f in files_of(p)))} - {"core", "proofs/traces"}):
         if f"test:{package}" not in done.parts:
             fail(tested(ledger, run_tests([package]), {package}), "tests")
             print(f"tests: all of {package} passed", flush=True)
@@ -392,12 +392,19 @@ def heavy(ledger, tool, only, done):
         check.broken(tool, some)
         for name in some:
             done.add(f"model:{name}")
+    if any(m[1].startswith(("prover/", "checks/")) and f"core:{m[0]}" in controls for m in mutants.MUTANTS):
+        file, line = mutants.WHOLE_PROVER
+        _, says = mutants.run(("nothing", file, line, line))
+        fail([] if says == "NOT CAUGHT" else [says], "the tests with real programs, where nothing is broken")
+        print("tests: checks/test.py and proof/test.py passed", flush=True)
     missed, left = [], [m for m in mutants.MUTANTS if f"core:{m[0]}" in controls]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for a, b in pool.map(mutants.run, left):
             print(f"  {a}: {b}", flush=True)
             if b.startswith("caught"):
-                done.add(f"core:{a}")
+                # What real programs say depends on more files than are counted here, so that is asked every time.
+                if not any(m[0] == a and m[1].startswith(("prover/", "checks/")) for m in left):
+                    done.add(f"core:{a}")
             else:
                 missed.append(f"{a}: {b}")
     fail(missed, "broken on purpose, and nobody noticed")

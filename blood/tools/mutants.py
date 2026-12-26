@@ -295,6 +295,10 @@ def run(mutant):
         return what, "caught: " + (why[0].split("custom:")[1][:150] if why else failed[0].split("blood failure:")[1].strip()[:150])
 
 
+# What isn't broken, for the tests that use real programs.
+WHOLE_PROVER = ("prover/prove.blood", "namespace harness.prover")
+
+
 def run_real(root, name):
     """The tests that use real programs, with the broken one among them."""
     bin, ours = root / "bin/small", HERE / "bin/small"
@@ -306,8 +310,11 @@ def run_real(root, name):
         made = subprocess.run(["make", "-s", "bin/small/harness-prove", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / "harness-prove").exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
     for t in tests:
-        done = subprocess.run([sys.executable, t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
-        if done.returncode: return "caught: " + next((l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")), "it can't even start")
+        try: done = subprocess.run([sys.executable, t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired: return "NO ANSWER in 900 s, which says nothing"
+        if done.returncode:
+            failed = [l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")]
+            return "caught: " + failed[0] if failed else "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
     return "NOT CAUGHT"
 
 
@@ -318,7 +325,8 @@ def main():
         if n != 1:
             sys.exit(f"{what}: {n} places in {name} have {old!r}")
     chosen = [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]
-    for name, line in (("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")):
+    whole = [("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")]
+    for name, line in whole + ([WHOLE_PROVER] if any(m[1].startswith(("prover/", "checks/")) for m in chosen) else []):
         clean = run(("nothing", name, line, line))
         if clean[1] != "NOT CAUGHT":
             sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
