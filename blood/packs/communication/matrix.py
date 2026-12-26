@@ -134,7 +134,7 @@ class Matrix(Gateway):
         called = {html.unescape(name): urllib.parse.unquote(id) for id, name in re.findall(r'<a href="https://matrix\.to/#/([^"?/]+)[^"]*">([^<]+)</a>', str(c.get("formatted_body") or ""))}
         for id in (c["m.mentions"].get("user_ids") or []) if isinstance(c.get("m.mentions"), dict) else (): called.setdefault(everybody.get(id, ""), id)
         for name, id in called.items():
-            if name.strip("@ ") and id.startswith("@") and id != self.me: text = text.replace(name, self.called(account(id), name).removeprefix("" if name[0] == "@" else "@"))
+            if name.strip("@ ") and id.startswith("@") and id != self.me: text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", lambda _, to=self.called(account(id), name).removeprefix("" if name[0] == "@" else "@"): to, text)
         for n in mine: text = re.sub(rf"\A\s*@?{re.escape(n)}[:,]?\s+", "", text)
         files = []
         if c.get("msgtype") not in ("m.text", "m.emote") and str(c.get("url", "")).startswith("mxc://"):

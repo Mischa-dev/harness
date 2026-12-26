@@ -250,7 +250,8 @@ class Ssh(Place):
         if v["more"] or v["how"] == "running": return ("running", "", None), data
         # Without a box a program there can write this itself, so nothing but what we know is taken from it.
         why = v["why"] if v["why"] in ("", "asked", "time", "output") else "it couldn't be started there"; code = v["code"] if type(v["code"]) is int else None
-        return (v["how"] if v["how"] in ("ended", "stopped", "failed") else "failed", why, code), data
+        if v["how"] not in ("ended", "stopped", "failed"): return ("lost", "what that machine says of its end makes no sense", None), data
+        return (v["how"], why, code), data
     def stop(self, job):
         v, _ = self.ask(job, "stop", 40)
         if not v.get("ok"): raise Unknown("it doesn't end there")
