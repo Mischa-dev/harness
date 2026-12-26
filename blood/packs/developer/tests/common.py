@@ -48,7 +48,7 @@ class Owner:
             for f in fs:
                 p = f"{d}/{f}"
                 if "/store" not in d and os.path.isfile(p) and not f.endswith((".sock", ".log", ".pid", ".lock")) and f != "life": out[os.path.relpath(p, self.h.path)] = (open(p, "rb").read(), os.stat(p).st_mode)
-            if not fs and not ds: out[os.path.relpath(d, self.h.path) + "/"] = "empty"
+            if not fs and not ds and "/store" not in d: out[os.path.relpath(d, self.h.path) + "/"] = "empty"
         return out
     def brain(self, a):
         if self.brain_ and (r := self.brain_(a)) is not None: return r

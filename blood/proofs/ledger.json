@@ -251,37 +251,37 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      409433
+      407356
      ],
      "depth": 8
     },
     "every order of events within reach keeps every promise, from the other starts": {
      "states": [
-      161390
+      160659
      ],
      "depth": 8
     },
     "it keeps every promise when each conversation is put away": {
      "states": [
-      117439
+      117480
      ],
      "depth": 7
     },
     "it keeps every promise when each conversation is put away, from the other starts": {
      "states": [
-      36320
+      36323
      ],
      "depth": 7
     },
     "every order of events keeps every promise when a part runs the turns": {
      "states": [
-      42008
+      41846
      ],
      "depth": 8
     },
     "every order of events keeps every promise when a part runs the turns, from the other starts": {
      "states": [
-      22756
+      22755
      ],
      "depth": 8
     }
@@ -323,49 +323,49 @@
    "searched": {
     "whoever waits gets an answer, from every state within reach": {
      "states": [
-      341398
+      339444
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the second starts": {
      "states": [
-      64188
+      63715
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the third starts": {
      "states": [
-      69433
+      69310
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the fourth starts": {
      "states": [
-      97202
+      96944
      ],
      "depth": 8
     },
     "whoever waits gets an answer when each conversation is put away": {
      "states": [
-      117439
+      117480
      ],
      "depth": 7
     },
     "whoever waits gets an answer when each conversation is put away, from the other starts": {
      "states": [
-      55615
+      55623
      ],
      "depth": 7
     },
     "whoever waits gets an answer when a part runs the turns": {
      "states": [
-      42008
+      41846
      ],
      "depth": 8
     },
     "whoever waits gets an answer when a part runs the turns, from the other starts": {
      "states": [
-      22756
+      22755
      ],
      "depth": 8
     }
@@ -1190,7 +1190,7 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      409433
+      407356
      ],
      "depth": 8
     }
@@ -1909,7 +1909,7 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      409433
+      407356
      ],
      "depth": 8
     }

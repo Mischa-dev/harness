@@ -249,7 +249,7 @@ class Owner:
             for f in fs:
                 p = f"{d}/{f}"
                 if "/store" not in d and os.path.isfile(p) and not f.endswith((".sock", ".log", ".pid", ".lock")): out[os.path.relpath(p, self.h.path)] = (open(p, "rb").read(), os.stat(p).st_mode)
-            if not fs and not ds: out[os.path.relpath(d, self.h.path) + "/"] = "empty"
+            if not fs and not ds and "/store" not in d: out[os.path.relpath(d, self.h.path) + "/"] = "empty"
         return out
     def brain(self, a):
         if not a.tools: return say("The reader says: " + ("a job is over" if "ended with" in a.all else "nothing"))
