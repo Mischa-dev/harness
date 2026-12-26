@@ -3486,7 +3486,7 @@
     ],
     "interface": "",
     "test": [],
-    "limits": "No sound at all. A recording can become words through a part that you write."
+    "limits": "Voice notes both ways, with a pack. Nothing live."
    },
    "competitors": {
     "hermes": {
@@ -3610,7 +3610,7 @@
     "score": 1,
     "why": "Hermes users like it, and voice notes do most of it for less."
    },
-   "next": "Voice notes first (media-voice-in), then speech out, and only then talking live."
+   "next": "Voice notes with a real bot first, and only then talking live."
   },
   {
    "id": "talk-handoff",
@@ -11119,25 +11119,32 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
+     "packs/voice/",
      "parts/",
-     "docs/channels.md"
+     "channel/telegram/"
     ],
-    "interface": "hear() in a part",
+    "interface": "packs/voice/setup.py program or service",
     "test": [
-     "parts/parts_tests.blood::a recording can come in as words, and words that a part got from outside go through a reader",
-     "parts/parts_tests.blood::a file goes past a reader, unless it is a recording that counts as spoken"
+     "packs/voice/tests/test.py::test_a_voice_note_is_what_the_owner_said",
+     "packs/voice/tests/test.py::test_only_what_the_owner_said_is_theirs",
+     "packs/voice/tests/test.py::test_what_was_only_heard_is_asked_about",
+     "packs/voice/tests/test.py::test_recordings_that_say_nothing",
+     "packs/voice/tests/test.py::test_a_kill_in_the_middle",
+     "packs/voice/tests/test.py::test_limits_hold",
+     "parts/parts_tests.blood::what somebody said into their phone is their word, and any other recording isn't",
+     "parts/parts_tests.blood::a file goes past a reader, unless somebody said it into their phone for that message"
     ],
-    "limits": "You write the part and bring the engine. The guide shows one.",
+    "limits": "Heard for real by Whisper tiny on this machine, in English, with a stand-in for Telegram. Services only as pretended ones. Nobody can tell who speaks.",
     "setup": [
-     "write a part",
-     "bring a speech engine",
-     "harness part add",
-     "type yes"
+     "bring a speech engine, or a key for a service",
+     "packs/voice/setup.py",
+     "type yes",
+     "harness restart"
     ],
     "needs": [
-     "a speech engine"
+     "a speech engine, or a key"
     ]
    },
    "competitors": {
@@ -11257,7 +11264,7 @@
     "score": 6,
     "why": "On a phone people talk. An answer of \"I can't hear that\" ends it."
    },
-   "next": "A part with whisper.cpp as a program in the sandbox, which downloads nothing by itself, and one for a service with a key."
+   "next": "One real bot, one real phone and one real service. Then a larger model, and languages other than English."
   },
   {
    "id": "media-speech-out",
@@ -11272,16 +11279,26 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "parts/",
+     "packs/voice/",
      "channel/telegram/"
     ],
-    "interface": "a tool of a part that gives a file",
+    "interface": "harness part set media answers spoken",
     "test": [
-     "full/channels.py::test_files_go_out"
+     "packs/voice/tests/test.py::test_answers_by_voice",
+     "full/channels.py::test_people_and_pictures_on_telegram"
     ],
-    "limits": "You write it. Sound goes out as a file."
+    "limits": "Spoken for real by Piper on this machine, and played by nobody. A stand-in for Telegram.",
+    "setup": [
+     "bring a speech engine, or a key for a service",
+     "packs/voice/setup.py",
+     "type yes",
+     "harness restart"
+    ],
+    "needs": [
+     "a speech engine, or a key"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -11395,7 +11412,7 @@
     "score": 2,
     "why": "After hearing, and much less asked for."
    },
-   "next": "The same part, the other way round."
+   "next": "The same first try with a real bot."
   },
   {
    "id": "media-make-images",
@@ -11410,16 +11427,26 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "parts/",
+     "packs/voice/",
      "kept/"
     ],
-    "interface": "a tool of a part that gives a picture",
+    "interface": "packs/voice/setup.py service --draw",
     "test": [
+     "packs/voice/tests/test.py::test_speech_and_pictures_on_demand",
+     "packs/voice/tests/test.py::test_limits_hold",
      "full/senses.py::test_a_tool_can_give_a_picture"
     ],
-    "limits": "You write the part. A tool can give a picture, and it goes on to you."
+    "limits": "Only with a pretend service, written from OpenAI's description.",
+    "setup": [
+     "packs/voice/setup.py",
+     "type yes",
+     "harness restart"
+    ],
+    "needs": [
+     "a key for a service"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -11536,7 +11563,7 @@
     "score": 3,
     "why": "Small, visible, and only one route and forty lines."
    },
-   "next": "An example with one provider behind a pretend server."
+   "next": "One picture from one real provider."
   },
   {
    "id": "media-file-out",

@@ -27,6 +27,7 @@ Four adapters in `packs/communication/`, in Python without anything to install. 
 - **An answer grows only for you, and only in private**, because half an answer hasn't been through the walls. `stream no` in `settings` switches it off.
 - **A place has to be known, too.** She answers in a group without asking you once it is in `people`. It counts for all threads in it.
 - **What needs a yes goes to the first account under `person owner`**, wherever you asked. Anybody else who presses the button is told that only the owner can, and it stays open.
+- **A voice note counts as what was said to her** on Discord, and on Slack if whoever sends it also recorded it. With [Voice and media](../packs/voice/README.md) it becomes the message. On Matrix one that was passed on looks like one's own (Element copies it whole), and for Signal I couldn't find out. So there it is a recording like any other: she can have it transcribed, and a reader goes first. What Slack calls its clips (`slack_audio`) I couldn't verify either.
 - `/stop` and `/resume` are taken by some apps for themselves. `!stop` and `!resume` do the same.
 - **Not there:** formatting (she writes Markdown, and Slack and Matrix show the stars), reactions, calls, changes to a message that was sent already, more than one agent for each channel, and more than one workspace or bot.
 

@@ -75,7 +75,7 @@ This comes from reading their code and documents, not from trying every feature.
 
 1. A browser that has been used on real sites. [The one there is](../packs/research/README.md) fills in forms and stays signed in, and was only tried on sites of our own.
 2. Google's calendar and Microsoft's mail, which want you to sign in with OAuth. [The office](../packs/office/README.md) takes only passwords, and hasn't met a real provider yet.
-3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
+3. Voice calls. Voice notes, both ways, need [a pack](../packs/voice/README.md) and a speech engine of yours or a service.
 4. Learning that is known to help. [The learning pack](../packs/learning/README.md) looks back at finished work and tries what it proposes, and no real model has done that yet.
 5. For coding: coding CLIs as workers, and `git push` to other places than GitHub.
 6. Changing settings in the browser.

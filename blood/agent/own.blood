@@ -91,13 +91,13 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             let (to, words) = (text(args, "to"), text(args, "text"))
             if !me.by_runtime { words = harness.core.unsealed(words) }
             let back = me.state.answers_to()
-            if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did(if to == back && !me.by_runtime { harness.core.ANSWERED } else { "Sent." }, [])) }
+            if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did(if to == back && !me.by_runtime { harness.core.ANSWERED } else { SENT }, [])) }
             let asked = me.by_runtime || harness.core.is_owner(back)
             let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
             if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
             // They hear it where they wrote from.
             Outlet.deliver(me.key, if to == harness.core.OWNER && asked && !me.by_runtime { back } else { to }, words, "")?
-            did("Sent.", if asked { [] } else { [.Spoke] })
+            did(SENT, if asked { [] } else { [.Spoke] })
         }
         "remind" => remind(args, text(args, "to"), me)?
         "wait_for" => {
@@ -275,6 +275,9 @@ priv fn each_past(name: str, each: (u32, harness.core.Entry) -> ()) needs { harn
         _ => fail problem("the log can't be read right now")
     }
 }
+
+/// What `say` answers when the words are on their way.
+pub const SENT: str = "Sent."
 
 priv fn did(text: str, move events: Vec<harness.core.Event>) -> harness.policy.Output { .{ text: text.clone(), events } }
 

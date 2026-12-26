@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 46 | 7 | 11 | 27 | 8 |  | 8 |  |  |
+| **Blood** | 46 | 7 | 14 | 27 | 5 |  | 8 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 57 | 8 | 17 | 33 | 16 |  | 14 |  |  |
+| **Blood** | 57 | 8 | 20 | 33 | 13 |  | 14 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -137,7 +137,8 @@ What you do before it works, after the harness itself is built. Counted where th
 | It has a mail address, and I write to it there (reach-mail) | 4 | Python; a mailbox with IMAP and SMTP |  | a mailbox with a password for apps |
 | I give it an address and it reads what is there (web-read) | 4 | curl |  |  |
 | It reads my mail and tells me what needs me (office-mail-read) | 4 | a mailbox with IMAP and SMTP that takes a password |  | a Google project of your own with OAuth, or a paid gateway |
-| I send a voice note, and it understands (media-voice-in) | 4 | a speech engine |  | faster-whisper on the machine, or a key |
+| I send a voice note, and it understands (media-voice-in) | 4 | a speech engine, or a key |  | faster-whisper on the machine, or a key |
+| It answers with a voice note (media-speech-out) | 4 | a speech engine, or a key |  |  |
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
 | It comes back by itself after the machine restarts (start-service) | 3 | systemd | 1 |  |
@@ -145,6 +146,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | Another service wakes it when something happens there (reach-webhook) | 3 | a way in from outside |  |  |
 | It looks things up on the web and says where it found them (web-search) | 3 | Python |  |  |
 | It uses pages where I am signed in, without knowing my password (web-login) | 3 | a Chromium with a window; Python; bubblewrap |  |  |
+| It makes a picture for me (media-make-images) | 3 | a key for a service |  | a key or a plan. Video too. |
 | I back it up, and bring it back on a new machine (share-backup) | 3 |  | 2 |  |
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | 2 | a server that speaks like OpenAI |  |  |
 | I talk with it, answer its questions and see its life in a browser (talk-browser) | 2 | a browser | 1 |  |
@@ -194,7 +196,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I take the newer version of a shared agent and keep what is mine, and can go back (share-update) | a month | ◔ | 3 | 4 | 4 | 4 | 7 | Neither has it all: Hermes updates without a way back, OpenClaw doesn't update a whole agent. | Keep what was taken last beside what the owner changed, so that three can be compared. After share-pin. |
 | A server or a long build keeps running while we go on talking (code-long-jobs) | an hour | – | 4 | 3 | 2 | 3 | 6 | "Start the dev server and look at the page" can't be done here, and can with most others. | Programs with a name that stay in their sandbox: start, read what is new, stop. All gone when the harness ends, unless the owner says otherwise. |
 | I look for something ready-made, and take it (ext-catalogue) | an hour | – | 4 | 3 | 3 | 4 | 6 | Hermes lists 3,335 plugins at a fixed commit. A list of ours would be empty, so use theirs for skills. | `harness skill find` over sources that others already read: folders on GitHub and /.well-known/skills. Each at a commit, shown before it is taken. |
-| I send a voice note, and it understands (media-voice-in) | an hour | ◇ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | A part with whisper.cpp as a program in the sandbox, which downloads nothing by itself, and one for a service with a key. |
+| I send a voice note, and it understands (media-voice-in) | an hour | ◐ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | One real bot, one real phone and one real service. Then a larger model, and languages other than English. |
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | – | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | A worker that is a program, over ACP because most of them speak it, in a copy of its own, tested with a pretend one. |
 | I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Try it with a real model over a week, and count what is corrected twice. |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The way from work to a tried proposal is there. What is missing is a measurement with a real model. | Measure it with a real model on tasks that come again: with the pack, without it, and with `learns yes`. |
@@ -265,7 +267,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `talk-switch-model` verified end-to-end. Use: /model; the list in the page; harness set model NAME. 3 tests. Another model has to be in the settings first: `harness model add`. Tried between two pretend models of one provider. A change to another provider in the middle of a conversation wasn't tried.
 - `talk-branch` verified end-to-end. Use: harness copy ada try --before WORDS. 1 test. A copy is another agent. Its files are as they are now and not as they were then.
 - `talk-export` verified end-to-end. Use: harness export; harness export --json. 1 test. Nothing is taken out for passing on: names and secrets that were said are in it.
-- `talk-voice` missing. No test. No sound at all. A recording can become words through a part that you write.
+- `talk-voice` missing. No test. Voice notes both ways, with a pack. Nothing live.
 - `talk-handoff` verified end-to-end. Use: the same agent at every face. 2 tests. There is one life, so nothing is handed over. The phone doesn't show what was said elsewhere.
 
 ## What it remembers and learns
@@ -402,16 +404,16 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | I send a photo, and it sees what is on it | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ◔ | – |
 | I send a PDF or another file, and it works with it | **◔** | ○ | ○ | ? | ◔ | ○ | ? | ○ | ? | ? | ◔ | – |
-| I send a voice note, and it understands | **◇** | ○ | ○ | ? | ? | ? | ? | ? | ◔ | ○ | ○ | – |
-| It answers with a voice note | **◇** | ○ | ○ | ? | ? | ? | ? | ◇ | ○ | ? | ○ | – |
-| It makes a picture for me | **◇** | ○ | ○ | ? | ○ | ? | ○ | ◇ | ? | ? | ? | – |
+| I send a voice note, and it understands | **◐** | ○ | ○ | ? | ? | ? | ? | ? | ◔ | ○ | ○ | – |
+| It answers with a voice note | **◐** | ○ | ○ | ? | ? | ? | ? | ◇ | ○ | ? | ○ | – |
+| It makes a picture for me | **◐** | ○ | ○ | ? | ○ | ? | ○ | ◇ | ? | ? | ? | – |
 | It sends me a file that it made | **●** | ○ | ○ | · | · | ○ | · | · | ○ | ? | ○ | – |
 
 - `media-image-in` verified end-to-end. Use: attach; /file; a photo in Telegram. 3 tests. Tried with one real model (docs/limits.md).
 - `media-documents-in` partial. Use: attach; /file; harness ask --file. 3 tests. Texts and PDFs. Nothing from Office, no scans, and at most 200,000 bytes when it is asked about.
-- `media-voice-in` possible through existing interfaces. Use: hear() in a part. 2 tests. You write the part and bring the engine. The guide shows one.
-- `media-speech-out` possible through existing interfaces. Use: a tool of a part that gives a file. 1 test. You write it. Sound goes out as a file.
-- `media-make-images` possible through existing interfaces. Use: a tool of a part that gives a picture. 1 test. You write the part. A tool can give a picture, and it goes on to you.
+- `media-voice-in` fixture-only. Use: packs/voice/setup.py program or service. 8 tests. Heard for real by Whisper tiny on this machine, in English, with a stand-in for Telegram. Services only as pretended ones. Nobody can tell who speaks.
+- `media-speech-out` fixture-only. Use: harness part set media answers spoken. 2 tests. Spoken for real by Piper on this machine, and played by nobody. A stand-in for Telegram.
+- `media-make-images` fixture-only. Use: packs/voice/setup.py service --draw. 3 tests. Only with a pretend service, written from OpenAI's description.
 - `media-file-out` verified end-to-end. Use: send_files yes. 1 test. In the terminal you see where it is, and it isn't opened.
 
 ## Code

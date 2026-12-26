@@ -109,6 +109,7 @@ export const host = {
   wake: text => { ask("wake", { text: String(text) }) },
   recall: words => host.call("recall", { words }),
   file: id => ask("file", { id }),
+  give: data => ask("give", { data }), beside: id => { ask("beside", { id }) }, paid: cost => { ask("paid", { cost }) },
   look: (what, most) => ask("look", { what, most: most ?? 20 }),
   sleep: minutes => { host.until(host.now() + minutes * 60_000) }, until: at => { ask("until", { at: Math.trunc(Number(at)) }) },
   start: (task, more) => ask("start", { task, changes: more?.changes ?? [] }), wait: worker => ask("wait", { worker }), waitAny: workers => ask("wait", { any: workers }),

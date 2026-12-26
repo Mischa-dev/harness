@@ -122,7 +122,7 @@ class Slack(Gateway):
         if p["bot"]: return
         if private: self.rooms[who] = room
         at = "" if private else room + (f"/{m['thread_ts']}" if m.get("thread_ts") else "")
-        files = [(f.get("name") or f["id"], f.get("size", 0), lambda path, f=f: self.get(path, f)) for f in m.get("files", [])]
+        files = [(f.get("name") or f["id"], f.get("size", 0), lambda path, f=f: self.get(path, f), f.get("subtype") == "slack_audio" and f.get("user") == who) for f in m.get("files", [])]
         self.heard(who, f"{room}-{m['ts']}", self.plain(m.get("text", "")), name=p["name"], at=at, title="" if private else self.called(room), private=private, meant=meant, outside=p["outside"], files=files)
         if float(m["ts"]) > float(self.notes.part("seen").get(room, 0)): self.saw(room, m["ts"])
 

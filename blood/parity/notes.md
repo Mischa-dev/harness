@@ -43,8 +43,8 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *Smallest:* read `platforms`, `required_environment_variables`, `metadata.hermes.requires_tools` and `metadata.openclaw.requires`, say what is lacking, and fill in the name of the folder.
 *What is lacking:* a skill has no way to a key. In ours a key belongs to a route of the broker and a part. Such a skill has to be refused with that reason, and not half taken.
 
-**7. It can't hear a voice note** (`media-voice-in`).
-*Smallest:* a part with whisper.cpp as a program in the sandbox. The hook for it is there (`hear`), and [channels](../docs/channels.md#voice) shows how.
+**7. It hears voice notes, and nobody has tried it with a phone** (`media-voice-in`). [Voice and media](../packs/voice/README.md) does it, with a program or a service.
+*Smallest:* one real bot and one real voice note.
 *What is lacking:* a part has at most 64 MB of files, which is less than most models for speech. A folder named with `programs` in the main settings gets around that, and then the model isn't part of what was agreed to.
 
 **8. No face changes a setting** (`ops-settings-page`). Only the model can be changed there, and what was allowed for good.

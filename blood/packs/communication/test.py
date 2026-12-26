@@ -302,6 +302,25 @@ def test_a_file_in_and_a_file_out(K):
         assert not any("virus" in f for f in k.fetches()[n:]) and not os.listdir(k.folder + "/in")
     finally: k.close()
 
+def test_a_voice_note_is_one_only_where_that_is_sure():
+    for K, own, passed in ((OnDiscord, {"flags": 1 << 13}, {}), (OnSlack, {"clip": OWNER}, {"clip": BO}), (OnMatrix, None, {}), (OnSignal, None, {})):
+        k = K(lambda a: say("ok"), PEOPLE); seen = lambda: [a.all for a in k.home.provider.asked]
+        if K is OnSlack: own, passed = {"clip": k.account(OWNER)}, {"clip": k.account(BO)}
+        try:
+            k.home.start(); k.start().up(); k.writes(OWNER, "passed on", files=[("a.ogg", b"OggS" + bytes(60))], **passed)
+            until(lambda: any("passed on" in s and "a.ogg" in s for s in seen()), 20); assert not any("spoken to you" in s for s in seen()), K.name
+            if own: k.writes(OWNER, "my own", files=[("b.ogg", b"OggS" + bytes(61))], **own); until(lambda: any("b.ogg" in s and "spoken to you" in s for s in seen()), 20)
+        finally: k.close()
+
+def test_a_voice_note_on_discord_becomes_the_message():
+    sys.path.append(str(HERE.parents[0] / "voice/tests")); import standins
+    service, k = standins.Service(), OnDiscord(lambda a: say("I heard " + newest(a)[-200:]), PEOPLE)
+    try:
+        r = subprocess.run([sys.executable, str(HERE.parents[0] / "voice/setup.py"), "service", "ada", "cloud", "--url", service.url, "--hear", "m=0.006"], env={**k.env(), "PATH": k.home.bin + ":" + os.environ["PATH"]},
+                           input=standins.KEY + "\nyes\n", capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
+        k.home.start(); k.start().up(); k.writes(OWNER, "", files=[("voice-message.ogg", standins.note())], flags=1 << 13); k.hears("Heard as: “buy tea”"); k.hears("heard as:) buy tea")
+    finally: k.close(); service.close()
+
 @each
 def test_a_long_answer_comes_in_pieces(K):
     words = " ".join(f"word{n}" for n in range(K.long)) + "\n```py\n" + "\n".join(f"line{n} = '𝄞'" for n in range(K.long // 4)) + "\n```\nThe end."
@@ -500,7 +519,7 @@ def test_the_service_has_a_bad_day(K):
         k.world.lose.append(k.sending); round_("answer lost"); k.world.refuse += [(k.sending, *k.slow_down), (k.sending, 502, {}, b"bad gateway")]; round_("refused")
         k.world.drop(); k.writes(OWNER, "while away"); k.hears("while away")
         k.up(); k.kill(); k.writes(OWNER, "while dead"); k.start(); k.hears("while dead"); k.up(); k.kill(); k.new_session(); k.writes(OWNER, "with the session gone"); k.writes(OWNER, "and gone twice"); k.start(); k.hears("with the session gone", seconds=40)
-        time.sleep(1); said = [k.text(m) for m in k.said()]
+        k.hears("gone twice"); time.sleep(1); said = [k.text(m) for m in k.said()]
         for w in ("first", "dropped", "reconnected", *extra, "answer lost", "refused", "while away", "while dead", "session gone", "gone twice"): assert sum(w in t for t in said) == 1, (w, said)
     finally: k.close()
 

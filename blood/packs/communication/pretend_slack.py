@@ -35,12 +35,12 @@ class Slack(StandIn):
             if r.get("user") == user: return r["id"]
         id = self.id("D"); self.rooms[id] = {"id": id, "is_im": True, "user": user, "members": {ME, user}}; return id
 
-    def writes(self, user, text, room=None, thread=None, files=(), send=True):
+    def writes(self, user, text, room=None, thread=None, files=(), send=True, clip=None):
         with self.turn:
             room = room or self.dm(user)
             m = {"type": "message", "user": user, "text": text, "ts": self.ts(), "team": self.users[user]["team_id"], "client_msg_id": self.id("m")}
             if thread: m["thread_ts"] = thread
-            if files: m["subtype"] = "file_share"; m["files"] = [self.file(name, data) for name, data in files]
+            if files: m["subtype"] = "file_share"; m["files"] = [{**self.file(name, data), **({"subtype": "slack_audio", "user": clip} if clip else {})} for name, data in files]
             self.messages.setdefault(room, []).append(m)
             if send: self.deliver(room, m)
             return m

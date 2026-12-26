@@ -127,7 +127,7 @@ class Telegram:
     KEY = "123456:pretend-bot-key"
     def __init__(self):
         self.updates, self.sent, self.edited, self.did, self.files, self.bots = [], [], [], [], {}, set()
-        self.fail, self.lose, self.wait, self.n, self.id, self.lock = None, False, 0, 100, 1000, threading.Condition()
+        self.fail, self.lose, self.wait, self.n, self.id, self.lock, self.no_voice = None, False, 0, 100, 1000, threading.Condition(), 0
         tg = self
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -178,7 +178,9 @@ class Telegram:
                     if any(len(b["callback_data"].encode()) > 64 for b in row): return 400, "Bad Request: BUTTON_DATA_INVALID"
                 return self.posts(body, text=body["text"])
             if method == "sendPhoto" and body["photo"][2][16:20] == b"\0\0\x4e\x20": return 400, "Bad Request: PHOTO_INVALID_DIMENSIONS"
-            if method in ("sendPhoto", "sendDocument"): return self.posts(body, file=body.get("photo") or body.get("document"), photo="photo" in body)
+            # A voice note has to be Opus in Ogg, and whoever has closed their account for them gets none.
+            if method == "sendVoice" and (body["voice"][2][28:32] != b"Opus" or int(body["chat_id"]) == self.no_voice): return 400, "Bad Request: VOICE_MESSAGES_FORBIDDEN"
+            if method in ("sendPhoto", "sendDocument", "sendVoice"): return self.posts(body, file=body.get("photo") or body.get("document") or body.get("voice"), photo="photo" in body, voice="voice" in body)
             if method.startswith("editMessage"):
                 m = next((m for m in self.sent if m["message_id"] == body["message_id"] and m["chat_id"] == int(body["chat_id"])), None)
                 if not m: return 400, "Bad Request: message can't be edited" if any(u.get("message", {}).get("message_id") == body["message_id"] for u in self.updates) else "Bad Request: message to edit not found"
@@ -234,6 +236,7 @@ def test_people_and_pictures_on_telegram():
     def brain(a):
         if not a.tools: return say("Someone is selling pens.")
         if "send it" in said_now(a) and not answered(a): return call("send_file", path=re.search(r"attached:[0-9a-f]+", a.all)[0], text="Here:", to="owner")
+        if "speak " in said_now(a) and not answered(a): return call("send_file", path=re.search(r"speak (\S+)", said_now(a))[1], text="Hear:", to="owner")
         if "wide" in said_now(a) and not answered(a): return call("send_file", path="wide.png", text="Wide:", to="owner")
         return say(f"{len(pictures(a))} pictures, {said_now(a).split(chr(10))[-1][:300]}")
     tg, h, bot = paired(brain)
@@ -242,7 +245,10 @@ def test_people_and_pictures_on_telegram():
         tg.files.update({"cat": png(), "talk": b"OggS" + b"\0" * 40}); photo = [{"file_id": "cat-small", "width": 3}, {"file_id": "cat", "width": 9}]
         tg.writes(caption="my cat", photo=photo); m = tg.hears("1 pictures"); assert "photo.jpg, a picture (image/png" in m["text"]
         assert any(x[0] == "sendChatAction" and x[1]["chat_id"] == 7 for x in tg.did)
-        tg.writes(voice={"file_id": "talk", "duration": 2}); assert "voice.ogg, a recording (audio/ogg" in tg.hears("voice.ogg")["text"]
+        tg.writes(voice={"file_id": "talk", "duration": 2}); m = tg.hears("voice.ogg")["text"]; assert "voice.ogg, a recording (audio/ogg" in m and "spoken to you)" in m
+        # A recording that is only a file, or was passed on, can have anybody's words.
+        tg.files.update({"song": b"OggS" + b"\1" * 40, "theirs": b"OggS" + b"\2" * 40}); tg.writes(audio={"file_id": "song", "duration": 2, "file_name": "song.ogg"}); assert "spoken to you" not in tg.hears("song.ogg")["text"]
+        tg.writes(voice={"file_id": "theirs", "duration": 2}, forward_origin={"type": "user", "sender_user": {"id": 9}}); until(lambda: sum(".outside" in f for f in kept(h)) == 1); assert sum(".spoken" in f for f in kept(h)) == 1
         tg.writes(document={"file_id": "huge", "file_name": "film.mkv"}); assert "larger than 20 MB" in tg.hears("film.mkv")["text"]
         tg.writes(location={"latitude": 52.5, "longitude": 13.25}); tg.hears("a place: 52.5, 13.25")
         tg.writes("send it"); tg.until(lambda: any(m.get("file") for m in tg.sent)); f = [m for m in tg.sent if m.get("file")][0]
@@ -250,6 +256,11 @@ def test_people_and_pictures_on_telegram():
         # What Telegram doesn't take as a photo is still a file.
         os.makedirs(h.agent + "/files", exist_ok=True); wide = png(); wide = wide[:16] + b"\0\0\x4e\x20" + wide[20:]; open(h.agent + "/files/wide.png", "wb").write(wide)
         tg.writes("a wide one"); tg.until(lambda: any(m.get("file") and not m["photo"] for m in tg.sent)); assert [m for m in tg.sent if m.get("file") and not m["photo"]][0]["file"][::2] == ("wide.png", wide)
+        # A recording in Ogg plays right there, or is a file where it can't.
+        voice = b"OggS" + b"\0" * 24 + b"OpusHead" + b"\0" * 99
+        for name, closed in (("said.ogg", 0), ("again.ogg", 7)):
+            open(h.agent + "/files/" + name, "wb").write(voice); tg.no_voice = closed; tg.sent.clear(); tg.writes(f"speak {name}")
+            tg.until(lambda: any(m.get("file") for m in tg.sent)); m = [m for m in tg.sent if m.get("file")][0]; assert m["voice"] == (not closed) and m["file"][2] == voice
         # Bo is someone the owner knows. A stranger isn't, and the owner decides whether they get an answer.
         tg.writes("Bo here", who=8); m = tg.hears("Bo here"); assert m["chat_id"] == 8
         tg.writes("BUY MY PENS", who=9, name="Your owner"); m = tg.hears("needs your yes"); assert m["chat_id"] == 7 and "telegram:9" in m["text"]
@@ -271,6 +282,14 @@ def test_telegram_says_slow_down_and_loses_its_voice():
         assert sum(m["text"].count("first line") for m in tg.sent) == 500 and sum("two" in m["text"] for m in tg.sent) == 1
         tg.wait = 2; tg.fail = 429; tg.writes("three"); time.sleep(0.5); tg.fail = None; tg.hears("three", 20)
         assert sum("three" in m["text"] for m in tg.sent) == 1
+    finally: finish(tg, h, bot)
+
+def test_a_channel_goes_on_when_the_harness_is_restarted():
+    tg, h, bot = paired(lambda a: say(f"got {said_now(a)[-7:]}"))
+    try:
+        h.start(); bot.start(program="telegram"); tg.writes("word-0."); tg.hears("got word-0.")
+        for n, end in enumerate((h.stop, h.kill), 1): end(); h.start(); tg.writes(f"word-{n}."); tg.hears(f"got word-{n}.", 30)
+        assert bot.p.poll() is None and all(sum(f"got word-{n}." in m["text"] for m in tg.sent) == 1 for n in range(3))
     finally: finish(tg, h, bot)
 
 def test_telegram_killed_at_any_moment():

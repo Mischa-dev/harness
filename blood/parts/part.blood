@@ -66,8 +66,12 @@ pub struct Needs {
     pub look: bool = false
     /// Reading the files that come with messages, with `host.file`.
     pub files: bool = false
-    /// Reading recordings among them, and what is said there counts as said by whoever sent it.
+    /// Reading recordings among them. What somebody said into their phone for the very message it came with counts as said by them.
     pub voice: bool = false
+    /// Hosts that files which came with messages may go to, whoever sent them. What they answer about a voice note is what was said in it.
+    pub hear: Vec<str> = []
+    /// Sending a file it made to whoever the agent has just said something to.
+    pub beside: bool = false
 }
 
 /// The part can't be used. The text is for whoever wrote it.
@@ -215,20 +219,22 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
 }
 
 priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
-    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice") }
+    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice"), beside: truth(v, "beside") }
     if v is .Object { keys, .. } {
-        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look", "files", "voice"]
-        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model, look, files and voice, and not `${keys.get(i)}`" } } }
+        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look", "files", "voice", "beside"]
+        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model, look, files, voice and beside, and not `${keys.get(i)}`" } } }
     }
     for r in strings(v, "reach") {
         let talk = r.starts_with("talk ")
-        let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else if talk { (r[5..].trim(), true) } else { (r.trim(), false) }
+        let hear = r.starts_with("hear ")
+        let (host, write) = if hear { (r[5..].trim(), true) } else if r.starts_with("write ") { (r[6..].trim(), true) } else if talk { (r[5..].trim(), true) } else { (r.trim(), false) }
         let bare = if host.starts_with("http://") { host[7..].clone() } else { host.clone() }
-        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there, and \"talk api.example.com\" to do so after reading there" } }
-        if talk && host == "*" { fail Broken { why: "`talk` is for one host by its name" } }
+        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there, and \"talk api.example.com\" to do so after reading there, and \"hear api.example.com\" to send it files that came with messages, such as a voice note to write down" } }
+        if (talk || hear) && host == "*" { fail Broken { why: "`talk` and `hear` are for one host by its name" } }
         n.read.push(host.clone())
         if write { n.write.push(host.clone()) }
         if talk { n.talk.push(host.clone()) }
+        if hear { n.hear.push(host.clone()) }
     }
     n
 }
