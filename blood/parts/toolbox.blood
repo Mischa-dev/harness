@@ -135,10 +135,23 @@ priv fn own_effects(parts: Vec<Part>, walls: harness.policy.Policy, name: str, a
     let tool = parts[p].shape.tools[t]
     let all: Vec<harness.policy.Effect> = if tool.reads { [] } else { [.Action { name: name.clone() }] }
     if tool.asks {
-        let (why, _) = look(parts[p], walls, "asks", name, std.json.encode(arguments)) catch { b => fail failed(parts[p], b) }
-        if json(why) is .Str { value } { all.push(.Ask(value.clone())) }
+        let (why, raw) = look(parts[p], walls, "asks", name, std.json.encode(arguments)) catch { b => fail failed(parts[p], b) }
+        if json(why) is .Str { .. } | .List { .. } { all.push(.Ask(reason(parts[p], json(why), raw))) }
     }
     .Some(all)
+}
+
+/// Why the owner has to say yes. The agent reads that too, so with words from outside in it there is only that it has some.
+/// A list is one text in pieces, and with those a part can say what it found without a word of anyone else: `["at ", "09:00"]`.
+priv fn reason(p: Part, why: std.json.Value, raw: bool) -> str {
+    if raw { return "the part `${p.name}` wants a yes for it, for a reason with words from outside in it" }
+    let out = ""
+    match why {
+        .Str { value } => out = value.clone()
+        .List { items } => for i in 0..items.len() { out.push(words_of(items.get(i))) }
+        _ => {}
+    }
+    if out == "" { "the part `${p.name}` wants a yes for it" } else { out }
 }
 
 /// Words as they are, and anything else as JSON.
@@ -184,7 +197,11 @@ priv fn guard(parts: Vec<Part>, walls: harness.policy.Policy, name: str, argumen
         let v = json(said)
         if raw && v.get_view("refuse") is .Some(_) { fail harness.policy.ToolFailed { why: "the part `${p.name}` refused it, for a reason with words from outside in it" } }
         if v.get_view("refuse") is .Some(why) { fail harness.policy.ToolFailed { why: why.as_str() ?? "the part `${p.name}` refused it" } }
-        if v.get_view("ask") is .Some(why) { all.push(.Ask(why.as_str() ?? "the part `${p.name}` wants a yes for it")) }
+        // The owner is told one reason. Whoever looked at this very call has a better one than that its tool always asks.
+        if v.get_view("ask") is .Some(why) {
+            let rest = std.mem.replace(mut all, [.Ask(reason(p, why, raw))])
+            all.append_move(rest)
+        }
     }
 }
 
