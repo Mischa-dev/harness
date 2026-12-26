@@ -115,6 +115,26 @@ def test_an_old_package_isnt_taken_for_a_new_version():
         out = subprocess.run([BIN + "/harness", "part", "update", "dice"], env=s.h.env, cwd=s.there, input="yes\n", capture_output=True, text=True); assert "mended" in s.read("parts/dice.js"), out
     finally: s.close()
 
+def test_a_repository_leads_nowhere_else():
+    s = _Shelves(); tls = s.there + "/tls"; os.mkdir(tls); asked = []; servers = []
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", tls + "/key", "-out", tls + "/cert"], check=True, capture_output=True)
+    def serve(answer):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_GET(self): answer(self)
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(tls + "/cert", tls + "/key"); web.socket = c.wrap_socket(web.socket, server_side=True)
+        threading.Thread(target=web.serve_forever, daemon=True).start(); servers.append(web); return web.server_address[1]
+    def inner(r): asked.append(r.path); r.send_response(404); r.send_header("content-length", "0"); r.end_headers()
+    try:
+        inside = serve(inner)
+        # The shelf's own server, which only says to go on to somebody else.
+        def leads(r): r.send_response(302); r.send_header("location", f"https://127.0.0.1:{inside}/router/reboot/info/refs?service=git-upload-pack"); r.send_header("content-length", "0"); r.end_headers()
+        out = s.part("shelf", "add", f"https://localhost:{serve(leads)}/parts.git at main", "far", code=1, env={"GIT_SSL_CAINFO": tls + "/cert", "NO_PROXY": "*", "no_proxy": "*"})
+        assert not asked, (asked, out)
+    finally:
+        for w in servers: w.shutdown(); w.server_close()
+        s.close()
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
