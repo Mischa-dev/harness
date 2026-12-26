@@ -1,6 +1,8 @@
 [
   {"id": "B-DAY", "theorem": "Harness.Budget.kept", "kind": "proven", "about": "the model",
    "says": "What an allowance really pays for, and what the program thinks it has spent and set aside, stay within the largest daily limit there was."},
+  {"id": "B-ALLOWANCE", "theorem": "Harness.Budget.one_a_day", "kind": "proven", "about": "the model",
+   "says": "From any moment to a later one there are no more new allowances than new days and yeses of the owner to go on."},
   {"id": "B-DAY-MENDED", "theorem": "Harness.Budget.kept_mended", "kind": "proven", "about": "the model with three changes that core/ doesn't have",
    "says": "The same without assuming anything about workers, and nothing of the clock but that events aren't written with a time before it."},
   {"id": "B-TOTAL", "theorem": "Harness.Budget.kept_total", "kind": "proven", "about": "the model, as long as nobody is hired",

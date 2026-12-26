@@ -66,6 +66,11 @@ $(OUT)/libharness.so: FORCE
 test:
 	blood test
 
+# Whether the proofs hold, and are about the core as it is. proofs/get-tools.sh gets Lean first. No program needs it.
+.PHONY: proofs
+proofs:
+	python3 proofs/check.py --all
+
 # Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
 bin/judge: FORCE
 	@cd walls/judge && blood build harness.judge.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

@@ -26,7 +26,7 @@ VERSION = re.search(r"^version=(.+)$", (HERE / "get-tools.sh").read_text(), re.M
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 FILES = {
     "Machine": [], "Sums": ["Machine"], "Budget": ["Machine"], "Approval": ["Machine"], "Lives": ["Budget", "Approval"], "Core": [],
-    "BudgetProof": ["Sums", "Budget"], "TotalProof": ["BudgetProof"], "Mended": ["BudgetProof"], "BudgetExamples": ["TotalProof", "Lives"],
+    "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Mended": ["BudgetProof"], "BudgetExamples": ["TotalProof", "Lives"],
     "ApprovalProof": ["Approval"], "ApprovalExamples": ["ApprovalProof", "Lives"], "Compiled": ["Budget", "Core"],
 }
 TOO_LONG = 600
@@ -53,7 +53,9 @@ BROKEN = [
      BUDGET_LIFE % (AGAIN % (11, ".ask noon noon rules 10, .crash")), True),
     ("a call goes out before it is saved", "Budget", "{ mem := m, disk := m, held,", "{ mem := m, disk := w.disk, held,",
      BUDGET_LIFE % (AGAIN % (11, ".ask noon noon rules 10, .reply noon 10#64, .crash")), False),
-    ("every call begins a new day", "Budget", "if dayOf s.time offset = s.day then s\n  else s.begins", "s.begins", None, True),
+    ("every call begins a new day", "Budget", "if dayOf s.time offset = s.day then s\n  else s.begins", "s.begins",
+     f"example : ((run {{}} {{}} 100 {{}} [{CALL}]).bind fun w => (run {{}} {{}} 100 w ({AGAIN % (3, CALL)})).map fun v => (v.mem.day == w.mem.day, v.mem.epoch - w.mem.epoch)) = some (true, 3)"
+     " := by decide +kernel", True),
     ("what a call took isn't counted", "Budget", "spent := satAdd s.spent cost, total", "spent := s.spent, total",
      BUDGET_LIFE % (AGAIN % (11, CALL)), True),
     ("a worker's limit isn't set aside", "Budget", "spent := satAdd s.spent limit, total", "spent := s.spent, total",
@@ -66,8 +68,8 @@ BROKEN = [
     ("a worker may have what a running call needs", "Budget", "umin (satAdd (today c s r now) s.reserved) r.daily", "umin (today c s r now) r.daily",
      BUDGET_LIFE % "[.ask noon noon { rules with reserve := 60#64 } 60, .hire noon noon rules 1 90#64 90]", True),
 
-    ("a call that waits for a yes is run", "Approval", "c.n == n && (c.phase == .waiting || c.phase matches .allowed _)", "c.n == n && (c.phase == .waiting || c.phase matches .held _ || c.phase matches .allowed _)",
-     None, True),
+    ("a call beside the turn counts as approved", "Approval", "| _ => some (c, false)", "| _ => some (c, true)",
+     APPROVAL_LIFE % ".other [] [buy] [], .run 1 0 true false 60", True),
     ("a yes never lapses", "Approval", "if now < u then some (c, true) else none", "some (c, true)",
      APPROVAL_LIFE % f"{ASKED}, .answer 1 true, .run 1 60 true false 60", True),
     ("a no is a yes", "Approval", "if yes then .allowed u else .done", ".allowed u",
@@ -173,6 +175,11 @@ def traces(tool):
     if not good:
         fail(f"the core does something else than the model. One more line of proofs/.build/traces.jsonl:\n{said[:6000]}")
     print("traces: the model does what the core does\n" + said.rstrip())
+    env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}"}
+    done = subprocess.run(["blood", "test", "proofs/traces"], cwd=HERE.parent, env=env, capture_output=True, text=True)
+    if done.returncode or " passed=" not in done.stdout + done.stderr:
+        fail(f"`blood test proofs/traces`\n{(done.stdout + done.stderr)[-3000:]}")
+    print("  " + [x for x in (done.stdout + done.stderr).splitlines() if " passed=" in x][-1])
 
 
 def one_broken(tool, i):
@@ -185,7 +192,7 @@ def one_broken(tool, i):
         if text.count(old) != 1:
             return f"`{what}`: what it changes in {file}.lean is there {text.count(old)} times"
         (source / f"{file}.lean").write_text(text.replace(old, new))
-        side = ["Sums", "BudgetProof"] if file != "Approval" else ["ApprovalProof"]
+        side = ["Sums", "BudgetProof", "Days"] if file != "Approval" else ["ApprovalProof"]
         wrong = compile_all(tool, build, source, ["Machine", "Budget", "Approval", "Lives", *side], strict=False)
         if any(good is None for good, _ in wrong.values()):
             return f"`{what}`: no answer in time"
@@ -193,11 +200,10 @@ def one_broken(tool, i):
             return f"`{what}`: the proof still goes through"
         if set(wrong) & {"Budget", "Approval", "Lives"}:
             return f"`{what}`: the model isn't sound Lean any more\n{wrong}"
-        if life:
-            (source / "Life.lean").write_text(f"import Lives\nnamespace Harness.{'Approval' if file == 'Approval' else 'Budget'}\n{life}\n")
-            good, said = lean(tool, build, "Life.lean", cwd=source)
-            if not good:
-                return f"`{what}`: its life isn't one in which that goes wrong\n{said[:1500]}"
+        (source / "Life.lean").write_text(f"import Lives\nnamespace Harness.{'Approval' if file == 'Approval' else 'Budget'}\n{life}\n")
+        good, said = lean(tool, build, "Life.lean", cwd=source)
+        if not good:
+            return f"`{what}`: its life isn't one in which that goes wrong\n{said[:1500]}"
         good, said = lean(tool, build, "--run", "Check.lean", BUILD / "traces.jsonl", cwd=source)
         if good is None or good == seen:
             return f"`{what}`: the traces {'don’t show it' if seen else 'show it, and the list says they can’t'}\n{said[-600:]}"
@@ -209,8 +215,8 @@ def broken(tool):
         for i, wrong in enumerate(pool.map(lambda i: one_broken(tool, i), range(len(BROKEN)))):
             if wrong:
                 fail(wrong)
-            what, _, _, _, life, seen = BROKEN[i]
-            print(f"  {what}: no proof{', and a life that shows why' if life else ''}{', and the traces differ' if seen else ''}")
+            what, *_, seen = BROKEN[i]
+            print(f"  {what}: no proof, and a life that shows why{', and the traces differ' if seen else ''}")
     print(f"broken: {len(BROKEN)} of {len(BROKEN)} noticed")
 
 
