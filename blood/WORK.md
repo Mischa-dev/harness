@@ -47,7 +47,7 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | False verdicts | a second reviewer looked for work that is called verified and isn't, and found 22 ways. 18 of them and 16 more that were found on the way are closed | `reviews/claims.py` (35 of 39), `docs/journal.md` | its last four are about the gate of the proofs (`lab/proofs-2`) |
 | Developers who had never seen it | two built a provider, a channel, a loop, a memory and a page from the documents alone, and found what was wrong for them | `docs/journal.md`, `full/senses.py`, `full/shelves.py` | |
 | Graphical application | works. What a reviewer broke is mended | `desk/`, `docs/desk.md`, `reviews/desk.py` | making agents and adding parts in the page |
-| Two-reference gate | runs against both. 47 of 50 limits hold: the sum of all programs, `harness-keep` and memory after an old agent don't. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
+| Two-reference gate | runs against both. 53 of 56 limits hold: the sum of all programs, `harness-keep` and memory after an old agent don't. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
 
 ## Decisions
 

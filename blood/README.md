@@ -56,7 +56,7 @@ In a conversation, enter sends, also in the middle of its work. Esc stops it. `y
 
 ```sh
 make evaluate                           # every check and measurement, with a report. QUICK=1 is shorter
-make report                             # docs/report.html: all results on one page, with what was missed
+make report                             # docs/phase-two.html and docs/report.html: all results, with what was missed
 ```
 
 One part at a time:
