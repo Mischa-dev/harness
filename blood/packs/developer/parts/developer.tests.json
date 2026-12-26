@@ -1,0 +1,5 @@
+[
+  { "name": "makes a checkpoint before a turn", "on": "turn", "input": { "text": "repair the sum" }, "config": { "has": "checkpoints" }, "host": [{ "call": "dev__checkpoint", "args": { "do": "make", "about": "repair the sum" }, "gives": "Checkpoint 1." }], "gives": null },
+  { "name": "asks which one to go back to", "command": "back", "input": "all", "gives": "Say which: /back 3. /checkpoints shows them." },
+  { "name": "goes back", "command": "back", "input": "3", "host": [{ "call": "dev__back", "args": { "number": 3 }, "gives": "2 files" }], "gives": "2 files" }
+]

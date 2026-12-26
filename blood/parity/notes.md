@@ -55,7 +55,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *Smallest:* OAuth for MCP servers, in the broker: it opens the address, keeps the key and renews it.
 *What is lacking:* the broker takes a new key only when its settings file changes, and between calls (`Broker.look_again`). It can't get one by itself, and an answer of 401 doesn't lead to one.
 
-**10. Nothing keeps running** (`code-long-jobs`). A program ends after 10 minutes at most, so there is no dev server.
+**10. Nothing keeps running** (`code-long-jobs`). A program ends after 10 minutes at most, so there is no dev server. *Since then:* `packs/execution` runs a build for up to a day. There still is no dev server that anyone can reach.
 *Smallest:* a program with a name that stays in its sandbox: start, read what is new, stop. All end with the harness.
 *What is lacking:* the tool `run` has one answer. This needs a state that lives beside the agent, and its place in what comes back after a kill: it says that the program is gone, and doesn't start it again by itself.
 
@@ -103,7 +103,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *Smallest:* keep each no with the call it was for, and bring it when a call of that kind comes up.
 *What is lacking:* `bring` looks for words of the turn. A call comes later than that.
 
-**21. No Claude Code or Codex as a worker** (`code-cli-workers`).
+**21. No Claude Code or Codex as a worker** (`code-cli-workers`). *Since then:* `packs/developer` runs them in a box without a network, over the broker and with a key for a model. Their own sign-in still doesn't work there.
 *Smallest:* a worker that is a program which speaks ACP, in a copy made with `git yes`.
 *What is lacking:* it needs the network and its own sign-in, so gap 17 first, and an honest sentence: what it spends isn't in our limit.
 

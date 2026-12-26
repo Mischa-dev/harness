@@ -11869,11 +11869,30 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
-    "path": [],
-    "interface": "",
-    "test": [],
-    "limits": "Nothing. It can run the checker of a project, if that is allowed."
+    "status": "partial",
+    "path": [
+     "packs/developer/servers/lsp.py",
+     "packs/developer/parts/developer.js"
+    ],
+    "interface": "packs/developer/setup.py code NAME",
+    "test": [
+     "packs/developer/tests/test.py::test_new_problems_are_said_after_a_change",
+     "packs/developer/tests/test.py::test_a_rename_in_all_files_at_once",
+     "packs/developer/tests/test_server.py::test_what_a_language_server_knows",
+     "packs/developer/tests/test_server.py::test_language_servers_that_misbehave",
+     "packs/developer/tests/test_server.py::test_real_language_servers"
+    ],
+    "limits": "You bring the language server. Pyright and typescript-language-server were tried for real, on three small files. The tests in CI have a stand-in. rust-analyzer, gopls, clangd and the others that it knows were never started.",
+    "setup": [
+     "harness new NAME packs/developer",
+     "packs/developer/setup.py worktree NAME REPO",
+     "packs/developer/setup.py code NAME"
+    ],
+    "needs": [
+     "a language server",
+     "Python 3.11",
+     "bubblewrap"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -11991,7 +12010,7 @@
     "score": 1,
     "why": "OpenCode took its language servers out in version 2. Running the checker after a change does most of it."
    },
-   "next": "An example of a part that runs the project's own checker after each edit, and gives back only what is new."
+   "next": "Try rust-analyzer, gopls and clangd for real, and a large project."
   },
   {
    "id": "code-commit",
@@ -12016,9 +12035,10 @@
     "test": [
      "full/e2e.py::test_workers_change_code_and_the_agent_commits_it",
      "hands/git_tests.blood::an agent keeps its changes and sees them",
-     "hands/git_tests.blood::credentials stay out of every diff and every commit"
+     "hands/git_tests.blood::credentials stay out of every diff and every commit",
+     "packs/developer/tests/test.py::test_a_push_after_a_yes"
     ],
-    "limits": "It can commit, branch and merge. No push, no rebase, and nothing is thrown away.",
+    "limits": "It can commit, branch and merge. A push needs the pack `developer`, and your yes each time. No rebase, and nothing is thrown away.",
     "setup": [
      "harness set git yes"
     ],
@@ -12159,14 +12179,16 @@
     "status": "verified end-to-end",
     "path": [
      "hands/",
-     "full/crew.blood"
+     "full/crew.blood",
+     "packs/developer/setup.py"
     ],
     "interface": "git yes; hire with a copy",
     "test": [
      "full/e2e.py::test_two_workers_change_the_same_file_each_in_a_copy",
-     "hands/git_tests.blood::what is done in a copy comes back as a branch, and is merged or left"
+     "hands/git_tests.blood::what is done in a copy comes back as a branch, and is merged or left",
+     "packs/developer/tests/test.py::test_a_copy_of_its_own_from_a_repository_that_means_harm"
     ],
-    "limits": "A copy begins at the last commit, and has nothing that wasn't committed or that is ignored, such as installed libraries.",
+    "limits": "A copy begins at the last commit, and has nothing that wasn't committed or that is ignored, such as installed libraries. With the pack `developer` an agent has a whole copy of your repository to itself, and your checkout isn't in its reach. That is a clone and not a git worktree.",
     "setup": [
      "harness set git yes"
     ],
@@ -12302,23 +12324,28 @@
     "status": "fixture-only",
     "path": [
      "sdk/examples/js/github.js",
+     "packs/developer/parts/forge.js",
+     "packs/developer/servers/remote.py",
      "docs/building.md"
     ],
-    "interface": "harness part add sdk/examples/js/github.js",
+    "interface": "harness part add sdk/examples/js/github.js; packs/developer/setup.py remote, forge",
     "test": [
      "sdk/tests/github.py",
-     "sdk/examples/js/github.tests.json::leaves main alone"
+     "sdk/examples/js/github.tests.json::leaves main alone",
+     "packs/developer/tests/test.py::test_a_push_after_a_yes",
+     "packs/developer/tests/test_forge.py::test_a_merge_request_on_gitlab",
+     "packs/developer/tests/test_forge.py::test_a_pull_request_on_gitea",
+     "packs/developer/tests/test_server.py::test_a_push_with_a_key_and_a_line_that_breaks"
     ],
-    "limits": "Tried with a pretend GitHub on a real repository. Text files only. No git push, no other host than GitHub. It doesn't look at CI.",
+    "limits": "GitHub, GitLab, Gitea and Forgejo, each only with a stand-in made after its documents. The push was tried with real git. For GitLab and Gitea it reads what reviewers say and whether the checks passed. For GitHub it doesn't look at CI. It only looks when the agent asks.",
     "setup": [
-     "make a key at GitHub for one repository",
+     "make a key for one project",
      "put it into a file",
-     "write a route",
-     "harness part add github.js",
-     "harness part set github repo OWNER/NAME"
+     "packs/developer/setup.py remote NAME URL --key FILE",
+     "packs/developer/setup.py forge NAME gitlab URL PROJECT --key FILE"
     ],
     "needs": [
-     "a key from GitHub",
+     "a key from the host",
      "git"
     ]
    },
@@ -12442,7 +12469,7 @@
     "score": 7,
     "why": "Work that can't leave the machine isn't finished."
    },
-   "next": "Try it once with a throwaway repository, then read the checks of a pull request too."
+   "next": "Try it once against a real GitLab and a real Forgejo, with a project made for it."
   },
   {
    "id": "code-review",
@@ -12459,15 +12486,17 @@
    "ours": {
     "status": "partial",
     "path": [
+     "packs/developer/parts/developer.js",
      "consumers/coder/parts/coder.js",
      "consumers/crew/"
     ],
-    "interface": "harness part add consumers/coder/parts/coder.js",
+    "interface": "/review main...mine, with packs/developer",
     "test": [
+     "packs/developer/tests/test.py::test_a_review_that_can_not_invent_a_line",
      "consumers/test.py::test_the_coder_is_not_done_before_the_checks_pass",
      "consumers/test.py::test_a_crew_sends_back_what_does_not_hold"
     ],
-    "limits": "Inside its own work only. There is no way to say \"look at this branch\"."
+    "limits": "A finding whose file, line or words aren't in the diff is refused. How good the findings are was never measured. It reads diffs in its own work area, and doesn't watch for new ones."
    },
    "competitors": {
     "hermes": {
@@ -12579,7 +12608,7 @@
     "score": 4,
     "why": "The reviewer exists and can't be asked from outside."
    },
-   "next": "`/review` in the coder, with a branch or a pull request."
+   "next": "Measure what it finds in changes with known mistakes, and how often it is wrong."
   },
   {
    "id": "code-undo",
@@ -12599,14 +12628,17 @@
     "status": "verified end-to-end",
     "path": [
      "full/back.blood",
-     "full/changed.blood"
+     "full/changed.blood",
+     "packs/developer/servers/checkpoints.py"
     ],
     "interface": "/undo; /redo",
     "test": [
      "full/e2e.py::test_the_owner_takes_back_what_was_changed_in_files",
-     "full/e2e.py::test_nobody_writes_over_what_somebody_else_changed_since"
+     "full/e2e.py::test_nobody_writes_over_what_somebody_else_changed_since",
+     "packs/developer/tests/test.py::test_a_checkpoint_before_each_turn",
+     "packs/developer/tests/test_server.py::test_checkpoints_of_a_hostile_tree"
     ],
-    "limits": "Only what its own tools changed, for the last 30 turns that changed any. What a program changed isn't kept."
+    "limits": "/undo takes back what its own tools changed, for the last 30 turns that changed any. With the pack `developer`, /back also takes back what a program changed, to one of the last 60 checkpoints. What git ignores and what is secret isn't kept."
    },
    "competitors": {
     "hermes": {
@@ -12735,14 +12767,29 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "child/",
-     "docs/capabilities.md"
+     "packs/developer/servers/coders.py",
+     "packs/execution/servers/door.py"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Workers are its own. An earlier version of this project could do it."
+    "interface": "packs/developer/setup.py coder NAME WHO codex|claude|opencode|pi --model MODEL --route ROUTE",
+    "test": [
+     "packs/developer/tests/test_coders.py::test_with_the_harness",
+     "packs/developer/tests/test_coders.py::test_each_does_a_task_on_a_copy",
+     "packs/developer/tests/test_coders.py::test_it_reaches_its_model_and_nothing_else",
+     "packs/developer/tests/test_coders.py::test_the_real_ones"
+    ],
+    "limits": "The real codex 0.180.0, opencode 1.19.6 and pi 1.12.0 each made one small change with a pretend model. Claude Code was only tried as a stand-in, and none with a real model. They need a key for a model, and can't use a subscription. What they cost isn't in the agent's own limit.",
+    "setup": [
+     "harness new NAME packs/developer",
+     "packs/developer/setup.py worktree NAME REPO",
+     "packs/developer/setup.py coder NAME WHO KIND --model MODEL --route ROUTE"
+    ],
+    "needs": [
+     "the other program",
+     "a key for a model",
+     "bubblewrap"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -12853,7 +12900,7 @@
     "score": 6,
     "why": "It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it."
    },
-   "next": "A worker that is a program, over ACP because most of them speak it, in a copy of its own, tested with a pretend one."
+   "next": "Try each with a cheap real model on a few tasks, and Claude Code at all."
   },
   {
    "id": "code-elsewhere",
@@ -12868,13 +12915,26 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "partial",
     "path": [
-     "hands/"
+     "packs/execution/servers/backends.py",
+     "packs/execution/servers/remote.py"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Programs run in its sandbox on this machine."
+    "interface": "packs/execution/setup.py container or ssh",
+    "test": [
+     "packs/execution/tests/test.py::test_with_the_harness",
+     "packs/execution/tests/test.py::test_a_container_from_start_to_end",
+     "packs/execution/tests/test.py::test_another_machine_from_start_to_end",
+     "packs/execution/tests/test.py::test_the_line_is_cut_while_it_runs",
+     "packs/execution/tests/test.py::test_it_leaves_nothing_behind"
+    ],
+    "limits": "Docker and OpenSSH were tried for real, both on this one machine. The tests in CI have stand-ins. Podman was never tried. For the cloud there is a template that works with no service. The agent itself stays on your machine.",
+    "setup": [
+     "packs/execution/setup.py container NAME PLACE IMAGE --run PROGRAM"
+    ],
+    "needs": [
+     "Docker, or a machine with ssh and Python 3"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -12994,7 +13054,7 @@
     "score": 2,
     "why": "The sandbox takes away the main reason, which is fear."
    },
-   "next": "Put the way a program is started behind one small interface with two users, bubblewrap and a container."
+   "next": "Try Podman, and a machine that is really somewhere else."
   },
   {
    "id": "code-long-jobs",
@@ -13010,14 +13070,25 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "partial",
     "path": [
-     "hands/",
-     "docs/capabilities.md"
+     "packs/execution/servers/jobs.py",
+     "packs/execution/parts/jobs.js"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "A program ends after 10 minutes at most, and nothing stays."
+    "interface": "packs/execution/setup.py box; /jobs",
+    "test": [
+     "packs/execution/tests/test.py::test_with_the_harness",
+     "packs/execution/tests/test.py::test_the_harness_is_killed_while_a_job_runs",
+     "packs/execution/tests/test.py::test_a_box_from_start_to_end"
+    ],
+    "limits": "A long build runs for up to a day while you talk, and the agent is told when it is over. A server runs too, but nobody can reach it: a box has no network. Its files come back only at its end.",
+    "setup": [
+     "packs/execution/setup.py box NAME PLACE --run PROGRAM --line \"seconds 3600\""
+    ],
+    "needs": [
+     "bubblewrap",
+     "Python 3.11"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -13129,7 +13200,7 @@
     "score": 6,
     "why": "\"Start the dev server and look at the page\" can't be done here, and can with most others."
    },
-   "next": "Programs with a name that stay in their sandbox: start, read what is new, stop. All gone when the harness ends, unless the owner says otherwise."
+   "next": "A port that you allow, so that a server in a box can be looked at."
   },
   {
    "id": "code-editor",
@@ -13287,13 +13358,15 @@
    "ours": {
     "status": "verified end-to-end",
     "path": [
-     "consumers/coder/parts/coder.js"
+     "consumers/coder/parts/coder.js",
+     "packs/developer/setup.py"
     ],
-    "interface": "harness part add consumers/coder/parts/coder.js",
+    "interface": "harness part add consumers/coder/parts/coder.js; packs/developer/setup.py check NAME --tests COMMAND --old-tests PATHS",
     "test": [
-     "consumers/test.py::test_the_coder_is_not_done_before_the_checks_pass"
+     "consumers/test.py::test_the_coder_is_not_done_before_the_checks_pass",
+     "packs/developer/tests/test.py::test_a_broken_fix_whose_own_tests_pass_is_held_back"
     ],
-    "limits": "Only if you take the coder, and tell it what the checks are.",
+    "limits": "Only if you take the coder or the pack `developer`, and tell it what the checks are.",
     "setup": [
      "harness new kit",
      "copy agent.md and the settings",

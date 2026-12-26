@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 31 |  | 2 | 13 | 4 |  | 7 |  |  |
+| **Blood** | 31 |  | 3 | 16 | 4 |  | 3 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 46 | 7 | 14 | 27 | 5 |  | 8 |  |  |
+| **Blood** | 46 | 7 | 14 | 28 | 5 |  | 7 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 57 | 8 | 20 | 33 | 13 |  | 14 |  |  |
+| **Blood** | 57 | 8 | 21 | 36 | 13 |  | 10 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -129,7 +129,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | It is in our Slack (reach-slack) | 5 | a workspace where you may add an app; Python |  | an app in the workspace |
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
-| It opens a pull request, and takes in what reviewers and CI say (code-pr) | 5 | a key from GitHub; git |  | an account at GitHub |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
@@ -139,6 +138,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It reads my mail and tells me what needs me (office-mail-read) | 4 | a mailbox with IMAP and SMTP that takes a password |  | a Google project of your own with OAuth, or a paid gateway |
 | I send a voice note, and it understands (media-voice-in) | 4 | a speech engine, or a key |  | faster-whisper on the machine, or a key |
 | It answers with a voice note (media-speech-out) | 4 | a speech engine, or a key |  |  |
+| It opens a pull request, and takes in what reviewers and CI say (code-pr) | 4 | a key from the host; git |  | an account at GitHub |
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
 | It comes back by itself after the machine restarts (start-service) | 3 | systemd | 1 |  |
@@ -147,6 +147,8 @@ What you do before it works, after the harness itself is built. Counted where th
 | It looks things up on the web and says where it found them (web-search) | 3 | Python |  |  |
 | It uses pages where I am signed in, without knowing my password (web-login) | 3 | a Chromium with a window; Python; bubblewrap |  |  |
 | It makes a picture for me (media-make-images) | 3 | a key for a service |  | a key or a plan. Video too. |
+| It sees mistakes the way my editor does, right after it changed something (code-lsp) | 3 | a language server; Python 3.11; bubblewrap |  |  |
+| It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | 3 | the other program; a key for a model; bubblewrap |  |  |
 | I back it up, and bring it back on a new machine (share-backup) | 3 |  | 2 |  |
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | 2 | a server that speaks like OpenAI |  |  |
 | I talk with it, answer its questions and see its life in a browser (talk-browser) | 2 | a browser | 1 |  |
@@ -158,6 +160,8 @@ What you do before it works, after the harness itself is built. Counted where th
 | I send a PDF or another file, and it works with it (media-documents-in) | 1 | pdftotext for PDFs; bubblewrap |  |  |
 | It keeps its work in Git, with sensible steps (code-commit) | 1 | git |  |  |
 | Several work on the same project at once without getting in each other's way (code-worktrees) | 1 | git |  |  |
+| The work runs in a container or on another machine, and not on mine (code-elsewhere) | 1 | Docker, or a machine with ssh and Python 3 |  |  |
+| A server or a long build keeps running while we go on talking (code-long-jobs) | 1 | bubblewrap; Python 3.11 |  |  |
 | A program it runs can't reach my other files or the network, without my doing anything (safe-sandbox-default) | 1 | bubblewrap; util-linux |  |  |
 | Skills that people wrote for other agents work here (ext-skills) | 1 |  |  |  |
 
@@ -191,13 +195,13 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I give one agent away, or move it, as one file (share-export) | a month | – | 3 | 4 | 3 | 2 | 8 | Without a way out there is nothing to take in. | Two exports: a pack without anything personal, checked for names of keys, and a whole life for oneself. |
 | I update with one command, and go back if it is worse (start-update-back) | a month | ◔ | 3 | 3 | 4 | 2 | 8 | A bad update without a way back ends a long life. The format of the store decides if there is one. | Say in the store which version wrote it, refuse what is newer with a clear word, and keep the last programs beside the new ones. |
 | It follows the rules that lie in my project, such as AGENTS.md (mem-project-rules) | an hour | ◔ | 3 | 2 | 3 | 1 | 7 | Every other tool does it without being asked, so people take it for granted. A line in the prompt that a model may skip isn't the same as having read it. | A test that a rule in AGENTS.md is followed, the names other tools use, and the file of the nearest folder. |
-| It opens a pull request, and takes in what reviewers and CI say (code-pr) | a week | ◐ | 4 | 2 | 3 | 2 | 7 | Work that can't leave the machine isn't finished. | Try it once with a throwaway repository, then read the checks of a pull request too. |
+| It opens a pull request, and takes in what reviewers and CI say (code-pr) | a week | ◐ | 4 | 2 | 3 | 2 | 7 | Work that can't leave the machine isn't finished. | Try it once against a real GitLab and a real Forgejo, with a project made for it. |
 | It sits in a group, knows who is who, and speaks only when it is meant (reach-group) | a week | ◔ | 3 | 3 | 3 | 2 | 7 | The hard half is done, and no group can use it. | Groups in Telegram: by name or by reply only, and everybody but the known people through the reader. |
 | I take the newer version of a shared agent and keep what is mine, and can go back (share-update) | a month | ◔ | 3 | 4 | 4 | 4 | 7 | Neither has it all: Hermes updates without a way back, OpenClaw doesn't update a whole agent. | Keep what was taken last beside what the owner changed, so that three can be compared. After share-pin. |
-| A server or a long build keeps running while we go on talking (code-long-jobs) | an hour | – | 4 | 3 | 2 | 3 | 6 | "Start the dev server and look at the page" can't be done here, and can with most others. | Programs with a name that stay in their sandbox: start, read what is new, stop. All gone when the harness ends, unless the owner says otherwise. |
+| A server or a long build keeps running while we go on talking (code-long-jobs) | an hour | ◔ | 4 | 3 | 2 | 3 | 6 | "Start the dev server and look at the page" can't be done here, and can with most others. | A port that you allow, so that a server in a box can be looked at. |
 | I look for something ready-made, and take it (ext-catalogue) | an hour | – | 4 | 3 | 3 | 4 | 6 | Hermes lists 3,335 plugins at a fixed commit. A list of ours would be empty, so use theirs for skills. | `harness skill find` over sources that others already read: folders on GitHub and /.well-known/skills. Each at a commit, shown before it is taken. |
 | I send a voice note, and it understands (media-voice-in) | an hour | ◐ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | One real bot, one real phone and one real service. Then a larger model, and languages other than English. |
-| It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | – | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | A worker that is a program, over ACP because most of them speak it, in a copy of its own, tested with a pretend one. |
+| It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | ◐ | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | Try each with a cheap real model on a few tasks, and Claude Code at all. |
 | I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Try it with a real model over a week, and count what is corrected twice. |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The way from work to a tried proposal is there. What is missing is a measurement with a real model. | Measure it with a real model on tasks that come again: with the pack, without it, and with `learns yes`. |
 | It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | ◐ | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | One real calendar from each of two providers. |
@@ -421,32 +425,32 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | It finds, reads and changes files in my project, and runs what I allow | **●** | ● | ● | ● | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ● |
-| It sees mistakes the way my editor does, right after it changed something | **–** | ○ | ◔ | ? | – | ○ | ? | ? | ○ | ? | ? | – |
+| It sees mistakes the way my editor does, right after it changed something | **◔** | ○ | ◔ | ? | – | ○ | ? | ? | ○ | ? | ? | – |
 | It keeps its work in Git, with sensible steps | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ◔ |
 | Several work on the same project at once without getting in each other's way | **●** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ○ | ? | ? | ◇ |
 | It opens a pull request, and takes in what reviewers and CI say | **◐** | ○ | ○ | ◇ | ◔ | ○ | ◇ | ◔ | ○ | ? | ◔ | ◇ |
 | It reads a change like a strict colleague and tells me what is wrong | **◔** | ○ | ○ | ◇ | ◔ | ○ | ○ | ◔ | ◔ | ? | ? | ◇ |
 | I take back what it did to my files in the last step | **●** | ○ | ◔ | ◔ | ○ | ○ | ? | ? | ? | ? | ? | – |
-| It hands work to Claude Code or Codex, and brings back what they did | **–** | ○ | ○ | ? | ◔ | ◔ | ? | ○ | ○ | ◔ | ◔ | – |
-| The work runs in a container or on another machine, and not on mine | **–** | ○ | ○ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ○ | ○ | – |
-| A server or a long build keeps running while we go on talking | **–** | ○ | ○ | – | ○ | ○ | ○ | ◔ | ○ | ◔ | ? | ◔ |
+| It hands work to Claude Code or Codex, and brings back what they did | **◐** | ○ | ○ | ? | ◔ | ◔ | ? | ○ | ○ | ◔ | ◔ | – |
+| The work runs in a container or on another machine, and not on mine | **◔** | ○ | ○ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ○ | ○ | – |
+| A server or a long build keeps running while we go on talking | **◔** | ○ | ○ | – | ○ | ○ | ○ | ◔ | ○ | ◔ | ? | ◔ |
 | I use it inside my editor | **◐** | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ? | ○ | ○ | – |
 | It says "done" only when the checks really passed | **●** | ◔ | ◔ | ◇ | ◇ | ○ | ◔ | ◔ | ◔ | ? | ◔ | – |
 | It shows me a plan first, and touches nothing before I agree | **◇** | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ○ | ? | ? | ◇ |
 | It works as a step in my CI | **◇** | ◔ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ◔ | ? | ◇ |
 
 - `code-edit` verified end-to-end. Use: files FOLDER; run git. 3 tests. It has to be told which programs may run. Nothing it runs reaches the network, so it can't install a library.
-- `code-lsp` missing. No test. Nothing. It can run the checker of a project, if that is allowed.
-- `code-commit` verified end-to-end. Use: git yes. 3 tests. It can commit, branch and merge. No push, no rebase, and nothing is thrown away.
-- `code-worktrees` verified end-to-end. Use: git yes; hire with a copy. 2 tests. A copy begins at the last commit, and has nothing that wasn't committed or that is ignored, such as installed libraries.
-- `code-pr` fixture-only. Use: harness part add sdk/examples/js/github.js. 2 tests. Tried with a pretend GitHub on a real repository. Text files only. No git push, no other host than GitHub. It doesn't look at CI.
-- `code-review` partial. Use: harness part add consumers/coder/parts/coder.js. 2 tests. Inside its own work only. There is no way to say "look at this branch".
-- `code-undo` verified end-to-end. Use: /undo; /redo. 2 tests. Only what its own tools changed, for the last 30 turns that changed any. What a program changed isn't kept.
-- `code-cli-workers` missing. No test. Workers are its own. An earlier version of this project could do it.
-- `code-elsewhere` missing. No test. Programs run in its sandbox on this machine.
-- `code-long-jobs` missing. No test. A program ends after 10 minutes at most, and nothing stays.
+- `code-lsp` partial. Use: packs/developer/setup.py code NAME. 5 tests. You bring the language server. Pyright and typescript-language-server were tried for real, on three small files. The tests in CI have a stand-in. rust-analyzer, gopls, clangd and the others that it knows were never started.
+- `code-commit` verified end-to-end. Use: git yes. 4 tests. It can commit, branch and merge. A push needs the pack `developer`, and your yes each time. No rebase, and nothing is thrown away.
+- `code-worktrees` verified end-to-end. Use: git yes; hire with a copy. 3 tests. A copy begins at the last commit, and has nothing that wasn't committed or that is ignored, such as installed libraries. With the pack `developer` an agent has a whole copy of your repository to itself, and your checkout isn't in its reach. That is a clone and not a git worktree.
+- `code-pr` fixture-only. Use: harness part add sdk/examples/js/github.js; packs/developer/setup.py remote, forge. 6 tests. GitHub, GitLab, Gitea and Forgejo, each only with a stand-in made after its documents. The push was tried with real git. For GitLab and Gitea it reads what reviewers say and whether the checks passed. For GitHub it doesn't look at CI. It only looks when the agent asks.
+- `code-review` partial. Use: /review main...mine, with packs/developer. 3 tests. A finding whose file, line or words aren't in the diff is refused. How good the findings are was never measured. It reads diffs in its own work area, and doesn't watch for new ones.
+- `code-undo` verified end-to-end. Use: /undo; /redo. 4 tests. /undo takes back what its own tools changed, for the last 30 turns that changed any. With the pack `developer`, /back also takes back what a program changed, to one of the last 60 checkpoints. What git ignores and what is secret isn't kept.
+- `code-cli-workers` fixture-only. Use: packs/developer/setup.py coder NAME WHO codex|claude|opencode|pi --model MODEL --route ROUTE. 4 tests. The real codex 0.180.0, opencode 1.19.6 and pi 1.12.0 each made one small change with a pretend model. Claude Code was only tried as a stand-in, and none with a real model. They need a key for a model, and can't use a subscription. What they cost isn't in the agent's own limit.
+- `code-elsewhere` partial. Use: packs/execution/setup.py container or ssh. 5 tests. Docker and OpenSSH were tried for real, both on this one machine. The tests in CI have stand-ins. Podman was never tried. For the cloud there is a template that works with no service. The agent itself stays on your machine.
+- `code-long-jobs` partial. Use: packs/execution/setup.py box; /jobs. 3 tests. A long build runs for up to a day while you talk, and the agent is told when it is over. A server runs too, but nobody can reach it: a box has no network. Its files come back only at its end.
 - `code-editor` fixture-only. Use: packs/protocols/editor.py NAME, as an agent server in the editor's settings. 4 tests. Tried with the official library of the protocol and with no editor. The editor's own MCP servers aren't used, and changes aren't shown as a comparison.
-- `code-done-means-tested` verified end-to-end. Use: harness part add consumers/coder/parts/coder.js. 1 test. Only if you take the coder, and tell it what the checks are.
+- `code-done-means-tested` verified end-to-end. Use: harness part add consumers/coder/parts/coder.js; packs/developer/setup.py check NAME --tests COMMAND --old-tests PATHS. 2 tests. Only if you take the coder or the pack `developer`, and tell it what the checks are.
 - `code-plan` possible through existing interfaces. Use: "make a plan first"; ask write. No test. You can say it, and it will mostly keep to it. No mode forbids it to write.
 - `code-ci` possible through existing interfaces. Use: harness init; harness ask --json. No test. The commands are there. Nobody tried it in a CI, and there is no download to put there.
 

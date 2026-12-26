@@ -83,6 +83,11 @@ jobs:
       - run: for t in test test_mail test_diary test_documents; do python3 packs/office/tests/$t.py || exit 1; done
       # What it learns and forgets, and a week with an assistant, with a clock that is moved on. Then each is broken in one place at a time.
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
+      # Where programs run, with stand-ins for Docker and the other machine, and what a developer needs, with real git and a pretend model.
+      - run: EXECUTION_STANDIN=1 python3 packs/execution/tests/test.py
+      - run: for t in test test_server test_forge test_runners test_coders; do python3 packs/developer/tests/$t.py || exit 1; done
+      # Each guard is taken out once, and a test has to notice.
+      - run: python3 packs/execution/tests/broken.py --quick
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
       - run: python3 sdk/tests/github.py
