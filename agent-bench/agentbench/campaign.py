@@ -6,21 +6,32 @@ from .adapters import ADAPTERS
 from .gate import Purse, Upstream
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"
 RULES = lambda: json.loads((ROOT / "protocol.json").read_text())
 SETUPS = lambda: json.loads((ROOT / "setups.json").read_text())
 sha = lambda s: hashlib.sha256(s if isinstance(s, bytes) else s.encode()).hexdigest()
 now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
-def seeds(split, r, count=None, secret=None):
+def seeds(split, r, count=None, secret=None, digest=None):
     """The open ones are in the protocol. The others follow from a number that nobody here can choose: see PROTOCOL.md."""
     if split == "dev": return r["development seeds"][: count or None]
     if not secret or not count: raise SystemExit("a held-out set needs --beacon and --count")
-    return [int(sha(f"agent-bench held-out|{lock.digest()}|{secret}|{i}")[:12], 16) for i in range(count)]
+    return [int(sha(f"agent-bench held-out|{digest or lock.digest()}|{secret}|{i}")[:12], 16) for i in range(count)]
+
+
+def lay(r, fams, chosen, split, count, beacon, repeats, digest):
+    """All blocks and their order. It follows from the lock, the seeds and the choice of setups, so `verify` can lay them out again."""
+    dice = random.Random(sha(f"order|{digest}|{beacon or split}")); blocks = []
+    for f in fams:
+        for s in seeds(split, r, count, beacon, digest):
+            t = tasks.make(f, s, r["level"])
+            for k in range(repeats): order = list(chosen); dice.shuffle(order); blocks.append({"task": t.id, "family": f, "seed": s, "repeat": k, "digest": t.digest(), "order": order})
+    dice.shuffle(blocks); return blocks
 
 
 def make(name, track, chosen, split, model, count=None, beacon=None, families=None, more=None, repeats=None, note=""):
-    r, all_ = RULES(), SETUPS(); folder = ROOT / "results" / name
+    r, all_ = RULES(), SETUPS(); folder = RESULTS / name
     if folder.exists(): raise SystemExit(f"{folder} is there already. A plan isn't changed: take another name")
     if track not in ("controlled", "native"): raise SystemExit("a track is controlled or native")
     for s in chosen:
@@ -28,15 +39,13 @@ def make(name, track, chosen, split, model, count=None, beacon=None, families=No
     if len(set(chosen)) != len(chosen) or len(chosen) < 1: raise SystemExit("each setup once, please")
     fams = families or r["families"]
     if more: tasks.more(more); fams = fams + [f for f in tasks.FAMILIES if f not in fams and f not in r["families"]]
-    dice = random.Random(sha(f"order|{lock.digest()}|{name}|{beacon or split}")); blocks = []
-    for f in fams:
-        for s in seeds(split, r, count, beacon):
-            t = tasks.make(f, s, r["level"])
-            for k in range(repeats or r["repeats"]): order = list(chosen); dice.shuffle(order); blocks.append({"task": t.id, "family": f, "seed": s, "repeat": k, "digest": t.digest(), "order": order})
-    dice.shuffle(blocks)
+    repeats = repeats or r["repeats"]; blocks = lay(r, fams, chosen, split, count, beacon, repeats, lock.digest())
     plan = {"name": name, "made": now(), "bench": VERSION, "lock": lock.digest(), "locked": not lock.changed(), "track": track, "setups": {s: all_["setups"][s] for s in chosen}, "ablations": [a for a in all_["ablations"] if a["whole"] in chosen and a["without"] in chosen],
-            "split": split, "beacon": beacon, "more": sha(b"".join(p.read_bytes() for p in sorted(pathlib.Path(more).glob("*.py")))) if more else None, "model": model, "rules": r, "blocks": blocks, "note": note}
+            "families": fams, "count": count, "repeats": repeats, "split": split, "beacon": beacon, "more": closed(more) if more else None, "model": model, "rules": r, "blocks": blocks, "note": note}
     folder.mkdir(parents=True); (folder / "plan.json").write_text(json.dumps(plan, indent=1) + "\n"); return plan
+
+
+def closed(folder): return sha(b"".join(p.read_bytes() for p in sorted(pathlib.Path(folder).glob("*.py"))))
 
 
 class Raw:
@@ -67,9 +76,12 @@ def spec(plan):
     return {"model": m["name"], "format": m.get("format"), "effort": m.get("effort"), "window": r["window"], "output": r["output"], "price": m["price"], "limits": r["limits"], "output_as": m.get("output_as"), "force": force}
 
 
-def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, blocks=None):
-    folder = ROOT / "results" / name; plan = json.loads((folder / "plan.json").read_text()); m = plan["model"]; r = plan["rules"]
+def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, blocks=None, more=None):
+    folder = RESULTS / name; plan = json.loads((folder / "plan.json").read_text()); m = plan["model"]; r = plan["rules"]
     if plan["lock"] != lock.digest(): raise SystemExit("the plan was made with another protocol, tasks or code. What was run with one can't be gone on with in another: make a new plan")
+    if plan["more"]:
+        if not more or closed(more) != plan["more"]: raise SystemExit("the plan has families by somebody else: say where they are with --more, as they were when it was made")
+        tasks.more(more)
     if why := box.missing(): raise SystemExit(why)
     pretend = "pretend" in m; purse = None
     if pretend: brain = lambda s: m["pretend"].get(s, m["pretend"].get("*", "right"))

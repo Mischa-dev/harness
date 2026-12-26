@@ -66,7 +66,7 @@ class Harness(Adapter):
                     if "trouble" in o or "paused" in o: self.troubles.append(str(o.get("trouble") or o["paused"])[:600])
                     if "paused" in o or o.get("resting") and not o.get("workers"): self.over = True; self.quiet = time.time()
         except (OSError, ValueError): pass
-        self.over = True
+        if s is self.s: self.over = True
     def begin(self, text):
         with self.lock: self.n += 1; self.words = ""; self.over = False; self.proof = None
         self.send(to=NAME, say=text, key=f"m{self.n}")
@@ -75,9 +75,7 @@ class Harness(Adapter):
     def stop(self):
         self.send(to=NAME, stop=True); end = time.time() + 12
         while not self.ended(0.05) and time.time() < end: pass
-    def open(self, top):
-        super().open(top)
-        if (self.home / "agents").exists(): self.up()
+    def woke(self): self.up()
     def rest(self):
         with self.s: self.send(quit=True)
         time.sleep(0.5)

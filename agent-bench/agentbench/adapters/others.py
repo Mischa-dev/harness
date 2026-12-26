@@ -124,6 +124,8 @@ class Hermes(Node):
             **({"mcp_servers": {"desk": {"command": DESK[0], "args": DESK[1:]}}} if w.desk else {})}, w.options.get("config", {})))      # JSON is YAML too
         if w.track == "controlled": self.put(".hermes/SOUL.md", w.system + "\n")
     def command(self, text): return [f"{self.w.place['venv']}/bin/python", "-m", "hermes_cli.main", "chat", "-Q", "--yolo", "--continue", "bench", "--create-if-missing", *self.w.options.get("flags", []), "--query-file", "-"], text
+    # `hermes sessions discard --help`: after a crash a chat is paused until its owner says that the lost turn may be given up.
+    def after_kill(self): return [([f"{self.w.place['venv']}/bin/python", "-m", "hermes_cli.main", "sessions", "discard", "bench", "--yes"], "")]
 
 
 class OpenClaw(Node):

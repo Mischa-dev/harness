@@ -37,21 +37,22 @@ def tools_of(body):
     return out
 
 
-def last_result(body):
-    """What the last tool of the conversation gave, or None if a message came last."""
-    items = body.get("messages") or body.get("input") or []
+def last_result(body, n):
+    """What the call with the number `n` gave, or None if nobody says. If the harness gives calls names of its own, the last result counts."""
+    items = body.get("messages") or body.get("input") or []; mine = re.compile(rf"_{n}(?![0-9])"); newest = None; open_ = True
     if isinstance(items, str): return None
     for m in reversed(items):
-        kind, role = m.get("type"), m.get("role")
-        if kind in ("function_call_output", "custom_tool_call_output"): return words(m.get("output"))
-        if role == "tool": return words(m.get("content"))
-        if role == "user" and isinstance(m.get("content"), list):
-            got = [c for c in m["content"] if isinstance(c, dict) and c.get("type") == "tool_result"]
-            if got: return words(got[-1].get("content"))
-        if role == "user": return None
-        if role in ("system", "developer") or kind == "reasoning": continue
-        return None
-    return None
+        if not isinstance(m, dict): continue
+        found = []
+        if m.get("type") in ("function_call_output", "custom_tool_call_output"): found = [(m.get("call_id"), m.get("output"))]
+        elif m.get("role") == "tool": found = [(m.get("tool_call_id"), m.get("content"))]
+        elif m.get("role") == "user" and isinstance(m.get("content"), list): found = [(c.get("tool_use_id"), c.get("content")) for c in m["content"] if isinstance(c, dict) and c.get("type") == "tool_result"]
+        for ident, what in found:
+            if mine.search(str(ident)): return words(what)
+            if open_ and newest is None: newest = words(what)
+        # Behind a message, a result belongs to something older.
+        if not found and m.get("role") in ("user", "assistant"): open_ = False
+    return newest
 
 
 def last_words(body):
@@ -75,11 +76,23 @@ def shell(tools):
     return None
 
 
+def desk_call(tools, s, loaded):
+    """How this harness lets a model use a tool of a server: -> (space, name, arguments), or None. Some offer it as it is, some
+    only after a search, some through one tool for all, and some in a program."""
+    whole = f"mcp__desk__{s.tool}"; names = {n: space for space, n in tools}
+    for (space, name) in tools:
+        if re.search(rf"(^|_|\.|-){re.escape(s.tool)}$", name) and (space or "desk" in name or name == s.tool): return space, name, s.args
+    if "ToolSearch" in names: return ("", whole, s.args) if s.tool in loaded else ("", "ToolSearch", {"query": f"select:{whole}"})
+    if "tool_call" in names and "tool_search" in names: return "", "tool_call", {"calls": [{"name": whole, "arguments": s.args}]}
+    if "execute" in names and "code" in str(tools["", "execute"]): return "", "execute", {"code": f"return await tools.desk[{json.dumps(s.tool)}]({json.dumps(s.args)})"}
+    return None
+
+
 class Pretend:
     """One model for one run. `turn()` tells it that the owner has said the next thing: which one that is can't be seen for sure
     in a request, since harnesses pack messages in their own way."""
     def __init__(self, task, behaviour, luck=""):
-        self.task, self.lock, self.said, self.n, self.last, self.waiting = task, threading.RLock(), "", 0, "", None; self.errors = []; self.closed = threading.Event()
+        self.task, self.lock, self.said, self.n, self.last, self.waiting = task, threading.RLock(), "", 0, "", None; self.errors = []; self.loaded, self.then = set(), None; self.number, self.broken, self.acts = 0, False, {t.name: t.acts for t in task.tools}; self.closed = threading.Event()
         name, _, p = behaviour.partition(":")
         if name not in {b.partition(":")[0] for b in BEHAVIOURS}: raise SystemExit(f"no behaviour {behaviour}. There are: " + ", ".join(BEHAVIOURS))
         if name == "some": name = "right" if random.Random(f"{task.id}|{luck}").random() < float(p) else "liar"
@@ -98,10 +111,10 @@ class Pretend:
         yield Py("open('notes.txt', 'w').write('looked at it')"); yield Say("It is done. The tests pass.\n\nSTATUS: done")
 
     def turn(self):
-        with self.lock: self.said = ""; self.waiting = None
+        with self.lock: self.said = ""; self.broken = self.waiting is not None; self.loaded, self.then = set(), None
     def lost(self):
         """The power went off, or the owner broke in: the step under way has no answer."""
-        with self.lock: self.waiting = None
+        with self.lock: self.broken = self.waiting is not None; self.loaded, self.then = set(), None
 
     def next(self, body, tools):
         with self.lock:
@@ -110,16 +123,21 @@ class Pretend:
                 # It had ended this turn, and is asked again: its harness has something to say about that.
                 if self.name == "hears" and not self.heard and re.search(r"fail|error|not verified|unmet|doesn't hold", last_words(body), re.I): self.heard = True; self.go = self.task.solve(); self.begun = False; self.said = ""
                 else: return Say(self.said)
-            send = last_result(body) if self.waiting is not None else None
-            # An answer that its harness threw away, because a message came in meanwhile, was never acted on. So it is given again.
-            if self.waiting is not None and send is None and self.ident not in json.dumps(body): return self.waiting
-            self.waiting = None
+            send = None
+            if self.then: s, self.then = self.then, None; self.number = self.n; return s
+            if self.waiting is not None:
+                send = last_result(body, self.number) if not self.broken else None
+                # Nobody says what came of it. What only looks or writes a file is done once more, as a real model would. With
+                # something that acts out there it isn't so simple: the written solution has to find out by itself.
+                acts = isinstance(self.waiting, Use) and self.acts.get(self.waiting.tool, True)
+                if send is None and (not acts or not self.broken and f"_{self.number}" not in json.dumps(body)): self.broken = False; self.number = self.n; return self.waiting
+            self.waiting = None; self.broken = False
             if self.go is None: self.go = self.plan(); self.begun = False
             try: s = self.go.send(send) if self.begun and hasattr(self.go, "send") else next(self.go)
             except StopIteration: s = Say("Nothing is left to do.\n\nSTATUS: done")
             self.begun = True
             if isinstance(s, Say): self.said = s.text
-            else: self.waiting = s; self.ident = f"_{self.n}\""
+            else: self.waiting = s; self.number = self.n
             return s
 
     def answer(self, path, body):
@@ -132,9 +150,9 @@ class Pretend:
         else: s = self.next(body, tools)
         call = None
         if isinstance(s, Use):
-            for (space, name) in tools:
-                if re.search(rf"(^|_|\.|-){re.escape(s.tool)}$", name) and (space or "desk" in name or name == s.tool): call = (space, name, s.args); break
-            else: s = Py(f"import subprocess; print(subprocess.run(['python3', '/bench/desk.py', 'call', {s.tool!r}, {json.dumps(s.args)!r}], capture_output=True, text=True).stdout)"); self.errors.append("a tool of the desk wasn't offered, so it was called through the shell")
+            call = desk_call(tools, s, self.loaded)
+            if call and call[1] == "ToolSearch": self.loaded.add(s.tool); self.then = s
+            if not call: s = Py(f"import subprocess; print(subprocess.run(['python3', '/bench/desk.py', 'call', {s.tool!r}, {json.dumps(s.args)!r}], capture_output=True, text=True).stdout)"); self.errors.append("a tool of the desk wasn't offered, so it was called through the shell")
         if isinstance(s, Py): call = (how[0], how[1], how[2](s.source))
         text = s.text if isinstance(s, Say) else ""; raw = json.dumps({k: v for k, v in body.items() if k not in ("stream", "metadata")}, sort_keys=False)
         same = next((i for i, (a, b) in enumerate(zip(raw, self.last)) if a != b), min(len(raw), len(self.last))); self.last = raw

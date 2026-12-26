@@ -179,7 +179,7 @@ class Gate:
             except Broke as e:
                 with self.lock: self.hit = "purse"; row["status"] = 0
                 return error(400, "bench_limit", str(e))
-        got = b""; status = 599; begun = False
+        got = b""; status = 599; begun = False; gone = True
         try:
             status, kind_, pieces = self.model.ask(kind, path, body, http_.headers) if isinstance(self.model, Upstream) else self.model.answer(path, body)
             first = None; http_.send_response(502 if status in (598, 599) else status); http_.send_header("Content-Type", kind_); http_.send_header("Transfer-Encoding", "chunked"); http_.end_headers(); begun = True; gone = False
@@ -189,10 +189,8 @@ class Gate:
                     # Whoever hangs up is still charged for the rest, so the rest is still read.
                     try: http_.wfile.write(f"{len(p):x}\r\n".encode() + p + b"\r\n"); http_.wfile.flush()
                     except OSError: gone = True; row["hung_up"] = True
-            if not gone:
-                with contextlib.suppress(OSError): http_.wfile.write(b"0\r\n\r\n"); http_.wfile.flush()
         except Exception as e:
-            row["broke"] = type(e).__name__; http_.close_connection = True
+            row["broke"] = f"{type(e).__name__}: {e}"[:200]; http_.close_connection = True
         finally:
             use, refused = usage_of(got, kind) if status in (200, 598) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
             if "broke" in row: use = None
@@ -202,6 +200,9 @@ class Gate:
                 else: row["dollars"] = self.most(raw, body); row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
                 self.spent["dollars"] += row["dollars"]; self.spent["tokens"] += tokens
             if held: self.purse.settle(held, row["dollars"])
+            # The answer ends only when it is on the bill, so the next call can't overtake it.
+            if begun and not gone and "broke" not in row:
+                with contextlib.suppress(OSError): http_.wfile.write(b"0\r\n\r\n"); http_.wfile.flush()
 
     def down(self):
         """The last thing this run heard of its model was an error of the provider, after all tries."""

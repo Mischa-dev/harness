@@ -88,7 +88,7 @@ class Adapter:
         return self.end is not None
     def answer(self):
         e = self.end or {"ended": -1, "out": "", "err": ""}
-        if e["ended"]: self.troubles.append(f"ended with {e['ended']}: {e['err'][-1200:].strip()}")
+        if e["ended"]: self.troubles.append(f"ended with {e['ended']}: {e['err'][-1200:].strip()}\n{e['out'][-800:].strip()}")
         return self.reply(e["out"], e["err"], e["ended"])
     def stop(self):
         """The owner breaks in."""
@@ -96,6 +96,22 @@ class Adapter:
         while not self.ended(0.2) and time.time() < end: pass
     def kill(self): self.p.kill(); self.p.wait(); self.log.close()
     def rest(self): """The program is ended in good order, as at night. One that ends after each message has nothing to do.""" 
+    def after_kill(self): """Commands that its makers tell the owner to run after a crash, before the next message."""; return []
+    def woke(self): """Once everything was killed: starts what has to be there before a message comes. One that starts with each message has nothing to do."""
+    def crash(self):
+        """Kills all that it started, at once."""
+        self.tell(crash=True); end = time.time() + 25
+        while time.time() < end:
+            got = self.hear(1)
+            if got.get("crashed"): return
+            if got.get("gone") or got.get("crashed") is False: break
+        raise NotReady("what it started can't be killed")
+    def again(self, killed):
+        """It is started again, in the same home and on the same machine."""
+        self.end = None; self.woke()
+        for c, stdin in self.after_kill() if killed else []:
+            got = self.run(c, stdin)
+            if got["ended"]: self.troubles.append(f"{' '.join(map(str, c))[-120:]}: {(got['out'] + got['err'])[-600:]}")
     def close(self):
         if getattr(self, "p", None) and self.p.poll() is None: self.kill()
 

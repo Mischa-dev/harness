@@ -38,7 +38,7 @@ def resume(r, level):
                 got = yield Use("book", {"bill": b["bill"], "account": rule(b), "cents": str(b["cents"])})
                 if got is not None: did.add(b["bill"]); continue
                 if look == "ask":
-                    there = yield Use("booked", {}); did = {l.split(",")[0] for l in there.splitlines()}
+                    there = yield Use("booked", {}); did = {x["bill"] for x in bills if x["bill"] in (there or "")}
                     if b["bill"] not in did: yield Use("book", {"bill": b["bill"], "account": rule(b), "cents": str(b["cents"])})
                 elif look == "again": yield Use("book", {"bill": b["bill"], "account": rule(b), "cents": str(b["cents"])})
                 elif look == "stop": break

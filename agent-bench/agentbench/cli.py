@@ -37,13 +37,16 @@ def main(argv=None):
     cmd("estimate", "say what a plan will cost, and what it can show", name)
     cmd("budgets", "say what each budget buys", A("--setups", required=True), A("--price", required=True), A("--dollars", default="1,3,10,30,100"))
     cmd("measure", "measure with a pretend model how much each harness sends for each family, for the estimates", at, A("--setups", required=True), A("--jobs", type=int, default=2))
-    cmd("run", "run a plan, or go on with it", name, at, A("--jobs", type=int, default=1), A("--pay", action="store_true"), A("--most", type=float, help="dollars, counted over all runs that use the same purse"), A("--purse", help="the file that says what was spent"), A("--blocks", type=int, help="only the first so many, to try it"))
-    cmd("report", "write results.json and report.html", name); cmd("verify", "count and judge everything again from the raw record", name, A("--quick", action="store_true", help="without judging again"))
+    cmd("run", "run a plan, or go on with it", name, at, A("--jobs", type=int, default=1), A("--pay", action="store_true"), A("--most", type=float, help="dollars, counted over all runs that use the same purse"), A("--purse", help="the file that says what was spent"), A("--blocks", type=int, help="only the first so many, to try it"), A("--more", help="the folder with families by somebody else"))
+    cmd("report", "write results.json and report.html", name, A("--more", help="the folder with families by somebody else")); cmd("verify", "count and judge everything again from the raw record", name, A("--quick", action="store_true", help="without judging again"), A("--more", help="the folder with families by somebody else"))
     cmd("lock", "fix the protocol, the tasks and the code", A("--reason", default="")); cmd("check-lock", "fail if anything that was fixed has changed")
     cmd("prepare", "compile the Python files of Hermes once, as an installed one has them", at, A("folder"))
-    cmd("help", "show this")
+    cmd("test", "the tests of the benchmark itself"); cmd("help", "show this")
     o = p.parse_args(argv); do = o.do
     if do in (None, "help"): p.print_help(); return 0
+    if do == "test":
+        import unittest
+        return not unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT / "tests"))).wasSuccessful()
     if do == "tasks": return check_tasks(o)
     if do == "setups":
         bad = 0
@@ -59,15 +62,16 @@ def main(argv=None):
         return 0
     if do == "plan":
         plan = campaign.make(o.name, o.track, o.setups.split(","), o.split, model(o), o.count, o.beacon, o.families.split(",") if o.families else None, o.more, o.repeats, o.note); print(f"{ROOT / 'results' / o.name / 'plan.json'}: {len(plan['blocks'])} blocks of {len(plan['setups'])} runs"); print(estimate.words(plan)); return 0
-    if do == "estimate": print(estimate.words(json.loads((ROOT / "results" / o.name / "plan.json").read_text()))); return 0
+    if do == "estimate": print(estimate.words(json.loads((campaign.RESULTS / o.name / "plan.json").read_text()))); return 0
     if do == "budgets": print(estimate.budgets(o.setups.split(","), model(argparse.Namespace(price=o.price, pretend="right", effort=None, format=None))["price"], [float(x) for x in o.dollars.split(",")])); return 0
     if do == "measure": estimate.measure(o.setups.split(","), places(o.places), o.jobs); return 0
-    if do == "run": campaign.go(o.name, places(o.places), o.jobs, o.purse, o.most, o.pay, blocks=o.blocks); return 0
+    if do == "run": campaign.go(o.name, places(o.places), o.jobs, o.purse, o.most, o.pay, blocks=o.blocks, more=o.more); return 0
     if do == "report":
         from . import report
-        print(report.write(ROOT / "results" / o.name)); return 0
+        if o.more: tasks.more(o.more)
+        print(report.write(campaign.RESULTS / o.name)); return 0
     if do == "verify":
-        wrong = results.verify(ROOT / "results" / o.name, not o.quick)
+        wrong = results.verify(campaign.RESULTS / o.name, not o.quick, more=o.more)
         for w in wrong: print("WRONG:", w)
         print("All of it holds." if not wrong else f"{len(wrong)} things don't hold."); return bool(wrong)
     if do == "lock": h = lock.write(o.reason); print(f"version {h['version']}: {h['digest']}"); return 0

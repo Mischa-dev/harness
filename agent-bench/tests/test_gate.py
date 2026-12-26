@@ -1,0 +1,99 @@
+"""Counting and limits. Every request here goes through a real socket, to a provider that is a small server in this file."""
+import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
+from agentbench.gate import Broke, Gate, Purse, Upstream, cost, usage_of
+
+PRICE = {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 10.0}; LIMITS = {"dollars": 1.0, "calls": 5, "tokens": 1_000_000, "minutes": 1, "output": 100, "window": 1000}
+sse = lambda *es: b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in es)
+
+
+class Provider(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []; me = self
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); me.asked.append((self.path, body, dict(self.headers))); a = me.answers[min(len(me.asked), len(me.answers)) - 1]
+                if a is None: self.connection.close(); return
+                self.send_response(a[0]); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(a[1]) + (a[2] if len(a) > 2 else 0))); self.end_headers(); self.wfile.write(a[1])
+        super().__init__(("127.0.0.1", 0), H); threading.Thread(target=self.serve_forever, daemon=True).start()
+    @property
+    def address(self): return f"http://127.0.0.1:{self.server_port}/v1"
+
+
+class Client(http.client.HTTPConnection):
+    def __init__(self, path): super().__init__("gate"); self.path = path
+    def connect(self): self.sock = socket.socket(socket.AF_UNIX); self.sock.connect(self.path)
+def ask(path, where="/v1/chat/completions", **body):
+    c = Client(path); c.request("POST", where, json.dumps({"model": "m", "messages": [{"role": "user", "content": "hello"}], **body})); r = c.getresponse(); got = r.status, r.read(); c.close(); return got
+
+
+SPEND = """import os, sys; sys.path.insert(0, sys.argv[1]); from agentbench.gate import Broke, Purse
+p = Purse(sys.argv[2], 1.0); got = 0
+for i in range(40):
+    try: p.hold(f"{os.getpid()}-{i}", 0.01); p.settle(f"{os.getpid()}-{i}", 0.01); got += 1
+    except Broke: pass
+sys.exit(got)"""
+
+
+class Counting(unittest.TestCase):
+    def test_three_formats(self):
+        chat = {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 60}}}
+        answer = {"usage": {"input_tokens": 100, "output_tokens": 7, "input_tokens_details": {"cached_tokens": 60}}}
+        said = {"usage": {"input_tokens": 40, "cache_read_input_tokens": 60, "cache_creation_input_tokens": 0, "output_tokens": 7}}
+        want = {"in": 40, "cached": 60, "written": 0, "out": 7}
+        for kind, raw in (("chat", json.dumps(chat).encode()), ("chat", sse({"choices": [{"delta": {"content": "x"}}]}, chat)), ("responses", json.dumps(answer).encode()), ("responses", sse({"type": "response.completed", "response": answer})), ("messages", json.dumps(said).encode()),
+                          ("messages", sse({"type": "message_start", "message": {"usage": {**said["usage"], "output_tokens": 1}}}, {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 7}}))):
+            with self.subTest(kind): self.assertEqual(usage_of(raw, kind), (want, False))
+        self.assertAlmostEqual(cost(want, PRICE), (40 + 6 + 70) / 1e6)
+    def test_what_is_not_said_is_not_nothing(self):
+        self.assertIsNone(usage_of(sse({"choices": [{"delta": {"content": "x"}}]}), "chat")[0]); self.assertIsNone(usage_of(sse({"type": "message_start", "message": {"usage": {"input_tokens": 3, "output_tokens": 1}}}), "messages")[0])
+
+
+class Limits(unittest.TestCase):
+    def setUp(self): self.t = tempfile.TemporaryDirectory(); self.top = pathlib.Path(self.t.name); self.gate = None
+    def tearDown(self): self.gate and self.gate.close(); self.t.cleanup()
+    def make(self, answers, purse=None, key=None, tries=2, **limits):
+        self.provider = Provider(answers); self.gate = Gate(str(self.top / "g"), Upstream(self.provider.address, ["chat"], key, True, tries=tries), "real", PRICE, {**LIMITS, **limits}, {"chat": {"reasoning_effort": "low"}}, purse); return str(self.top / "g")
+    OK = (200, json.dumps({"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).encode())
+    def test_it_puts_right(self):
+        g = self.make([self.OK], key="secret-1"); self.assertEqual(ask(g, max_tokens=99999, n=4, service_tier="priority", tools=[{"type": "web_search"}])[0], 200); _, body, head = self.provider.asked[0]
+        self.assertEqual((body["model"], body["n"], body["reasoning_effort"]), ("real", 1, "low")); self.assertEqual(max(body.get("max_completion_tokens", 0), body.get("max_tokens", 0)), 100); self.assertNotIn("service_tier", body); self.assertNotIn("tools", body)
+        self.assertEqual(head["Authorization"], "Bearer secret-1"); self.assertNotIn("secret-1", json.dumps(self.gate.rows) + json.dumps(self.gate.changed))
+    def test_calls_end(self):
+        g = self.make([self.OK]); self.assertEqual([ask(g)[0] for _ in range(7)], [200] * 5 + [400] * 2); self.assertEqual((len(self.provider.asked), self.gate.hit), (5, "calls"))
+    def test_dollars_end(self):
+        g = self.make([self.OK], dollars=1e-4, calls=99); [ask(g) for _ in range(5)]; self.assertEqual((len(self.provider.asked), self.gate.hit), (2, "dollars"))
+    def test_errors_are_tried_again_here(self):
+        g = self.make([(503, b"{}"), self.OK]); self.assertEqual(ask(g)[0], 200); self.assertFalse(self.gate.down()); self.assertEqual(self.gate.spent["calls"], 1)
+    def test_no_answer_counts_as_the_most(self):
+        """It was sent, so it may have been paid for. It isn't sent again, and the purse isn't given the money back."""
+        purse = Purse(self.top / "p", 1.0); g = self.make([None, self.OK], purse); self.assertEqual(ask(g)[0], 502); self.assertEqual(len(self.provider.asked), 1); self.assertTrue(self.gate.rows[0]["unknown"]); self.assertGreaterEqual(purse.spent(), 100 * 10 / 1e6); self.assertTrue(self.gate.down())
+    def test_an_answer_that_breaks_off(self):
+        g = self.make([(200, b'{"choices": [', 500)])
+        try: ask(g)
+        except http.client.HTTPException: pass
+        for _ in range(100):
+            if self.gate.rows[0]["dollars"] is not None: break
+            threading.Event().wait(.02)
+        self.assertTrue(self.gate.rows[0].get("unknown")); self.assertGreater(self.gate.rows[0]["dollars"], 100 * 10 / 1e6)
+    def test_the_purse_refuses_before_it_is_too_late(self):
+        most = 1.2e-3 * 3; purse = Purse(self.top / "p", most); g = self.make([self.OK], purse, calls=99, dollars=9); [ask(g) for _ in range(60)]
+        self.assertEqual(self.gate.hit, "purse"); self.assertLessEqual(purse.spent(), most); n = len(self.provider.asked); ask(g); self.assertEqual(len(self.provider.asked), n)
+
+
+class Purses(unittest.TestCase):
+    def setUp(self): self.t = tempfile.TemporaryDirectory(); self.p = pathlib.Path(self.t.name) / "purse"
+    def tearDown(self): self.t.cleanup()
+    def test_many_at_once_never_go_over(self):
+        ps = [subprocess.Popen([sys.executable, "-B", "-c", SPEND, str(pathlib.Path(__file__).resolve().parent.parent), str(self.p)]) for _ in range(5)]
+        self.assertEqual(sum(p.wait() for p in ps), 100); self.assertAlmostEqual(Purse(self.p, 1.0).spent(), 1.0)
+    def test_a_crash_between_counts_as_spent(self):
+        Purse(self.p, 1.0).hold("a", 0.7); again = Purse(self.p, 1.0); self.assertAlmostEqual(again.spent(), 0.7); self.assertRaises(Broke, again.hold, "b", 0.4); again.settle("a", 0.1); again.hold("b", 0.4)
+    def test_half_a_line_is_not_forgotten(self):
+        Purse(self.p, 1.0).hold("a", 0.7)
+        with open(self.p, "a") as f: f.write('{"hold": "b", "dol')
+        with self.assertRaises(Exception): Purse(self.p, 1.0).hold("c", 0.1)
+
+
+if __name__ == "__main__": unittest.main()

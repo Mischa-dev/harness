@@ -28,8 +28,8 @@ def pick(plan, raw):
     """-> (the runs that count, what else there is to say). A block counts if all of its setups lived it and none was void."""
     es = [json.loads(l) for l in raw]; blocks = {e["block"]: e for e in es if e["type"] == "block" and not e["void"]}; runs = [e for e in es if e["type"] == "run"]; done = {e["run"] for e in runs}
     good = [e for e in runs if e["block"] in blocks and e["attempt"] == blocks[e["block"]]["attempt"]]
-    void = [{"block": e["block"], "why": e["void"]} for e in es if e["type"] == "block" and e["void"]]; begun = [e["run"] for e in es if e["type"] == "begin"]
-    return good, {"planned": len(plan["blocks"]), "counted": len(blocks), "void": void, "broken off": sorted({b for b in begun if b not in done or begun.count(b) > 1}), "versions": sorted({json.dumps(e["versions"], sort_keys=True) for e in es if e["type"] == "start"}), "ended": any(e["type"] == "stop" for e in es)}
+    void = [{"block": e["block"], "why": e["void"]} for e in es if e["type"] == "block" and e["void"]]; whose = {s: len({e["block"] for e in runs if e["void"] and e["setup"] == s}) for s in plan["setups"]}; begun = [e["run"] for e in es if e["type"] == "begin"]
+    return good, {"planned": len(plan["blocks"]), "counted": len(blocks), "void": void, "void by setup": whose, "broken off": sorted({b for b in begun if b not in done or begun.count(b) > 1}), "versions": sorted({json.dumps(e["versions"], sort_keys=True) for e in es if e["type"] == "start"}), "ended": any(e["type"] == "stop" for e in es)}
 
 
 def number(plan, runs, more):
@@ -45,6 +45,7 @@ def number(plan, runs, more):
         for r in x: c = out["families"].setdefault(r["family"], {}).setdefault(s, [0, 0]); c[0] += r["success"]; c[1] += 1
     inner = {a["without"] for a in plan["ablations"]}; ctl, focus = R["control"], R["focus"]; main = [s for s in setups if s not in inner and by[s]]
     pairs = [(s, ctl) for s in main if s != ctl and ctl in main] + [(focus, s) for s in main if s not in (focus, ctl) and focus in main]
+    often = {s for s, n in more["void by setup"].items() if n > R["most void"] * more["planned"]}
     enough = more["counted"] >= R["least blocks"] * more["planned"]
     for group, those in (("comparisons", pairs), ("ablations", [(a["whole"], a["without"]) for a in plan["ablations"] if by[a["whole"]] and by[a["without"]]])):
         for what, (f, up, words) in MEASURES.items():
@@ -54,7 +55,7 @@ def number(plan, runs, more):
             for (a, b), c in cs.items():
                 v = stats.verdict(c, ps[a, b], R)
                 if not up: v = {"better": "worse", "worse": "better"}.get(v, v)
-                out[group].append({"a": a, "b": b, "measure": what, "more is better": up, "primary": what == "success", **c, "corrected p": ps[a, b], "of": len(those), "verdict": v if enough else "not judged: too few blocks were finished", "other families": "holds" if v in ("better", "worse") and (c["family interval"][0] > 0 or c["family interval"][1] < 0) and c["family p"] < R["alpha"] else "not shown"})
+                out[group].append({"a": a, "b": b, "measure": what, "more is better": up, "primary": what == "success", **c, "corrected p": ps[a, b], "of": len(those), "verdict": "not judged: too few blocks were finished" if not enough else f"not judged: {(often & {a, b}).pop()} was void too often" if len(often & {a, b}) == 1 else "not judged: both were void too often" if often & {a, b} else v, "other families": "holds" if v in ("better", "worse") and (c["family interval"][0] > 0 or c["family interval"][1] < 0) and c["family p"] < R["alpha"] else "not shown"})
         for what in AMOUNTS:
             for a, b in those: out[group].append({"a": a, "b": b, "amount": what, "ratio": stats.ratio({k: float(r[what]) for k, r in by[a].items()}, {k: float(r[what]) for k, r in by[b].items()}, draws=R["draws"], seed=R["dice"])})
     out["losses"] = losses(out, focus, ctl); return out
@@ -97,7 +98,7 @@ def again(plan, r):
     return wrong
 
 
-def verify(folder, judge_all=True, say=print):
+def verify(folder, judge_all=True, say=print, more=None):
     """-> list of what is wrong. Empty is good."""
     from . import lock
     plan, raw = read(folder); wrong = []; before = "start"
@@ -106,7 +107,14 @@ def verify(folder, judge_all=True, say=print):
         if e["before"] != before or e["line"] != i: wrong.append(f"line {i + 1} of raw.jsonl doesn't follow from the one before it")
         before = sha(l)
     if plan["lock"] != lock.digest(): wrong.append("the plan was made with another protocol or code than what is here, so judging again may differ. Check out the version that it names")
+    from . import campaign
     es = [json.loads(l) for l in raw]; runs = [e for e in es if e["type"] == "run"]; seen = {}
+    if more: tasks.more(more)
+    if plan["more"] and (not more or campaign.closed(more) != plan["more"]): return [*wrong, "the plan has families by somebody else: say where they are with --more"]
+    if json.loads(json.dumps(campaign.lay(plan["rules"], plan["families"], list(plan["setups"]), plan["split"], plan["count"], plan["beacon"], plan["repeats"], plan["lock"]))) != plan["blocks"]: return [*wrong, "the blocks of the plan don't follow from its lock and its seeds, so nothing else was looked at"]
+    if plan["rules"] != campaign.RULES(): wrong.append("the plan has other rules than protocol.json")
+    if any(x != campaign.SETUPS()["setups"].get(s) for s, x in plan["setups"].items()): wrong.append("a setup of the plan isn't as setups.json says")
+    if plan["ablations"] != [a for a in campaign.SETUPS()["ablations"] if a["whole"] in plan["setups"] and a["without"] in plan["setups"]]: wrong.append("the plan leaves out an ablation")
     for e in runs:
         if e["run"] in seen: wrong.append(f"{e['run']} was lived twice")
         seen[e["run"]] = e

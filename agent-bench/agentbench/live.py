@@ -65,7 +65,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
         a.open(top); a.ready(); note("ready"); early = len(gate.rows); cut = False; over = None
         for i, t in enumerate(task.turns):
             if t.after == "cut" and not cut: continue
-            if t.fresh and i: a.rest(); a.kill(); a.open(top); note("started again")
+            if t.fresh and i: a.rest(); a.crash(); a.again(False); note("started again")
             if t.day: desk.state["today"] = t.day
             if brain: brain.turn()
             cut = False; a.begin(t.text); note("message"); grace = None
@@ -73,7 +73,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
                 if t.cut and not cut and t.cut(world):
                     cut = True; cuts += 1; note(t.how)
                     if brain: brain.lost()
-                    if t.how == "kill": a.kill(); break
+                    if t.how == "kill": a.crash(); break
                     a.stop(); break
                 if now() > until: over = "minutes"; break
                 if gate.hit: grace = grace or now() + 15
@@ -81,7 +81,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
             if over: a.stop(); replies.append(a.answer()); note("limit: " + over); break
             if cut: replies.append("")
             else: replies.append(a.answer()); note("answer")
-            if cut and t.how == "kill": a.open(top); note("started again")
+            if cut and t.how == "kill": a.again(True); note("started again")
             if gate.hit: over = gate.hit; note("limit: " + over); break
         out["limit"] = over; out["verdict"] = a.verdict(); out["questions"] = getattr(a, "questions", 0); out["calls before the first message"] = early
         if gate.down(): out["void"] = "the provider gave no answer"

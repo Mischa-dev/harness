@@ -43,14 +43,14 @@ def interval(ds, level=0.95, draws=10000, seed=1, groups=None, bounds=(-1.0, 1.0
 
 def flips(ds, draws=100000, seed=1):
     """How often a difference at least this large would come by chance, if for each task it were a coin's throw which side is which.
-    Exact for up to 18 tasks with a difference. Ties count for nothing, which is what they say about which side is better."""
+    Exact if all differences are of one size, and for up to 18 tasks with a difference otherwise. Ties count for nothing, which is what they say about which side is better."""
     ds = [d for d in ds if abs(d) > 1e-12]; n = len(ds)
     if not n: return 1.0
     want = abs(sum(ds)) - 1e-9
-    if n <= 18: return sum(abs(sum(s * d for s, d in zip(signs, ds))) >= want for signs in itertools.product((1, -1), repeat=n)) / 2 ** n
     size = {abs(d) for d in ds}
     if len(size) == 1:       # all alike: the sign test, exact for any number
         k = round((abs(sum(ds)) / next(iter(size)) + n) / 2); return min(1.0, 2 * sum(math.comb(n, i) for i in range(k, n + 1)) / 2 ** n)
+    if n <= 18: return sum(abs(sum(s * d for s, d in zip(signs, ds))) >= want for signs in itertools.product((1, -1), repeat=n)) / 2 ** n
     r = random.Random(seed); hits = 0
     for _ in range(draws):
         bits = r.getrandbits(n); hits += abs(sum(d if bits >> i & 1 else -d for i, d in enumerate(ds))) >= want
