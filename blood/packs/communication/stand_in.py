@@ -70,6 +70,7 @@ class StandIn:
                     # It was taken, and whoever asked doesn't hear that.
                     for i, what in enumerate(it.lose):
                         if what in f"{asked.method} {asked.path}": del it.lose[i]; raise HangUp
+                    if callable(got): got(self); self.close_connection = True; return       # an answer that goes on
                     self.answer(*got)
                 except HangUp: self.close_connection = True; self.connection.close()
                 except (BrokenPipeError, ConnectionError): self.close_connection = True
@@ -95,7 +96,9 @@ class StandIn:
                 finally:
                     if p.broke: it.wrong.append(p.broke)
                     it.peers.remove(p); p.cut()
-        class Server(http.server.ThreadingHTTPServer): daemon_threads = True; request_queue_size = 128
+        class Server(http.server.ThreadingHTTPServer): 
+            daemon_threads, request_queue_size = True, 128
+            def handle_error(self, *_): pass      # Somebody hung up, which is what these are for.
         self.server = Server(("127.0.0.1", 0), Handler); self.port = self.server.server_address[1]; self.url = f"http://127.0.0.1:{self.port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
     def door(self, asked): return 0
