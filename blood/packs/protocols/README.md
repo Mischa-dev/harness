@@ -1,12 +1,13 @@
 # Protocols of others
 
-Four small programs. Each lets something that you have already talk with your agents, and none of them changes the harness. An installation without them has nothing of this in it.
+Five small programs. Each lets something that you have already talk with your agents, and none of them changes the harness. An installation without them has nothing of this in it.
 
 | You have | Use | Speaks |
 | --- | --- | --- |
 | an editor such as Zed | `editor.py` | Agent Client Protocol, version 1, over its input and output |
 | a program or library made for a model's API | `api.py` | OpenAI's chat completions and responses, and Anthropic's messages |
 | an agent of somebody else that wants to write to yours | `peer.py` | Agent2Agent, version 1.0, over JSON-RPC |
+| a program or agent that takes tools, such as another assistant on this machine | `mcp_server.py` | Model Context Protocol, over its input and output |
 | an agent of somebody else that yours should write to | `parts/colleague.js` | the same |
 
 They need Python 3.9 or later, a harness that is running (`harness up`), and nothing else.
@@ -67,6 +68,34 @@ account a2a:bo
 
 For the other way, `parts/colleague.js` gives her two tools: one that writes, and one that looks for an answer later. Each message needs your yes, the key stays with the broker, and what comes back goes to a reader first. The file says at its top how to set it up.
 
+## As a tool
+
+```json
+"mcpServers": { "ada": { "command": "python3", "args": ["/path/to/packs/protocols/mcp_server.py", "claude", "ada"], "env": { "HARNESS_HOME": "/home/you/.harness" } } }
+```
+
+Most programs that take MCP servers want something like this. The first name, here `claude`, is what you call the one who asks. The second is the agent, and can be left out if there is only one. The program that asks starts it, so there is nothing to keep running and no port.
+
+It has two tools. `ask` says something and waits up to 45 seconds for the answer. If there is none by then it gives a number, and `answer` looks for it later, also after a restart and for 30 days.
+
+**Who asks is somebody of their own, and never you.** Say who in the file `people`, or nobody reads what it says:
+
+```text
+person Claude on my desk
+account mcp:claude
+```
+
+- What a stranger would say goes to a reader first, and the answer needs your yes (`strangers 5`). With the lines above it is heard as that person is.
+- It doesn't start if you put that account under `person owner`, and takes nothing more if you do so while it runs. A program reads web pages and mail of others, and what it says would then be your orders.
+- **The name isn't proved.** Whatever runs as you on this machine can start it under any name that is in `people`. It could also talk to the harness's socket, and be you.
+- There is no tool that says yes, stops her, or shows what she does. `/stop` from there is only a word.
+- One question at a time for each name. The same words again, while one is open, are the same question. So a client that gave up and asks again isn't heard twice.
+- After six hours without an answer it says so. Files don't go either way, and she can't write to it by herself.
+- If the harness isn't running, the question is kept, and she gets it when `answer` is asked, or the same is asked again, once it runs.
+- `wait 20` in `channels/mcp/settings` is for clients that give up sooner than after a minute.
+
+It speaks the version of 2026-07-28, where every request stands for itself, and those from 2024-11-05 to 2025-11-25 with their greeting at the start. It has no resources, no prompts, no progress and no tasks of the protocol's own.
+
 ## What was tried
 
 `python3 packs/protocols/test.py`, with a harness and a pretend model. The other side is written there. With `PROTOCOLS_REAL` it is also what the makers of the protocols give out:
@@ -76,10 +105,13 @@ For the other way, `parts/colleague.js` gives her two tools: one that writes, an
 | `agent-client-protocol` for Python | 1.1.0 | opening, talking, a tool, loading a session |
 | `openai` | 3.76.1 | chat and responses, whole and streamed |
 | `anthropic` | 2.25.0 | messages, whole and streamed |
+| `mcp` | 2.4.1 | both ways to begin, the list of tools, a question, its answer again |
 | `a2a-sdk` | 1.4.1 | the card, a message, its task |
 
-No editor and no other chat program was tried, and no agent of another make. One test has two harnesses with different owners, whose agents write to each other.
+`python3 packs/protocols/controls.py` breaks `mcp_server.py` in one place at a time, and a test has to notice.
+
+No editor, no other chat program and no program that takes MCP servers was tried, and no agent of another make. One test has two harnesses with different owners, whose agents write to each other.
 
 ## Taking it away
 
-Stop the program and delete `api.key`, or the folder `channels/a2a` for `peer.py`. For the part: `harness part remove colleague`.
+Stop the program and delete `api.key`, or the folder `channels/a2a` for `peer.py`, or `channels/mcp` for `mcp_server.py`. For the part: `harness part remove colleague`.
