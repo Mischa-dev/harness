@@ -193,7 +193,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     } {
         provide { harness.agent.Judge.Beside(root.clone(), name.clone(), if apart { walls.root.clone() } else { "" }) } {
         provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
-            provide { harness.policy.Toolbox.All(kit, seen) } {
+            provide { harness.policy.Toolbox.All(kit, seen), harness.parts.Web.Of(root.clone()) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
                 // copy of the agent in the program, and both layers look at the same parts, because a copy of one costs a
                 // third of a turn.

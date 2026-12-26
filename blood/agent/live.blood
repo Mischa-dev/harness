@@ -117,17 +117,21 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     loop {
         let pressing = false
         let mail = Door.take()
+        let letters: Vec<harness.core.Event> = []
+        a.settle_first(mut letters)?
         for e in mail {
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
             if e is .Heard { urgent: true, .. } { pressing = true }
             if e is .Model { id } && id == a.state.model { continue }
             a.hear(setup, e.clone())
+            // A part may have paid for something to understand this one, and the next may cost too.
+            if Moments.any() { a.settle_first(mut letters)? }
         }
-        if Door.letters() { for e in a.letters()? {
+        for e in letters {
             if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
             if e is .Heard { urgent: true, .. } { pressing = true }
             a.hear(setup, e.clone())
-        } }
+        }
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
         if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask | .Gather { .. }) { a.confirm(mut heard)? }
         match harness.core.next(a.state, setup.rules, now()) {
@@ -202,6 +206,13 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
         }
     }
+}
+
+/// Takes the letters. What a part paid, and what it marked as begun, counts before anything else is looked at: also after a
+/// kill, when the message it was for comes again.
+priv fn Agent.settle_first(mut a: Agent, mut rest: Vec<harness.core.Event>) needs { Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    if !Door.letters() { return }
+    for e in a.letters()? { if e is .Spent { .. } | .Put { .. } { a.note(e.clone()) } else { rest.push(e.clone()) } }
 }
 
 /// Whoever brought these may forget them now.

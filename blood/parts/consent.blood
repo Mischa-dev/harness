@@ -32,13 +32,15 @@ pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
     if s.needs.look { sees.push("the conversation, notes, reminders and what is left to spend") }
 
     if s.needs.files { sees.push("the files that come with messages") }
-    if s.needs.voice { sees.push("the recordings that come with messages, and what it says you said there counts as your words, even where someone else speaks") }
+    if s.needs.voice { sees.push("the recordings that come with messages. What it says was said in a voice note of yours counts as your words, even where someone else speaks in it") }
 
     let may: Vec<str> = []
     let n = s.needs
     if n.tools.contains("*") { may.push("use every tool the agent has. What needs your yes still does") } else if !n.tools.is_empty() { may.push("use these tools: ${std.text.join(n.tools, ", ")}") }
     for h in n.read { if !n.write.contains(h) { may.push("read from ${place(h)}") } }
     for h in n.write { may.push("read from ${place(h)} and change things there${if n.talk.contains(h) { ", also after it has read what others wrote there" } else { "" }}") }
+    for h in n.hear { may.push("send files that came with messages to ${place(h)}, whoever they are from${if n.voice { ". What it says was said in a voice note of yours counts as your words" } else { "" }}") }
+    if n.beside { may.push("send a file it made to whoever the agent has just said something to") }
     for k in n.secrets { may.push("use your key `$k`, without seeing it") }
     if n.model { may.push("ask a model, within the agent's limits") }
     let warns: Vec<str> = []

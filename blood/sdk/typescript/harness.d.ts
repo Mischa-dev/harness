@@ -31,6 +31,8 @@ interface About {
     files?: boolean;
     /** `host.file` for recordings, and what is said in them counts as said by whoever sent it. */
     voice?: boolean;
+    /** `host.beside`: a file it made, sent to whoever the agent has just said something to. */
+    beside?: boolean;
   };
 }
 
@@ -66,7 +68,10 @@ interface Fetched {
   data?: string;
   json(): any;
 }
-interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string; /** Gives `data` instead of `text`. */ bytes?: boolean }
+interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string; /** Gives `data` instead of `text`. */ bytes?: boolean;
+  /** These four only with a `secret`. Bytes in base64 in place of `body`. */ data?: string; /** How long it may take, up to 600. Without it 60. */ seconds?: number;
+  /** The most it can cost, in dollars. It is set aside before the request goes out, and refused if the agent doesn't have it. */ costs?: number;
+  /** A key for `host.get` that is there until `host.paid`, so that it is known after a crash that this was begun. */ mark?: string }
 
 interface Host {
   /** What the owner set for this part, with `harness part set`. */
@@ -93,7 +98,13 @@ interface Host {
   wake(text: string): void;
   recall(words: string): any;
   /** A file that came with a message, by what is after `attached:`. `data` is base64. Needs `files`, or `voice` for a recording. */
-  file(id: string): { type: string; size: number; data: string };
+  file(id: string): { type: string; size: number; data: string; /** Whoever wrote said this into their phone for that very message. */ spoken: boolean };
+  /** Keeps these bytes, in base64, as a file of the agent, and gives its `attached:ID`. */
+  give(data: string): string;
+  /** At `result` of `say`: sends a file it has just given to where the words went. Needs `beside`. */
+  beside(id: string): void;
+  /** What the requests with `costs` since the last time did cost, in dollars. The rest of what was set aside goes back. */
+  paid(cost: number): void;
   /** What is due has `at` 0 if it waits for something to happen. */
   look(what: "me" | "tools" | "models" | "notes" | "due" | "workers" | "money" | "messages" | "earlier", most?: number): any;
   /** Only in a job. It may take days, and goes on after a restart. */
@@ -111,7 +122,7 @@ interface Host {
 
 interface Moments {
   /** Something arrived. Give back what should change of it, or `{ drop: true }`. */
-  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean } | null | undefined | void>;
+  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean; /** Said at once to whoever wrote. */ tell?: string } | null | undefined | void>;
   /** A turn starts. The text you give back is added to it. */
   turn: (turn: { text: string }, host: Host) => Gives<string | null | undefined | void>;
   /** A request goes to the model. Give back what should change of it. */

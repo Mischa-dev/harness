@@ -89,7 +89,7 @@ priv fn after_all(parts: Vec<Part>, walls: harness.policy.Policy, me: harness.po
     all
 }
 
-const FETCH_INPUTS: str = r#"{"type":"object","properties":{"op":{"type":"string"},"url":{"type":"string"},"method":{"type":"string"},"headers":{"type":"object"},"body":{},"secret":{"type":"string"},"bytes":{"type":"boolean"}},"required":["url"]}"#
+const FETCH_INPUTS: str = r#"{"type":"object","properties":{"op":{"type":"string"},"url":{"type":"string"},"method":{"type":"string"},"headers":{"type":"object"},"body":{},"secret":{"type":"string"},"bytes":{"type":"boolean"},"data":{"type":"string"},"seconds":{"type":"integer"},"costs":{"type":"number"},"mark":{"type":"string"}},"required":["url"]}"#
 
 /// What a call from inside a part sees: the other tools, and what every part has to say about them.
 pub layer harness.policy.Toolbox.Guarded(parts: Vec<Part>, walls: harness.policy.Policy): harness.policy.Toolbox needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
@@ -163,7 +163,7 @@ priv fn look(p: Part, walls: harness.policy.Policy, what: str, name: str, input:
     let me = nobody()
     let t = Trace {}
     let value = Run { part: p, me, key: me.key, walls, job: .None, reads: true }.play(what, name, input, mut t) catch { b => fail b.without_outside(p, input, t) }
-    let raw = t.outside && !is_plain(json(value), p.source, input)
+    let raw = t.outside && !is_plain(json(value), p.source, t.known(input))
     (value, raw)
 }
 
@@ -195,13 +195,19 @@ fn Broken.without_outside(b: Broken, p: Part, input: str, t: Trace) -> Broken {
     Broken { why: "why is in its log, since that has words from outside in it", line: b.line }
 }
 
+/// Whether it does something that others notice: it sends, pays or posts. What a program does in the sandbox isn't, since
+/// that has no way out.
+priv fn acts(all: Vec<harness.policy.Effect>) -> bool {
+    all.any({ e => match e { .Action { .. } => true, .SendMessage { conversation } => !harness.core.is_owner(conversation), _ => false } })
+}
+
 /// What parts say about a call before it is judged. One that fails says no, since nobody can tell what it
 /// would have said.
 priv fn guard(parts: Vec<Part>, walls: harness.policy.Policy, name: str, arguments: std.json.Value, mut all: Vec<harness.policy.Effect>)
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { harness.policy.ToolFailed } {
     for p in parts {
         if !p.stands_at("call") { continue }
-        let (said, raw) = look(p, walls, "on", "call", "{\"name\":${std.json.encode(name)},\"args\":${std.json.encode(arguments)}}") catch { b => {
+        let (said, raw) = look(p, walls, "on", "call", "{\"name\":${std.json.encode(name)},\"args\":${std.json.encode(arguments)},\"acts\":${acts(all)}}") catch { b => {
             // It may be the agent's very words to its owner that can't go out now.
             harness.agent.Door.show(.Broke { part: p.name.clone(), why: "it has a say in every use of a tool, and failed. So `$name` wasn't used: ${b.told()}" })
             fail failed(p, b)
@@ -227,6 +233,7 @@ priv fn after(parts: Vec<Part>, walls: harness.policy.Policy, call: harness.poli
         let done: Result<Quick, Broken> = try quick(p, walls, "on", "result", input, me, out.outside)
         match done {
             .Ok(q) => {
+                if q.beside != "" { goes_beside(p, call, me, q.beside, mut out) }
                 if json(q.value) is .Str { value } { out.text = value.clone() }
                 if q.outside { out.outside = true }
                 out.events.append_cloned(q.events)
@@ -236,18 +243,29 @@ priv fn after(parts: Vec<Part>, walls: harness.policy.Policy, call: harness.poli
     }
 }
 
+/// Sends what a part made of the words that have just gone out to the same place, and nowhere else. Words that wait for the
+/// morning, or that didn't get there, have nothing beside them.
+priv fn goes_beside(p: Part, call: harness.policy.Cleared, me: harness.policy.Caller, id: str, mut out: harness.policy.Output) needs { Web } {
+    if call.name() != harness.core.SAY { out.events.push(.Trouble { part: p.name.clone(), what: "a file can only go beside what `say` said" }); return }
+    if out.text != harness.own.SENT { return }
+    let (to, back) = (harness.own.text(call.arguments(), "to"), me.state.answers_to())
+    let there = if to == harness.core.OWNER && !me.by_runtime && harness.core.is_owner(back) { back } else { to }
+    Web.beside(me.home, me.name, "${me.key} beside", there, id) catch { harness.policy.ToolFailed { why } => out.events.push(.Trouble { part: p.name.clone(), what: why }) }
+}
+
 /// What a quick run came to.
 struct Quick {
     value: str
     events: Vec<harness.core.Event>
     outside: bool
+    beside: str = ""
 }
 
 /// Runs something of a part that has to answer at once. `raw` input has outside words in it, which count from the start.
 fn quick(p: Part, walls: harness.policy.Policy, what: str, name: str, input: str, me: harness.policy.Caller, raw: bool) -> Quick needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { Broken } {
     let t = Trace { outside: raw }
     let value = Run { part: p, me, key: me.key, walls, job: .None, reads: false }.play(what, name, input, mut t)?
-    Quick { value, events: t.events, outside: t.outside }
+    Quick { value, events: t.events, outside: t.outside, beside: t.beside }
 }
 
 priv fn nobody() -> harness.policy.Caller { .{ name: "", home: "", state: .{}, now: 0, rules: .{} } }
@@ -265,13 +283,19 @@ priv fn run_tool(parts: Vec<Part>, p: Part, tool: PartTool, s: Side, me: harness
         } }
     }
     let v = json(value)
-    .{ text: words_of(v), events: t.events.clone(), outside: t.outside && !is_plain(v, p.source, arguments) }
+    .{ text: words_of(v), events: t.events.clone(), outside: t.outside && !is_plain(v, p.source, t.known(arguments)) }
 }
+
+/// What it was given, and what the files are called that it made.
+fn Trace.known(t: Trace, given: str) -> str { if t.gave.is_empty() { given.clone() } else { "$given ${std.text.join(t.gave, " ")}" } }
 
 /// Fetches for a job. Its code gets the words raw, and the agent never does.
 fn fetch_for(p: Part, arguments: std.json.Value, me: harness.policy.Caller, walls: harness.policy.Policy) -> harness.policy.Output
     needs { Web } fails { harness.policy.ToolFailed } {
-    let ask = Run { part: p, me, key: me.key, walls, job: .None, reads: false }.fetch_of(arguments) catch { harness.script.ToolProblem { message, .. } => fail harness.policy.ToolFailed { why: message } }
+    let r = Run { part: p, me, key: me.key, walls, job: .None, reads: false }
+    let t = Trace {}
+    let ask = r.fetch_of(arguments) catch { harness.script.ToolProblem { message, .. } => fail harness.policy.ToolFailed { why: message } }
+    r.hold(ask, mut t) catch { harness.script.ToolProblem { message, .. } => fail harness.policy.ToolFailed { why: message } }
     let bytes = ask.bytes
     match Web.fetch([ask])[0] {
         .Ok(got) => .{ text: page_text(got, bytes), outside: true }

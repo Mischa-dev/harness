@@ -50,7 +50,7 @@ priv fn hear(p: harness.channel.Place, main: str, id: str, v: std.json.Value) ->
     if v.get_view("files") is .Some(all) {
         for i in 0..all.len() { if all.at_view(i) is .Some(f) {
             let path = "${p.folder()}/in-$i"
-            files.push(.{ name: harness.own.text(f, "name"), path: path.clone(), lost: put_down(path, harness.own.text(f, "data")) })
+            files.push(.{ name: harness.own.text(f, "name"), path: path.clone(), lost: put_down(path, harness.own.text(f, "data")), spoken: harness.agent.is_true(f, "spoken") })
         } }
     }
     let count = files.len()

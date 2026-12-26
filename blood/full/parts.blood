@@ -2,6 +2,8 @@
 namespace harness.full
 
 const MOST_FETCHED: u64 = 4_194_304
+/// With a key more, as services answer with pictures as base64.
+const MOST_WITH_KEY: u64 = 12_582_912
 
 /// Where a part is: a folder if there is one with this name, or else a script.
 fn place_of(root: str, part: str) -> str needs { std.sys.Fs } {
@@ -71,7 +73,8 @@ layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.
         let out: Vec<Result<harness.parts.Fetched, str>> = []
         for ask in asks {
             let got = if ask.secret == "" { came.try_remove(0) ?? .Err("it never set out") } else { with_key(address, ask) }
-            if got is .Ok(g) && g.body.len() > MOST_FETCHED { got = .Err("that is more than $MOST_FETCHED bytes") }
+            let most = if ask.secret == "" { MOST_FETCHED } else { MOST_WITH_KEY }
+            if got is .Ok(g) && g.body.len() > most { got = .Err("that is more than $most bytes") }
             out.push(got)
         }
         out
@@ -82,7 +85,37 @@ layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.
 priv fn file_of(home: str, agent: str, id: str) -> harness.parts.Given needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
     let .Some(k) = harness.kept.find(harness.kept.folder_of(home, agent), id) else { fail harness.policy.ToolFailed { why: "there is no file `attached:$id`" } }
     let bytes = harness.kept.bytes_at(k.path, harness.parts.MOST_FILE) catch { harness.kept.Unread { why } => fail harness.policy.ToolFailed { why } }
-    .{ outside: k.outside, media: harness.kept.media_of(bytes.view_of()), bytes }
+    .{ outside: k.outside, media: harness.kept.media_of(bytes.view_of()), bytes, spoken: k.spoken }
+}
+
+/// The same for one agent that runs, which can also keep files, send them and pay.
+layer harness.parts.Web.Of(root: str): harness.parts.Web needs { harness.parts.Web, harness.host.Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+    fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> { harness.parts.Web.fetch(asks) }
+    fn file(home: str, agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } { harness.parts.Web.file(if home == "" { harness.host.home_of(root, agent) } else { home }, agent, id)? }
+    fn give(home: str, agent: str, call: u64, bytes: Vec<u8>, outside: bool) -> (str, harness.core.Event) fails { harness.policy.ToolFailed } {
+        let a = harness.kept.keep(harness.kept.folder_of(home, agent), bytes, "", outside) catch { harness.kept.Unread { why } => fail harness.policy.ToolFailed { why } }
+        // The log has it, so forgetting takes it along. It isn't shown to the agent, which would cost.
+        ("${harness.core.ATTACHED}${a.id[..harness.core.ID_SHOWN]}", harness.kept.attached("", call, .Outside, [a]))
+    }
+    fn beside(home: str, agent: str, key: str, to: str, id: str) fails { harness.policy.ToolFailed } {
+        if !harness.core.is_owner(to) && harness.host.account_in(to) == "" { return }
+        let k = harness.kept.find(harness.kept.folder_of(home, agent), id[harness.core.ATTACHED.len()..].clone()) ?? { fail harness.policy.ToolFailed { why: "the file is gone" } }
+        let a = k.as_attachment() catch { harness.kept.Unread { why } => fail harness.policy.ToolFailed { why } }
+        a.name = "voice.${a.media[(a.media.find("/") ?? 0) + 1..]}"
+        let _ = harness.host.speak(root, agent, key, to, "", [a]) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
+    }
+    fn note(agent: str, events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } {
+        for e in events {
+            let there = harness.agent.send(agent, e) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so nothing was done" } }
+            if !there { fail harness.policy.ToolFailed { why: "there is no agent `$agent`" } }
+        }
+        harness.host.Office.ring(agent, false)
+    }
+    fn kept(agent: str, part: str) -> Vec<harness.core.Thing> {
+        // Its own calls are looked at while it runs, and it is on disk by then: what it answered to was saved before it was asked.
+        let s: Option<harness.core.State> = harness.agent.peek(agent) catch { _ => .None }
+        if s is .Some(s) { s.kept_by(part) } else { [] }
+    }
 }
 
 priv fn begin(ask: harness.parts.Fetch, proxy: str) -> harness.page.Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { harness.page.NotThere } {
@@ -108,18 +141,19 @@ priv fn from_broker(address: harness.net.Address, ask: harness.parts.Fetch) -> h
     let port = if u.port is .Some(p) { ":$p" } else { "" }
     let target = "/${ask.secret}${u.path}${if u.query is .Some(q) { "?$q" } else { "" }}"
     let head = "${ask.method} $target HTTP/1.1\r\nhost: localhost\r\nx-harness-for: ${u.host}$port\r\n"
-    if ask.body != "" || ask.method != "GET" { head.push("content-length: ${ask.body.len()}\r\n") }
+    let sent: [u8] = if ask.data.is_empty() { std.bytes.of_str(ask.body) } else { ask.data.view_of() }
+    if sent.len() > 0 || ask.method != "GET" { head.push("content-length: ${sent.len()}\r\n") }
     for h in ask.headers { head.push("$h\r\n") }
     let plain = head.count("\n") == head.count("\r\n") && head.count("\r\n\r\n") == 0
     for c in target.chars() { if c <= ' ' || c > '~' { plain = false } }
     if !plain { fail harness.policy.ToolFailed { why: "this address has signs in it that have to be escaped" } }
-    let wait = std.time.seconds(60)
+    let wait = std.time.seconds(ask.seconds.to_i64())
     let made: Option<harness.net.Client> = try harness.net.Client.new(.{ address: address.clone(), idle: wait, total: wait })
     let .Some(client) = move made else { fail harness.policy.ToolFailed { why: "the broker can't be reached" } }
     defer harness.net.Client.close(move client)
     let body = std.bytes.Bytes.new()
-    let end: Option<harness.wire.Response> = try client.exchange(std.bytes.of_str("$head\r\n"), std.bytes.of_str(ask.body)) { _, _, piece =>
-        if body.len() <= MOST_FETCHED { body.push_bytes(piece) }
+    let end: Option<harness.wire.Response> = try client.exchange(std.bytes.of_str("$head\r\n"), sent) { _, _, piece =>
+        if body.len() <= MOST_WITH_KEY { body.push_bytes(piece) }
     }
     let .Some(response) = end else { fail harness.policy.ToolFailed { why: "${u.host} doesn't answer" } }
     if response.status == 404 && std.text.from_utf8_lossy(body.view_of()).contains("no such route") { fail harness.policy.ToolFailed { why: "the broker has no key called `${ask.secret}`" } }

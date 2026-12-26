@@ -51,6 +51,14 @@ priv fn send_file(mut c: harness.net.Client, to: str, name: str, media: str, byt
             _ => ?
         }
     }
+    if media == "audio/ogg" {
+        // It plays right there. Somebody may have closed their account for voice notes, or it isn't Opus, and then it is a file.
+        let (kind, body) = form(to, "voice", name, media, bytes, mark)
+        return ask_with(mut c, "sendVoice", kind, body.view_of()) catch {
+            harness.channel.Declined { status: 400, .. } => { let (kind, body) = form(to, "document", name, media, bytes, mark); ask_with(mut c, "sendDocument", kind, body.view_of())? }
+            _ => ?
+        }
+    }
     let (kind, body) = form(to, "document", name, media, bytes, mark)
     ask_with(mut c, "sendDocument", kind, body.view_of())?
 }

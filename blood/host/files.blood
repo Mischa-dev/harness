@@ -1,6 +1,7 @@
 /// Files that a client sends along with words: `"files":[{"path":"/home/me/cat.jpg"}]`, or their bytes as
 /// `{"data":"BASE64","name":"cat.jpg"}` as far as they fit in a line. They are on disk, under what is in
-/// them, before the agent hears of them, so after a crash the same message finds them there.
+/// them, before the agent hears of them, so after a crash the same message finds them there. `"spoken":true` is a voice note, that
+/// whoever wrote recorded for this message.
 namespace harness.host
 
 /// Keeps them for `name`. When one can't be, none count, and the second is why.
@@ -16,14 +17,14 @@ pub fn take_files(root: str, name: str, list: std.json.Value, may_point: bool, o
         let lost = harness.own.text(f, "lost")
         // A channel says so when a file was there and it couldn't get it.
         if lost != "" { out.push(.{ id: "", media: brief(lost), name: brief(called) }); continue }
-        let a = take_file(folder, path, harness.own.text(f, "data"), called, may_point, left, outside) catch { harness.kept.Unread { why } => return ([], "$called: $why") }
+        let a = take_file(folder, path, harness.own.text(f, "data"), called, may_point, left, outside, harness.agent.is_true(f, "spoken")) catch { harness.kept.Unread { why } => return ([], "$called: $why") }
         left -= a.size
         out.push(a)
     }
     (out, "")
 }
 
-priv fn take_file(folder: str, path: str, data: str, called: str, may_point: bool, left: u64, outside: bool) -> harness.kept.Attachment
+priv fn take_file(folder: str, path: str, data: str, called: str, may_point: bool, left: u64, outside: bool, spoken: bool) -> harness.kept.Attachment
     needs { std.sys.Fs } fails { harness.kept.Unread } {
     if path != "" && !may_point { fail harness.kept.Unread { why: "only programs of the same user may give paths" } }
     if path != "" && !path.starts_with("/") { fail harness.kept.Unread { why: "it needs a full path" } }
@@ -32,7 +33,7 @@ priv fn take_file(folder: str, path: str, data: str, called: str, may_point: boo
     }
     if bytes.is_empty() { fail harness.kept.Unread { why: "it is empty" } }
     if bytes.len() > left { fail harness.kept.Unread { why: harness.kept.too_large(left) } }
-    harness.kept.keep(folder, bytes, called, outside)?
+    harness.kept.keep(folder, bytes, called, outside, spoken)?
 }
 
 fn brief(text: str) -> str {

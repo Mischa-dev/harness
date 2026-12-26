@@ -2,7 +2,7 @@
 /// say what means nothing. Each ends in [[Lost]], within its time and [[MOST]] bytes.
 namespace harness.child
 
-/// The most a program may say before it is spoken to again.
+/// The most a program may say before it is spoken to again, unless whoever starts it takes more.
 pub const MOST: u64 = 2_097_152
 /// The most of its complaints that is kept, and how much of them at once is too much.
 pub const MOST_COMPLAINTS: u64 = 65_536
@@ -31,6 +31,7 @@ pub linear struct Talk {
     /// What it wrote to its error output, if somebody wants to know.
     complaints: std.bytes.Bytes
     listens: bool
+    pub most: u64 = MOST
 }
 
 pub fn Talk.none() -> Talk {
@@ -119,7 +120,7 @@ priv fn Talk.fill(mut t: Talk, wait: u64) needs { std.sys.Process } fails { Lost
         .Ok(0) => fail Lost.Ended
         .Ok(n) => {
             t.heard += n
-            if t.heard > MOST { fail Lost.TooMuch }
+            if t.heard > t.most { fail Lost.TooMuch }
         }
         .Err(e) => if !(e.kind is .TimedOut) { fail Lost.Unheard }
     }
