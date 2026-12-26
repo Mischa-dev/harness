@@ -436,9 +436,9 @@ def fail(wrong, what):
 
 
 def run_tests(packages):
-    """Without what is remembered of earlier runs, or else no search says how far it got."""
+    """Without what is remembered of earlier runs, or else no search says how far it got. They get as little memory as what is broken gets."""
     env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}", "BLOOD_NO_VERDICT_CACHE": "1"}
-    done = subprocess.run(["blood", "test", *packages, "--timeout=600", "--json", "--show-output"], cwd=ROOT, env=env, capture_output=True, text=True)
+    done = subprocess.run(["blood", "test", *packages, "--timeout=600", "--json", "--show-output"], cwd=ROOT, env=env, capture_output=True, text=True, preexec_fn=mutants.bounded)
     try:
         return json.loads(done.stdout)
     except ValueError:
