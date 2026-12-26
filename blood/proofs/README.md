@@ -44,7 +44,7 @@ A proof is about a model, and the model is in Lean. Three things tie it to the p
 
 And `traces/whole_tests.blood` needs no model: it visits all 7,856 states that the real core can be in with two calls that need a yes, so for those two calls the promise is proven of the core itself.
 
-**What isn't covered.** What lies around the core is in the models as `step` and as assumptions, written after reading the code: that the disk keeps what it was given, that whoever looks at the work says truly what was found, and that `agent/live.blood` saves before it acts. The last of these is tried: `agent/crash_tests.blood` has the real loop and store live on a disk of `std.sim` whose power is cut at every write and every flush, and looks at what the models promise. That is one life and not a proof. The machine code: LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
+**What isn't covered.** What lies around the core is in the models as `step` and as assumptions, written after reading the code: that the disk keeps what it was given, that whoever looks at the work says truly what was found, and that `agent/live.blood` saves before it acts. The last of these is tried: `agent/crash_tests.blood` has the real loop and store live on a disk of `std.sim` whose power is cut at every write and every flush, and looks at what the models promise. That is one life and not a proof. The machine code: `tools/small-clang`, LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
 
 What each theorem takes for granted is in `Given` and `fair` in `Budget.lean`, in `fair` in `Completion.lean`, and in words in the list.
 
@@ -60,7 +60,7 @@ Trying to prove it showed ten places where it wasn't so. All are mended, and `le
 - `check.py --code` builds `harness` as it is shipped, with `catch-clang` in the place of the C compiler, and translates what Blood hands to it. If that isn't `lean/Core.lean` any more, it fails and says where the new one is. Mostly it is enough to put it there, and `Compiled.lean` then says whether the arithmetic is still the same.
 - When the traces differ, the line that is printed is a whole counterexample: state, event, and what the core and the model made of it.
 
-**Who has to be trusted**: Lean's kernel (4.25.0). `ir2lean.py`, which reads LLVM code: an instruction it doesn't know becomes `other`, which no theorem accepts where it matters, but one it read wrongly would go unnoticed if the traces missed it, too. That what Blood promises LLVM about pointers is so. Blood's compiler for all but the arithmetic, and LLVM. And whoever reads the statements: a proof says no more than its theorem does.
+**Who has to be trusted**: Lean's kernel (4.25.0). `ir2lean.py`, which reads LLVM code: an instruction it doesn't know becomes `other`, which no theorem accepts where it matters, but one it read wrongly would go unnoticed if the traces missed it, too. That what Blood promises LLVM about pointers is so. Blood's compiler for all but the arithmetic, `tools/small-clang`, which rewrites Blood's code to make programs smaller, and LLVM. `small/check.py` compares what `small-clang` makes with what it was given, block by block, with Z3. It needs `small/get-z3.sh`, and nothing runs it by itself yet. And whoever reads the statements: a proof says no more than its theorem does.
 
 ## Adding one
 

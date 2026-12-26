@@ -842,7 +842,8 @@
    "next": "",
    "statements": {
     "Harness.Budget.one_a_day": "2fd417a8fb61b505"
-   }
+   },
+   "eased": "The test has another name, and tries a later day that is used up as well as one that has something left."
   },
   {
    "id": "B-TOTAL",
@@ -1683,7 +1684,8 @@
     "defs/plan.blood"
    ],
    "owner": "home/home.blood",
-   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money"
+   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money",
+   "eased": "What is tried of it has claims of its own now: G-SAME, G-RIGHTS and G-WHOLE."
   },
   {
    "id": "K-ALONE",
@@ -1768,7 +1770,8 @@
     "parts/part.blood"
    ],
    "owner": "parts/part.blood",
-   "next": "A table of versions and what each may expect"
+   "next": "A table of versions and what each may expect",
+   "eased": "Which packages go together, also in a circle, has a claim of its own now: K-CHOICE."
   },
   {
    "id": "M-SAME",
@@ -2120,7 +2123,8 @@
     "front/ask.blood"
    ],
    "owner": "chat/talk.blood",
-   "next": ""
+   "next": "",
+   "eased": "The way into a page is a package of its own, `front`, and its tests went along."
   },
   {
    "id": "U-ALL",
