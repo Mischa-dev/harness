@@ -92,6 +92,18 @@ def test_a_part_that_was_switched_off_meanwhile_stays_off():
         s.part("off", "dice"); p.communicate("yes\n", timeout=60); assert s.mark("ada", "dice").startswith("off"), s.mark("ada", "dice")
     finally: s.close()
 
+def test_a_new_yes_after_a_kill_leaves_only_the_new_mark():
+    if not shutil.which("strace"): print("skipped: no strace here"); return
+    s = _Shelves()
+    try:
+        s.write("dice.js", _script()); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", yes="yes\n")
+        s.write("dice.js", _script(says="two")); s.part("publish", "dice.js", "--to", "tools")
+        # The fourth file that `harness-part` puts into its place is the settings, with one mark instead of two.
+        less = s.there + "/bin"; shutil.copytree(BIN, less, symlinks=True); os.rename(less + "/harness-part", less + "/real"); open(less + "/harness-part", "w").write(f'#!/bin/sh\nexec strace -qq -o /dev/null -e trace=renameat -e inject=renameat:signal=KILL:when=4 {less}/real "$@"\n'); os.chmod(less + "/harness-part", 0o755)
+        subprocess.run([less + "/harness", "part", "update", "dice"], env=s.h.env, cwd=s.there, input="yes\n", capture_output=True, text=True); assert "two" in s.read("parts/dice.js")
+        out = s.part("update", "dice", yes="yes\n"); assert len(s.mark("ada", "dice").split()) == 1, (out, s.mark("ada", "dice"))
+    finally: s.close()
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
