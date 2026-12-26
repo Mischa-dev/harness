@@ -247,7 +247,7 @@ priv fn after(parts: Vec<Part>, walls: harness.policy.Policy, call: harness.poli
 /// morning, or that didn't get there, have nothing beside them.
 priv fn goes_beside(p: Part, call: harness.policy.Cleared, me: harness.policy.Caller, id: str, mut out: harness.policy.Output) needs { Web } {
     if call.name() != harness.core.SAY { out.events.push(.Trouble { part: p.name.clone(), what: "a file can only go beside what `say` said" }); return }
-    if out.text != harness.own.SENT { return }
+    if !out.text.starts_with(harness.own.SENT) { return }
     let (to, back) = (harness.own.text(call.arguments(), "to"), me.state.answers_to())
     let there = if to == harness.core.OWNER && !me.by_runtime && harness.core.is_owner(back) { back } else { to }
     Web.beside(me.home, me.name, "${me.key} beside", there, id) catch { harness.policy.ToolFailed { why } => out.events.push(.Trouble { part: p.name.clone(), what: why }) }
