@@ -79,6 +79,7 @@ MUTANTS = [
     ("only the owner can end a day without money", "next.blood", "if why == NO_MONEY || s.refused", "if s.refused"),
     ("only the owner can end a day of refusals", "next.blood", "if why == NO_MONEY || s.refused >= MOST_REFUSED {", "if why == NO_MONEY {"),
     ("an outage goes on after a reader got through", "apply.blood", "if s.unread().any({ u => u.0 == call }) { s.failures = 0 }", ""),
+    ("whoever writes ten times in an outage waits ten minutes", "apply.blood", "if s.retry_at > s.at { s.failures = s.failures.saturating_sub(1) }", ""),
     ("a clock that was put back makes a wait longer", "apply.blood", "s.retry_at = at + backoff", "s.retry_at = s.at + backoff"),
 
     # Putting a conversation away.

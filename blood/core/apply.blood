@@ -27,6 +27,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
             })
             // The provider may be back by now, or the owner may have put it right. So it is asked once more.
             if trust == .Owner {
+                // That one comes before its time, so it says nothing about how long this lasts. Or ten messages in a second would mean a pause of ten minutes.
+                if s.retry_at > s.at { s.failures = s.failures.saturating_sub(1) }
                 s.retry_at = 0
                 if s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.paused = .None }
             }

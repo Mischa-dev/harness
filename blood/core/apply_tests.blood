@@ -578,6 +578,29 @@ test "a reader that gets through ends an outage, as an answer does" {
     assert s.retry_at == s.at + 2_000
 }
 
+test "ten messages of the owner in one second don't make the wait for a busy provider longer" {
+    let s = after([heard("k", "hello", .Owner), ask()])
+    let busy = harness.core.Event.Failed { why: .Busy, retry_after_ms: 0 }
+    for _ in 0..3u64 { s.apply(.{ at: std.num.max<i64>(s.at, s.retry_at), event: busy.clone() }) }
+    assert s.retry_at == s.at + 8_000
+    for n in 0..10u64 {
+        s.apply(.{ at: s.at + 100, event: heard("m$n", "are you there?", .Owner) })
+        // Each is a reason to ask at once.
+        assert next(s, .{}, s.at) is .Ask
+        s.apply(.{ at: s.at, event: ask() })
+        s.apply(.{ at: s.at, event: busy.clone() })
+        assert s.retry_at == s.at + 8_000
+    }
+    // Two before it could be asked count as one, and what was waited for counts as before.
+    for n in 0..2u64 { s.apply(.{ at: s.at + 1, event: heard("z$n", "hm", .Owner) }) }
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: busy.clone() })
+    assert s.retry_at == s.at + 8_000
+    s.apply(.{ at: s.retry_at, event: ask() })
+    s.apply(.{ at: s.at, event: busy.clone() })
+    assert s.retry_at == s.at + 16_000
+}
+
 test "a clock that was put back doesn't make the wait for a busy provider longer" {
     let s = after([heard("k", "hello", .Owner), ask()])
     let now = s.at - HOUR

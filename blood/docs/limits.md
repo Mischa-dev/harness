@@ -49,7 +49,7 @@ A running harness also uses these:
 ## Weak spots
 
 - **A clock that is set back by an hour while an agent waits for a busy provider** adds that hour, unless the owner writes. A question that was on its way to a model when the machine went to sleep can take up to five minutes more until it counts as lost, because the connection looks alive for that long.
-- **A provider that is down makes an agent wait** for 2 seconds, then 4, up to 10 minutes. `harness status` says so, and when it asks again. It asks at once when its owner writes something new, and not when the same message is sent again under its key.
+- **A provider that is down makes an agent wait** for 2 seconds, then 4, up to 10 minutes. `harness status` says so, and when it asks again. It asks at once when its owner writes something new, which doesn't make the next pause longer, and not when the same message is sent again under its key.
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
 - **An answer for a channel that nobody opens waits for ever.** What an agent wants to tell somebody on a channel lies in `agents/NAME/out` until that channel's program fetches it. That is on purpose, so nothing is lost while a channel is down. After you take a channel away for good, delete what is left there.
