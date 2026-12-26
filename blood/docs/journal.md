@@ -895,3 +895,18 @@ without tools that sees what comes from outside first. Often all there was to re
 
 Now what a tool from outside says goes past the reader if the whole of it is one of 18 short answers such as `ok`, `sent` or `{"ok":true}`. The agent gets the word as it stands in our list, so no byte from outside comes in, only which one it was. "Sent to Eve" still goes to the reader.
 There is a second gain: a short result is noted together with what it was about, and that wasn't done for what a reader told.
+
+## Learning, and what it may not do (26 December 2026)
+
+An agent that writes itself skills gets better or worse, and nobody notices which. So [the learning pack](../packs/learning/README.md) was built around the second case. A way of working is a proposal until the owner says yes. Before that, workers that can change nothing do new cases with and without it, and code compares the answers. What
+made one worse, or changed nothing, isn't even asked about. In a request there is a line only if a way fits, and never more than three.
+
+**None of this says that it helps.** The model was pretended: it knew the trick exactly when the text was in front of it. What was shown is that the machinery notices a text that harms, keeps to its limit, goes on after a kill, and doesn't let a page or a mail in unseen.
+
+Three things came up that tests found and reading hadn't:
+
+- `/notes yes` said "Noted." and nothing was noted. A command's call goes through the tool that the same part has put in the place of `remember`, and that one held it back again.
+- A follow-up whose time had come could never be ended, because there was no reminder left to cancel.
+- A trial that was killed looked dear: what is on its way at a kill counts with all it could have cost. So "cheaper" is only said if each case was cheaper.
+
+`full/days.py` came out of this. It lets the real harness live through a week in seconds, by moving the clock while it is stopped. Reminders, quiet hours and goals had only been tested in the test host before.

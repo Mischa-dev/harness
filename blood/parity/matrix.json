@@ -4313,17 +4313,21 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "parts/",
-     "docs/parts.md"
+     "docs/parts.md",
+     "packs/learning/memory"
     ],
-    "interface": "recall(), settle() in a part",
+    "interface": "packs/learning/setup.py memory ada; recall(), settle() in a part",
     "test": [
      "parts/parts_tests.blood::recall of someone's own, and what goes to the model",
-     "full/e2e.py::test_every_example_and_every_sdk"
+     "full/e2e.py::test_every_example_and_every_sdk",
+     "packs/learning/tests/test.py::test_another_memory_takes_the_place_of_the_one_built_in",
+     "packs/learning/tests/test.py::test_each_agent_has_its_own_memory",
+     "packs/learning/tests/test.py::test_without_its_server_it_looks_in_the_log"
     ],
-    "limits": "Tested where parts are, and not through the installed program. No part for a known memory service comes with it. You write it."
+    "limits": "The example keeps everything in an SQLite file on this machine. Whatever stands there has to be an MCP server that the owner calls trusted. A service on the web that others write to can't be used for what comes up by itself. No known memory service was tried, and nobody compared the example with what is built in."
    },
    "competitors": {
     "hermes": {
@@ -4440,7 +4444,7 @@
     "score": 2,
     "why": "The place is there and holds."
    },
-   "next": "One example with a public memory service, against a pretend server, played through the installed program."
+   "next": "Let `recall` bring in words that a reader looked at, so that a memory service on the web can stand there. Then try one."
   },
   {
    "id": "mem-learn-skill",
@@ -4458,16 +4462,22 @@
     "status": "partial",
     "path": [
      "skills/",
-     "full/staff.blood"
+     "full/staff.blood",
+     "packs/learning/parts/learning.js"
     ],
-    "interface": "learns yes; harness set learns yes",
+    "interface": "packs/learning/setup.py add ada; /learned. Or learns yes",
     "test": [
      "skills/skills_tests.blood::an agent writes skills of its own, and none of anybody else's",
-     "full/e2e.py::test_skills_can_be_sorted_have_files_and_be_written_by_itself"
+     "full/e2e.py::test_skills_can_be_sorted_have_files_and_be_written_by_itself",
+     "packs/learning/tests/test.py::test_from_finished_work_to_a_way_that_survives_a_restart",
+     "packs/learning/tests/test.py::test_a_way_that_makes_it_worse_or_changes_nothing_isnt_proposed",
+     "packs/learning/tests/test.py::test_words_of_a_page_never_become_a_way_unnoticed"
     ],
-    "limits": "Only if you switch it on, and each with your yes. It doesn't look back by itself after a hard task, and nothing tells if a skill helped.",
+    "limits": "With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. All of it with a pretend model only: nobody knows yet whether real proposals are any good, or whether they help. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them.",
     "setup": [
-     "harness set learns yes"
+     "packs/learning/setup.py add ada",
+     "type yes twice",
+     "harness restart"
     ],
     "needs": []
    },
@@ -4581,9 +4591,9 @@
     "consequence": 2,
     "cost": 3,
     "score": 6,
-    "why": "The reason many give for Hermes. The tools are there. What is missing is the moment to use them, and a measure."
+    "why": "The reason many give for Hermes. The way from work to a tried proposal is there. What is missing is a measurement with a real model."
    },
-   "next": "A look back when a long task ends, by the helper model, that suggests one skill. Measured on tasks that come again."
+   "next": "Measure it with a real model on tasks that come again: with the pack, without it, and with `learns yes`."
   },
   {
    "id": "mem-skill-care",
@@ -4598,13 +4608,19 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "partial",
     "path": [
-     "skills/"
+     "skills/",
+     "packs/learning/parts/learning.js"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Nothing counts how often a skill is used."
+    "interface": "/learned; /learned off, back, forget",
+    "test": [
+     "packs/learning/tests/test.py::test_a_way_that_goes_badly_is_switched_off",
+     "packs/learning/tests/test.py::test_a_way_nobody_uses_rests",
+     "packs/learning/tests/test.py::test_many_ways_dont_crowd_what_it_sees",
+     "packs/learning/tests/test.py::test_versions_go_back_and_forth"
+    ],
+    "limits": "Only for what the learning pack learned: it counts uses and how they went, switches off what goes badly or isn't used for 120 days, and keeps two versions. It goes by failed calls and by corrections it recognises. Skills in files are counted by nobody, and two that say nearly the same under two names aren't found."
    },
    "competitors": {
     "hermes": {
@@ -4718,7 +4734,7 @@
     "score": 4,
     "why": "It is only needed once there are many, but the counting has to begin before."
    },
-   "next": "Count each use and its end, and show it in `harness skills`."
+   "next": "Count the skills in files too, and show it in `harness skills`."
   },
   {
    "id": "mem-project-rules",
@@ -4875,15 +4891,19 @@
     "path": [
      "mind/",
      "agent/",
-     "index/"
+     "index/",
+     "packs/learning/parts/corrections.js"
     ],
-    "interface": "say it",
+    "interface": "say it; /notes with the learning pack",
     "test": [
      "agent/past_tests.blood::an owner's rule is one, and a part of a word isn't",
      "agent/past_tests.blood::a rule comes with its exception, however long that is",
-     "mcp/tools_tests.blood::the owner decides what a tool may do, whatever its server says"
+     "mcp/tools_tests.blood::the owner decides what a tool may do, whatever its server says",
+     "packs/learning/tests/test.py::test_a_correction_becomes_a_note_that_is_used",
+     "packs/learning/tests/test.py::test_a_no_is_remembered_with_what_it_was_about",
+     "packs/learning/tests/test.py::test_words_of_a_mail_never_become_a_note_unnoticed"
     ],
-    "limits": "What you say as a rule is found again when it fits. A no to one of its questions teaches it nothing."
+    "limits": "With the learning pack a correction is asked for as a note, and a no to a question becomes one. It recognises corrections by how they begin, in English, Dutch and German. That the note is in sight was tested, and not that a real model then does it right. Without the pack a no teaches it nothing."
    },
    "competitors": {
     "hermes": {
@@ -4995,7 +5015,7 @@
     "score": 6,
     "why": "Saying the same thing twice is what makes people give up."
    },
-   "next": "Keep each no with the call it was for, and show it when the same kind of call comes up."
+   "next": "Try it with a real model over a week, and count what is corrected twice."
   },
   {
    "id": "mem-documents",
@@ -5152,7 +5172,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/",
      "store/",
@@ -5162,9 +5182,10 @@
     "test": [
      "agent/live_tests.blood::a reminder survives a restart and wakes the agent on time",
      "store/store_tests.blood::everyone is woken once, in the order of their times, however many there are",
-     "exam/scenarios/late-reminder.scenario"
+     "exam/scenarios/late-reminder.scenario",
+     "packs/assistant/tests/test.py::test_a_reminder_comes_once_also_when_the_machine_was_off"
     ],
-    "limits": "Tested only in the test host, with its own clock. No test waits for one in the installed program. By hand it came after a minute on 2026-12-26, also when the harness was killed and started again after the time. The machine has to be on."
+    "limits": "The machine has to be on. The clock is moved in the test, while the harness is stopped."
    },
    "competitors": {
     "hermes": {
@@ -5289,7 +5310,7 @@
     "score": 7,
     "why": "It works as far as we saw. It is the promise people test first, and nothing in CI would notice if the installed program broke it."
    },
-   "next": "A test in full/ with a reminder in one minute, once as it is and once with a kill in between."
+   "next": "Keep it."
   },
   {
    "id": "time-words",
@@ -5589,17 +5610,19 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "parts/",
-     "docs/parts.md"
+     "docs/parts.md",
+     "packs/assistant/parts/goals.js"
     ],
     "interface": "every() in a part",
     "test": [
      "parts/parts_tests.blood::a routine works without a model, and speaks only when there is something to say",
-     "full/e2e.py::test_the_guide_does_what_it_says"
+     "full/e2e.py::test_the_guide_does_what_it_says",
+     "packs/assistant/tests/test.py::test_a_goal_comes_back_on_its_day"
     ],
-    "limits": "Its clock was only tested in the test host. No test lets one come due in the installed program. You write a part. A shell script that you already have can't simply be named."
+    "limits": "You write a part. A shell script that you already have can't simply be named."
    },
    "competitors": {
     "hermes": {
@@ -5725,7 +5748,7 @@
     "score": 5,
     "why": "Hermes and OpenClaw take a line of shell. We tried both."
    },
-   "next": "A part that runs a program of the owner by the clock and speaks if it prints something, and a test in full/ in which it comes due."
+   "next": "A part that runs a program of the owner by the clock and speaks if it prints something."
   },
   {
    "id": "time-watch-page",
@@ -5878,14 +5901,16 @@
     "status": "partial",
     "path": [
      "packs/assistant/skills/morning",
-     "packs/assistant/parts/calendar.js"
+     "packs/assistant/parts/calendar.js",
+     "packs/assistant/tests"
     ],
     "interface": "harness new bea packs/assistant",
     "test": [
      "full/e2e.py::test_the_assistant_pack_is_complete",
-     "packs/assistant/parts/calendar.tests.json::a week with everything in it"
+     "packs/assistant/parts/calendar.tests.json::a week with everything in it",
+     "packs/assistant/tests/test.py::test_the_morning_comes_on_weekdays_with_what_was_promised"
     ],
-    "limits": "It knows your calendar from an address and its own reminders. No mail, no weather, no news unless you add them. The calendar was only tried with a pretend one.",
+    "limits": "It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.",
     "setup": [
      "harness new bea packs/assistant",
      "take away the # of the settings you want",
@@ -6023,17 +6048,21 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
-     "core/"
+     "core/",
+     "packs/assistant/parts/urgent.js"
     ],
-    "interface": "quiet 22:00-08:00; unasked_per_day 5",
+    "interface": "quiet 22:00-08:00; unasked_per_day 5; the part urgent",
     "test": [
      "agent/live_tests.blood::words nobody asked for are kept for the morning, as one message",
      "core/apply_tests.blood::what nobody asked for waits out the night, and past the allowance until morning",
-     "exam/scenarios/night.scenario"
+     "exam/scenarios/night.scenario",
+     "packs/assistant/tests/test.py::test_what_nobody_asked_for_waits_for_the_morning_in_one_message",
+     "packs/assistant/tests/test.py::test_urgent_passes_and_the_day_has_an_end",
+     "packs/assistant/tests/test.py::test_the_owner_says_what_is_urgent"
     ],
-    "limits": "Tested in the test host, with its own clock. No test sees the installed program hold something back."
+    "limits": "A model says what is urgent, unless you add the part `urgent`, and that goes by words that you name."
    },
    "competitors": {
     "hermes": {
@@ -6146,7 +6175,7 @@
     "score": 4,
     "why": "Built, and rare elsewhere: OpenClaw has hours for its looking around, and for the others nothing was found."
    },
-   "next": "The same kind of test in full/ with a quiet time that is now."
+   "next": "Keep it."
   },
   {
    "id": "time-missed",
@@ -6162,7 +6191,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "store/",
      "core/",
@@ -6173,9 +6202,10 @@
      "agent/live_tests.blood::a reminder survives a restart and wakes the agent on time",
      "store/store_tests.blood::everyone is woken once, in the order of their times, however many there are",
      "exam/scenarios/late-reminder.scenario",
-     "exam/scenarios/mail-in-an-outage.scenario"
+     "exam/scenarios/mail-in-an-outage.scenario",
+     "packs/assistant/tests/test.py::test_a_reminder_comes_once_also_when_the_machine_was_off"
     ],
-    "limits": "Tested in the test host. In the installed program we saw it once by hand on 2026-12-26. You can't say for one routine that a late one should rather be left out."
+    "limits": "You can't say for one routine that a late one should rather be left out."
    },
    "competitors": {
     "hermes": {
@@ -6286,7 +6316,7 @@
     "score": 5,
     "why": "As time-remind."
    },
-   "next": "The test with a kill in between, see time-remind."
+   "next": "A word in a reminder that says it is worth nothing when it is late."
   },
   {
    "id": "time-goal",
@@ -6301,7 +6331,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "packs/assistant/parts/goals.js"
     ],
@@ -6309,9 +6339,10 @@
     "test": [
      "packs/assistant/parts/goals.tests.json::starts one",
      "packs/assistant/parts/goals.tests.json::are in front of it",
-     "consumers/test.py::test_the_assistant_brings_its_parts_and_each_is_agreed_to_by_itself"
+     "consumers/test.py::test_the_assistant_brings_its_parts_and_each_is_agreed_to_by_itself",
+     "packs/assistant/tests/test.py::test_a_goal_comes_back_on_its_day"
     ],
-    "limits": "The part and its command are tested. No test in the installed program has it come back to a goal on another day. A plan over days with notes. Whether a real model reaches more with it was not measured.",
+    "limits": "A plan over days with notes. Whether a real model reaches more with it was not measured.",
     "setup": [
      "harness part add packs/assistant/parts/goals.js",
      "type yes"

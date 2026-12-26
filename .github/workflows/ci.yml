@@ -77,6 +77,8 @@ jobs:
       - run: for t in test_forms test_library test_browser test; do python3 packs/research/tests/$t.py || exit 1; done
       # Mail, calendar and documents, with servers that are only pretended.
       - run: for t in test test_mail test_diary test_documents; do python3 packs/office/tests/$t.py || exit 1; done
+      # What it learns and forgets, and a week with an assistant, with a clock that is moved on. Then each is broken in one place at a time.
+      - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
       # With the Chrome that the runner brings, where it has one.
       - run: python3 sdk/tests/browser.py
       - run: python3 sdk/tests/github.py
