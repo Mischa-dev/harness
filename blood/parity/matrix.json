@@ -12946,13 +12946,19 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/clients.md"
+     "packs/protocols/editor.py",
+     "packs/protocols/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Nothing speaks ACP. The socket has all that would be needed."
+    "interface": "packs/protocols/editor.py NAME, as an agent server in the editor's settings",
+    "test": [
+     "packs/protocols/test.py::test_an_editor_talks_with_an_agent",
+     "packs/protocols/test.py::test_an_editor_asks_before_a_risky_call",
+     "packs/protocols/test.py::test_an_editor_stops_it",
+     "packs/protocols/test.py::test_real_the_library_for_editors"
+    ],
+    "limits": "Tried with the official library of the protocol and with no editor. The editor's own MCP servers aren't used, and changes aren't shown as a comparison."
    },
    "competitors": {
     "hermes": {
@@ -13066,7 +13072,7 @@
     "score": 5,
     "why": "One bridge opens several editors, and the same words are needed for workers from outside."
    },
-   "next": "A bridge from ACP to the socket in one file, tested with the official kit."
+   "next": "Try it in Zed and in JetBrains, on a machine that has them."
   },
   {
    "id": "code-done-means-tested",
@@ -16873,14 +16879,19 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "docs/clients.md",
-     "net/"
+     "packs/protocols/api.py",
+     "packs/protocols/README.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "Nothing answers like OpenAI does."
+    "interface": "packs/protocols/api.py, then http://127.0.0.1:8317/v1 with the key in api.key",
+    "test": [
+     "packs/protocols/test.py::test_programs_that_expect_a_model",
+     "packs/protocols/test.py::test_a_question_and_a_picture_through_the_api",
+     "packs/protocols/test.py::test_real_the_library_of_openai",
+     "packs/protocols/test.py::test_real_the_library_of_anthropic"
+    ],
+    "limits": "Tried with the libraries of OpenAI and Anthropic, and with no chat app. Only the newest words are passed on, so changing the history does nothing. An app that asks for a title behind your back says that to the agent."
    },
    "competitors": {
     "hermes": {
@@ -16990,7 +17001,7 @@
     "score": 4,
     "why": "Many faces at once for one small program. The apps send a whole conversation each time, and ours has one life, so it needs a decision."
    },
-   "next": "One small program in front of the socket that passes on only the last message."
+   "next": "Try it with two chat apps, and find out how to tell a request for a title."
   },
   {
    "id": "share-install",
@@ -18558,16 +18569,20 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "hook/",
-     "docs/channels.md"
+     "packs/protocols/peer.py",
+     "packs/protocols/parts/colleague.js",
+     "packs/protocols/README.md"
     ],
-    "interface": "a channel",
+    "interface": "packs/protocols/peer.py for those who write to it, and the part colleague to write to them",
     "test": [
-     "full/e2e.py::test_agents_write_to_each_other"
+     "packs/protocols/test.py::test_two_agents_of_different_owners_talk",
+     "packs/protocols/test.py::test_an_agent_of_a_stranger_goes_to_the_reader",
+     "packs/protocols/test.py::test_an_agent_of_somebody_else_writes",
+     "packs/protocols/test.py::test_real_the_library_of_a2a"
     ],
-    "limits": "Agents of one home write to each other. For the protocol A2A you write a channel. An agent from outside is a stranger, as it should be."
+    "limits": "Tried with the official library and with two harnesses of different owners, and with no agent of another make. No streaming, no files on the way out, and one open task for each peer."
    },
    "competitors": {
     "hermes": {
@@ -18680,7 +18695,7 @@
     "score": 1,
     "why": "More talked about than used, as far as we could find."
    },
-   "next": "Leave it, and look again in half a year."
+   "next": "Try it with an agent of another make."
   },
   {
    "id": "team-many-people",

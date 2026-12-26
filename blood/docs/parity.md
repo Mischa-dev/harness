@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 27 | 4 | 1 | 13 | 4 |  | 8 |  |  |
+| **Blood** | 27 | 4 | 2 | 13 | 4 |  | 7 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 38 | 11 | 5 | 30 | 10 |  | 13 |  |  |
+| **Blood** | 38 | 11 | 6 | 30 | 10 |  | 12 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 47 | 14 | 6 | 36 | 22 |  | 20 |  |  |
+| **Blood** | 47 | 14 | 9 | 36 | 21 |  | 18 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -423,7 +423,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It hands work to Claude Code or Codex, and brings back what they did | **–** | ○ | ○ | ? | ◔ | ◔ | ? | ○ | ○ | ◔ | ◔ | – |
 | The work runs in a container or on another machine, and not on mine | **–** | ○ | ○ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ○ | ○ | – |
 | A server or a long build keeps running while we go on talking | **–** | ○ | ○ | – | ○ | ○ | ○ | ◔ | ○ | ◔ | ? | ◔ |
-| I use it inside my editor | **–** | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ? | ○ | ○ | – |
+| I use it inside my editor | **◐** | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ? | ○ | ○ | – |
 | It says "done" only when the checks really passed | **●** | ◔ | ◔ | ◇ | ◇ | ○ | ◔ | ◔ | ◔ | ? | ◔ | – |
 | It shows me a plan first, and touches nothing before I agree | **◇** | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ○ | ? | ? | ◇ |
 | It works as a step in my CI | **◇** | ◔ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ◔ | ? | ◇ |
@@ -438,7 +438,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `code-cli-workers` missing. No test. Workers are its own. An earlier version of this project could do it.
 - `code-elsewhere` missing. No test. Programs run in its sandbox on this machine.
 - `code-long-jobs` missing. No test. A program ends after 10 minutes at most, and nothing stays.
-- `code-editor` missing. No test. Nothing speaks ACP. The socket has all that would be needed.
+- `code-editor` fixture-only. Use: packs/protocols/editor.py NAME, as an agent server in the editor's settings. 4 tests. Tried with the official library of the protocol and with no editor. The editor's own MCP servers aren't used, and changes aren't shown as a comparison.
 - `code-done-means-tested` verified end-to-end. Use: harness part add consumers/coder/parts/coder.js. 1 test. Only if you take the coder, and tell it what the checks are.
 - `code-plan` possible through existing interfaces. Use: "make a plan first"; ask write. No test. You can say it, and it will mostly keep to it. No mode forbids it to write.
 - `code-ci` possible through existing interfaces. Use: harness init; harness ask --json. No test. The commands are there. Nobody tried it in a CI, and there is no download to put there.
@@ -489,7 +489,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | What I changed counts at once, without a restart | **●** | ◔ | ◔ | ○ | ◔ | ○ | ? | ? | ○ | ? | ◔ | – |
 | I test what I wrote without a model and without cost | **●** | ◔ | ○ | ◔ | ? | ○ | ? | ◔ | ? | ? | ◔ | – |
 | Another program or agent uses mine as a tool | **◇** | ○ | ○ | ◔ | ◔ | ○ | ○ | ◔ | ◔ | ◔ | ◔ | – |
-| A chat app that I have already talks with my agent | **–** | ○ | ○ | ? | ? | ? | ? | ? | ? | ? | ? | – |
+| A chat app that I have already talks with my agent | **◐** | ○ | ○ | ? | ? | ? | ? | ? | ? | ? | ? | – |
 
 - `ext-tool-fast` verified end-to-end. Use: harness part new NAME; harness part try. 3 tests. The five minutes are a guess. No stranger was watched.
 - `ext-any-language` verified end-to-end. Use: harness part new --python, --node, --rust; lines of JSON. 3 tests. Kits for JavaScript, TypeScript, Python and Rust. For others you read and write lines.
@@ -503,7 +503,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `ext-reload` verified end-to-end. Use: save the file, with `any` as its mark. 2 tests. Servers, people and channels need `harness restart`.
 - `ext-test` verified end-to-end. Use: harness part test; bin/exam. 3 tests. Scenarios need the program `exam`, which isn't in what is installed.
 - `ext-serve` possible through existing interfaces. Use: the socket; harness line JSON. 1 test. It isn't a server for MCP. A program that knows the socket can do all of it.
-- `ext-openai-api` missing. No test. Nothing answers like OpenAI does.
+- `ext-openai-api` fixture-only. Use: packs/protocols/api.py, then http://127.0.0.1:8317/v1 with the key in api.key. 4 tests. Tried with the libraries of OpenAI and Anthropic, and with no chat app. Only the newest words are passed on, so changing the history does nothing. An app that asks for a title behind your back says that to the agent.
 
 ## Sharing and moving
 
@@ -534,7 +534,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It gives parts of a big task to helpers and puts the results together | **●** | ○ | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | Several agents work through one list of tasks, and I see how far they are | **◇** | ○ | ○ | ? | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | – |
 | I have several agents, for work and for home, and they know nothing of each other | **●** | ○ | ○ | ◔ | ○ | ◔ | ◔ | ◔ | ○ | ◔ | ○ | – |
-| My agent works with an agent of somebody else | **◇** | ○ | ○ | ? | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
+| My agent works with an agent of somebody else | **◐** | ○ | ○ | ? | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
 | My family or team uses one agent, and each only gets what is meant for them | **◔** | ○ | ○ | · | ◔ | ◔ | ? | ? | ◔ | ◔ | ◔ | – |
 | A short program leads many helpers, instead of the model deciding each step | **●** | ○ | ○ | ◇ | ○ | ○ | ○ | ○ | ○ | ? | ○ | – |
 | It handles hundreds of files or answers with one small program, instead of hundreds of steps | **●** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ? | – |
@@ -542,7 +542,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `team-helpers` verified end-to-end. Use: hire. 3 tests. 8 at once. A helper can't have helpers.
 - `team-board` possible through existing interfaces. Use: a part, or Agent Workspace by its server. 1 test. A crew has a plan of its own. No list that stays, or that several share.
 - `team-separate` verified end-to-end. Use: harness new NAME. 3 tests. Telegram reaches one of them for each home.
-- `team-a2a` possible through existing interfaces. Use: a channel. 1 test. Agents of one home write to each other. For the protocol A2A you write a channel. An agent from outside is a stranger, as it should be.
+- `team-a2a` fixture-only. Use: packs/protocols/peer.py for those who write to it, and the part colleague to write to them. 4 tests. Tried with the official library and with two harnesses of different owners, and with no agent of another make. No streaming, no files on the way out, and one open task for each peer.
 - `team-many-people` partial. Use: the file people. 3 tests. It knows who speaks. All it knows about anybody is in one memory, so what it tells whom is up to the model.
 - `team-script` verified end-to-end. Use: loop() in a part. 3 tests. You write it. The agent doesn't write one for itself.
 - `team-code-mode` verified end-to-end. Use: the tool `code`. 3 tests. In our own small JavaScript, without modules or async.
