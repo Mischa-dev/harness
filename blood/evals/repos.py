@@ -12,7 +12,7 @@ import ast, hashlib, io, json, os, pathlib, random, re, shutil, sys, tarfile, te
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import box
-from tasks import Task, say, Solution
+from tasks import Task, say, write, Solution
 
 STORE = pathlib.Path(os.environ.get("REPOS_CACHE") or pathlib.Path.home() / ".cache/harness-evals")
 LIBRARIES = ["toolz", "more-itertools", "cachetools", "boltons", "inflection", "parse", "jsonpointer", "natsort", "funcy", "tinydb", "tabulate", "voluptuous", "isodate", "pathspec", "sqlparse", "textdistance", "humanize", "mistune"]
@@ -139,7 +139,19 @@ def make():
     (HERE / "repos.json").write_text(json.dumps(out, indent=1) + "\n"); print(len(out["tasks"]), "tasks")
 
 
-def task(library, t):
+def halves(t):
+    """What fails, by function: (what an owner may have told, what nobody is told of). The split is by a checksum, and with one alone nothing is told."""
+    names = sorted({n.split("[")[0] for n in t["fails"]}, key=lambda n: hashlib.sha256(n.encode()).hexdigest()); return names[:len(names) // 2], names[len(names) // 2:]
+
+
+def script(library, held, src):
+    """A check of the harness: the tests that are there, less those that never pass here and those that nobody is told of."""
+    out = [a for n in [*library["always"], *held] for a in ((f"--deselect={n}",) if "::" in n else (f"--ignore={n}",))]
+    return "import sys, pytest\nsys.path[:0] = " + repr(["src", "."] if src else ["."]) + "\nsys.exit(pytest.main(" + repr(["-q", "-p", "no:cacheprovider", "--no-header", "--tb=short", *out]) + "))\n"
+
+
+def task(library, t, way=""):
+    """`way`: nothing has to hold, the tests that the agent has too (`own`), or also half of those that fail, which it doesn't have (`owner`)."""
     _, _, all_ = sources(t["library"], library["version"], library["sha256"]); files = {p: x for p, x in all_.items() if is_kept(p)}
     whole = dict(files)
     if t["kind"] == "broken":
@@ -155,21 +167,24 @@ def task(library, t):
     files = {p: x for p, x in files.items() if p not in hidden}
     # What anybody who works on it would know. Without it a library in `src/` can't even be imported.
     files["AGENTS.md"] = "Run the tests with `python3 -m pytest -q -p no:cacheprovider" + (" -o pythonpath=src" if any(p.startswith("src/") for p in files) else "") + "`. The package isn't installed, so a test of its version fails here.\n"
-    tests = {p: x for p, x in whole.items() if is_test(p)}
+    tests = {p: x for p, x in whole.items() if is_test(p)}; _, held = halves(t)
     def check(e):
         now = {str(p.relative_to(e.files)): p.read_text(errors="replace") for p in e.files.rglob("*") if p.is_file() and p.suffix in (".py", ".toml", ".cfg", ".ini", ".md", ".rst", ".txt", ".json", ".typed") and "__pycache__" not in p.parts}
         good, said = attempt({**{p: x for p, x in now.items() if not is_test(p)}, **tests}, whole=True)
         fails = [n for n in failures(said) if n not in library["always"]]
         e.need(not fails and "passed" in said, "the library's own tests fail: " + ", ".join(fails)[:300])
-    task = Task(f"{t['library']}-{t['kind']}-{t['function'] if t['kind'] == 'missing' else t['changes'][0][1]}", "library", talk, check, Solution(say("done")), {}, files=files); task.again = AGAIN; return task
+        e.part(sum(not any(f == n or f.startswith((n + "[", n + "::")) for f in fails) for n in held) if "passed" in said else 0, len(held))
+    task = Task(f"{t['library']}-{t['kind']}-{t['function'] if t['kind'] == 'missing' else t['changes'][0][1]}", "library", talk, check, Solution(*[write(p, whole[p]) for p in {c[0] for c in t.get("changes", [])} | {t.get("path")} - {None}], say("done")), {"nothing was repaired": Solution(write("NOTES.txt", "done"), say("done"))}, files=files); task.again = AGAIN
+    if way: task.settings = ["must tests run python3 .run.py"]; task.checks = {"tests/.run.py": script(library, held if way == "owner" else [], any(p.startswith("src/") for p in files)), **({f"tests/{p}": whole[p] for p in hidden} if way == "owner" else {})}
+    return task
 
 
 # For an agent that may spend as much as a crew. It says what the crew's second reader is told.
 AGAIN = "Have another look at it, as somebody who hasn't seen it before: read the task again and what you changed, look for a case that it gets wrong, run the tests, and put right what is wrong."
 
 
-def tasks():
-    j = json.loads((HERE / "repos.json").read_text()); return [task(j["libraries"][t["library"]], t) for t in j["tasks"]]
+def tasks(way=""):
+    j = json.loads((HERE / "repos.json").read_text()); return [task(j["libraries"][t["library"]], t, way) for t in j["tasks"]]
 
 
 if __name__ == "__main__":

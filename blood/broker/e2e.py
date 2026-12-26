@@ -1005,7 +1005,9 @@ class Settings(Case):
         # A new route and another key. Who is in the middle of a call isn't disturbed.
         slow = b.dial(); slow.sendall(b"POST /p/x HTTP/1.1\r\nhost: localhost\r\ncontent-length: 2\r\n\r\n{")
         time.sleep(0.05); put("key", key); put("conf", text + text[text.index("route"):].replace("route p", "route q"))
-        self.assertEqual(b.call("/q/x").status, 404); slow.sendall(b"}"); self.assertIn(b" 200 ", read_all(slow)[:20]); self.assertIn(KEY, repr(vars(p.requests[-1])))
+        # Nor does it keep the others waiting for them, however busy it is.
+        for name in "qp": self.assertEqual(b.call(f"/{name}/x").status, 200); self.assertIn(key, repr(vars(p.requests[-1])))
+        slow.sendall(b"}"); self.assertIn(b" 200 ", read_all(slow)[:20]); self.assertIn(KEY, repr(vars(p.requests[-1])))
         self.assertEqual(b.call("/q/x").status, 200); self.assertIn(key, repr(vars(p.requests[-1]))); self.assertNotIn(KEY, repr(vars(p.requests[-1])))
         # With a mistake in them the old ones stay.
         put("conf", text.replace("route p", "route p/p")); self.assertEqual([b.call("/q/x").status for _ in range(3)], [200] * 3)
@@ -1214,6 +1216,11 @@ class Process(Case):
         before = ticks(b2)
         time.sleep(1.5)
         self.assertEqual(ticks(b2), before)
+        # Nor does a call that waits for its answer, as one does that asks for news and gets it minutes later.
+        b3 = self.broker(self.provider(lambda c: (c.read(), time.sleep(5))))
+        with b3.dial() as s:
+            s.sendall(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\n\r\n"); time.sleep(0.5); before = ticks(b3); time.sleep(3)
+            self.assertEqual(ticks(b3), before)
 
     def test_stops_with_calls_open(self):
         p = self.provider(lambda c: (c.read(), time.sleep(5)))

@@ -241,6 +241,7 @@ class Harness(Life):
         self.agent = f"{self.home}/agents/{NAME}"; self.files = self.agent + "/files"
         if pack := self.setup.get("pack"): shutil.copytree(pack, self.agent, dirs_exist_ok=True)
         own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + "".join(f"server {s}\n" for s in self.servers()) + "".join(l.strip() + "\n" for l in self.task.settings + self.setup.get("settings", []) if not l.startswith("set ")))
+        for name, body in self.task.checks.items(): p = pathlib.Path(self.agent, "checks", name); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body)
         if self.task.tools:
             path = pathlib.Path(self.home, "servers")
             path.write_text(json.dumps({"servers": [{"name": s, "program": sys.executable, "args": [str(HERE / "office.py"), self.office.path, s], "env": [], "trusted": s == "office", "tools": []} for s in self.servers()]}))

@@ -7,7 +7,8 @@ namespace harness.broker
 const MAX_EXCHANGES: u64 = 20_000
 /// How many steps one call may take before the others get a turn.
 const TURN: u64 = 16
-/// How often calls are checked for taking too long, and kept connections for being too old.
+/// How long at least between two looks for calls that take too long, and for kept connections that are too old. Between
+/// them nothing wakes it, however long a call waits.
 const TICK_NS: u64 = 1_000_000_000
 const IDLE_TICK_NS: u64 = 30_000_000_000
 const LOOKUP_TICK_MS: i32 = 2
@@ -117,8 +118,9 @@ priv fn Broker.advance(mut b: Broker, place: u64) needs { Machine } {
         going = b.exchanges[place].step(mut b.hub)
         if !going { break }
     }
-    if b.exchanges[place].is_over() { b.exchanges[place].close(); b.low = std.num.min<u64>(b.low, place) }
-    else if going && !b.unfinished.contains(place) { b.unfinished.push(place) }
+    if b.exchanges[place].is_over() { b.exchanges[place].close(); b.low = std.num.min<u64>(b.low, place); b.look_at(b.hub.now + IDLE_TICK_NS); return }
+    b.look_at(b.exchanges[place].deadline())
+    if going && !b.unfinished.contains(place) { b.unfinished.push(place) }
 }
 
 priv fn Broker.finish_lookups(mut b: Broker) needs { Machine } {
@@ -133,24 +135,29 @@ priv fn Broker.finish_lookups(mut b: Broker) needs { Machine } {
 
 /// Looks for whatever has taken too long. Once nothing is open, there are no more ticks.
 priv fn Broker.tick(mut b: Broker) needs { Machine } {
-    let (busy, keeps) = (false, false)
+    b.next_tick = std.u64.MAX
+    let keeps = false
     for place in 0..b.exchanges.len() {
         if b.exchanges[place].is_over() { continue }
         b.exchanges[place].check_time(mut b.hub)
         b.advance(place)
-        busy = true
     }
     for route in 0..b.hub.paths.len() {
         if b.hub.paths[route].check_idle(mut b.hub.piece, b.hub.now) { keeps = true }
     }
-    b.next_tick = if busy { b.hub.now + TICK_NS } else if keeps { b.hub.now + IDLE_TICK_NS } else { std.u64.MAX }
+    if keeps { b.look_at(b.hub.now + IDLE_TICK_NS) }
 }
 
-/// Reads the settings again if they have changed, once nobody is in the middle of a call. With a mistake in them the old
-/// ones stay, and it looks again at every call, because what is missing may be another file.
+/// There is something to look at then.
+priv fn Broker.look_at(mut b: Broker, when: u64) { b.next_tick = std.num.min(b.next_tick, std.num.max(when, b.hub.now + TICK_NS)) }
+
+/// Reads the settings again if they have changed. Who is in the middle of a call goes on with the old ones, and these are
+/// forgotten when nobody is. With a mistake in the new ones the old ones stay, and it looks again at every call, because
+/// what is missing may be another file.
 priv fn Broker.look_again(mut b: Broker) needs { Machine, std.sys.Stdio } {
     let now = looks(b.file)
-    if now == b.read_as || b.exchanges.any({ x => !x.is_over() }) { return }
+    let busy = b.exchanges.any({ x => !x.is_over() })
+    if now == b.read_as && (busy || b.hub.settings.first == 0) { return }
     let problems: Vec<Problem> = []
     let text = read_trusted(b.file) catch { Unusable { why } => { b.complain("settings: $why. The old ones stay\n"); return } }
     let new = Settings.read(text, folder_of(b.file), mut problems)
@@ -163,11 +170,11 @@ priv fn Broker.look_again(mut b: Broker) needs { Machine, std.sys.Stdio } {
     }
     b.read_as = now
     b.wrong = ""
-    let paths: Vec<Path> = Vec.new_linear<Path>()
-    for i in 0..new.routes.len() { paths.push_linear(Path.new(new.routes[i].upstream)) }
-    Vec.drain_with(std.mem.replace(mut b.hub.paths, move paths)) { move path => path.close() }
     // OpenSSL is set up again only if it is to trust something else.
     if new.ca_file != b.hub.settings.ca_file { b.hub.tls = .None }
+    if !busy { Vec.drain_with(std.mem.replace(mut b.hub.paths, Vec.new_linear<Path>())) { move path => path.close() } }
+    for i in 0..new.routes.len() { b.hub.paths.push_linear(Path.new(new.routes[i].upstream)) }
+    if busy { new.put_after(std.mem.replace(mut b.hub.settings.routes, Vec.new_linear<Route>())) }
     std.mem.replace(mut b.hub.settings, move new).wipe()
 }
 
@@ -182,13 +189,12 @@ priv fn Broker.let_in(mut b: Broker, door: u64) needs { Machine, std.sys.Stdio }
             .Ok(fd) => {
                 b.exchanges[place].begin(move fd, b.doors[door].is_tcp, b.hub.now)
                 b.exchanges[place].watch_caller(b.hub.watch)
-                b.next_tick = std.num.min(b.next_tick, b.hub.now + TICK_NS)
                 b.advance(place)
             }
             .Err(e) => {
                 if e.code == std.os.EAGAIN { b.doors[door].knocked = false; return }
                 // Too many open files, perhaps. The next tick tries again.
-                b.next_tick = std.num.min(b.next_tick, b.hub.now + TICK_NS)
+                b.look_at(b.hub.now)
                 return
             }
         }
