@@ -76,7 +76,8 @@ fn go_through(root: str, name: str, each: (u64, u32, harness.core.Entry) -> ()) 
     let store = harness.store.look_at(folder)?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } {
-        let _ = harness.host.learn(root, [name.clone()], true)
+        // In a store of its own a life has the name of its agent.
+        if folder == harness.host.store_of(root) { let _ = harness.host.learn(root, [name.clone()], true) }
         harness.agent.each_of(name, 0) { n, e => each(0, n, e) }?
         for w in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired { harness.agent.each_of("$name/$w", 0) { n, e => each(w, n, e) }? }
     }

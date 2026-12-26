@@ -78,6 +78,16 @@ What was tried to get it back: one path through the layers instead of three (−
 
 `harness`, `harness-part` and the sum were over their budgets before. No budget was changed. `harness-shelf` has its first one, 860,000 bytes.
 
+**Operating several agents, not accepted yet.** `cost`, `health`, `trace`, `replay`, `report`, one agent alone from a backup, and OpenClaw's database, all in `harness-keep`:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,392,016 | 2,391,824 | the words that go to `harness-keep`, and a line of help. Both built in the same folder |
+| `chat` | 792,400 | 793,744 | a page of help, and what the shell completes |
+| `harness-keep` | 1,073,632 | 1,431,568 | +357,936. It starts only for these words |
+
+`harness-keep` was under its budget of 1,236,998 bytes and is over it now. That one was provisional, and wasn't changed. A program of its own would be larger in total: what they share with the rest of `harness-keep`, the core, the store, the home and what every program of Blood has, was some 380 KB of it by its symbols, counted a few commits before.
+
 ## What was won back, 26 December 2026
 
 Verified completion had put all sizes over their budgets again. No budget was raised this time. Blood writes short things out in full wherever they happen, and `tools/small-clang` now makes calls of them, before LLVM compiles the code. Nothing in the harness itself was changed for it. All in bytes, each step on top of the one before, built in the same folder. The library after each step was built whole, the others were linked again from what was kept:

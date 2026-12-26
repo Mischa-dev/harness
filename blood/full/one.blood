@@ -2,7 +2,10 @@
 namespace harness.full
 
 /// Whose life this agent has. It is another one than its name says after `harness rename` or `harness copy`.
+/// One that has a store of its own is called there as it is here, whatever its file says about the store of all.
 fn life_of(root: str, name: str) -> str needs { std.sys.Fs } {
+    let own: Option<bool> = try std.sys.Fs.exists("$root/agents/$name/store")
+    if own ?? false { return name.clone() }
     let says: Option<Vec<u8>> = try std.sys.Fs.read("$root/agents/$name/life")
     if says is .Some(b) { std.text.from_utf8_lossy(b).trim().clone() } else { name.clone() }
 }
@@ -11,7 +14,8 @@ fn life_of(root: str, name: str) -> str needs { std.sys.Fs } {
 fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plain } fails { std.sys.IoError, Oops } {
     if !std.sys.Fs.exists("$root/settings")? { fail oops("There is no home in $root for one agent to come to. Make one with `harness init`.") }
     let (life, there, own) = (only.clone(), false, false)
-    each_item(from) { i => if i.path == "home/agents/$only" { there = true } else if i.path == "home/agents/$only/life" { life = std.text.from_utf8_lossy(i.bytes.view_of()).trim().clone() } }?
+    each_item(from) { i => if i.path == "home/agents/$only" { there = true } else if i.path == "home/agents/$only/life" { life = std.text.from_utf8_lossy(i.bytes.view_of()).trim().clone() } else if i.path == "home/agents/$only/store" { own = true } }?
+    if own { life = only.clone() }
     if !there { fail oops("There is no $only in this backup.") }
     let home = new_home(root, name) catch { Oops { what } => fail oops("$what `harness restore FILE --only $only --as NEW` brings the old one back beside them."), e => fail e }
     let room = empty_room(root, name)?
@@ -25,8 +29,8 @@ fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plai
             let whose = harness.own.text(v, "name")
             let store = harness.own.text(v, "store")
             // A life that a program of its owner keeps has a store of its own, and may have the same name as one in the other.
-            taken = harness.core.kind_of(whose) == life && (store == "store" || store == "agents/$only/store")
-            if taken { own = store != "store"; lives.push(.{ name: "$name${whose[life.len()..]}", life: [], letters: [] }) }
+            taken = harness.core.kind_of(whose) == life && store == if own { "agents/$only/store" } else { "store" }
+            if taken { lives.push(.{ name: "$name${whose[life.len()..]}", life: [], letters: [] }) }
         } else if taken && i.path.starts_with("lives/") {
             let last = lives.len() - 1
             for p in unframed(i.bytes)? { if i.path.ends_with("/letters") { lives[last].letters.push(p.body.clone()) } else { lives[last].life.push(.{ before: p.before, body: p.body.clone() }) } }
@@ -35,6 +39,7 @@ fn bring_one(root: str, from: str, made: i64, only: str, name: str) needs { Plai
     let open = give_lives(root, room, own, name, lives, made)?
     std.sys.Fs.rename(room, home)?
 
+    if lives.is_empty() { say("$name hadn't lived yet, so there is only who it is.\n") }
     say("$name is back as it was on ${harness.core.clock_text(made)} UTC. Everybody else is as they were.\n")
     if !open.is_empty() { say("It doesn't go on by itself with what was open then, as it may have been done since. It knows, and asks you:\n"); for l in open { say("  ${plain(l)}\n") } }
     if name != only { say("If $only is still here, both do what was planned then: harness reminders $name\n") }

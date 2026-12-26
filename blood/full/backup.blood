@@ -52,6 +52,7 @@ fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.Io
     if only != "" { stores = [harness.host.store_with(root, only)?] }
     let life = if only == "" { "" } else { life_of(root, only) }
     for s in stores { bag.lives(s, life, mut lives)? }
+    if only != "" && lives == 0 { bag.left.push("A life, as $only hasn't lived yet") }
     if only != "" { bag.take("agents/$only")? } else { for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } } }
     if only == "" {
         // The store is in it as lives. What starts with `harness.` is there while it runs, and what starts with a dot isn't finished.
