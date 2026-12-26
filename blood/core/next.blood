@@ -266,6 +266,14 @@ pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
     rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
 }
 
+/// The same for today and for ever, whichever is less. Below nothing if more is gone than may be.
+pub fn State.purse(s: State, rules: Rules, now: i64) -> i64 {
+    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
+    std.num.min<i64>(signed(rules.daily_limit) - signed(spent.saturating_add(s.budget.reserved)), signed(rules.total_limit) - signed(s.budget.total.saturating_add(s.budget.reserved)))
+}
+
+priv fn signed(n: u64) -> i64 { std.num.min<u64>(n, std.i64.MAX.to_u64()).to_i64() }
+
 /// What is hired now is paid from the allowance of today, also in a turn that began yesterday.
 pub fn State.hiring(s: State, rules: Rules, now: i64, move worker: Worker) -> Vec<Event> {
     let hired: Event = .Hired { worker }

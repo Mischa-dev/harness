@@ -100,6 +100,8 @@ def arrive(m, host):
     told, heard = [], []
     def note(found):
         id = "attached:" + found[2]
+        # Anybody can type such a line. Only what really came with this message is said by whoever wrote it.
+        if id not in m.get("files", []): return found[0]
         try: text, seconds, own, _, before = hear(host, id, paid_ok=False)
         except (Trouble, sound.Unheard, Failed) as e:
             if not host.own: return found[0]

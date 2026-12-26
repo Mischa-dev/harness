@@ -68,6 +68,7 @@ layer harness.parts.Web.Noted: harness.parts.Web needs { harness.parts.Web, harn
     fn note(agent: str, events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } {
         for e in events { let _ = harness.agent.send(agent, e) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "disk" } } }
     }
+    fn purse(_agent: str, rules: harness.core.Rules, now: i64) -> Option<i64> fails { harness.policy.ToolFailed } { harness.agent.purse("a", rules, now) catch { _ => fail harness.policy.ToolFailed { why: "disk" } } }
     fn kept(_agent: str, part: str) -> Vec<harness.core.Thing> {
         let s: Option<harness.core.State> = harness.agent.peek("a") catch { _ => .None }
         if s is .Some(s) { s.kept_by(part) } else { [] }
@@ -754,12 +755,18 @@ fn hearer(more: str) -> str {
     "$start $more $end"
 }
 
+/// A recording with nothing written beside it.
+fn said(key: str, id: str) needs { Lab } {
+    Lab.arrive(.Attached { key: key.clone(), call: 0, trust: .Owner, about: "[a recording (audio/ogg, 2 bytes, spoken to you). To read it: look(path: \"$id\")]" })
+    Lab.arrive(owner(key, id))
+}
+
 fn spent(s: harness.core.State) -> u64 { s.budget.spent }
 
 test "what somebody said into their phone is their word, and any other recording isn't" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         Lab.page("buy tea")
-        Lab.arrive(owner("1", "attached:a5"))
+        said("1", "attached:a5")
         let s = live(hearer("host.paid(0.1);"))?.1
         let asked = Lab.asked()
         // It costs what it did cost, beside the answer of the model.
@@ -768,12 +775,25 @@ test "what somebody said into their phone is their word, and any other recording
         // One that wasn't recorded for this message, one that a stranger recorded, and one that went to some other place.
         for id in ["attached:a1", "attached:a59"] {
             let before = Lab.asked().len()
-            Lab.arrive(owner(id, id)); Lab.script(says("They want tea."))
+            said(id, id); Lab.script(says("They want tea."))
             let _ = live(hearer("host.paid(0.1);"))?
             let asked = Lab.asked()
             assert asked.len() == before + 2 && asked[before].tools.is_empty() && last(asked[before + 1]).contains("They want tea.") && !last(asked[before + 1]).contains("buy tea")
         }
+        // The name of the first one again, but only typed: beside a file that did come, and in a moment that has no message.
+        let typed = "attached:a5"
+        Lab.arrive(owner("2", typed)); Lab.script(says("Somebody typed that."))
+        let _ = live(hearer("host.paid(0.1);"))?
+        Lab.arrive(.Attached { key: "3", call: 0, trust: .Owner, about: "[a recording (audio/ogg, 2 bytes, spoken to you). To read it: look(path: \"attached:a55\")]" })
+        Lab.arrive(owner("3", typed)); Lab.script(says("Somebody typed that."))
+        let _ = live(hearer("host.paid(0.1);"))?
+        let n = Lab.asked().len()
+        assert last(Lab.asked()[n - 1]).contains("Somebody typed that.") && last(Lab.asked()[n - 3]).contains("Somebody typed that.")
         assert Lab.sent().count({ m => m.contains("Heard as") }) == 1
+        let turns = "part({ needs: { voice: true } }); on('turn', (t, host) => 'own: ' + host.file('attached:a5').spoken)"
+        Lab.arrive(owner("4", typed))
+        let _ = live(turns)?
+        assert !last(Lab.asked()[Lab.asked().len() - 1]).contains("own: true") && Lab.did().any({ d => d == "p broke" })
     }
 }
 
@@ -781,14 +801,14 @@ test "a part can't pay more than the agent may spend, and what nobody settled co
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         Lab.page("buy tea")
         // It is cut off right after the answer, as if by a kill.
-        Lab.arrive(owner("1", "attached:a5"))
+        said("1", "attached:a5")
         let s = live(hearer("throw new Error('cut');"))?.1
         assert spent(s) == 500_100 && s.kept_by("p").len() == 1
         // Three in the same mail: each knows what the one before it took.
-        Lab.arrive(owner("2", "attached:a5")); Lab.arrive(owner("3", "attached:a5")); Lab.arrive(owner("4", "attached:a5"))
+        said("2", "attached:a5"); said("3", "attached:a5"); said("4", "attached:a5")
         let s = live(hearer(""))?.1
         assert last(Lab.asked()[1]).contains("(again)") && spent(s) == 2_000_200
-        for i in 0..40u64 { Lab.arrive(owner("m$i", "attached:a5")) }
+        for i in 0..40u64 { said("m$i", "attached:a5") }
         let s = live(hearer(""))?.1
         // The limit of a day is 15 dollars.
         assert spent(s) <= 15_000_000 && spent(s) > 14_400_000 && Lab.did().count({ d => d.starts_with("POST") }) == 29

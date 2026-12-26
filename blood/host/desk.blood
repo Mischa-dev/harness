@@ -44,9 +44,10 @@ pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.O
         let answer: Option<u64> = try to.find("#")
         let next = if answer is .Some(at) { to[at + 1..].clone() } else if to.starts_with("agent:") { "agent:$name#$back" } else { "" }
         let urgent = to.starts_with("worker:") || next != ""
+        let told = harness.agent.peek(name) catch { _ => .None }
         let arrived = harness.agent.send(who, .Heard {
             key: "$name:$key", from: "agent:$name", text: text.clone(), trust: .Team, urgent, reply_to: next,
-        }) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
+        }, told is .None || told is .Some(s) && s.parts.outside) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
         if !arrived { fail nowhere(to) }
         Office.ring(who, urgent)
     }

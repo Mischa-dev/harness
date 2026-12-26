@@ -33,11 +33,12 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
             } } }
         }
         let out: Vec<harness.core.Event> = []
+        let files = me.state.came_with(key)
         let (now_text, now_urgent, now_trust) = (text.clone(), urgent, trust)
         for p in those(parts, none) {
             if !p.stands_at("arrive") { continue }
-            let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(now_trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)}}"
-            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, now_trust == .Outside)
+            let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(now_trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)},\"files\":${std.json.encode(files)}}"
+            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, now_trust == .Outside, files)
             match done {
                 .Ok(q) => {
                     out.append_cloned(q.events)

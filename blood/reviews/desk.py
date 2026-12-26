@@ -38,6 +38,13 @@ def test_where_a_link_goes_is_there_to_read():
     assert seen("[your bank](https://l.co/x)") == "your bank (l.co)"
     # `l.co` is in the middle of the words, so it counts as shown.
     shown = seen("[https://www.paypal.com/login](https://l.co/x)"); assert "(l.co)" in shown, shown
+    # Words that do say it say it once, and these don't.
+    for text, to in (("https://l.co/x", "https://l.co/y"), ("l.co", "https://l.co/x"), ("L.co/x", "https://l.co/x"), ("l.co:8443/x", "https://l.co:8443/")): assert seen(f"[{text}]({to})") == text, seen(f"[{text}]({to})")
+    assert seen("see https://l.co/x.") == "see https://l.co/x."
+    for text, to, host in (("paypal.com/l.co", "https://l.co/", "l.co"), ("https://paypal.com/?to=l.co", "https://l.co/", "l.co"), ("paypal.com", "https://paypal.com.l.co/", "paypal.com.l.co"), ("https://paypal.com@l.co", "https://paypal.com@l.co", "l.co"), ("l.co is paypal.com", "https://l.co/", "l.co"),
+                            ("https://paypal.com\\@l.co", "https://l.co/", "l.co"), ("https://paypal.com:443@l.co/", "https://l.co", "l.co"), ("l.co", "https://l.co:81/", "l.co:81"), ("https://p\u0430ypal.com", "https://p\u0430ypal.com", "xn--pypal-4ve.com"), ("//paypal.com", "https://l.co", "l.co")):
+        assert f"({host})" in seen(f"[{text}]({to})"), seen(f"[{text}]({to})")
+    assert "(l.co)" in seen("https://paypal.com@l.co/x")
 
 def test_what_is_switched_off_in_a_terminal_isnt_on_again_after_a_save():
     h = Home(lambda a: say("hi")); os.makedirs(h.path + "/parts", exist_ok=True); w = None; undone = 0

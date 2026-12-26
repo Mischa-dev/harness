@@ -194,7 +194,7 @@ If your loop fails, the agent answers that turn in its usual way.
 
 | Moment | When | It gets | It may give back |
 | --- | --- | --- | --- |
-| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
+| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to`, and `files`: what came with it, as `attached:ID` each. Anybody can type a line that looks like one for a file, so go by this list | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
 | `turn` | a turn starts | `text`: the words of all that is new in this turn, without who said them or when. `from`: who each of it is from, as at `arrive`. `host.look("messages")` has that at `settle` | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
 | `call` | a tool is about to be used | `name, args, acts` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
@@ -226,8 +226,8 @@ on("call", ({ name, args }) => {
 | `host.config` | everywhere | what the owner set with `harness part set` |
 | `host.get(key)`, `set(key, value)`, `remove(key)`, `keys()` | everywhere | what this part keeps in this agent. Any JSON |
 | `host.now()`, `host.random()` | everywhere | the time in milliseconds, and a number from 0 to 1 |
-| `host.look(what, most)` | needs `look` | `notes`, `due`, `workers`, `money`, `messages`, or `earlier`: what was said before this turn, ready to be put in front of a question. `me`, `tools` and `models` need nothing |
-| `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB, and `spoken`. With `files` what is in it counts as outside words. `voice` is for recordings only. One that is `spoken` was recorded for the very message it came with, by whoever sent that, and what is said there counts as theirs. Any other recording can have anybody's words, and those are from outside |
+| `host.look(what, most)` | needs `look` | `notes`, `due`, `workers`, `money`, `messages`, or `earlier`: what was said before this turn, ready to be put in front of a question. The first of the messages has `outside: true` if words from outside are in them, or were in what they were made shorter from.  `me`, `tools` and `models` need nothing |
+| `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB, and `spoken`. With `files` what is in it counts as outside words. `voice` is for recordings only. One that is `spoken` was recorded for the very message it came with, by whoever sent that, and what is said there counts as theirs. At `arrive` that holds only for what is in `files`, and at the other moments for nothing. Any other recording can have anybody's words, and those are from outside |
 | `host.give(data)` | everywhere | keeps bytes in base64 as a file of the agent, up to 8 MB, and gives its `attached:ID`. The agent can send it with `send_file` |
 | `host.beside(id)` | at `result` of `say`, needs `beside` | sends a file that it gave in this very run to where those words went |
 | `host.paid(dollars)` | after a `fetch` with `costs` | what it did cost. The rest of what was set aside goes back |
@@ -359,7 +359,7 @@ host.paid(0.02)
 ```
 
 - `costs` is in dollars. Before anything leaves, that much is counted into what the agent may spend in a day and altogether, on disk. If it doesn't have it, the request is refused, and nothing went out. It needs a `secret` and a method that changes something.
-- `host.paid` says what it did cost, and the rest goes back. It can only be less. **Without it, all that was set aside counts as spent**, also when the part fails or the machine stops. So the limit is reached too early and never too late.
+- `host.paid` says what it did cost, and the rest goes back. It can only be less. **Without it, all that was set aside counts as spent**, also when the part fails or the machine stops. So the limit is reached too early and never too late. That holds for all parts of an agent together, also for what they do in the same turn. What the answer of the model may cost is kept free at `turn`.
 - `mark` is a key for `host.get` that is there from before the request until `host.paid`. If it is there when you begin, an earlier try was cut off, and may have been paid.
 - In a job each request is made once and remembered, like everything else there.
 
@@ -471,6 +471,7 @@ The [examples](../sdk/examples), which are ready to run in `sdk/examples` beside
 
 For both:
 
+- What a part says about itself is read by whoever has to agree to it: up to 2,000 bytes in a line, such as what a tool is for, and 40,000 in all.
 - A part keeps 64 KB in each agent, with the keys. `harness part remove` erases it, and `off` doesn't.
 - A job takes at most 1,000 steps and is given 1 MB of answers. Start a new job or a worker for more.
 - An agent has at most 32 jobs at a time. The same command, with the same words, isn't started twice while it is waiting.

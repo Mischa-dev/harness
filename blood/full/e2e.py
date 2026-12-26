@@ -98,8 +98,8 @@ def test_a_message_that_is_too_long_for_the_model_is_read_piece_by_piece():
     def brain(a):
         if len(a.all) > 60_000: return 400, "prompt is too long: 210000 tokens > 200000 maximum"
         last = a.last; cut = re.search(r"more\(call: (\d+), from: (\d+)\)", last) or re.search(r"Go on with from: (\d+)", last)
-        if "NEEDLE" in last: return say("The needle is in it.")
-        if cut: found[:] = [cut[1]] if cut.lastindex == 2 else found; return call("more", call=int(found[0]), **{"from": int(cut[cut.lastindex])})
+        if a.messages[-1]["role"] == "tool" and "NEEDLE" in last: return say("The needle is in it.")
+        if cut and "hi" not in newest(a)[-6:]: found[:] = [cut[1]] if cut.lastindex == 2 else found; return call("more", call=int(found[0]), **{"from": int(cut[cut.lastindex])})
         return say("hello")
     h = Home(brain)
     try:

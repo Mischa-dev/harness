@@ -114,6 +114,9 @@ layer harness.parts.Web.Of(root: str): harness.parts.Web needs { harness.parts.W
         }
         harness.host.Office.ring(agent, false)
     }
+    fn purse(agent: str, rules: harness.core.Rules, now: i64) -> Option<i64> fails { harness.policy.ToolFailed } {
+        harness.agent.purse(agent, rules, now) catch { _ => fail harness.policy.ToolFailed { why: "what is left to spend can't be read, so nothing was done" } }
+    }
     fn kept(agent: str, part: str) -> Vec<harness.core.Thing> {
         // Its own calls are looked at while it runs, and it is on disk by then: what it answered to was saved before it was asked.
         let s: Option<harness.core.State> = harness.agent.peek(agent) catch { _ => .None }

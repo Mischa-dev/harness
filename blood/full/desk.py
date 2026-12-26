@@ -142,8 +142,10 @@ def test_only_what_is_the_agents_is_read_or_written():
         for path in [".env", "way", "way/letter", "letter", "twin", "pipe", "..", "../settings", "deep/../../settings", "a.txt/x", "/etc/passwd", "nothing", "a\0b"]:
             for whole in ({}, {"whole": "yes"}): assert "wrong" in do(do="files", of="ada", path=path, **whole), path
         for of in ["", "nobody", "..", "../..", "ada/1/../.."]: assert "wrong" in do(do="files", of=of, path=""), of
-        # An agent that works somewhere else keeps that to itself.
-        h.edit("agents/bea/settings", lambda s: s + f"files {outside}\n"); assert do(do="files", of="bea", path="") == {"elsewhere": outside} and do(do="files", of="bea", path="letter") == {"elsewhere": outside}
+        # An agent that works somewhere else keeps that to itself. Where ada's skills lead to is no place to work, as bea could write some there.
+        was = open(h.path + "/agents/bea/settings").read(); away = os.path.dirname(h.path) + "/away"; os.makedirs(away); open(away + "/letter", "w").write("PRIVATE")
+        h.edit("agents/bea/settings", lambda s: s + f"files {outside}\n"); assert all("can't be" in do(do="files", of="bea", path=p).get("wrong", "") for p in ("", "letter"))
+        h.edit("agents/bea/settings", lambda s: was + f"files {away}\n"); assert do(do="files", of="bea", path="") == {"elsewhere": away} and do(do="files", of="bea", path="letter") == {"elsewhere": away}
         # Only our own programs, and only with these words.
         for what in ["stop", "remove", "sh", "/bin/sh", "", "backup", "part-remove"]: assert "wrong" in do(do="run", what=what, of="ada", part="dice"), what
         for part in ["--help", "../x", "a b", "a;b", "$(id)", "-x"]: assert "wrong" in do(do="run", what="part", part=part), part
