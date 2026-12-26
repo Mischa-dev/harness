@@ -21,7 +21,11 @@ const LOST = "nobody knows whether it got there", MOST = 8;
 const ask = (host, method, params) => {
   if (!host.config.at) throw new Error("Where is it? The owner has to say `harness part set colleague at ADDRESS`");
   let r, said;
-  try { r = host.fetch(String(host.config.at), { method: "POST", secret: "colleague", headers: { "content-type": "application/json", "A2A-Version": "1.0" }, body: { jsonrpc: "2.0", id: 1, method, params } }) } catch { return LOST }
+  try { r = host.fetch(String(host.config.at), { method: "POST", secret: "colleague", headers: { "content-type": "application/json", "A2A-Version": "1.0" }, body: { jsonrpc: "2.0", id: 1, method, params } }) } catch (e) {
+    // What the harness refused never went out.
+    if (String(e.message).startsWith("this part ") || String(e.message).startsWith("`")) throw e;
+    return LOST;
+  }
   if (r.status >= 500) return LOST;
   if (r.status !== 200) throw new Error(`It answered ${r.status}`);
   try { said = r.json() } catch { return LOST }
