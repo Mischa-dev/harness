@@ -4,7 +4,7 @@
 
 | What | Where |
 | --- | --- |
-| The library and its header | `bin/libharness.so`, `bin/harness.h`, from `make bin/libharness.so`. Linux and glibc, x86-64 |
+| The library and its header | `bin/libharness.so`, `bin/harness.h`, from `make bin/libharness.so`. Linux and glibc, x86-64 and ARM64. The archive of the profile [embedded](install.md#profiles) has them ready |
 | In C: tools, streaming, a yes, Ctrl-C | [examples/embedded/embedded.c](../examples/embedded/embedded.c) |
 | In Rust, with a panic that stays inside | [examples/embedded/embedded.rs](../examples/embedded/embedded.rs) |
 | In Python, one file without dependencies | [sdk/python/harness_agent.py](../sdk/python/harness_agent.py) and [examples/embedded/embedded.py](../examples/embedded/embedded.py) |
@@ -21,6 +21,24 @@ bin/broker home/broker.settings &              # the only one that knows the key
 cd examples/embedded
 cc embedded.c -I ../../bin -L ../../bin -lharness -Wl,-rpath,'$ORIGIN/../../bin' -o embedded
 ./embedded ../../home ada Is anything running out?
+```
+
+The archive of the profile [embedded](install.md#profiles) has no `harness`, so there you write these files yourself. The key is only for you and the broker (`chmod 600`):
+
+```text
+home/keys/main                  the key, or `none`
+home/broker.settings            socket broker.sock
+
+                                route main
+                                upstream https://api.openai.com
+                                key_header Authorization: Bearer
+                                key_file keys/main
+home/settings                   model main
+                                  format openai
+                                  path /main/v1/chat/completions
+                                  id MODEL
+home/agents/ada/agent.md        who Ada is
+home/agents/ada/settings        what differs from the defaults. It may be empty
 ```
 
 ## The one function

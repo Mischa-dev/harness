@@ -1,0 +1,9 @@
+# What a profile is made of, one thing on each line. docs/install.md says what each word means.
+about    One harness and its agents: talking in the terminal, scripts, reminders, files, backups, and a service
+program  harness broker chat harness-keep harness-part
+take     docs/install.md docs/settings.md docs/moving.md docs/limits.md
+wants    libssl.so.3 libssl3t64 a provider that is reached over https
+wants    /etc/ssl/certs/ca-certificates.crt ca-certificates a provider that is reached over https
+wants    /usr/bin/bwrap bubblewrap agents that may run programs, and parts that are programs
+wants    /usr/bin/pdftotext poppler-utils reading PDFs
+wants    curl curl reading web pages, with `harness page`

@@ -15,7 +15,8 @@ A running harness also uses these:
 
 ## What it can't do yet
 
-- **Linux only.** macOS and Windows would need other sandboxes and other ways to wait.
+- **Linux only.** macOS and Windows would need other sandboxes and other ways to wait. [Which parts, and what a port takes](install.md#mac-and-windows). WSL 2 and a Linux machine inside a Mac weren't tried.
+- **No archive is offered for download,** none is signed, and this repository has no licence yet. [What there is](install.md#build-the-archives).
 - **The page is for this machine only.** To see it from elsewhere, use `ssh -L`. Limits, permissions and skills are files, and no face changes them.
 - **The page takes 11 MB of files with a message.** It makes large pictures smaller. `/file` in the terminal and `harness ask --file` take 20 MB. Neither the page nor the terminal shows pictures.
 - **A note you leave** is in sight when a conversation begins, and later only comes up when its words fit what you say.

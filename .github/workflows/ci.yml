@@ -109,6 +109,8 @@ jobs:
       # Its Node is the one the runner brings.
       - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
       - run: make small OUT=bin/small && ls -l bin/small
+      # Profiles, archives, and the way of somebody with nothing: a plain Ubuntu, from the archive to a first answer, updates and out again.
+      - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test.py
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:

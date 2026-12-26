@@ -45,14 +45,16 @@
         '';
         dontAutoPatchelf = true;
       } // native pkgs);
-      # Everything as it is shipped. The broker loads OpenSSL when it first needs it.
-      harness = pkgs: host: pkgs.stdenv.mkDerivation {
-        pname = "harness";
+      # All programs, as they are shipped. The broker loads OpenSSL when it first needs it.
+      programs = pkgs: host: pkgs.stdenv.mkDerivation {
+        pname = "harness-programs";
         version = "0.1.0";
-        src = self;
-        nativeBuildInputs = [ (compiler pkgs host) pkgs.makeWrapper ];
+        # What the programs aren't made of can change without building them again.
+        src = nixpkgs.lib.cleanSourceWith { src = self; filter = path: _: !(builtins.elem (nixpkgs.lib.removePrefix "${self}/" path) [ "docs" "packs" "parity" "checks" "consumers" "profiles" "profile" "README.md" "flake.nix" "flake.lock" ]); };
+        nativeBuildInputs = [ (compiler pkgs host) ];
         SMALL_CC = (native pkgs).BLOOD_CC;
         dontStrip = true;
+        dontFixup = true;
         buildPhase = ''
           export HOME=$(mktemp -d)
           # There is no network here. So the packages come from the source above, with the receipts
@@ -72,20 +74,26 @@ $3
           receipt ws 2d36594cb8b974e3feb6937d39477b8c21528f701884757dbb81bb9fb81a8955 pkg/verify
           make small
         '';
-        installPhase = ''
-          install -Dt $out/libexec bin/harness bin/harness-part bin/harness-keep bin/harness-shelf bin/harness-prove bin/broker bin/chat bin/web bin/tiny bin/exam
-          cp -r bin/sdk $out/libexec/sdk
-          install -Dt $out/lib bin/libharness.so
-          install -Dm644 -t $out/include bin/harness.h
-          makeWrapper $out/libexec/harness $out/bin/harness \
-            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap pkgs.curl pkgs.poppler-utils ]} \
-            --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath [ pkgs.openssl ]}
-          ln -s $out/libexec/{tiny,exam} $out/bin/
-        '';
-        meta.mainProgram = "harness";
+        installPhase = "mkdir -p $out && cp -r bin/. $out";
       };
+      # A profile, with the same files as in its archive (profiles/archive.py), and what it uses of the system beside it.
+      profile = pkgs: host: name: pkgs.runCommand "harness-${name}" { nativeBuildInputs = [ pkgs.python3 pkgs.makeWrapper pkgs.patchelf ]; meta.mainProgram = "harness"; } ''
+        cp -r ${programs pkgs host} programs && chmod -R u+w programs
+        # The broker is started with an environment of its own, so it has to know by itself where OpenSSL is.
+        patchelf --add-rpath ${pkgs.lib.makeLibraryPath [ pkgs.openssl ]} programs/broker
+        BLOOD_HOME=${compiler pkgs host}/toolchain python3 -B ${self}/profiles/archive.py ${name} --bin programs --platform ${host.name} --folder $out/share/harness
+        mkdir $out/bin
+        for p in harness profile; do
+          at=$out/share/harness/$p; [ $p = profile ] || at=$out/share/harness/bin/$p
+          [ ! -e $at ] || makeWrapper $at $out/bin/$p \
+            --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.bubblewrap pkgs.curl pkgs.poppler-utils pkgs.python3 ]}
+        done
+        [ ! -e $out/share/harness/bin/libharness.so ] || { mkdir $out/lib $out/include; ln -s $out/share/harness/bin/libharness.so $out/lib/; ln -s $out/share/harness/bin/harness.h $out/include/; }
+      '';
+      profiles = [ "minimal" "developer" "personal" "server" "embedded" "complete" ];
     in {
-      packages = each (pkgs: host: { blood = compiler pkgs host; default = harness pkgs host; });
+      # `nix build ./blood#personal`. Without a name it is all of it.
+      packages = each (pkgs: host: nixpkgs.lib.genAttrs profiles (profile pkgs host) // { blood = compiler pkgs host; programs = programs pkgs host; default = profile pkgs host "complete"; });
       # `nix develop ./blood`: all it takes to build, test and measure.
       devShells = each (pkgs: host: {
         default = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.poppler-utils pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };
