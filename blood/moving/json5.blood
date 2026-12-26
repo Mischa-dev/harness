@@ -1,0 +1,105 @@
+/// JSON as people write it: with comments, commas at the end, and keys without quotes. OpenClaw reads its settings so.
+/// What is strict JSON is read as such.
+namespace harness.moving
+
+pub fn json_in(text: str) -> std.json.Value fails { Bad } {
+    let c = Chars.of(text)?
+    let out = ""
+    c.over_blank()?
+    c.json_value(mut out)?
+    c.over_blank()?
+    if c.now() != 0 { fail c.bad("something comes after the end") }
+    parsed(c, out)?
+}
+
+fn parsed(c: Chars, json: str) -> std.json.Value fails { Bad } { std.json.Value.parse(json) catch { _ => fail c.bad("this can't be read") } }
+
+priv fn Chars.over_blank(mut c: Chars) fails { Bad } {
+    loop {
+        match c.now() {
+            ' ' | '\t' | '\n' | '\r' => { c.at += 1 }
+            '/' => {
+                if c.then(1) == '/' { c.over_line(); continue }
+                if c.then(1) != '*' { fail c.bad("there is a `/` where a value or a name should be") }
+                c.at += 2
+                while !c.sees("*/") { if c.now() == 0 { fail c.bad("a comment has no end") }; c.at += 1 }
+                c.at += 2
+            }
+            _ => return
+        }
+    }
+}
+
+priv fn Chars.json_value(mut c: Chars, mut out: str) fails { Bad } {
+    match c.now() {
+        '{' => {
+            c.into()?
+            c.at += 1
+            out.push("{")
+            let keys: Vec<str> = []
+            loop {
+                c.over_blank()?
+                if c.now() == '}' { break }
+                let key = if c.now() == '"' || c.now() == '\'' { c.json_text()? } else { c.json_word()? }
+                c.key_into(mut keys, key, mut out)?
+                c.over_blank()?
+                if c.now() != ':' { fail c.bad("there is no `:` after `$key`") }
+                c.at += 1
+                c.over_blank()?
+                c.json_value(mut out)?
+                c.over_blank()?
+                if c.now() == ',' { c.at += 1 } else if c.now() != '}' { fail c.bad("there is no `,` or `}` after `$key`") }
+            }
+            c.at += 1
+            c.deep -= 1
+            out.push("}")
+        }
+        '[' => {
+            c.into()?
+            c.at += 1
+            out.push("[")
+            let first = true
+            loop {
+                c.over_blank()?
+                if c.now() == ']' { break }
+                if !first { out.push(",") }
+                first = false
+                c.json_value(mut out)?
+                c.over_blank()?
+                if c.now() == ',' { c.at += 1 } else if c.now() != ']' { fail c.bad("a list has no end") }
+            }
+            c.at += 1
+            c.deep -= 1
+            out.push("]")
+        }
+        '"' | '\'' => out.push(std.json.encode(c.json_text()?))
+        _ => out.push(plain_word(c.json_word()?))
+    }
+}
+
+priv fn Chars.json_word(mut c: Chars) -> str fails { Bad } {
+    let from = c.at
+    loop {
+        let b = c.now()
+        if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == 36 || b == '-' || b == '+' || b == '.' || b >= 128) { break }
+        c.at += 1
+    }
+    if c.at == from { fail c.bad("a value or a name is missing") }
+    c.text(from, c.at)
+}
+
+priv fn Chars.json_text(mut c: Chars) -> str fails { Bad } {
+    let quote = c.now()
+    let out = std.bytes.Bytes.new()
+    c.at += 1
+    loop {
+        let b = c.now()
+        if b == quote { break }
+        if b == 0 || b == '\n' { fail c.bad("a text in quotes has no end") }
+        c.at += 1
+        if b != '\\' { out.push_byte(b); continue }
+        if c.now() == '\n' { c.at += 1 } else { c.escape(mut out)? }
+    }
+    c.at += 1
+    std.text.from_utf8_lossy(out.view_of())
+}

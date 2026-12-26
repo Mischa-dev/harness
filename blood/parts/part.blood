@@ -97,15 +97,51 @@ pub fn Part.of(name: str, f: Found, mark: str, fence: Fence, agent: str) -> Part
     let program = f.program(fence, mut source)?
     let p = Part { name: name.clone(), source, mark: mark.clone(), agent: agent.clone(), shape: Shape { needs: Needs {} }, program: .Some(program) }
     p.shape = shape_of(std.json.Value.parse(p.told()?) ?? .Null)?
-    p.agreed = "$mark-${p.said()}"
+    p.agreed = "$mark-${p.shape.said()}"
     p
 }
 
+/// The same part as its author wrote it down in `NAME.says`, so that it needn't run before somebody agreed to it.
+pub fn Part.written(name: str, f: Found, mark: str, fence: Fence, says: str) -> Part needs { std.sys.Fs } fails { Broken } {
+    let source = ""
+    let program: Option<Program> = if f.folder == "" { .None } else { .Some(f.program(fence, mut source)?) }
+    Part { source: if f.folder == "" { f.seen.clone() } else { source }, ..Part.noted(name, mark, move program, says)? }
+}
+
+/// The same for whoever has its files and no disk. It can't be played.
+pub fn Part.noted(name: str, mark: str, move program: Option<Program>, says: str) -> Part fails { Broken } {
+    let v = std.json.Value.parse(says) ?? .Null
+    if !agrees(harness.own.text(v, "mark"), mark) { fail Broken { why: "$name.says is about another version of it. Make it anew with `harness part check PART --write`" } }
+    if !is_name(name) { fail Broken { why: BAD_NAME } }
+    let shape = shape_of(if v.get_view("says") is .Some(s) { s.to_owned() } else { .Null })?
+    let agreed = if program is .Some(_) { "$mark-${shape.said()}" } else { mark.clone() }
+    Part { name: name.clone(), source: "", mark: mark.clone(), agreed, shape, program }
+}
+
+/// What an author writes down.
+pub fn Part.says(p: Part) -> str needs { Programs } fails { Broken } { "{\"mark\":\"${p.mark}\",\"says\":${p.words()?}}" }
+
+priv fn Part.words(p: Part) -> str needs { Programs } fails { Broken } {
+    if p.program is .Some(_) { p.told()? } else { p.described()? }
+}
+
+priv fn Part.described(p: Part) -> str fails { Broken } {
+    let s = p.script("describe", "", "null", LOOK)
+    let _ = s.next()
+    ended(s.end())?
+}
+
+/// Has it say what it is, now that somebody agreed. Gives that if it isn't what its author wrote down.
+pub fn Part.breaks_its_word(p: Part) -> Option<Shape> needs { Programs } fails { Broken } {
+    let real = shape_of(std.json.Value.parse(if p.program is .Some(_) { p.told()? } else { Part.read(p.name, p.source)?.described()? }) ?? .Null)?
+    if real.said() == p.shape.said() { .None } else { .Some(real) }
+}
+
 /// Tells what it says about itself from anything else it could say, in whichever order it does.
-priv fn Part.said(p: Part) -> str {
+priv fn Shape.said(s: Shape) -> str {
     let all: Vec<str> = []
-    for (heading, lines) in p.consent() { for l in lines { all.push("$heading $l") } }
-    for t in p.shape.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
+    for (heading, lines) in s.consent() { for l in lines { all.push("$heading $l") } }
+    for t in s.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
     harness.small.sort_names(mut all)
     mark_of(std.text.join(all, "\0"))
 }
@@ -118,10 +154,7 @@ pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
         harness.script.Problem { message, line } => fail Broken { why: message, line }
     }
     let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), agreed: mark_of(source), shape: Shape { needs: Needs {} }, ready: .Some(move ready) }
-    let s = p.script("describe", "", "null", LOOK)
-    let _ = s.next()
-    let told = ended(s.end())?
-    p.shape = shape_of(std.json.Value.parse(told) ?? .Null)?
+    p.shape = shape_of(std.json.Value.parse(p.described()?) ?? .Null)?
     p
 }
 

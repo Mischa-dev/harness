@@ -61,7 +61,7 @@ fn with_host(what: str)
                 "urgent" => urgent(root, mut a)?
                 "broken" => broken(root, mut a)?
                 "given_up" => given_up(root, mut a)?
-                "halted" => halted(root, mut a)?
+                "halted" => halted(root, a)?
                 "twice" => twice(root, mut a)?
                 "many" => many(root)?
                 "cut" => cut(root, mut a)?
@@ -186,14 +186,16 @@ fn twice(root: str, mut a: harness.agent.Agent)
 
 test "a message that comes again while its answer is on the way cuts nothing" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("twice")? } } }
 
-fn halted(_root: str, mut _a: harness.agent.Agent)
+fn halted(_root: str, a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
     let _ = Office.leave("a", said("1", "first question"))
     let w = Office.work(1, 4)
     assert w.wake.any { i => i != CHORES }
     assert !Office.stopped("a")
-    let _ = Office.post(["a"], .Halted)
+    assert Office.post(["a"], [.Resumed, .Halted]) == 1
     assert Office.stopped("a")
+    // Killed at any point, all of it is there or nothing.
+    assert harness.store.Shelf.letters(a.last().head.key, 0)?.len() == 1
 }
 
 test "a stop to many stops whoever is awake" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("halted")? } } }
@@ -227,7 +229,7 @@ fn heard(name: str) -> str needs { harness.store.Shelf } fails { std.sys.IoError
     text
 }
 
-fn tell(name: str, words: str) -> u64 needs { Office } { Office.post([name.clone()], said(words, words)) }
+fn tell(name: str, words: str) -> u64 needs { Office } { Office.post([name.clone()], [said(words, words)]) }
 
 fn folder(root: str, name: str, life: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("$root/agents/$name")?

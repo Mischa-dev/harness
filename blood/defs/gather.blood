@@ -10,6 +10,8 @@ pub service Trees {
     fn find(tree: str, rev: str) -> Tip fails { harness.settings.Problem }
     /// Every file at or below one of `paths`, with its path from the top. One that isn't there is no mistake.
     fn files(tree: str, commit: str, paths: Vec<str>) -> Vec<File> fails { harness.settings.Problem }
+    /// What the author of a part wrote about it in `NAME.says`. `about` is its `part.json`, if it has one. The error is in words.
+    fn says(name: str, mark: str, about: Option<str>, text: str) -> Says fails { harness.settings.Problem }
 }
 
 /// Where a definition is. `tree` is a folder on this disk if it begins with `/`.
@@ -270,7 +272,7 @@ pub fn Whole.content(w: Whole) -> Vec<File> {
 }
 
 /// The other way round: what `content` was made of, apart from where that came from.
-pub fn whole_from(content: Vec<File>, pins: Vec<Pin>) -> Whole fails { harness.settings.Problem } {
+pub fn whole_from(content: Vec<File>, pins: Vec<Pin>) -> Whole needs { Trees } fails { harness.settings.Problem } {
     let out = Whole { pins: pins.clone() }
     for f in content {
         match f.path {

@@ -48,8 +48,9 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 return "{\"changed\":\"plan\",\"of\":${quoted(of)},\"told\":${quoted(out.text)}$id}"
             }
             "undo" | "redo" => {
-                let (done, left) = turn_back(root, of, what == "redo")?
+                let (done, left, turn) = turn_back(root, of, what == "redo")?
                 if !done.is_empty() { leave(of, [.Added { text: "Your owner ${if what == "undo" { "took back" } else { "did again" }} what you changed in ${std.text.join(done, ", ")}. Look at a file before you go on with it." }]) }
+                turned(root, of, turn)?
                 return "{\"changed\":\"$what\",\"of\":${quoted(of)},\"files\":${std.json.encode(done)},\"left\":${std.json.encode(left)}$id}"
             }
             "allow" => stand(root, of, harness.own.number(ask, "call") ?? 0, harness.agent.is_true(ask, "any"))?
@@ -71,8 +72,9 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 let waits = if s.parts.goal is .Some(g) && s.turn is .None { g.wants.any({ w => w.name == check && w.known(g.subject) is .Waits }) } else { false }
                 if !waits { fail oops("no check `$check` waits for you. See: harness proof $of") }
                 if !yes && why == "" { fail oops("say why it doesn't hold, so $of knows what to do") }
-                leave(of, [.Judged { check: check.clone(), yes, why: why.clone() }])
-                if !yes { leave(of, [.Heard { key: "judged ${now()}", from: "Your owner", text: "I looked at `$check`, and it doesn't hold: $why", trust: .Owner, urgent: true, reply_to: "owner" }]) }
+                let all: Vec<harness.core.Event> = [.Judged { check: check.clone(), yes, why: why.clone() }]
+                if !yes { all.push(.Heard { key: "judged ${now()}", from: "Your owner", text: "I looked at `$check`, and it doesn't hold: $why", trust: .Owner, urgent: true, reply_to: "owner" }) }
+                leave(of, all)
             }
             "accept" => {
                 let s = harness.agent.peek(of)? ?? harness.core.State {}
@@ -124,7 +126,7 @@ priv fn move_into(root: str, to: str, born: bool) needs { harness.host.Office, s
 /// quick unless the agent is in the middle of something.
 priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.Office, harness.store.Shelf, std.sys.Clock } {
     let before = harness.agent.count_of(name) ?? 0
-    for e in events { let _ = harness.host.Office.post([name.clone()], e) }
+    let _ = harness.host.Office.post([name.clone()], events)
     for _ in 0..500u64 {
         if (harness.agent.count_of(name) ?? 0) >= before + events.len().to_u32() { return }
         std.sys.Clock.sleep(std.time.millis(2))

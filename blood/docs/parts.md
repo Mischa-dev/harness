@@ -478,7 +478,7 @@ Every part that is a program can then read that folder. So it can't be one with 
 
 ## When something goes wrong
 
-- `harness part check PART` finds mistakes in the file and in `part.json`. With `--write` it puts `NAME.says` beside the part, with what it needs, for [an agent that is defined in Git](agents.md#parts).
+- `harness part check PART` finds mistakes in the file and in `part.json`. With `--write` it puts `NAME.says` beside the part, with what it needs, for [an agent that is defined in Git](agents.md#parts). `publish` does that by itself.
 - `harness part log NAME` shows what a part printed, and why it failed, with the times in UTC. It keeps the last 128 KB. In a script this is `console.log`. In a program it is everything that goes to the output or the error output.
 - An error names the file and the line.
 - A program that hangs, crashes, or writes something that isn't an answer fails that one play. The next one gets a fresh process.
@@ -517,6 +517,126 @@ no more  It adds: the command /coin: Tosses a coin
 Take the new dice for ada? Type yes: dice is new now.
 ```
 
+### A shelf
+
+A shelf is a folder with packed parts and an index. Others add its address once, and from then on they find what is on it by its name. It can be a folder on a disk, a folder in a repository, or anything behind an https address. There is no server and no account.
+
+You put things on it with `publish`. It runs the tests, lets the part say what it asks for, and packs it as the next version:
+
+```console
+$ harness part publish dice --to shelf
+dice 1.0.0 is on the shelf in shelf, 19 KB:
+  dice.says
+  dice/harness_part.py
+  dice/main.py
+  dice/part.json
+  dice/tests.json
+Others see it once you have put the folder where they look.
+```
+
+The folder is yours. You look at it, commit it and push it, and `publish` never does that. Someone else says where it is, and looks around. These are the addresses that work:
+
+```text
+harness part shelf add /srv/parts
+harness part shelf add https://example.org/parts
+harness part shelf add https://github.com/someone/parts.git//shelf at main
+```
+
+```console
+$ harness part shelf add shelf mine
+mine has 1 on it. `harness part search` shows them.
+$ harness part search dice
+dice 1.0.0  Rolls dice
+  says it asks for nothing
+$ harness part show mine/dice
+dice: Rolls dice
+
+It runs
+  `python3 main.py`, up to 30 seconds at a time and with 1024 MB, in a sandbox without network
+
+It adds
+  the tool `roll`: Rolls dice, and gives each number
+  the command /coin: Tosses one coin
+
+It has no use of anything else: no other tools, no network, no model.
+
+part 1.0.0 of the shelf mine, 19 KB
+Nothing of it has run. To have it: harness part add mine/dice
+```
+
+**Nothing of a package runs before your yes.** What you see is what its author wrote down when it was packed. After your yes it runs for the first time, in its sandbox, and says itself what it is. If that is something else, it isn't added, and you see what it really asks for. `says it asks for` in a search is only what the shelf says.
+
+`mine/dice` is the one of that shelf. Without a shelf in front of it, a name is a part that is here already, a folder right where you are, or the only shelf that has it.
+
+```console
+$ harness part add mine/dice
+The dice you have is from somewhere else.
+dice: Rolls dice
+
+It runs
+  `python3 main.py`, up to 30 seconds at a time and with 1024 MB, in a sandbox without network
+
+It adds
+  the tool `roll`: Rolls dice, and gives each number
+  the command /coin: Tosses one coin
+
+It has no use of anything else: no other tools, no network, no model.
+
+Give it to ada? Type yes: ada has dice now.
+```
+
+What a part needs from the same shelf comes with it, each with its own question. You say so when you publish: `--needs "goals 1.0.0"` is that version or a later one with the same first number. Nobody gets a newer one than somebody asked for, until they say `update`.
+
+### Newer and older
+
+```console
+$ sed -i 's/about="Rolls dice"/about="Rolls dice", needs={"model": True}/' dice/main.py
+$ harness part publish dice --to shelf
+dice 1.0.1 is on the shelf in shelf, 19 KB:
+  dice.says
+  dice/harness_part.py
+  dice/main.py
+  dice/part.json
+  dice/tests.json
+It asks for: a model
+Others see it once you have put the folder where they look.
+$ harness part audit
+dice  1.0.0, from the shelf mine  [ada]
+  It runs: `python3 main.py`, up to 30 seconds at a time and with 1024 MB, in a sandbox without network
+  1 newer, the last is 1.0.1. harness part diff dice@1.0.1 shows what is different.
+
+Nothing is wrong.
+$ harness part update dice
+new      It may: ask a model, within the agent's limits
+
+Take the new dice for ada? Type yes: dice is new now.
+$ harness part rollback dice
+no more  It may: ask a model, within the agent's limits
+dice is what it was before.
+It is at 1.0.0.
+$ harness part pin dice
+dice stays as it is until `harness part unpin dice`.
+```
+
+- `update` shows what is new in what a part may do, and changes nothing without a yes. Everyone who has the part gets the new one in one step. If the machine stops in the middle, they have the old one or the new one.
+- `rollback` needs no shelf and no network, because the last three versions are kept. It asks only if the earlier one may do something that the present one doesn't.
+- `diff NAME` shows which lines of its files are different, before you say anything.
+- `audit` shows everything that is here, where it is from and what it may do. It ends with 1 if something is wrong: files that nobody agreed to, a key that the broker doesn't have, a shelf that says something else about a version than before. It runs nothing. `doctor` does the same and has each part say what it is.
+
+From nothing to a part on a shelf it takes three commands and none of your own lines: `new`, which writes 14 of them, `test` and `publish`. From a shelf's address to a part that an agent has it takes three more: `shelf add`, `search` and `add`. Each of the six took 13 to 52 ms, with the shelf on the same disk and on a machine with four busy cores. A shelf with 12,000 packages takes 0.1 s to read and 1.3 s to search.
+
+**A version never changes.** `publish` refuses other content under a number that is taken. If a shelf ever offers something else for a version that you have seen, nothing is taken from it any more, and you see both sums.
+
+### Skills and checks
+
+A folder with a `SKILL.md` is a skill, and `publish --kind check --about "WHAT IT LOOKS AT"` packs a [check](proof.md). They are for one agent each. You see all words of a skill before you say yes, since the agent will do what they say. A check does nothing until you write its line. What you put into its folder yourself stays there when it is updated.
+
+[shelf/](../shelf) has the parts, skills and checks of this repository.
+
+### All of it on another machine
+
+`harness part export FOLDER` packs everything that is here, with a list of who has what. `harness part import FOLDER` on the other machine asks about each, and does nothing for what is there already. So it can be said again after something went wrong. Keys and the values of settings are left out, and it says which.
+
 ## The commands
 
 ```text
@@ -533,9 +653,23 @@ harness part set NAME KEY VALUE [AGENT]   one of its settings
 harness part off NAME [AGENT]      switch it off, and keep its settings
 harness part on NAME [AGENT]       and on again
 harness part remove NAME           off for everyone, and gone
+harness part shelf                 the shelves you have. shelf add ADDRESS [NAME], shelf remove NAME
+harness part search [WORDS]        what is on them
+harness part show NAME[@VERSION]   what one on a shelf does and may do. Nothing of it runs
+harness part add NAME[@VERSION] [AGENT]   the same, and agree
+harness part update [NAME]         look for newer ones, of this or of all, and agree
+harness part diff NAME[@VERSION]   what would be different
+harness part pin NAME              `update` leaves it alone
+harness part unpin NAME            and not any more
+harness part rollback NAME[@VERSION]   back to what was there before
+harness part audit                 what is here, where it is from, what it may do, and what is wrong
+harness part doctor                the same, and has each part say what it is
+harness part export FOLDER         all that is here, for another machine
+harness part import FOLDER         and there again
+harness part publish PATH --to SHELF [--version 1.2.0] [--needs "NAME 1.0.0"] [--kind check] [--about WORDS]
 ```
 
-`PART` is a script, its https address, or a folder with a `part.json`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
+`PART` is a script, its https address, or a folder with a `part.json`. `NAME` can be `SHELF/NAME`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
 
 `~/.harness/parts` has the parts that are in use, each with a file `NAME.agreed` that says where it came from and what was agreed to. An agent's settings have a line for each part: `part dice` and its mark, which tells these very files from any others.
 

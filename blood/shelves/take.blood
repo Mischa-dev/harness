@@ -1,0 +1,122 @@
+/// From a shelf into the cache: the index, held against what it said before, and packages, held against the index.
+namespace harness.shelves
+
+/// A shelf with what is on it.
+struct Stock {
+    shelf: Shelf
+    all: Vec<Package>
+    /// Why this is what it said the last time, or empty if it is what it says now.
+    old: str = ""
+}
+
+/// Reads what is on a shelf now, or what it said the last time if nobody answers.
+///
+/// Every version it ever offered is written down with its sum. One that is something else now is either a mistake or meant to reach those who
+/// have looked at it already, and then nothing of this shelf is good any more.
+fn stock_of(root: str, shelf: Shelf) -> Stock needs { Machine } fails { Wrong } {
+    let kept = "${cache()}/index-${short_sum(shelf.place)}"
+    let old = ""
+    if repository(shelf.place)? is .Some(r) { r.fetch() catch { Wrong { why, .. } => old = why } }
+    let bytes = if old == "" { shelf.read(INDEX, MOST_INDEX) catch { Wrong { why, .. } => { old = why; std.bytes.Bytes.new() } } } else { std.bytes.Bytes.new() }
+    if old != "" { bytes = std.sys.Fs.read_regular_bounded(kept, MOST_INDEX) catch { _ => fail Wrong { why: old, away: true } } }
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    let all = read_index(text)?
+    remember(root, shelf, all)?
+    if old == "" { let _ = try { std.sys.Fs.make_dir_all(cache())?; std.sys.Fs.write_atomic(kept, bytes.view_of())? } }
+    Stock { shelf: shelf.clone(), all, old }
+}
+
+/// Holds what a shelf says against what it said before, and writes down what is new.
+fn remember(root: str, shelf: Shelf, all: Vec<Package>) needs { std.sys.Fs } fails { Wrong } {
+    let file = "$root/shelf/seen/${shelf.name}"
+    let known = Map.new<str, str>()
+    let old = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => { let none: Vec<u8> = []; none }, std.sys.IoError { kind, .. } => fail wrong("$file can't be read: ${kind.message()}") }
+    let before = std.text.from_utf8_lossy(old)
+    for l in before.lines() { let at = l.rfind(" ") ?? continue; known.insert(l[..at].clone(), l[at + 1..].clone()) }
+    let more = ""
+    for p in all {
+        if known.lookup(p.called()) is .Some(sum) {
+            if sum != p.sum { fail wrong("${p.called()} isn't what it was.\n  before  $sum\n  now     ${harness.line.one_line(p.sum)}\nA version never changes, so somebody changed what you would get. Nothing is taken from this shelf.\nIf you know why, take it away and add it again: harness part shelf remove ${shelf.name}") }
+        } else if p.odd == "" { more.push("${p.called()} ${p.sum}\n") }
+    }
+    if more == "" { return }
+    let _ = try {
+        std.sys.Fs.make_dir_all("$root/shelf/seen")?
+        std.sys.Fs.write_atomic(file, std.bytes.of_str("$before$more"))?
+    } catch { std.sys.IoError { path, kind } => fail wrong("$path: ${kind.message()}") }
+}
+
+/// The folder with this package, unpacked and checked. Nothing in it has run, and nothing of it was written before all of it was looked at.
+fn take(shelf: Shelf, p: Package) -> str needs { Machine } fails { Wrong } {
+    let at = "${cache()}/${p.sum}"
+    // Someone may have touched it since, so it is as good as what it says now.
+    if std.sys.Fs.exists(at) ?? false { if is_whole(at, p) { return at }; let _ = try std.sys.Fs.remove_tree(at) }
+    let bytes = shelf.read(p.file(), harness.pack.MOST_TAR)?
+    let files = opened(p, bytes.view_of())?
+    let draft = "${cache()}/.new-${std.sys.Process.pid()}"
+    try {
+        std.sys.Fs.remove_tree(draft)?
+        put(files, draft)?
+        if p.kind == "part" { let _ = part_in(draft, p.name)? }
+        std.sys.Fs.rename(draft, at)?
+    } catch { std.sys.IoError { path, kind } => { let _ = try std.sys.Fs.remove_tree(draft); fail wrong("$path: ${kind.message()}") }, e => { let _ = try std.sys.Fs.remove_tree(draft); fail e } }
+    at
+}
+
+/// The files of an archive, if it is what the index says.
+fn opened(p: Package, bytes: [u8]) -> Vec<harness.pack.File> fails { Wrong } {
+    let what = p.called()
+    if bytes.len != p.size { fail wrong("$what has ${bytes.len} bytes and not the ${p.size} that its shelf says") }
+    let files = harness.pack.untar(bytes) catch { harness.pack.Refused { why } => fail wrong("$what can't be taken: $why") }
+    let sum = harness.pack.digest(files)
+    if sum != p.sum { fail wrong("$what isn't what its shelf says.\n  it should be  ${p.sum}\n  and it is     $sum") }
+    if why_not(p, files) is .Some(why) { fail wrong("$what can't be taken: $why") }
+    files
+}
+
+/// Why these files aren't a package of this kind.
+fn why_not(p: Package, files: [harness.pack.File]) -> Option<str> {
+    let has = Set.new<str>()
+    for f in files {
+        let own = f.path == ABOUT || f.path.starts_with("${p.name}/") || p.kind == "part" && (f.path == "${p.name}.js" || f.path == "${p.name}.says" || f.path == "${p.name}.tests.json")
+        if !own { return .Some("`${f.path}` has no business in it") }
+        if f.path == ABOUT && f.bytes != std.bytes.of_str(p.block()) { return .Some("it says something else about itself than its shelf does") }
+        let _ = has.insert(f.path.clone())
+    }
+    if !has.contains(ABOUT) { return .Some("it doesn't say what it is") }
+    let (script, folder) = (has.contains("${p.name}.js"), has.contains("${p.name}/${harness.parts.MANIFEST}"))
+    match p.kind {
+        "part" => if script == folder || script && files.any({ f => f.path.starts_with("${p.name}/") }) { .Some("there is no part in it") } else if !has.contains("${p.name}.says") { .Some("its author didn't write down what it asks for") } else { .None }
+        "skill" => if has.contains("${p.name}/SKILL.md") { .None } else { .Some("there is no SKILL.md in it") }
+        _ => if files.len > 1 { .None } else { .Some("there is nothing in it") }
+    }
+}
+
+/// What an archive says about itself.
+const ABOUT: str = "package"
+
+/// Writes files into a folder that isn't there yet.
+fn put(files: [harness.pack.File], to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in files {
+        let end = "$to/${f.path}"
+        std.sys.Fs.make_dir_all(end[..end.rfind("/") ?? 0])?
+        let how: std.sys.OpenHow = .CreateNew
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(end), how, if f.runs { 0o755 } else { 0o644 })?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, f.bytes)?
+    }
+}
+
+/// The files of a folder in the order of a package. With `all`, hidden ones too.
+fn files_in(folder: str, all: bool) -> Vec<harness.pack.File> needs { std.sys.Fs } fails { Wrong } {
+    let found = harness.parts.Found.in_folder(folder, all) catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+    let out: Vec<harness.pack.File> = []
+    for x in found.files { out.push(harness.pack.File { path: x.path.clone(), runs: x.runs, bytes: std.sys.Fs.read("$folder/${x.path}") catch { std.sys.IoError { path, kind } => fail wrong("$path: ${kind.message()}") } }) }
+    harness.pack.sort(mut out)
+    out
+}
+
+priv fn is_whole(at: str, p: Package) -> bool needs { std.sys.Fs } {
+    let files: Result<Vec<harness.pack.File>, Wrong> = try files_in(at, true)
+    files is .Ok(f) && harness.pack.digest(f) == p.sum
+}

@@ -68,6 +68,8 @@ const SEAT_TAKEN: u8 = 3
 
 fn beside(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { harness.line.beside(name)? }
 
+/// Enough for whoever only looks after a home.
+pub bundle Plain = { std.sys.Host, std.os.Libc }
 pub bundle Machine = { harness.host.Timers, harness.host.Watcher, std.sys.Host, std.os.Libc, harness.net.Usual, std.tasks.PoolTasks }
 
 fn start(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, harness.settings.Problem, Oops } {
@@ -111,7 +113,7 @@ fn servers_of(root: str) -> Vec<harness.mcp.Server> needs { std.sys.Fs } {
 }
 
 /// Starts it in the background, unless it runs already.
-fn ensure_running(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+fn ensure_running(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     if answers(socket_of(root)) { return }
     let command = std.sys.command(beside("harness")?)
     std.sys.arg(mut command, "start")
@@ -140,7 +142,7 @@ fn ensure_running(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
 }
 
 /// Whether it says something. It lets everyone in before it has a broker, and without one it ends.
-priv fn is_ready(root: str) -> bool needs { Machine } {
+priv fn is_ready(root: str) -> bool needs { Plain } {
     let said: Option<bool> = try {
         let line = harness.line.Line.open(socket_of(root))?
         defer line.close()
@@ -168,7 +170,7 @@ fn tell(root: str, name: str, from: str) needs { Machine } fails { std.sys.IoErr
 }
 
 /// Erases a life. Whoever asks for it types the name again, because nothing brings it back.
-fn remove(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops } {
+fn remove(root: str, name: str) needs { Plain } fails { std.sys.IoError, Oops } {
     if !harness.host.agents_in(root)?.contains(name) { fail oops("There is no agent called $name.") }
     say("This erases everything $name ever heard, said and noted, and its workers. It can't be undone.\nType $name to go on: ")
     let typed = std.bytes.Bytes.new()
@@ -190,7 +192,7 @@ fn remove(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops 
     say("$name remembers nothing any more. Its words and files are still in $root/agents/$name, and it starts anew if you talk to it. Remove that folder too if you don't want it back.\n")
 }
 
-fn stop(root: str) needs { Machine } fails { std.sys.IoError, Oops } {
+fn stop(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     let line = harness.line.Line.open(socket_of(root)) catch { std.sys.IoError { .. } => fail oops("It isn't running.") }
     defer line.close()
     line.send("{\"quit\":true}")?

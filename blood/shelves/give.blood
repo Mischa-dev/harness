@@ -1,0 +1,268 @@
+/// Packing: onto a shelf of one's own, and all of a home for another machine.
+namespace harness.shelves
+
+/// What somebody types about something that is to be packed.
+struct Order { path: str = "", to: str = "", version: str = "", kind: str = "", about: str = "", needs: Vec<(str, Version)> = [] }
+
+fn publish(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let o = Order {}
+    let i = 0u64
+    while i < args.len() {
+        let word = args[i].clone()
+        i += 1
+        if !word.starts_with("--") { if o.path != "" { fail wrong("one at a time: ${o.path} or $word") }; o.path = word; continue }
+        if i == args.len() { fail wrong("$word needs something after it") }
+        let value = args[i].clone()
+        i += 1
+        match word {
+            "--to" => o.to = value
+            "--version" => o.version = value
+            "--kind" => o.kind = value
+            "--about" => o.about = value
+            "--needs" => {
+                let w = value.split(" ")
+                let v: Option<Version> = if w.len() == 2 && harness.parts.is_name(w[0]) { Version.read(w[1]) } else { .None }
+                o.needs.push((w[0].clone(), v ?? { fail wrong("--needs is a name and the least version of it, such as --needs \"goals 1.0.0\"") }))
+            }
+            _ => fail wrong("there is no $word. There are --to, --version, --needs, --kind and --about")
+        }
+    }
+    if o.path == "" || o.to == "" { fail wrong("harness part publish PATH --to SHELF, where SHELF is a folder of yours") }
+    if o.version != "" && (Version.read(o.version) ?? Version {}) == (Version {}) { fail wrong("a version is three numbers, such as 1.0.0") }
+    let to = if Book.read(root)?.shelf(o.to) is .Some(s) { s.place } else { o.to.clone() }
+    if to.contains("://") || to.contains(" at ") { fail wrong("$to isn't a folder on this machine. Publish into a folder, look at it, and push it yourself") }
+    if !std.sys.Fs.exists("$to/$INDEX")? {
+        let there = std.sys.Fs.list(to) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+        if there.any({ e => !e.name.starts_with(".") && !e.name.lower().starts_with("readme") }) { fail wrong("$to has other things in it and no index, so it isn't a shelf. Name a new folder") }
+        std.sys.Fs.make_dir_all(to)?
+        std.sys.Fs.write_atomic("$to/$INDEX", std.bytes.of_str("# `harness part publish` writes this. To add it: harness part shelf add ADDRESS\nshelf 1\n"))?
+    }
+    let shelf = Shelf { name: "this", place: std.sys.Fs.resolve(to)? }
+    let (p, files) = pack_up(o, true)?
+    let done = put_on(shelf, mut p, files, o.version)?
+    if done == "" { say("${p.called()} is there already, and is the same.\n"); return 0 }
+    say("${p.called()} is on the shelf in $to, ${size_of(p.size)}:\n")
+    for f in files { say("  ${harness.line.one_line(f.path)}\n") }
+    if p.asks != "" { say("It asks for: ${harness.line.one_line(p.asks)}\n") }
+    say("Others see it once you have put the folder where they look.\n")
+    0
+}
+
+/// Puts it into a shelf that is a folder here. Without a version it is the next one. Empty if the last one is the same.
+fn put_on(shelf: Shelf, mut p: Package, files: Vec<harness.pack.File>, version: str) -> str needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    let text = std.text.from_utf8_lossy(std.sys.Fs.read("${shelf.place}/$INDEX")?)
+    let all = read_index(text)?
+    let last: Option<Package> = .None
+    for q in all { if q.name == p.name && (last is .None || last is .Some(l) && q.version > l.version) { last = .Some(q.clone()) } }
+    if last is .Some(l) && l.kind != p.kind { fail wrong("${p.name} is a ${l.kind} on this shelf, so a ${p.kind} needs another name") }
+    p.version = if Version.read(version) is .Some(v) { v } else if last is .Some(l) { l.version } else { Version { major: 1 } }
+    seal(mut p, files)?
+    if find(all, p.name, p.version) is .Some(q) {
+        if q.sum == p.sum { return "" }
+        if version != "" { fail wrong("${p.called()} is there already and is something else.\n  there  ${harness.line.one_line(q.sum)}\n  yours  ${p.sum}\nA version never changes, because others have agreed to it. Give this one another number") }
+        p.version.patch += 1
+        seal(mut p, files)?
+    }
+    for n in p.needs { if !all.any({ q => q.name == n.0 && q.version >= n.1 && q.version.major == n.1.major }) { fail wrong("${p.name} needs ${n.0} ${n.1.text()}, and this shelf has none that fits. Publish that first") } }
+    // Nobody looks at an archive that the index doesn't know, so it comes first.
+    std.sys.Fs.write_atomic("${shelf.place}/${p.file()}", packed(p, files)?.view_of())?
+    // Everything else in the index stays as it is, also what only a newer harness understands.
+    std.sys.Fs.write_atomic("${shelf.place}/$INDEX", std.bytes.of_str("${text.trim_end()}\n${p.entry()}"))?
+    p.called()
+}
+
+priv fn with_about(p: Package, files: Vec<harness.pack.File>) -> Vec<harness.pack.File> {
+    let all = files.clone()
+    all.push(harness.pack.File { path: ABOUT, bytes: std.bytes.of_str(p.block()) })
+    harness.pack.sort(mut all)
+    all
+}
+
+fn packed(p: Package, files: Vec<harness.pack.File>) -> std.bytes.Bytes fails { Wrong } { harness.pack.tar(with_about(p, files)) catch { harness.pack.Refused { why } => fail wrong(why) } }
+
+/// Its size and its sum, once everything else is known.
+priv fn seal(mut p: Package, files: Vec<harness.pack.File>) fails { Wrong } { p.size = packed(p, files)?.len(); p.sum = harness.pack.digest(with_about(p, files)) }
+
+/// Reads what is to be packed, and has a part say what it asks for and pass its tests. That runs here, at its author's.
+fn pack_up(o: Order, tests: bool) -> (Package, Vec<harness.pack.File>) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let real = std.sys.Fs.resolve(o.path)?
+    let script = real.ends_with(".js")
+    let last = last_of(real)
+    let p = Package { name: if script { last[..last.len() - 3].clone() } else { last.clone() }, kind: o.kind.clone(), about: harness.line.one_line(o.about), api: harness.parts.API, needs: o.needs.clone() }
+    if !harness.parts.is_name(p.name) { fail wrong("it takes its name from ${if script { "its file" } else { "its folder" }}, and `${p.name}` can't be one. A name has small letters, digits, - and _") }
+    if p.kind == "" { p.kind = if script || std.sys.Fs.exists("$real/${harness.parts.MANIFEST}")? { "part" } else if std.sys.Fs.exists("$real/SKILL.md")? { "skill" } else { fail wrong("there is no part.json and no SKILL.md in $real. If it is a check, say so: --kind check --about \"WHAT IT LOOKS AT\"") } }
+    if !KINDS.any({ k => k == p.kind }) { fail wrong("--kind is part, skill or check") }
+    let files: Vec<harness.pack.File> = []
+    if script { files.push(harness.pack.File { path: last.clone(), bytes: std.sys.Fs.read(real)? }) } else {
+        for f in files_in(real, p.kind == "check")? {
+            if f.path.split("/").any({ w => w == ".git" || w == "__pycache__" }) { continue }
+            files.push(harness.pack.File { path: "${p.name}/${f.path}", runs: f.runs, bytes: f.bytes.clone() })
+        }
+    }
+    if p.kind == "part" {
+        let program = harness.line.beside("harness-part")?
+        let beside = "${real[..real.len() - (if script { 3 } else { 0 })]}.tests.json"
+        let has_tests = std.sys.Fs.exists(if script { beside } else { "$real/tests.json" })?
+        if script && has_tests { files.push(harness.pack.File { path: "${p.name}.tests.json", bytes: std.sys.Fs.read(beside)? }) }
+        if tests && has_tests {
+            let ran = run(program, ["test", real.clone()], 600)?
+            if ran.exit != 0 { fail wrong("its tests don't pass, so it isn't published.\n\n${harness.line.plain(std.text.from_utf8_lossy(ran.out.view_of()))}${ran.said}") }
+        } else if tests { say("It has no tests. Those who look at it would like some.\n") }
+        let ran = run(program, ["says", real.clone()], 300)?
+        if ran.exit != 0 { fail wrong(ran.said.trim()) }
+        let says = std.text.from_utf8_lossy(ran.out.view_of()).trim().clone()
+        files.push(harness.pack.File { path: "${p.name}.says", bytes: std.bytes.of_str("$says\n") })
+        let found = harness.parts.Found.at(real, false) catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+        let part = harness.parts.Part.written(p.name, found, harness.own.text(std.json.Value.parse(says) ?? .Null, "mark"), harness.parts.Fence {}, says) catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+        if p.about == "" { p.about = harness.line.one_line(part.shape.about) }
+        p.asks = asks_of(part.shape)
+    }
+    if p.kind == "skill" && p.about == "" { for f in files { if f.path == "${p.name}/SKILL.md" { p.about = harness.line.one_line(harness.skills.about(std.text.from_utf8_lossy(f.bytes.view_of()))) } } }
+    if p.about == "" { fail wrong("it doesn't say what it is for. ${match p.kind { "part" => "Write `about` into it", "skill" => "Begin its SKILL.md with `description:` between two lines of `---`", _ => "Say it with --about" }}") }
+    if p.about.len() > MOST_ABOUT { fail wrong("what it is for takes ${p.about.len()} letters, and there is room for $MOST_ABOUT. The first sentence is enough") }
+    harness.pack.sort(mut files)
+    // Whoever takes it would refuse it, so better now.
+    let whole = with_about(p, files)
+    harness.pack.judge(whole) catch { harness.pack.Refused { why } => fail wrong(why) }
+    if why_not(p, whole) is .Some(why) { fail wrong(why) }
+    (p, files)
+}
+
+/// What it asks for, in a few words each.
+fn asks_of(s: harness.parts.Shape) -> str {
+    let (n, out): (harness.parts.Needs, Vec<str>) = (s.needs.clone(), [])
+    for k in n.secrets { out.push("key $k") }
+    for h in n.read { out.push("${if n.talk.contains(h) { "talk" } else if n.write.contains(h) { "write" } else { "read" }} $h") }
+    if !n.tools.is_empty() { out.push("tools ${std.text.join(n.tools, " ")}") }
+    if n.model { out.push("a model") }
+    if n.look { out.push("the conversation") }
+    if n.files { out.push("files") }
+    if n.voice { out.push("recordings") }
+    if !s.at.is_empty() { out.push("stands at ${std.text.join(s.at, " ")}") }
+    if s.loop_ { out.push("the whole turn") }
+    let text = harness.line.one_line(std.text.join(out, ", "))
+    if text.len() > 900 { harness.line.brief_in(text, 200) } else { text }
+}
+
+const LIST: str = "installed"
+
+/// All that is here, as a shelf with a list of who has what.
+fn export(root: str, to: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let there = std.sys.Fs.list(to) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+    if !there.is_empty() { fail wrong("$to isn't empty. Name a new folder") }
+    std.sys.Fs.make_dir_all(to)?
+    std.sys.Fs.write("$to/$INDEX", std.bytes.of_str("# `harness part export` wrote this.\nshelf 1\n"))?
+    let shelf = Shelf { name: "export", place: std.sys.Fs.resolve(to)? }
+    let book = Book.read(root)?
+    let list = "# `harness part import` reads this.\ninstalled 1\n"
+    let (settings, wrong, stocks): (Vec<str>, u8, Vec<Stock>) = ([], 0, [])
+    for s in book.shelves { list.push("shelf ${s.name} ${s.place}\n") }
+    for t in things_in(root) {
+        let from = if t.came() is .Some(c) { c.shelf.clone() } else { "-" }
+        let p = pack_thing(root, book, shelf, mut stocks, t) catch { Wrong { why, .. } => { std.sys.Stdio.eprintln("${t.called()} is left out: ${harness.line.plain(why)}"); wrong = 1; continue }, e => fail e }
+        for a in holders(root, t) {
+            let on = t.kind != "part" || !(mark_in(root, a, t.name) ?? "").starts_with("off")
+            list.push("has $a ${t.name} ${p.version.text()} $from ${if on { "on" } else { "off" }}\n")
+            if t.kind == "part" { for s in harness.settings.read("", std.text.from_utf8_lossy(std.sys.Fs.read("$root/agents/$a/settings")?)) { if s.name == "set" && s.value.starts_with("${t.name} ") { settings.push("$a ${std.text.join(s.value.split(" ").slice(0, 2), " ")}") } } }
+        }
+        if t.kind == "part" && holders(root, t).is_empty() { list.push("has - ${t.name} ${p.version.text()} $from on\n") }
+    }
+    for p in book.pins { list.push("pin $p\n") }
+    // Their values may be private.
+    for s in settings { list.push("set $s\n") }
+    std.sys.Fs.write_atomic("$to/$LIST", std.bytes.of_str(list))?
+    say("All of it is in $to. On the other machine: harness part import $to\n")
+    if !settings.is_empty() { say("Left out, because it may be private, is the value of ${std.text.join(settings, ", ")}. The keys of the broker are left out too.\n") }
+    wrong
+}
+
+/// Puts something that is here into an export, as it came from its shelf or as it is.
+priv fn pack_thing(root: str, book: Book, into: Shelf, mut stocks: Vec<Stock>, t: Thing) -> Package needs { Machine } fails { Wrong, std.sys.IoError } {
+    let Option.Some(c) = t.came() else {
+        let (q, files) = pack_up(Order { path: t.path.clone() }, false)?
+        let _ = put_on(into, mut q, files, "0.0.1")?
+        return q
+    }
+    if t.kind == "part" && t.mark() != c.mark { fail wrong("its files aren't those that came from the shelf") }
+    let s = book.shelf(c.shelf) ?? { fail wrong("you don't have its shelf ${c.shelf} any more") }
+    if !stocks.any({ x => x.shelf.name == s.name }) { stocks.push(stock_of(root, s)?) }
+    let q = find(stocks[stocks.find_index({ x => x.shelf.name == s.name }) ?? 0].all, t.name, c.version) ?? { fail wrong("its shelf has ${c.version.text()} no more") }
+    let files = files_in(take(s, q)?, true)?
+    files.retain { f => f.path != ABOUT }
+    if q.sum != digest_of(q, files) { fail wrong("it can't be packed again") }
+    add_as_is(into, q, files)?
+    q
+}
+
+priv fn digest_of(p: Package, files: Vec<harness.pack.File>) -> str { harness.pack.digest(with_about(p, files)) }
+
+/// The very block of its shelf, and the very archive.
+priv fn add_as_is(shelf: Shelf, p: Package, files: Vec<harness.pack.File>) needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    let text = std.text.from_utf8_lossy(std.sys.Fs.read("${shelf.place}/$INDEX")?)
+    if find(read_index(text)?, p.name, p.version) is .Some(q) { if q.sum == p.sum { return }; fail wrong("two shelves have a ${p.called()}, and they aren't the same") }
+    std.sys.Fs.write_atomic("${shelf.place}/${p.file()}", packed(p, files)?.view_of())?
+    std.sys.Fs.write_atomic("${shelf.place}/$INDEX", std.bytes.of_str("$text${p.entry()}"))?
+}
+
+/// Does nothing that is done already, so it can be done again after whatever went wrong.
+fn bring_in(root: str, from: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let shelf = Shelf { name: "export", place: std.sys.Fs.resolve(from)? }
+    let all = read_index(std.text.from_utf8_lossy(shelf.read(INDEX, MOST_INDEX)?.view_of()))?
+    let list = harness.settings.read("", std.text.from_utf8_lossy(shelf.read(LIST, MOST_INDEX)?.view_of()))
+    if list.is_empty() || list[0].name != "installed" || list[0].value != "1" { fail wrong("$from/$LIST is for a newer harness, or no list at all") }
+    let (book, agents, wrong, did): (Book, Vec<str>, u8, u64) = (Book.read(root)?, agents_in(root), 0, 0)
+    for s in list {
+        let w = s.value.split(" ")
+        match s.name {
+            "shelf" if w.len() > 1 && harness.parts.is_name(w[0]) => {
+                let place = s.value[w[0].len()..].trim().clone()
+                if book.shelf(w[0]) is .Some(old) { if old.place != place { std.sys.Stdio.eprintln("Your shelf ${w[0]} is another one: ${harness.line.one_line(old.place)}, and not ${harness.line.one_line(place)}. Yours stays."); wrong = 1 }; continue }
+                let ok: Result<str, Wrong> = try place_of(place)
+                match ok {
+                    .Ok(place) => { book.shelves.push(Shelf { name: w[0].clone(), place: place.clone() }); book.write(root)?; did += 1; say("You have the shelf ${w[0]} now: ${harness.line.one_line(place)}\n") }
+                    .Err(e) => std.sys.Stdio.eprintln("The shelf ${w[0]} isn't on this machine: ${harness.line.plain(e.why)}")
+                }
+            }
+            "has" if w.len() == 5 => {
+                let v = Version.read(w[2]) ?? continue
+                let p = find(all, w[1], v) ?? { std.sys.Stdio.eprintln("${harness.line.one_line(w[1])} isn't in there."); wrong = 1; continue }
+                if p.odd != "" { std.sys.Stdio.eprintln("${p.called()} can't be used: ${harness.line.one_line(p.odd)}"); wrong = 1; continue }
+                let agent = if w[0] == "-" { "" } else { w[0].clone() }
+                if agent == "" { continue }
+                if !agents.contains(agent) { std.sys.Stdio.eprintln("There is no agent ${harness.line.one_line(agent)} here for ${p.called()}. harness new makes one, and then do this again."); wrong = 1; continue }
+                if w[4] == "off" { say("${p.name} was off for $agent, so it isn't given.\n"); continue }
+                let folder = take(shelf, p)?
+                let name = if harness.parts.is_name(w[3]) && w[3] != "-" { w[3].clone() } else { "" }
+                let now = there(root, p.kind, p.name, agent)
+                // It says itself which shelf it is from. If that one ever says something else, somebody has to hear of it.
+                if name != "" { remember(root, Shelf { name: name.clone(), place: "" }, [p.clone()])? }
+                if p.kind == "part" {
+                    let mark = part_in(folder, p.name)?.mark
+                    if now is .Some(t) && t.mark() == mark && (mark_in(root, agent, p.name) ?? "").starts_with(mark) { continue }
+                    did += 1
+                    let at = "$folder/${p.name}${if std.sys.Fs.exists("$folder/${p.name}.js")? { ".js" } else { "" }}"
+                    if now is .Some(t) { keep(root, t)? }
+                    let how = hand_over(if now is .Some(t) && t.mark() == mark { ["add", p.name.clone(), agent.clone()] } else { ["add", at, agent.clone(), if name == "" { IMPORTED } else { note_of(name, p, mark) }] })?
+                    if how != 0 { wrong = how }
+                    continue
+                }
+                if now is .Some(t) && t.came() is .Some(c) && c.version == v { continue }
+                if now is .Some(t) && t.note == "" { std.sys.Stdio.eprintln("$agent has a ${p.kind} ${p.name} already."); wrong = 1; continue }
+                did += 1
+                let how = bring(root, name, p, folder, agent)?
+                if how != 0 { wrong = how }
+            }
+            "pin" if harness.parts.is_name(s.value) && !book.pins.contains(s.value) => { book.pins.push(s.value.clone()); book.write(root)?; did += 1 }
+            "set" if w.len() == 3 => {
+                let known = std.text.from_utf8_lossy(std.sys.Fs.read("$root/agents/${if agents.contains(w[0]) { w[0] } else { continue }}/settings")?).contains("set ${w[1]} ${w[2]} ")
+                if !known { say("${w[1]} had a setting ${harness.line.one_line(w[2])} for ${w[0]}: harness part set ${w[1]} ${harness.line.one_line(w[2])} VALUE ${w[0]}\n") }
+            }
+            _ => {}
+        }
+    }
+    say(if did == 0 && wrong == 0 { "Everything in $from is here already.\n" } else if wrong == 0 { "All of it is here now.\n" } else { "Not all of it is here. Do the same again once that is put right.\n" })
+    wrong
+}
+
+/// The note of a part that was its owner's own on another machine.
+const IMPORTED: str = "an import"

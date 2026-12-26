@@ -35,6 +35,8 @@ A running harness also uses these:
 - **Web pages are read without a browser,** unless you add [the part that has one](../sdk/examples/python/browser). It needs a Chromium on the machine and about 600 MB of memory while it reads a page. It sends nothing, so it can't sign in, and searches that a page does with `POST` stay empty. Some sites refuse it as a robot. [The pack for research](../packs/research/README.md) has a browser that fills in forms and stays signed in, and has a list of what it can't recognise, such as a link that changes something when it is only opened. The assistant pack has a part that searches with Brave, for which you need a key.
 - **Workers share the work area** and can't change what another worker has, or each gets a copy of its own with `git yes`. A copy starts from the last commit, so it has none of what isn't committed. The agent brings what was done there back as a branch, and merges it. It can't push, rebase or throw changes away, and workers have no git. In a repository that keeps track of a file it may not see, such as `.env`, a merge that isn't a plain step forward stops, and you have to do it.
 - **No signing in with an account.** Providers need an API key.
+- **A backup isn't encrypted,** and only a whole home comes back from it, not one agent. Keys stay out of it only where the harness knows them for keys ([what is in it](moving.md#a-backup)).
+- **`harness service install` knows systemd only,** and one harness for each user. It was tried with a stand-in for `systemctl`, and never through a restart of a machine.
 
 ## Weak spots
 

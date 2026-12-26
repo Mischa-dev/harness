@@ -1,0 +1,82 @@
+/// What is left of a skill when it ends in the middle of being put somewhere. For parts it is full/land_tests.blood.
+namespace harness.shelves
+
+/// A disk whose machine dies at one of its writes. That one is half done, and none comes after it.
+layer std.sys.Fs.DyingToo(left: Shared<Atomic<u64>>): std.sys.Fs needs { std.sys.Fs } {
+    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { if !lives(left) { if just_died(left) { std.sys.Fs.write(path, bytes.slice(0, bytes.len() / 2))? }; fail dead(path) }; std.sys.Fs.write(path, bytes)? }
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { if !lives(left) { if just_died(left) { std.sys.Fs.write_all(fd, bytes[..bytes.len / 2])? }; fail dead("") }; std.sys.Fs.write_all(fd, bytes)? }
+    fn remove(path: str) fails { std.sys.IoError } { if !lives(left) { fail dead(path) }; std.sys.Fs.remove(path)? }
+    fn rename(from: str, to: str) fails { std.sys.IoError } { if !lives(left) { fail dead(from) }; std.sys.Fs.rename(from, to)? }
+    fn rename_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { if !lives(left) { fail dead("") }; std.sys.Fs.rename_os(from, to)? }
+    fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } { if !lives(left) { fail dead("") }; std.sys.Fs.remove_os(path)? }
+    fn exchange(from: str, to: str) fails { std.sys.IoError } { if !lives(left) { fail dead(from) }; std.sys.Fs.exchange(from, to)? }
+    fn create_dir_mode(path: str, mode: u32) fails { std.sys.IoError } { if !lives(left) { fail dead(path) }; std.sys.Fs.create_dir_mode(path, mode)? }
+    fn make_dir_all(path: str) fails { std.sys.IoError } { if !lives(left) { fail dead(path) }; std.sys.Fs.make_dir_all(path)? }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } { if !(how is .Read) && !lives(left) { fail dead("") }; std.sys.Fs.open_mode_os(path, how, mode)? }
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        for f in std.sys.Fs.list(path) catch { _ => [] } { if !lives(left) { fail dead(path) }; std.sys.Fs.remove_tree("$path/${f.name}")? }
+        if !lives(left) { fail dead(path) }
+        std.sys.Fs.remove_tree(path)?
+    }
+    ..
+}
+
+/// The disk in memory doesn't sort what is in a folder once two were exchanged. A real one does.
+layer std.sys.Fs.InOrderToo: std.sys.Fs needs { std.sys.Fs } {
+    fn list_lossless(dir: str) -> std.os.DirListing fails { std.sys.IoError } { let l = std.sys.Fs.list_lossless(dir)?; harness.small.sort(mut l.entries) { a, b => a.name < b.name }; l }
+    ..
+}
+
+/// 1 is a write that is half done, and 0 is after it.
+priv fn lives(left: Shared<Atomic<u64>>) -> bool { let n = left.with({ a => a.load(.Acquire) }); if n > 1 { left.with({ a => a.store(n - 1, .Release) }) }; n > 1 }
+priv fn just_died(left: Shared<Atomic<u64>>) -> bool { let n = left.with({ a => a.load(.Acquire) }); left.with({ a => a.store(0, .Release) }); n == 1 }
+priv fn dead(path: str) -> std.sys.IoError { std.sys.IoError { path: path.clone(), kind: .Denied } }
+
+priv fn tea() -> Thing { Thing { kind: "skill", name: "tea", agent: "ada", path: "/h/agents/ada/skills/tea" } }
+
+/// The words of the skill and of the file that only this version has, or `odd` if they aren't of one version.
+priv fn words() -> str needs { std.sys.Fs } {
+    let (n, one, two) = (text_of("/h/agents/ada/skills/tea/SKILL.md"), text_of("/h/agents/ada/skills/tea/only1"), text_of("/h/agents/ada/skills/tea/only2"))
+    if n == one && two == "" || n == two && one == "" { n } else { "odd" }
+}
+
+/// Puts version `n` where version `n - 1` is, on a disk that dies. Gives what is there then: 0 for nothing, or a version. And 9 if nothing died.
+priv fn put_dying(left: Shared<Atomic<u64>>, n: u64) -> u64 needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Wrong } {
+    for d in ["/h", "/h/shelf", "/h/agents", "/h/agents/ada"] { std.sys.Fs.create_dir_mode(d, 448)? }
+    for v in [1u64, 2] {
+        std.sys.Fs.make_dir_all("/new$v")?
+        for f in ["SKILL.md", "only$v"] { std.sys.Fs.write("/new$v/$f", std.bytes.of_str("version $v"))? }
+    }
+    if n == 2 { again(1)?; std.sys.Fs.write("/h/agents/ada/skills/tea/mine", std.bytes.of_str("mine"))? }
+    let done: Result<(), std.sys.IoError> = provide { std.sys.Fs.DyingToo(left) } { try { again(n) catch { Wrong { .. } => fail dead("wrong"), std.sys.IoError { path, kind } => fail std.sys.IoError { path: path.clone(), kind } } } }
+    let now = words()
+    assert now == "version $n" || now == (if n == 2 { "version 1" } else { "" })
+    if done is .Err(_) { again(n)? }
+    // Whoever says it again gets there, and nobody lost what was theirs.
+    let t = things_in("/h")
+    assert words() == "version $n" && t.len() == 1 && t[0].came() is .Some(c) && c.version.major == n && c.mark == tea().mark()
+    assert text_of("/h/agents/ada/skills/tea/mine") == (if n == 2 { "mine" } else { "" })
+    let before = earlier("/h", tea().key())
+    assert before.len() == n - 1 && before.all({ e => text_of("${e.at}/tea/only1") == "version 1" })
+    if done is .Ok(_) { 9 } else if now == "version $n" { n } else { n - 1 }
+}
+
+priv fn again(n: u64) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Wrong } { place("/h", there("/h", "skill", "tea", "ada"), tea(), "/new$n", "tools", Package { name: "tea", kind: "skill", version: Version { major: n } })? }
+
+test "whatever ends it in the middle, a skill is the old one or the new one" {
+    let left = Shared.new_atomic<u64>(0)
+    defer left.release()
+    for n in [1u64, 2] {
+        let (at, before) = (1u64, 0u64)
+        loop {
+            left.with { a => a.store(at, .Release) }
+            let got = provide { std.sys.MemFs } { provide { std.sys.Fs.InOrderToo, std.sys.SystemProcess } { put_dying(left, n)? } }
+            assert got >= before
+            if got == 9 { break }
+            before = got
+            at += 1
+        }
+        // The first one is there with the very last write, so none can die after it.
+        assert before == (if n == 2 { 2 } else { 0 }) && at > 8
+    }
+}

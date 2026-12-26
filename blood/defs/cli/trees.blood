@@ -38,6 +38,15 @@ layer harness.defs.Trees.Real(cache: str, online: bool): harness.defs.Trees need
         fail missing(tree, rev)
     }
 
+    fn says(name: str, mark: str, about: Option<str>, text: str) -> harness.defs.Says fails { harness.settings.Problem } {
+        try {
+            let program: Option<harness.parts.Program> = if about is .Some(a) { .Some(harness.parts.program_of(a)?) } else { .None }
+            let p = harness.parts.Part.noted(name, mark, move program, text)?
+            let shows = [((match l.0 { "It runs" => "runs", "It adds" => "adds", "It sees" => "sees", "It may" => "may", _ => "mind" }).clone(), harness.small.swap(l.1, "\n", " ")) for l in p.lines()]
+            harness.defs.Says { agreed: p.agreed.clone(), about: p.shape.about.clone(), program: about is .Some(_), tools: [t.spec.name.clone() for t in p.shape.tools], writes: p.shape.needs.write.clone(), secrets: p.shape.needs.secrets.clone(), shows }
+        } catch { harness.parts.Broken { why, .. } => fail harness.defs.odd(name, why) }
+    }
+
     fn files(tree: str, commit: str, paths: Vec<str>) -> Vec<harness.defs.File> fails { harness.settings.Problem } {
         if tree.starts_with("/") { return local(tree, paths)? }
         if tree.ends_with(".tar") {

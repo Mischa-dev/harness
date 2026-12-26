@@ -87,7 +87,7 @@ fn again(root: str, p: harness.defs.Plan) -> harness.defs.Plan needs { Hands } f
 }
 
 fn planned(root: str, does: str, agent: str, source: str, commit: str, w: harness.defs.Whole, give: Vec<str>, take: Vec<str>) -> harness.defs.Made
-    needs { std.sys.Fs, std.sys.Env } fails { harness.settings.Problem } {
+    needs { harness.defs.Trees, std.sys.Fs, std.sys.Env } fails { harness.settings.Problem } {
     harness.defs.plan(does, agent, source, commit, w, give, take, here_of(root, agent, [l.value.clone() for l in w.lines if l.name == "run"])?)?
 }
 

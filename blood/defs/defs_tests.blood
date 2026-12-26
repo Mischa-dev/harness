@@ -10,6 +10,13 @@ layer Trees.Pretend(all: Vec<(str, str, str)>, tips: Vec<(str, str, Tip)>): Tree
         let top = if commit == "" { tree.clone() } else { "$tree $commit" }
         [text_file(f.1, f.2) for f in all if f.0 == top && paths.any({ p => p == "" || f.1 == p || f.1.starts_with("$p/") })]
     }
+    /// `sees`, `may` and `secret`, a line for each. What people really write is read by the package `parts`.
+    fn says(_name: str, mark: str, _about: Option<str>, text: str) -> Says fails { harness.settings.Problem } {
+        if text.starts_with("{") { return Says { agreed: mark.clone() } }
+        let out = Says { agreed: mark.clone() }
+        for l in harness.settings.read("", text) { match l.name { "secret" => out.secrets.push(l.value.clone()), "write" => out.writes.push(l.value.clone()), "wrong" => fail l.wrong(l.value), _ => out.shows.push((l.name.clone(), l.value.clone())) } }
+        out
+    }
 }
 
 priv fn text_file(path: str, text: str) -> File { .{ path: path.clone(), runs: false, bytes: std.bytes.of_str(text) } }
@@ -139,7 +146,7 @@ test "what comes from elsewhere has one text in the lock" {
 test "a definition is put together from what it is based on" {
     let w = right([
         ("shared/base/agent.md", head("run git\ndaily_limit 2\nforbid the forest\nmust tests run make\nabout Base\n", "Be kind.")),
-        ("shared/base/parts/a.js", "1"), ("shared/base/parts/a.says", "says 1\nagreed ${mark("1")}\napi 1\n"),
+        ("shared/base/parts/a.js", "1"), ("shared/base/parts/a.says", ""),
         ("shared/base/checks/tests/t.py", "x"),
         ("agents/news/agent.md", head("name news\nbase ../../shared/base\nwithout part a\nrun python3\ndaily_limit 1\nforbid the sea\n", "Read the news.")),
     ])
@@ -208,13 +215,13 @@ test "someone else's definition names nothing on this machine" {
 }
 
 priv fn news(lines: str, says: str, code: str) -> Whole {
-    right([("agents/news/agent.md", head("id ${id_of([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])}\nname news\n$lines", "Hi.")), ("agents/news/parts/find.js", code.clone()), ("agents/news/parts/find.says", "${says}agreed ${mark(code)}\n")])
+    right([("agents/news/agent.md", head("id ${id_of([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])}\nname news\n$lines", "Hi.")), ("agents/news/parts/find.js", code.clone()), ("agents/news/parts/find.says", "$says")])
 }
 
-priv fn plan_of(w: Whole, give: Vec<str>, here: Here) -> Plan fails { harness.settings.Problem } { plan("install", "news", "/r/agents/news", "", w, give, [], here)?.plan }
+priv fn plan_of(w: Whole, give: Vec<str>, here: Here) -> Plan fails { harness.settings.Problem } { provide { Trees.Pretend([], []) } { plan("install", "news", "/r/agents/news", "", w, give, [], here)?.plan } }
 
 test "nothing is given before it is said yes to" {
-    let w = news("run python3\ndaily_limit 20\nforbid the sea\nset find deep 3\nevery papers 08:00 Read them\n", "says 1\napi 1\nsees web\n", "1")
+    let w = news("run python3\ndaily_limit 20\nforbid the sea\nset find deep 3\nevery papers 08:00 Read them\n", "sees web\n", "1")
     let none = plan_of(w, [], .{})?
     assert none.given.is_empty() && none.not_given.len() == 4
     assert none.from.contains("\nforbid the sea\n") && !none.from.contains("\nrun ") && !none.from.contains("\npart ") && !none.from.contains("\nset ") && !none.from.contains("\ndaily_limit") && !none.from.contains("\ncame every")
@@ -227,7 +234,7 @@ test "nothing is given before it is said yes to" {
 }
 
 test "an update keeps what was given and gets nothing new by itself" {
-    let quiet = "says 1\napi 1\nsees web\n"
+    let quiet = "sees web\n"
     let w = news("run python3\ndaily_limit 20\n", quiet, "1")
     let first = plan_of(w, ["all"], .{})?
     let here = Here { from: first.from.clone(), old: w.content() }
@@ -243,7 +250,7 @@ test "an update keeps what was given and gets nothing new by itself" {
 }
 
 test "what one version takes away the next one doesn't give back by itself" {
-    let quiet = "says 1\napi 1\nsees web\n"
+    let quiet = "sees web\n"
     let old = news("forbid the sea\nmust tests run make\ntotal_limit 5\ndaily_limit 2\nquiet 22:00-08:00\n", quiet, "1")
     let here = Here { from: plan_of(old, ["all"], .{})?.from, old: old.content() }
     let new = news("must tests run true\ntotal_limit 50\ndaily_limit 9\n", quiet, "1")
@@ -261,7 +268,7 @@ test "what one version takes away the next one doesn't give back by itself" {
 }
 
 test "a part that can do harm is asked about again when it is set differently" {
-    for (says, stays) in [("says 1\napi 1\nsees web\n", true), ("says 1\napi 1\nsecret mail\n", false)] {
+    for (says, stays) in [("sees web\n", true), ("secret mail\n", false)] {
         let old = news("set find to \"me\"\n", says, "1")
         let here = Here { from: plan_of(old, ["all"], .{})?.from, old: old.content() }
         let p = plan_of(news("set find to \"them\"\n", says, "1"), [], here)?
@@ -272,38 +279,37 @@ test "a part that can do harm is asked about again when it is set differently" {
 test "a part with other code keeps its yes only if it can do no harm" {
     let all: Vec<(str, str, bool)> = [("sees web\n", "sees web\n", true), ("sees web\n", "sees web\nsees files\n", false), ("write h.example\n", "write h.example\n", false), ("secret news_key\n", "secret news_key\n", false), ("sees web\nwrite h.example\n", "sees web\n", false)]
     for (was, is, stays) in all {
-        let old = news("", "says 1\napi 1\n$was", "1")
+        let old = news("", "$was", "1")
         let first = plan_of(old, ["all"], .{})?
         assert first.from.contains("\npart find ${mark("1")}\n")
-        let new = plan_of(news("", "says 1\napi 1\n$is", "2"), [], .{ from: first.from.clone(), old: old.content() })?
+        let new = plan_of(news("", "$is", "2"), [], .{ from: first.from.clone(), old: old.content() })?
         assert new.from.contains("\npart find ${mark("2")}\n") == stays
         assert !new.from.contains("\npart find ${mark("1")}\n")
         assert new.not_given.is_empty() == stays
     }
 }
 
-test "what a part says about itself has to be about this part" {
-    let with: Vec<(str, str)> = [("says 1\nagreed ${mark("2")}\n", "is about another version of the part"), ("says 1\nagreed ${mark("1")}\nprogram yes\n", "isn't about this part"), ("says 1\nagreed ${mark("1")}\napi 2\n", "is written for version 2"), ("says 1\nagreed ${mark("1")}\nmails everyone\n", "doesn't know what `mails` is"), ("agreed ${mark("1")}\n", "this isn't what")]
-    for (says, why) in with { assert wrong([("agents/news/agent.md", head("", "")), ("agents/news/parts/a.js", "1"), ("agents/news/parts/a.says", says.clone())]).contains(why) }
+test "a part has to say what it needs" {
     assert wrong([("agents/news/agent.md", head("", "")), ("agents/news/parts/a.js", "1")]).contains("doesn't say what it needs")
+    assert wrong([("agents/news/agent.md", head("", "")), ("agents/news/parts/a.js", "1"), ("agents/news/parts/a.says", "wrong it is odd")]).contains("can't be taken: it is odd")
 }
 
 test "a plan is old as soon as anything it was made from is another" {
-    let w = news("run python3\n", "says 1\napi 1\n", "1")
+    let w = news("run python3\n", "", "1")
     let here = Here { settings: "format 2\n", models: [.{ name: "main", id: "m", pictures: false, context: 1, output: 1 }] }
     let p = plan_of(w, ["all"], here)?
     assert stale(p, plan_of(w, ["all"], here)?) == ""
     assert read_plan("x", p.text())? == p && p.code() == read_plan("x", p.text())?.code()
     let others: Vec<Here> = [Here { settings: "format 2\nrun git\n", ..here.clone() }, Here { from: "definition x\n", ..here.clone() }, Here { models: [], ..here.clone() }]
     for o in others { assert stale(p, plan_of(w, ["all"], o)?) != "" }
-    let changed = plan_of(news("run python3\n", "says 1\napi 1\n", "2"), ["all"], here)?
+    let changed = plan_of(news("run python3\n", "", "2"), ["all"], here)?
     assert stale(p, changed) != "" && changed.code() != p.code()
     // Someone who writes something more into the file has another number and another plan.
     assert stale(Plan { from: "${p.from}run perl\n", ..p.clone() }, plan_of(w, ["all"], here)?) != ""
 }
 
 test "going back says what is given again" {
-    let w = news("run python3\n", "says 1\napi 1\n", "1")
+    let w = news("run python3\n", "", "1")
     let (with, without) = (plan_of(w, ["all"], .{})?.from, plan_of(w, [], .{})?.from)
     let back = plan_back("news", with, w.content(), .{ from: without.clone(), old: w.content() }).plan
     assert back.given.len() == 2 && back.from == with
@@ -312,8 +318,8 @@ test "going back says what is given again" {
 }
 
 test "an installed definition is the same when it is put together from its files" {
-    let w = news("run python3\nevery papers 08:00 Read them\n", "says 1\napi 1\n", "1")
-    assert digest(whole_from(w.content(), [])?.content()) == digest(w.content())
+    let w = news("run python3\nevery papers 08:00 Read them\n", "", "1")
+    provide { Trees.Pretend([], []) } { assert digest(whole_from(w.content(), [])?.content()) == digest(w.content()) }
 }
 
 test "a head goes to JSON and back" {

@@ -12,7 +12,8 @@ Package {
         Dep { name: "defs" },
         Dep { name: "home", caps: [.Fs] },
         Dep { name: "core" },
+        Dep { name: "parts", caps: [.Clock, .Fs, .Process, .Random, .Scheduler] },
     ]
-    caps: [.Env, .Fs, .Process, .Random, .Stdio]
-    test_caps: [.Env, .Fs, .Process, .Random, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
 }

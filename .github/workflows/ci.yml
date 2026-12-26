@@ -62,6 +62,7 @@ jobs:
       - run: python3 full/e2e.py
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
+      - run: python3 tools/shelf.py --check
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
       - run: python3 checks/test.py

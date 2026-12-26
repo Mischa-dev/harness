@@ -1,0 +1,22 @@
+namespace harness.full
+
+test "what somebody changed here is never written over" {
+    // Nothing of it was ever here.
+    assert step("a", "", "", "") == .New
+    assert step("a", "", "", "mine") == .Taken
+    // It is the same there, whatever happened here.
+    assert step("a", "a", "x", "x") == .Same
+    assert step("a", "a", "x", "mine") == .Same
+    assert step("a", "a", "x", "") == .Same
+    // It was changed there.
+    assert step("b", "a", "x", "x") == .Newer
+    assert step("b", "a", "x", "mine") == .Both
+    assert step("b", "a", "x", "") == .Gone
+}
+
+test "a note that was changed is known by what it still says" {
+    assert alike("The build needs Java 21.", "The build needs Java 25.") == 80
+    assert alike("Likes tea.", "Has a cat.") == 0
+    assert alike("", "x") == 0
+    assert alike("a a a a", "a") == 100
+}

@@ -144,7 +144,7 @@ pub fn noted(from: str, name: str) -> str {
 priv fn matches(a: Ask, words: Vec<str>) -> bool { words.any({ w => w == "all" || w == a.name || w == a.line }) }
 
 /// What is asked about: whether it is in `give`, or was given before and is still the same thing.
-pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec<str>, take: Vec<str>, here: Here) -> Made fails { harness.settings.Problem } {
+pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec<str>, take: Vec<str>, here: Here) -> Made needs { Trees } fails { harness.settings.Problem } {
     let content = w.content()
     let definition = digest(content)
     let before = given_in(here.from)
@@ -245,7 +245,7 @@ priv fn less(new: str, old: str) -> bool {
     millionths(a[0].value) <= millionths(b[0].value) && !(free && millionths(a[0].value) == 0)
 }
 
-priv fn old_parts(old: Vec<File>) -> Vec<Part> { parts_in(old, "") catch { _ => [] } }
+priv fn old_parts(old: Vec<File>) -> Vec<Part> needs { Trees } { parts_in(old, "") catch { _ => [] } }
 
 /// Every line of this counts as if it were in the agent's settings, and nothing else that came with the definition does.
 priv fn from_file(definition: str, source: str, commit: str, w: Whole, has: Vec<str>, not_given: Vec<str>, model: str) -> str {

@@ -40,7 +40,7 @@ fn here_of(root: str, name: str, programs: Vec<str>) -> harness.defs.Here needs 
 
 /// A definition that is here already, put together again from its own files. Nothing has to be fetched to give one of its agents
 /// something, or to take it away.
-fn whole_of(root: str, from: str) -> harness.defs.Whole needs { std.sys.Fs } fails { harness.settings.Problem } {
+fn whole_of(root: str, from: str) -> harness.defs.Whole needs { harness.defs.Trees, std.sys.Fs } fails { harness.settings.Problem } {
     let definition = harness.defs.noted(from, "definition")
     let files = stored(root, definition) ?? { fail oops("What this agent is made of, in $root/definitions, was changed or is gone. `harness agent update NAME` gets it again") }
     harness.defs.whole_from(files, harness.defs.pins_in(from))?

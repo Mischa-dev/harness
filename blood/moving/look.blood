@@ -1,0 +1,331 @@
+/// `look`: what becomes of each file and each setting of another program, before anything is done.
+namespace harness.moving
+
+/// Longer things are files for the agent to read, and not notes.
+const NOTE_AT_MOST: u64 = 1_500
+
+@derive(Copy, Eq)
+pub enum Fate {
+    /// It means the same here.
+    Taken
+    /// It is here, and not all of it means the same.
+    Changed
+    Left
+    /// Nobody here knows what it is.
+    Unknown
+}
+
+/// What becomes of one file, or of one setting in it. Each has exactly one.
+pub struct Row {
+    pub fate: Fate
+    pub file: str
+    pub setting: str = ""
+    pub note: str
+    /// The folder that is told as one line, if all in it stays behind for the same reason.
+    pub fold: str = ""
+    /// Whether its neighbours with the same words are told with it.
+    pub together: bool = false
+    /// Stands for what was in it, so that a change is seen later. Empty if it wasn't read or could be a key.
+    pub mark: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum Sort { File, Note, Routine, Server, Line }
+
+/// Something for the new agent.
+pub struct Thing {
+    /// What it is there, so that it is found again when it has changed.
+    pub id: str
+    pub sort: Sort
+    /// The path in the folder of the agent, the name of the note, the routine or the server, or the line of its settings.
+    pub key: str
+    pub text: str = ""
+    /// Of a file that isn't text.
+    pub bytes: Vec<u8> = []
+    /// When a routine comes.
+    pub repeat: str = ""
+}
+
+/// What is known about where it goes.
+pub struct Here {
+    /// Where programs are, with `:` between.
+    pub path: str
+    /// The agent's name.
+    pub agent: str
+    /// The models that are set up: what they are called here, and what their provider calls them.
+    pub models: Vec<(str, str)>
+    /// The servers that are here and didn't come from there: the name, and how it is started.
+    pub servers: Vec<(str, str)> = []
+}
+
+pub struct Plan {
+    pub kind: str
+    pub rows: Vec<Row> = []
+    pub things: Vec<Thing> = []
+    /// Skills, notes, files to look things up in, and what comes by the clock, in words for a person.
+    pub skills: Vec<str> = []
+    pub before: u64 = 0
+    pub by_clock: Vec<str> = []
+    /// What came by the clock in a way that has no line here.
+    pub no_line: Vec<str> = []
+    pub off: u64 = 0
+    pub zone: str = ""
+}
+
+struct Look {
+    from: str
+    here: Here
+    kind: Kind
+    plan: Plan
+    all: Vec<Entry>
+    /// Who it is, in the order of the table.
+    who: Vec<str> = []
+    /// The same from its settings, which comes last.
+    also: Vec<str> = []
+    notes: Vec<str> = []
+    /// Skills that were switched off there.
+    off: Vec<str> = []
+    skills: Vec<str> = []
+    /// Those that were found, by name, and how each is started.
+    servers: Vec<(str, str)> = []
+}
+
+pub struct Nothing { pub why: str }
+
+pub fn look(from: str, told: str, here: Here) -> Plan needs { std.sys.Fs } fails { Nothing } {
+    let (all, more) = walk(from)
+    let .Some(kind) = kind_of(all, told) else { fail Nothing { why: "There is nothing of Hermes or OpenClaw in $from, and nothing of Codex or Claude Code. It is usually ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude, or the folder of a project." } }
+    let (files, settings) = match kind.name {
+        "Hermes" => (HERMES_FILES, HERMES_SETTINGS)
+        "OpenClaw" => (OPENCLAW_FILES, OPENCLAW_SETTINGS)
+        "Codex" => (CODEX_FILES, CODEX_SETTINGS)
+        _ => (CLAUDE_FILES, CLAUDE_SETTINGS)
+    }
+    let (by_file, by_setting) = (rules(files, kind), rules(settings, kind))
+    let l = Look { from: from.clone(), here: here.clone(), plan: Plan { kind: kind.name.clone() }, all: [], kind: kind.clone() }
+
+    // Which skills are off and where the clock is has to be known first, so it goes by the order of the table.
+    let turns: Vec<(u64, u64, u64)> = []
+    let folds: Vec<str> = []
+    for i in 0..all.len() {
+        let found = rule_for(by_file, all[i].path)
+        folds.push(if found is .Some(f) { f.2.clone() } else { "" })
+        turns.push(if found is .Some(f) { (if by_file[f.0].act == "config" { 0 } else { f.0 + 1 }, f.1, i) } else { (by_file.len() + 1, 0, i) })
+    }
+    harness.small.sort(mut turns) { a, b => a.0 < b.0 || a.0 == b.0 && (a.1 < b.1 || a.1 == b.1 && a.2 < b.2) }
+    l.skills = [e.path[..e.path.len() - 9].clone() for e in all if e.path.ends_with("/SKILL.md") && e.shape == .File]
+    l.all = all
+    for t in turns {
+        let e = l.all[t.2].clone()
+        let found = rule_for(by_file, e.path)
+        let .Some(f) = found else {
+            // The rest of a project is somebody's work, and not a setting.
+            if kind.own.starts_with(".") && !e.path.starts_with(kind.own) { l.row(.Left, e.path, "the project itself. To let the agent work on it, say `files FOLDER` in its settings", "./") }
+            else { l.row(.Unknown, e.path, unread(e.shape, "nobody here knows this file, so it wasn't opened"), "") }
+            continue
+        }
+        let r = by_file[f.0].clone()
+        if r.act == "left" { l.row(.Left, e.path, r.why, folds[t.2]); continue }
+        if e.shape != .File { l.row(.Left, e.path, unread(e.shape, ""), ""); continue }
+        if !is_safe(e.path) { l.row(.Left, e.path, "its name has something in it that means more than a name", ""); continue }
+        match r.act {
+            "config" => l.config(e.path, by_setting)
+            "env" => l.variables(e.path)
+            "cron" => l.jobs(e.path)
+            "skill" => l.skill(e.path, folds[t.2])
+            act => l.words(e.path, act)
+        }
+    }
+    if kind.name == "Claude Code" && kind.own == "" { l.beside("../.claude.json") }
+    if more { l.row(.Unknown, "…", "there is more in this folder than is ever looked at. Import a smaller one", "") }
+    l.finish()
+    l.plan
+}
+
+priv fn unread(s: Shape, other: str) -> str {
+    match s {
+        .File => other.clone()
+        .Link => "a link to somewhere else, and links aren't followed. Put the file itself in its place, or import a copy made with `cp -rL`"
+        .Odd => "not a file that can be read"
+    }
+}
+
+/// Nothing that leads elsewhere, hides something, or isn't a name on every machine.
+fn is_safe(path: str) -> bool {
+    if path.contains("\n") || path.contains("\t") || path.contains("\r") || path.contains("\\") || without_tricks(path).1 > 0 { return false }
+    for w in path.split("/") { if w == "" || w == "." || w == ".." || w.len() > 200 { return false } }
+    true
+}
+
+fn Look.row(mut l: Look, fate: Fate, file: str, note: str, fold: str) { l.plan.rows.push(Row { fate, file: file.clone(), note: note.clone(), fold: fold.clone() }) }
+
+fn mark_of(bytes: Vec<u8>) -> str { std.enc.hex_str(std.crypto.sha256(bytes))[..20].clone() }
+
+/// A file as it is, or why not.
+fn Look.bytes(l: Look, path: str) -> Result<Vec<u8>, str> needs { std.sys.Fs } {
+    let whole = "${l.from}/$path"
+    let s = std.sys.Fs.lstat(whole) catch { _ => return .Err("it can't be read") }
+    if !(s.kind is .File) { return .Err("not a file that can be read") }
+    if s.len > FILE_AT_MOST { return .Err("larger than 1 MB. If the agent needs it, put it into its files/ yourself") }
+    .Ok(std.sys.Fs.read(whole) catch { _ => return .Err("it can't be read") })
+}
+
+/// The words of a file without keys and without what nobody sees, and what has to be said about that.
+priv struct Clean { text: str, less: str, mark: str }
+
+priv fn Look.clean(l: Look, path: str) -> Result<Clean, str> needs { std.sys.Fs } {
+    let bytes = match l.bytes(path) { .Ok(b) => b, .Err(why) => return .Err(why) }
+    let text = std.text.from_utf8(bytes) catch { _ => return .Err("it isn't text") }
+    if text.contains("\0") { return .Err("it isn't text") }
+    let (seen, tricks) = without_tricks(text)
+    let (kept, keys) = without_keys(seen)
+    let less = "${if keys > 0 { ". ${count_of(keys, "value")} in it that looks like a key was left out" } else { "" }}${if tricks > 0 { ". ${count_of(tricks, "character")} that nobody can see was left out" } else { "" }}"
+    .Ok(Clean { text: kept, less, mark: mark_of(bytes) })
+}
+
+pub fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(t) { t.as_str() ?? "" } else { "" } }
+fn number_of(v: std.json.Value, key: str) -> Option<i64> { if v.get_view(key) is .Some(n) { n.as_i64() } else { .None } }
+
+fn count_of(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
+
+fn Look.told(mut l: Look, fate: Fate, file: str, setting: str, note: str, mark: str) {
+    l.plan.rows.push(Row { fate, file: file.clone(), setting: setting.clone(), note: note.clone(), mark: mark.clone() })
+}
+
+/// A file with words: who it is, notes, something to look up, or a way to do something.
+priv fn Look.words(mut l: Look, path: str, act: str) needs { std.sys.Fs } {
+    let c = match l.clean(path) { .Ok(c) => c, .Err(why) => { l.row(.Left, path, why, ""); return } }
+    let text = c.text.trim().clone()
+    if text == "" { l.told(.Left, path, "", "there is nothing in it", c.mark); return }
+    let fate: Fate = if c.less == "" { .Taken } else { .Changed }
+    match act {
+        "who" => {
+            // Codex reads only one of the two in a folder.
+            if path.ends_with("AGENTS.md") && l.all.any({ e => e.path == "${path[..path.len() - 9]}AGENTS.override.md" }) { l.told(.Left, path, "", "Codex doesn't read it as long as AGENTS.override.md is next to it", c.mark); return }
+            let more = text.lines().count({ w => w.starts_with("@") && w.len() > 1 })
+            if more > 0 { l.told(.Changed, path, "", "who it is, in agent.md. ${count_of(more, "line")} with `@` in front named another file. Here that is only a word${c.less}", c.mark) } else { l.told(fate, path, "", "who it is, in agent.md${c.less}", c.mark) }
+            l.who.push(text)
+        }
+        "notes" | "about" => {
+            let found: Vec<str> = if act == "notes" { [n.trim().clone() for n in "\n$text\n".split("\n§\n") if n.trim() != ""] } else { ["Your owner: $text"] }
+            if !found.all({ n => n.len() <= NOTE_AT_MOST }) { l.before(path, text, c); return }
+            l.told(fate, path, "", "${count_of(found.len(), "note")}, which it always has in mind${c.less}", c.mark)
+            l.notes.append_move(found)
+        }
+        "beat" => { l.before(path, text, c); l.plan.rows[l.plan.rows.len() - 1].note.push(". To make it look around by itself, say `look_every 60` in its settings, and what for in agent.md") }
+        "command" | "role" => l.way(path, act, text, c)
+        _ => l.before(path, text, c)
+    }
+}
+
+/// These are read by the agent when it wants to, and don't cost anything until then.
+priv fn Look.before(mut l: Look, path: str, text: str, c: Clean) {
+    let own = if l.kind.work != "" && path.starts_with(l.kind.work) { path[l.kind.work.len()..].clone() } else if l.kind.own != "" && path.starts_with(l.kind.own) { path[l.kind.own.len()..].clone() } else { path.clone() }
+    let to = "files/before/${if own.starts_with("memory/") { own } else { harness.small.swap(own, "/", "-") }}"
+    l.plan.things.push(Thing { id: path.clone(), sort: .File, key: to.clone(), text: "$text\n" })
+    l.plan.before += 1
+    l.told(.Changed, path, "", "$to, where it looks things up. It isn't in its mind by itself${c.less}", c.mark)
+}
+
+/// A name for a folder, from one that somebody else gave.
+fn plain_name(name: str, most: u64) -> str {
+    let out = ""
+    for c in name.lower().chars() { if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' { out.push(std.text.from_scalar(c)) } else if out != "" && !out.ends_with("-") { out.push("-") } }
+    if out.len() > most { out = out[..most].clone() }
+    if out.ends_with("-") { out[..out.len() - 1].clone() } else { out }
+}
+
+/// The lines between the two `---` at the top, and what comes after them.
+priv fn parts_of(text: str) -> (str, str) {
+    if !text.starts_with("---\n") && !text.starts_with("---\r\n") { return ("", text.clone()) }
+    let end: Option<u64> = try text[3..].find("\n---")
+    let .Some(at) = end else { return ("", text.clone()) }
+    let rest = text[3 + at + 4..].clone()
+    let line: Option<u64> = try rest.find("\n")
+    (text[text.find("\n") ?? 3..3 + at].clone(), if line is .Some(n) { rest[n + 1..].trim_start().clone() } else { "" })
+}
+
+/// What stands in the head of a skill beside its name and what it is for, and whether it could be read.
+priv fn head_of(text: str) -> (std.json.Value, str) {
+    let (head, _) = parts_of(text)
+    if head.trim() == "" { return (.Null, "") }
+    let v = yaml_in(head) catch { e => return (.Null, ". Its head can't be read (line ${e.line}: ${e.why}), so what it is for may be missing") }
+    let more = if v is .Object { keys, .. } { [keys.get(i).clone() for i in 0..keys.len() if keys.get(i) != "name" && keys.get(i) != "description"] } else { [] }
+    // Hermes suggests a routine with such a skill, and doesn't switch it on either.
+    let plan = part_of(part_of(part_of(v, "metadata"), "hermes"), "blueprint")
+    let when = text_of(plan, "schedule")
+    let planned = if when == "" { "" } else { ". It wants to come by itself (`$when`: ${text_of(plan, "prompt")}). That wasn't planned. You can say so with `harness reminders`" }
+    (v, "${if more.is_empty() { "" } else { ". Without a meaning here: ${std.text.join(more, ", ")}" }}$planned")
+}
+
+/// What a text for another program says in its own way.
+priv fn own_words(text: str) -> str {
+    let out: Vec<str> = []
+    for w in ["$$ARGUMENTS", "$${CLAUDE_SKILL_DIR}", "$${CLAUDE_PLUGIN_ROOT}", "$${HERMES_"] { if text.contains(w) { out.push("`${if w.ends_with("_") { "$w…}" } else { w.clone() }}`") } }
+    if text.contains("!`") { out.push("commands after `!`, which aren't run") }
+    if out.is_empty() { "" } else { ". Only words here: ${std.text.join(out, ", ")}" }
+}
+
+/// A command or a worker of its own there is a way to do something here: a skill.
+priv fn Look.way(mut l: Look, path: str, act: str, text: str, c: Clean) {
+    let words = [w.clone() for w in path[..path.len() - 3].clone().split("/")]
+    let from = words.find_index({ w => w == "commands" || w == "prompts" || w == "agents" }) ?? 0
+    let name = plain_name(std.text.join(words[from + 1..].to_vec(), "-"), 60)
+    if name == "" { name = "way" }
+    let to = "skills/$name/SKILL.md"
+    while l.plan.things.any({ t => t.key == to }) || l.skills.any({ s => s.ends_with("/$name") }) { name = "$name-$act"; to = "skills/$name/SKILL.md" }
+    let (head, more) = head_of(text)
+    let (_, body) = parts_of(text)
+    let about = text_of(head, "description")
+    if about == "" { for line in body.lines() { if about == "" { about = line.trim_matches("#").trim().clone() } } }
+    if act == "role" { about = "Work as $name: $about" }
+    if about.len() > 600 { about = "${about[..about.floor_char_boundary(600)]}…" }
+    let said = if body.contains("$$ARGUMENTS") || body.contains("$$1") { "What is called `$$ARGUMENTS`, or `$$1` and so on, is what you are asked to do this with.\n\n" } else { "" }
+    l.plan.things.push(Thing { id: path.clone(), sort: .File, key: to, text: "---\nname: $name\ndescription: ${std.json.encode(about)}\n---\n$said${body.trim()}\n" })
+    l.plan.skills.push(name.clone())
+    l.told(.Changed, path, "", "${if act == "role" { "a worker of its own there. Here a skill, `$name`, that says how to work so" } else { "a command typed there. Here a skill, `$name`: ask for it by its name" }}$more${own_words(body)}${c.less}", c.mark)
+}
+
+/// One file of a skill.
+priv fn Look.skill(mut l: Look, path: str, root: str) needs { std.sys.Fs } {
+    let below = path[root.len()..].clone()
+    let words = [w.clone() for w in below.split("/")]
+    let place = ""
+    for i in 1..words.len() { let p = std.text.join(words[0..i].to_vec(), "/"); if place == "" && l.skills.contains("$root$p") { place = p } }
+    if place == "" { l.row(.Left, path, "it isn't part of a skill, as there is no SKILL.md around it", ""); return }
+    let inside = [w.clone() for w in below[place.len() + 1..].clone().split("/")]
+    let short = [w.clone() for w in place.split("/")]
+    if words.any({ w => w.starts_with(".") || w == "__pycache__" }) { l.row(.Left, path, "hidden files of a skill, and what Python makes by itself, aren't taken", ""); return }
+    if short.len() > 4 || inside.len() > 4 { l.row(.Left, path, "it is further down than skills are looked for here. Move it up", ""); return }
+    if l.off.contains(short[short.len() - 1]) || l.off.contains(place) { l.row(.Left, path, "this skill was switched off there", "$root$place/"); return }
+    let to = "skills/$below"
+    if l.plan.things.any({ t => t.key == to }) || l.plan.things.any({ t => t.key == "skills/$place/SKILL.md" && !t.id.starts_with(root) }) { l.row(.Left, path, "there is a skill of this name in ${l.kind.work}skills/, which ${l.kind.name} uses first", ""); return }
+    let first = below == "$place/SKILL.md"
+    match l.clean(path) {
+        .Ok(c) => {
+            let more = if first { "${head_of(c.text).1}${own_words(c.text)}" } else { "" }
+            let runs = !first && (c.text.starts_with("#!") || [".sh", ".py", ".js", ".ts", ".rb", ".pl", ".bash", ".mjs", ".ps1"].any({ e => path.ends_with(e) }))
+            l.told(if c.less == "" && more == "" { .Taken } else { .Changed }, path, "", "${if first { "the skill `$place`" } else if runs { "a program of the skill `$place`. Nothing starts it by itself, and only an agent with `run` can" } else { "part of the skill `$place`" }}$more${c.less}", c.mark)
+            l.plan.things.push(Thing { id: path.clone(), sort: .File, key: to, text: c.text })
+        }
+        .Err(why) => {
+            if why != "it isn't text" { l.row(.Left, path, why, ""); return }
+            let .Ok(b) = l.bytes(path) else { return }
+            l.told(.Taken, path, "", "part of the skill `$place`. It isn't text, so nobody looked for keys in it", mark_of(b))
+            l.plan.things.push(Thing { id: path.clone(), sort: .File, key: to, bytes: b })
+        }
+    }
+    if first { l.plan.skills.push(place) }
+}
+
+/// Puts together what comes from several files.
+priv fn Look.finish(mut l: Look) {
+    l.who.append_move(l.also.clone())
+    if !l.who.is_empty() { l.plan.things.push(Thing { id: "agent.md", sort: .File, key: "agent.md", text: "${std.text.join(l.who, "\n\n")}\n" }) }
+    // Whoever puts them down gives each its name.
+    for n in l.notes { l.plan.things.push(Thing { id: "", sort: .Note, key: "", text: n.clone() }) }
+    harness.small.sort_names(mut l.plan.skills)
+    let order = [i for i in 0..l.plan.rows.len()]
+    harness.small.sort(mut order) { a, b => l.plan.rows[a].file < l.plan.rows[b].file || l.plan.rows[a].file == l.plan.rows[b].file && a < b }
+    l.plan.rows = [l.plan.rows[i].clone() for i in order]
+}

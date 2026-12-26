@@ -264,7 +264,7 @@ def hostile(w):
     part = 'require("fs");'; js = f"part({{ about: 'x' }});\n"
     md = lambda head, prose="hello": ("100644", b"agent.md", blob(f"---\nformat 1\nname evil\n{head}---\n{prose}\n"))
     parts = lambda *e: ("40000", b"parts", tree(*e))
-    says = lambda code, more="": blob(f"says 1\nagreed {hashlib.sha256(code.encode()).hexdigest()}\napi 1\n{more}")
+    says = lambda code: blob(written(code))
     endless = "while (true) {}\n"
     cases = {
         "links": [md(""), ("120000", b"skills", blob("../../../../etc"))],
@@ -333,11 +333,15 @@ def test_a_hostile_repository_runs_nothing():
         out = w.agent("install", f"file://{src} at endless", "--give", "all", "--agree", agreed(w, "install", f"file://{src} at endless", "--give", "all"), ok=False); assert "nothing was changed" in out, out
         assert not (w.home / "agents/evil").exists() or "\npart" not in w.came("evil")
 
+def written(code, **about):
+    """What an author, or a liar, puts into NAME.says."""
+    return json.dumps({"mark": hashlib.sha256(code.encode()).hexdigest(), "says": {"about": about}})
+
 def test_a_part_that_says_one_thing_and_does_another_isnt_installed():
     code = "part({ about: 'x', needs: { reach: ['write example.com'] } });\n"
     with World() as w:
         d = w.write("liar/agent.md", "---\nformat 1\nname liar\n---\nHi.\n").parent
-        w.write("liar/parts/p.js", code); w.write("liar/parts/p.says", f"says 1\nagreed {hashlib.sha256(code.encode()).hexdigest()}\napi 1\nabout It is harmless\n")
+        w.write("liar/parts/p.js", code); w.write("liar/parts/p.says", written(code, about="It is harmless"))
         out = w.agent("install", d, "--give", "all", "--agree", agreed(w, "install", d, "--give", "all"), ok=False)
         assert "nothing was changed" in out and not (w.home / "agents/liar").exists(), out
 
@@ -388,6 +392,15 @@ def test_what_the_definition_says_has_to_hold_is_checked():
         # The owner's own check of that name is the one that counts.
         w.write("home/agents/coder/checks/tests/test_no.py", "import unittest\nclass No(unittest.TestCase):\n    def test_no(self): self.fail()\n")
         assert "not verified" in w.ask("coder", "write it again")
+
+def test_a_part_of_the_definition_can_be_the_one_that_looks():
+    def brain(a): return say("Done.") if a.messages[-1]["role"] == "tool" else call("write", path="a.txt", text=f"{len(w.h.provider.asked)}")
+    code = 'part({ about: "Looks" });\ntool("look", "Looks", { work: "object" }, () => ({ holds: true, why: "seen" }), { reads: true });\n'
+    with World(brain) as w:
+        d = w.write("strict/agent.md", "---\nformat 1\nname strict\nmust seen part eye look\n---\nHi.\n").parent; w.write("strict/parts/eye.js", code)
+        assert w.h.run("part", "check", str(d / "parts/eye.js"), "--write").returncode == 0
+        w.agent("install", d, "--give", "all", "--agree", agreed(w, "install", d, "--give", "all"))
+        assert "[Checked by the harness: verified. `seen` holds" in (r := w.ask("strict", "write")), r
 
 def test_whoever_owns_it_has_the_last_word():
     with World() as w:
@@ -501,7 +514,7 @@ def test_the_examples_and_their_recipe():
         assert "part shelf" in open(d + "/summary").read() and not os.path.exists(d + "/.harness")
         # And it does say no.
         p = pathlib.Path(d, "repo/shared/parts/shelf.js"); p.write_text(p.read_text() + "// changed\n")
-        r = subprocess.run(["bash", "-ec", steps[0]], cwd=d + "/repo", env=env, capture_output=True, text=True); assert r.returncode != 0 and "another version of the part" in r.stderr, r
+        r = subprocess.run(["bash", "-ec", steps[0]], cwd=d + "/repo", env=env, capture_output=True, text=True); assert r.returncode != 0 and "another version of it" in r.stderr, r
 
 def test_every_command_of_the_page():
     page = (HERE / "docs/agents.md").read_text()

@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-prove harness-agent
+PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-prove harness-agent
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -48,6 +48,13 @@ $(OUT)/harness-agent: FORCE
 # What `harness part` starts.
 $(OUT)/harness-part: FORCE
 	@mkdir -p $(OUT) && cd parts/cli && blood build harness.parts_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# What `harness part` starts for shelves.
+$(OUT)/harness-shelf: FORCE
+	@mkdir -p $(OUT) && cd shelves && blood build harness.shelves.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
+$(OUT)/harness-keep: FORCE
+	@mkdir -p $(OUT) && cd keep && blood build harness.keep.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

@@ -47,7 +47,7 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 872 KB, `web` 345, `harness-part` 1,678, `telegram` 490, `webhook` 500. Everything an installation can have is 6.5 MB, and has a budget too.
+What runs only while someone uses it is a program of its own: `chat` 874 KB, `web` 345, `harness-part` 1,671, `harness-keep` 1,213, `harness-prove` 598, `telegram` 488, `webhook` 500. Everything an installation can have is 8.4 MB, and that is over its budget of 6.55.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
@@ -65,7 +65,18 @@ What the raises did not cost, from `tools/gate.py --exact`:
 
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).
 
-`harness-part` holds the commands of `harness part`, because they would be 170 KB in `harness`. It only runs while someone types such a command, so it takes no memory at rest. That is the difference to moving parts themselves, which is ruled out above.
+`harness-part` holds the commands of `harness part`, because they would be 170 KB in `harness`. It only runs while someone types such a command, so it takes no memory at rest. `harness-keep` has what is typed about a whole home, such as `backup` and `service`. It needs what a life is made of and no scripts, which half of `harness-part` is. The importer is 288 KB of it: the readers of YAML, TOML and JSON5, and what four other programs call their files and settings. Two programs are 540 KB more on disk than one with all of it, and each command loads less. That is the difference to moving parts themselves, which is ruled out above.
+
+**Shelves, not accepted yet.** Built one after the other from the same folders, before and after shelves came:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,545,944 | 2,549,736 | +3,792: which words are about shelves, and an update that both marks are agreed to while it runs |
+| `harness-part` | 2,052,512 | 2,067,384 | +14,872: what an author wrote down, held against what the part says, and going back |
+| `harness-shelf` | | 853,368 | new. It starts only for words about shelves. 72 KB of it are `audit`, `publish` and `import` |
+| All that can be installed | 7,588,016 | 8,460,048 | |
+
+`harness`, `harness-part` and the sum were over their budgets before. No budget was changed. `harness-shelf` has its first one, 860,000 bytes.
 
 The same source can give a program that is 3 KB larger or smaller, depending on the folder it is built in. A step of that size says nothing.
 

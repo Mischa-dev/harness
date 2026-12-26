@@ -1,4 +1,4 @@
-/// `NAME.says` beside a part: what it is and needs, as `harness part check --write` found out. Whoever thinks about an agent
+/// `NAME.says` beside a part: what it is and needs, as `harness part check --write` found out, in the same words as on a shelf. Whoever thinks about an agent
 /// from elsewhere reads that, and nothing of it has to run. Whether it is true is seen when it runs, after their yes.
 namespace harness.defs
 
@@ -10,7 +10,6 @@ pub const TIMES: str = "times"
 pub struct Says {
     /// What goes into the settings: the digest of its files, and for a program one of what it says about itself.
     pub agreed: str = ""
-    pub api: u64 = 0
     pub about: str = ""
     pub program: bool = false
     pub tools: Vec<str> = []
@@ -24,35 +23,13 @@ pub struct Says {
 /// If its code is another one, it could do something else with what it was given for good. So the owner is asked again.
 pub fn Says.is_strong(s: Says) -> bool { s.program || !s.writes.is_empty() || !s.secrets.is_empty() }
 
-pub fn read_says(file: str, text: str) -> Says fails { harness.settings.Problem } {
-    let out = Says {}
-    let lines = harness.settings.read(file, text)
-    if lines.is_empty() || lines[0].name != "says" { fail harness.settings.Problem { file: file.clone(), line: 0, what: "this isn't what `harness part check --write` writes" } }
-    for l in lines {
-        if std.bytes.of_str(l.value).any({ b => b < 32 || b == 127 }) { fail l.wrong("this line has a character in it that can't be seen") }
-        match l.name {
-            "says" => if l.value != "1" { fail l.wrong("this is for a newer harness") }
-            "agreed" => { out.agreed = l.value.clone() }
-            "api" => { out.api = l.number(1_000)? }
-            "about" => { out.about = l.value.clone() }
-            "program" => { out.program = true }
-            "tool" => out.tools.push(l.value.clone())
-            "write" => out.writes.push(l.value.clone())
-            "secret" => out.secrets.push(l.value.clone())
-            "adds" | "sees" | "may" | "mind" | "runs" => out.shows.push((l.name.clone(), l.value.clone()))
-            _ => fail l.wrong("this harness doesn't know what `${shown(l.name)}` is, so it can't say what the part may do")
-        }
-    }
-    out
-}
-
 pub struct Part {
     pub name: str
     pub says: Says
 }
 
 /// Those parts that lie in `parts/`, each with what its author wrote about it.
-pub fn parts_in(files: Vec<File>, from: str) -> Vec<Part> fails { harness.settings.Problem } {
+pub fn parts_in(files: Vec<File>, from: str) -> Vec<Part> needs { Trees } fails { harness.settings.Problem } {
     let out: Vec<Part> = []
     for f in files {
         let name = part_named(f.path)
@@ -62,13 +39,11 @@ pub fn parts_in(files: Vec<File>, from: str) -> Vec<Part> fails { harness.settin
         if out.any({ p => p.name == name }) { fail odd(place, "is there twice, as a file and as a folder") }
         let about = files.find_index({ x => x.path == "parts/$name.says" })
         let .Some(i) = about else { fail odd(place, "doesn't say what it needs, and that can't be known without running it. Its author writes it down with: harness part check $place --write") }
-        let says = read_says("${from}parts/$name.says", std.text.from_utf8_lossy(files[i].bytes))?
         let mark = if f.path.ends_with(".js") { std.enc.hex_str(std.crypto.sha256(f.bytes)) } else {
             digest([File { path: x.path["parts/$name/".len()..].clone(), ..x.clone() } for x in files if x.path.starts_with("parts/$name/")])
         }
-        if says.agreed[..says.agreed.find("-") ?? says.agreed.len()] != mark { fail odd("${from}parts/$name.says", "is about another version of the part. harness part check $place --write") }
-        if says.program == f.path.ends_with(".js") || says.program != says.agreed.contains("-") { fail odd("${from}parts/$name.says", "isn't about this part. harness part check $place --write") }
-        if says.api > API { fail odd(place, "is written for version ${says.api} of parts, and this harness has $API") }
+        let about: Option<str> = if f.path.ends_with(".js") { .None } else { .Some(std.text.from_utf8_lossy(f.bytes)) }
+        let says = Trees.says(name, mark, about, std.text.from_utf8_lossy(files[i].bytes)) catch { harness.settings.Problem { what, .. } => fail odd(place, "can't be taken: ${shown(what)}") }
         out.push(.{ name, says })
     }
     for f in files {
@@ -95,18 +70,17 @@ pub fn part_named(path: str) -> str {
 /// before the settings of the part name it, so each is agreed to by itself.
 pub fn times_part(all: Vec<Every>) -> Vec<File> {
     let code = "// Made from the `every` lines of the definition.\npart({ about: ${std.json.encode(ABOUT_TIMES)}, needs: { tools: [\"remind\"] } });\n"
-    let says = "# `harness part check --write` writes this. It belongs beside the part.\nsays 1\nagreed "
-    let more = "\napi $API\nabout $ABOUT_TIMES\n"
+    let times: Vec<str> = []
     for e in all {
         let minutes: Option<u64> = try e.when.parse_u64()
         let when = if minutes is .Some(n) { "$n" } else { std.json.encode(e.when) }
         code.push("every($when, ${std.json.encode(e.name)}, host => { if (host.config[${std.json.encode(e.name)}] === true) host.call(\"remind\", { key: ${std.json.encode("$TIMES ${e.name}")}, text: ${std.json.encode(e.words)}, in_minutes: 0 }); });\n")
-        more.push("adds the routine `${e.name}`, ${if minutes is .Some(n) { "every $n minutes" } else { "at ${e.when}" }}\n")
+        times.push("{\"name\":${std.json.encode(e.name)},\"when\":${std.json.encode(e.when)}}")
     }
-    more.push("may use these tools: remind\n")
     let bytes = std.bytes.of_str(code)
     let mark = std.enc.hex_str(std.crypto.sha256(bytes))
-    [.{ path: "parts/$TIMES.js", runs: false, bytes }, .{ path: "parts/$TIMES.says", runs: false, bytes: std.bytes.of_str("$says$mark$more") }]
+    let says = "{\"mark\":\"$mark\",\"says\":{\"about\":{\"about\":${std.json.encode(ABOUT_TIMES)},\"needs\":{\"tools\":[\"remind\"]}},\"routines\":[${std.text.join(times, ",")}]}}\n"
+    [.{ path: "parts/$TIMES.js", runs: false, bytes }, .{ path: "parts/$TIMES.says", runs: false, bytes: std.bytes.of_str(says) }]
 }
 
 const ABOUT_TIMES: str = "Wakes the agent at certain times"

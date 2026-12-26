@@ -30,10 +30,13 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
         let found = harness.parts.Found.at(place, true) catch { harness.parts.Broken { why, .. } => fail line.at.wrong("the part `${line.name}` can't be read: $why") }
         let old: Option<harness.parts.Part> = known.with_mutex { mut all => if all.find_index({ p => p.name == line.name && p.is_still(found.seen) }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
         let mark = if old is .Some(p) { p.mark.clone() } else { found.mark() catch { harness.parts.Broken { why, .. } => fail line.at.wrong(why) } }
+        // While an update is on its way, or after one that was cut off, both the old one and the new one are agreed to.
+        let agreed = line.mark.clone()
+        for m in line.mark.split(" ") { if harness.parts.agrees(m[..m.find("-") ?? m.len()], mark) { agreed = m.clone() } }
         // A program's mark has a second half, about what it says of itself. It isn't asked for that before the first half fits.
-        let files = line.mark[..line.mark.find("-") ?? line.mark.len()].clone()
-        if line.mark != "any" && !harness.parts.agrees(files, mark) {
-            let what = if line.mark == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
+        let files = agreed[..agreed.find("-") ?? agreed.len()].clone()
+        if agreed != "any" && !harness.parts.agrees(files, mark) {
+            let what = if agreed == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
             fail line.at.wrong("$what. $look")
         }
         let p = if move old is .Some(p) { p } else {
@@ -49,8 +52,8 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
             }
             read
         }
-        if line.mark != "any" && !harness.parts.agrees(line.mark, p.agreed) {
-            let what = if files == line.mark { "programs are held to what they say about themselves now, and the part `${line.name}` was agreed to before that" } else { "the part `${line.name}` says now that it does something else than what you agreed to, with the same files" }
+        if agreed != "any" && !harness.parts.agrees(agreed, p.agreed) {
+            let what = if files == agreed { "programs are held to what they say about themselves now, and the part `${line.name}` was agreed to before that" } else { "the part `${line.name}` says now that it does something else than what you agreed to, with the same files" }
             fail line.at.wrong("$what. $look")
         }
         p.config = "{${line.config}}"

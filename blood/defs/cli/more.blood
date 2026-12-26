@@ -144,7 +144,7 @@ priv fn clean(root: str, really: bool) needs { Hands } fails { harness.settings.
 }
 
 /// Looks for what is missing, damaged or left over. It changes nothing.
-priv fn doctor(root: str, name: str) -> u8 needs { Hands } fails { harness.settings.Problem } {
+priv fn doctor(root: str, name: str) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
     let all = agents_in(root)
     if name != "" { all = [name.clone()] }
     if name != "" && (!harness.defs.is_name(name, 64) || !is_there(agent_folder(root, name))) { fail oops("There is no agent called ${plain(name)}.") }
