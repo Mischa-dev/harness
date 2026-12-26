@@ -16,7 +16,7 @@ SCOPES = "https://www.googleapis.com/auth/chat.bot https://www.googleapis.com/au
 
 
 class GoogleChat(Gateway):
-    name, title, longest, size = "googlechat", "Google Chat", 4000, staticmethod(lambda text: len(text.encode("utf-8", "replace")))
+    name, title, longest, size = "googlechat", "Google Chat", 4000, staticmethod(lambda text: len(plain(text).encode("utf-8", "replace")))
     keys = {"account": "The key of the service account"}
     has_buttons, edits = True, 3.0
 
@@ -167,7 +167,7 @@ class GoogleChat(Gateway):
 
 def event(m):
     try: v = json.loads(base64.b64decode(m["message"]["data"])); return v if isinstance(v, dict) else {}
-    except (KeyError, ValueError): return {}
+    except (KeyError, TypeError, ValueError, RecursionError): return {}
 
 def plain(text):
     """`<users/all>` would ring everybody's phone, whoever talked her into writing it."""
