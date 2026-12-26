@@ -72,6 +72,26 @@ def test_a_part_of_another_author_gets_nothing_that_was_for_the_one_before():
         assert "hunter2" not in got or "password" in out, (out, got)
     finally: s.close()
 
+def test_two_at_once_lose_nothing():
+    s = _Shelves()
+    try:
+        for i in range(4): s.write(f"p{i}.js", _script().replace("roll", f"r{i}"))
+        # Each has shown what it is and waits for its yes.
+        ps = [subprocess.Popen([BIN + "/harness", "part", "add", f"p{i}.js"], env=s.h.env, cwd=s.there, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for i in range(4)]
+        time.sleep(2)
+        for p in ps: p.stdin.write("yes\n"); p.stdin.flush()
+        said = [f"p{i}" for i, p in enumerate(ps) if f"ada has p{i} now" in p.communicate(timeout=60)[0]]; has = [n for n in said if s.mark("ada", n)]
+        assert has == said, f"it said that ada has {said}, and she has {has}"
+    finally: s.close()
+
+def test_a_part_that_was_switched_off_meanwhile_stays_off():
+    s = _Shelves()
+    try:
+        s.write("dice.js", _script()); s.part("add", "dice.js", yes="yes\n"); s.write("dice.js", _script(says="two"))
+        p = subprocess.Popen([BIN + "/harness", "part", "update", "dice"], env=s.h.env, cwd=s.there, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); time.sleep(2)
+        s.part("off", "dice"); p.communicate("yes\n", timeout=60); assert s.mark("ada", "dice").startswith("off"), s.mark("ada", "dice")
+    finally: s.close()
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
