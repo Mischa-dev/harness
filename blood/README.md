@@ -138,6 +138,7 @@ store/                   everything that ever happened to anyone
 - [docs/proof.md](docs/proof.md): say what has to hold before work counts as done
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
+- [docs/signin.md](docs/signin.md): signing in to Google, GitHub or an MCP server, instead of making a key
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
 - [docs/guarantees.md](docs/guarantees.md): every claim about safety, how it is held, and what isn't covered
 - [docs/messengers.md](docs/messengers.md): Discord, Slack, Matrix, Signal, WhatsApp, text messages and Google Chat, so far only tried with stand-ins

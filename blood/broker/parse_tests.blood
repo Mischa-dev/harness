@@ -41,6 +41,23 @@ test "a request goes out with the route's key, and without the caller's" {
     assert sent_for("GET /p HTTP/1.1\r\n$LOCAL\r\n", false) == "GET /api HTTP/1.1\r\nhost: a.example\r\nx-extra: 1\r\nx-key: KEY\r\n\r\n"
 }
 
+/// Whether the key is taken out of the answer to this.
+fn out_of_answer(head: [u8]) -> bool {
+    let settings = one_route()
+    let got: Option<Request> = try admit(head, settings, false)
+    let yes = if got is .Some(r) { r.hides } else { false }
+    settings.wipe()
+    yes
+}
+
+test "whoever may not see the key says for which host it is, or that it may be any" {
+    assert !out_of_answer(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\n\r\n") && out_of_answer(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\nx-harness-for: *\r\n\r\n")
+    assert sent_for("GET /p/x HTTP/1.1\r\n${LOCAL}x-harness-for: *\r\n\r\n", false) == sent_for("GET /p/x HTTP/1.1\r\n$LOCAL\r\n", false)
+    for other in ["", "**", "*.example", "b.example"] { assert sent_for("GET /p/api/x HTTP/1.1\r\n${LOCAL}x-harness-for: $other\r\n\r\n", false) == "403" }
+    // A part names a host, and can't add this to it.
+    assert sent_for("GET /p/api/x HTTP/1.1\r\n${LOCAL}x-harness-for: a.example\r\nx-harness-for: *\r\n\r\n", false) == "400"
+}
+
 test "refusals come in a fixed order" {
     let page = "origin: x\r\n"
     assert sent_for("PUT /q/%2e HTTP/1.1\r\n$LOCAL$page\r\n", true) == "403"

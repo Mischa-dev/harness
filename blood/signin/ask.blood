@@ -1,0 +1,116 @@
+/// One request to a service. `curl` does the connection and its encryption, as it does for pages of the web. What is secret goes to it by its
+/// standard input, since anyone on this machine can see what a program was started with.
+namespace harness.signin
+
+/// Something the person at the terminal can put right.
+pub struct Oops { pub what: str }
+
+fn oops(what: str) -> Oops { Oops { what: what.clone() } }
+
+/// Where requests may go: to https anywhere on the internet, and to the very host that the owner typed. If that one is this machine, to others
+/// here too. So nobody's description of themselves leads into the owner's network.
+struct Around { host: str = "", here: bool = false, proxy: str = "" }
+
+fn Around.of(typed: str) -> Around needs { std.sys.Env } {
+    let u: Option<std.url.Url> = try std.url.parse(typed)
+    let proxy = harness.page.Setup.of([]).proxy
+    if u is .Some(u) { Around { host: u.host.clone(), here: is_here(u.host), proxy } } else { Around { proxy } }
+}
+
+fn is_here(host: str) -> bool { host == "127.0.0.1" || host == "localhost" || host == "[::1]" }
+
+struct Letter {
+    url: str
+    /// Goes along with a POST, as a form or as JSON.
+    form: str = ""
+    json: str = ""
+    /// `Name: value` each.
+    headers: Vec<str> = []
+    /// Where `curl` itself puts the answer, instead of telling us.
+    into: str = ""
+}
+
+/// The most that an answer may be.
+const MOST: u64 = 1_000_000
+/// Seconds for all of it.
+const PATIENCE: u64 = 30
+
+/// Whether this address may be asked, or why not.
+fn Around.allows(a: Around, url: str) -> std.url.Url fails { Oops } {
+    let u = std.url.parse(url) catch { _ => fail oops("This isn't an address: ${harness.line.brief(url)}") }
+    if u.userinfo != "" || u.host == "" { fail oops("An address with a name in it, or without a host, can't be asked.") }
+    if u.scheme == "https" || u.scheme == "http" && a.here && is_here(u.host) { return u }
+    fail oops("${harness.line.brief(url)} isn't https, and a key isn't sent there.")
+}
+
+/// Asks, and answers with the head and the body as they came. It follows nobody anywhere.
+fn Around.ask(a: Around, l: Letter) -> str needs { Plain } fails { Oops } {
+    let u = a.allows(l.url)?
+    let args = "-q --silent --include --no-buffer --http1.1 --globoff --user-agent harness --connect-timeout 10 --max-time $PATIENCE --max-filesize $MOST --proto".split(" ")
+    args.push(if a.here { "=http,https" } else { "=https" })
+    if a.here && is_here(u.host) { args.push("--noproxy"); args.push("*") } else {
+        let way = harness.page.way_to(l.url, harness.page.Setup { allowed: if a.host == "" { [] } else { [a.host.clone()] }, proxy: a.proxy.clone() }) catch { harness.page.NotThere { why } => fail oops(why) }
+        if a.proxy == "" { for w in ["--noproxy", "*", "--resolve", way] { args.push(w.clone()) } } else { for w in ["--proxytunnel", "--suppress-connect-headers", "--proxy", a.proxy.clone()] { args.push(w.clone()) } }
+    }
+    if l.into != "" { args.push("--output"); args.push(l.into.clone()) }
+    for w in ["--config", "-"] { args.push(w.clone()) }
+    let command = std.sys.command("curl")
+    for w in args { std.sys.arg(mut command, w) }
+    command.cwd = "/"
+    let headers = [h.clone() for h in l.headers]
+    headers.push("accept: application/json")
+    if l.json != "" { headers.push("content-type: application/json") }
+    let body = if l.json != "" { l.json.clone() } else { l.form.clone() }
+    // The address comes last. If this program is killed before all of it is there, `curl` has nowhere to go, instead of asking half a question, to which
+    // the answer would be a no.
+    let settings = "${harness.page.settings_of(.{ method: if body == "" { "GET" } else { "POST" }, headers, body })}url = ${harness.page.quoted(u.text)}\n"
+    // A group of its own, so that Ctrl-c in a terminal doesn't end it before the answer is on disk.
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stderr: .Null, own_group: true, ..std.sys.SpawnOptions.piped() }) catch { _ => fail oops("curl isn't installed, and nobody can be asked without it.") }
+    defer std.sys.IoChild.abort(move child)
+    let _: Result<(), std.sys.IoError> = try { child.write_all(std.bytes.of_str(settings).view_of())?; child.close_stdin() }
+    let raw = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + (PATIENCE + 5) * 1_000_000_000
+    while raw.len() <= MOST * 2 { if (child.read_stdout_within(mut raw, until.saturating_sub(std.sys.Clock.now())) catch { _ => 0 }) == 0 { break } }
+    let how: Option<std.sys.Exit> = child.wait_within(until.saturating_sub(std.sys.Clock.now())) catch { _ => .None }
+    let code: u8 = if how is .Some(.Code(n)) { n } else { 255 }
+    match code {
+        0 => {}
+        6 => fail oops("There is no server called ${u.host}.")
+        60 | 77 => fail oops("${u.host} can't prove that it is who it says, or this system has no certificates to know it by.")
+        _ => fail oops("${u.host} can't be reached.")
+    }
+    std.text.from_utf8_lossy(raw.view_of())
+}
+
+struct Answer { status: u64, head: str, body: str }
+
+/// Splits what came, or nothing if its head isn't whole.
+fn Answer.read(raw: str) -> Option<Answer> {
+    let at: u64 = 0
+    loop {
+        let end: Option<u64> = try raw.find_from("\r\n\r\n", at)
+        let .Some(end) = end else { return .None }
+        let head = raw[at..end].clone()
+        let words = head.lines()[0].split(" ")
+        let status = if words.len() > 1 && words[0].starts_with("HTTP/") { words[1].parse_u64() catch { _ => return .None } } else { return .None }
+        // One in between comes before the real one.
+        if status >= 100 && status < 200 { at = end + 4; continue }
+        return .Some(Answer { status, head, body: raw[end + 4..].clone() })
+    }
+}
+
+fn Answer.json(a: Answer) -> std.json.Value {
+    let v: Option<std.json.Value> = try std.json.Value.parse(a.body)
+    if v is .Some(v) && v is .Object { .. } { v } else { .Null }
+}
+
+/// All headers with this name, one after the other.
+fn Answer.header(a: Answer, name: str) -> str {
+    std.text.join([l[name.len() + 1..].trim().clone() for l in a.head.lines() if l.len() > name.len() && l[..name.len()].lower() == name && l.byte(name.len()) == ':'], ", ")
+}
+
+/// Asks for something that isn't secret.
+fn Around.look(a: Around, l: Letter) -> Answer needs { Plain } fails { Oops } {
+    let raw = a.ask(l)?
+    Answer.read(raw) ?? { fail oops("What answers at ${harness.line.brief(l.url)} doesn't speak HTTP.") }
+}

@@ -80,3 +80,15 @@ nobody anything. Beside it stand the tasks solved as a whole, dollars, and how o
 We expect the owner's tests to bring at least 15 points in the share of that other half, and its own tests to bring nothing, because the tests that would fail were taken out of
 its work area. It is refuted if the range of the first difference holds zero. Twice each for the first and the third side and once for the second, $1.50 at most in all.
 Nothing is tuned on what comes out: this measures a mechanism, and says nothing about other harnesses, which could be given such a check too.
+
+**Has phase two made the agent worse? Written down on 26 December 2026 before its first call.** Since the end of phase one (`42abb6d`) the core, the prompts and the tools have changed: completion that is checked, long messages that are cut,
+new packs, 37 mended holes. All of it was tried on open tasks. This is the question whether something was lost that no test of ours sees. Both programs live the same sealed tasks in the same hour, with GPT-6 Luna, thinking a little:
+
+| | Sides | Lives | What counts | It speaks against us if |
+| --- | --- | --- | --- | --- |
+| Storm, sealed | the programs of `held-1`, and those of `42abb6d` | each task twice in trouble and once calm | share right in trouble, by task | the new one is behind by more than its range |
+| The sealed 24 tasks of `evals/` | the same two | 3 times | share right, by task | the same |
+| Weeks, sealed | the same two | 8 worlds each | promises kept, by world | the same |
+
+$3 at most, after `held-1` and out of the money that is kept for judgements. We expect no difference, and the same cost within a tenth. These sets have been judged on twice before, only by their totals. So a lead of the new one is worth little here, and
+a loss counts in full. Nothing about what an agent sees is changed afterwards for the sake of a number. If there is a loss, the cause is looked for on open tasks. Nothing new about others can come from this: what is said about them comes from `held-1`, whose tasks nobody has seen.

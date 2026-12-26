@@ -841,6 +841,60 @@
    "dollars": 0.223213,
    "held": 0,
    "final": false
+  },
+  "dev/partial1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.047431,
+   "held": 0,
+   "final": false
+  },
+  "dev/promises2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.033399,
+   "held": 0,
+   "final": false
+  },
+  "dev/wide1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.121274,
+   "held": 0,
+   "final": false
+  },
+  "dev/togA": {
+   "model": "gpt-6-luna",
+   "dollars": 0.048282,
+   "held": 0,
+   "final": false
+  },
+  "dev/togB": {
+   "model": "gpt-6-luna",
+   "dollars": 0.056709,
+   "held": 0,
+   "final": false
+  },
+  "dev/srcA": {
+   "model": "gpt-6-luna",
+   "dollars": 0.030737,
+   "held": 0,
+   "final": false
+  },
+  "dev/srcC": {
+   "model": "gpt-6-luna",
+   "dollars": 0.027594,
+   "held": 0,
+   "final": false
+  },
+  "dev/lokC": {
+   "model": "gpt-6-luna",
+   "dollars": 0.031039,
+   "held": 0,
+   "final": false
+  },
+  "dev/lokA": {
+   "model": "gpt-6-luna",
+   "dollars": 0.023933,
+   "held": 0,
+   "final": false
   }
  }
 }

@@ -1,7 +1,7 @@
 about    An agent that works on your code, in a copy of your repository with its tests
 with     minimal
-program  harness-agent harness-prove
-take     packs/execution packs/developer checks/coding checks/delegation sdk/python examples/agents docs/agents.md docs/proof.md docs/parts.md
+program  harness-agent harness-prove harness-sign
+take     packs/execution packs/developer checks/coding checks/delegation sdk/python examples/agents docs/agents.md docs/proof.md docs/parts.md docs/signin.md
 ask      repo   the folder of your repository, such as ~/code/shop
 ask      tests  the command that runs its tests, such as `python3 -m unittest`
 

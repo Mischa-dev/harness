@@ -135,9 +135,12 @@ def kb(what): return next(int(l.split()[1]) for l in open("/proc/self/status") i
 before = kb("VmRSS"); a = Agent(sys.argv[2], "ada:0", sys.argv[3]); a(say="hi"); one = kb("VmRSS")
 with concurrent.futures.ThreadPoolExecutor(16) as pool: said = list(pool.map(lambda n: [d["said"] for d in Agent(sys.argv[2], f"ada:{n}", sys.argv[3])(say=f"I am {n}") if "said" in d], range(1, 65)))
 assert said == [[f"Hello {n}."] for n in range(1, 65)], said
-threads, files = len(os.listdir("/proc/self/task")), len(os.listdir("/proc/self/fd"))
+left = lambda: (len(os.listdir("/proc/self/task")), len(os.listdir("/proc/self/fd")))
+end = time.monotonic() + 10  # A thread that is done is still listed until the kernel has put it away.
+while (left()[0] > 2 or left()[1] >= 20) and time.monotonic() < end: time.sleep(0.05)
+threads, files = left()
 print(f"the first agent added {one - before} KB, 64 more from 16 threads {kb('VmRSS') - one} KB, and {threads} threads and {files} open files are left")
-assert threads <= 2 and files < 20
+assert threads <= 2 and files < 20, (threads, files)
 """
     with Shop(lambda a: say("Hello " + (re.findall(r"I am (\d+)", a.last) or ["0"])[-1] + ".")) as s:
         out = subprocess.run([sys.executable, "-c", code, str(ROOT / "sdk/python"), s.path, LIBRARY], capture_output=True, text=True, timeout=120); assert out.returncode == 0, out.stderr[-1500:]; print("     " + out.stdout.strip())

@@ -1250,14 +1250,15 @@ def test_an_agent_gets_another_name_and_keeps_its_life():
 
 def test_a_harness_killed_while_it_renames_loses_nobody():
     def brain(a): return call("remember", key="color", text="likes blue") if "remember" in newest(a) and not results(a) else say(f"blue={'likes blue' in a.all}")
-    dice = random.Random(7); h = Home(brain); c = h.start(); name, other, went = "ada", "bea", 0
+    dice = random.Random(7); h = Home(brain); c = h.start(); name, other, went, most = "ada", "bea", 0, 0.03  # `most` follows how fast this machine is, so that kills fall before, within and after.
     try:
         c.ask("remember blue"); h.run("new", "eve")
         for i in range(24):
             job = subprocess.Popen([BIN + "/harness", "rename", name, other], env=h.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            time.sleep(dice.random() * 0.03); h.kill(); job.wait()
+            time.sleep(dice.random() * most); h.kill(); job.wait()
             h.run("stop"); there = [n for n in (name, other) if os.path.isdir(f"{h.path}/agents/{n}")]; assert len(there) == 1, there
-            if there == [other]: name, other, went = other, name, went + 1
+            if there == [other]: name, other, went, most = other, name, went + 1, most * 0.7
+            else: most *= 1.3
             if i % 2: h.run("new", other)
             h.start(); assert h.run("ask", name, "what now?").stdout.strip() == "blue=True", (i, name)
             if i % 2: assert h.run("ask", other, "what now?").stdout.strip() == "blue=False", (i, other); h.run("remove", other, stdin=other + "\n"); shutil.rmtree(f"{h.path}/agents/{other}")
