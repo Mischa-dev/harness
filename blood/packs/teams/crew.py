@@ -71,7 +71,7 @@ class Crew:
             if not re.fullmatch(r"\d{1,5}(\.\d{1,4})?", rest): raise Wrong("`limit` is an amount in dollars, such as 2.50")
             self.limit = float(rest)
         elif what == "every":
-            if not rest: raise Wrong("`every` needs a time: daily 08:00, weekdays 08:00, weekly 2027-01-04 08:00 or a line of cron")
+            if len(rest.split()) != 5: raise Wrong("`every` is a line of cron, such as 30 7 * * 1-5")
             self.every = rest
         elif what == "takes":
             m = re.fullmatch(r"([a-z][a-z0-9_]*)\s+(\S+)(?:\s*=\s*(.+))?", rest)

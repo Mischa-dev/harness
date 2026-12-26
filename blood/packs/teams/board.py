@@ -313,7 +313,7 @@ class Board:
         with self.step() as db:
             j = self.job(n)
             if not j or j["state"] in ("done", "dropped"): raise Wrong(f"job {n} is {j['state'] if j else 'nowhere'}")
-            db.execute("update jobs set state='dropped', why='you dropped it', note='', until=0 where id=?", (n,)); self.note(n, "dropped")
+            db.execute("update jobs set state='dropped', why='you dropped it', note='', until=0 where id=?", (n,)); db.execute("delete from yes where job=? and used=0", (n,)); self.note(n, "dropped")
         return j
 
     def spent(self):

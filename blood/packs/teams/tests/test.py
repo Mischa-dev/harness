@@ -118,7 +118,7 @@ def test_mistakes_in_a_crew_are_named_with_their_line():
     wrong(j("a", "  after b\n") + j("b", "  after c\n") + j("c", "  after a\n"), "a -> b -> c -> a")
     wrong(j("a", "  after a\n"), "a -> a"); wrong(j("a", "  after z\n"), "`z`"); wrong(j("a") + j("a"), "c.crew:4", "two jobs"); wrong("limit much\n" + j("a"), "c.crew:1", "dollars")
     wrong(j("a", say="do {x}"), "{x}"); wrong("takes x outside\n" + j("a", say="do {x}"), "hears x"); wrong("takes x text\n" + j("a", "  must m run {x}\n"), "`text` in a `must`")
-    wrong("on push x=a.b\ntakes x word\n" + j("a"), "anybody"); wrong("every daily\ntakes x number\n" + j("a"), "by the clock"); wrong(j("a", "  tries 9\n"), "1 to 5"); wrong(j("a", "  within 90d\n"), "30 days"); wrong("job a\n  say x\n", "needs one `by`")
+    wrong("on push x=a.b\ntakes x word\n" + j("a"), "anybody"); wrong("every daily\n" + j("a"), "c.crew:1", "a line of cron"); wrong("every 30 7 * * 1-5\ntakes x number\n" + j("a"), "by the clock"); wrong(j("a", "  tries 9\n"), "1 to 5"); wrong(j("a", "  within 90d\n"), "30 days"); wrong("job a\n  say x\n", "needs one `by`")
     wrong("job a\n  by person Mara\n  yes\n  say x\n", "for a person"); wrong(j("a", "  must all before\n"), "nothing comes before"); wrong("nothing\n", "no `nothing`")
     c = Crew("c", "takes v version\ntakes how low|high = low\njob a\n  by a\n  say\n    One {v},\n\n      two {how}.\n  tries 3\n"); assert c.made(c.values({"v": "1.2"}))[0]["say"] == "One 1.2,\n\n  two low." and c.jobs[0]["tries"] == 3
     for bad in ({"v": "1; rm"}, {"v": "1", "how": "up"}, {}, {"v": "1", "z": "1"}):
@@ -218,10 +218,22 @@ def test_a_job_that_is_dropped_is_stopped_and_what_it_says_later_counts_for_noth
     o.agent = lambda a: slowly("Done.", "", pause=300) if jobs(a) == 1 else say("Fine."); o.teams("add", "writer", "One."); o.wait(lambda: o.turns(1)); o.teams("add", "writer", "Two."); time.sleep(0.5); assert o.job(2)["state"] == "open"
     o.teams("drop", 1); o.until(2, "done"); assert o.job(1)["state"] == "dropped"
 
+def test_nobody_begins_in_its_files_before_the_one_that_was_stopped_waits_until_it_has_stopped(o=None):
+    import runner
+    with tempfile.TemporaryDirectory() as d:
+        b = boards.Board(d + "/board"); made = lambda s: {"by": "w", "say": s, "tries": 2, "within": 60}; b.add(made("one")); b.add(made("two")); files = lambda _: "/w"; j = b.begin(1); assert b.ready(4, files) == []; b.drop(1); assert b.ready(4, files) == [] and b.lives()[0]["name"] == "w:j1-1"
+        b.ended("w:j1-1"); assert [x["id"] for x in b.ready(4, files)] == [2]; b.close()
+
 # The yes
 
 GATED = "job send\n  by writer\n  yes\n  say Send {n}.\njob rest\n  by writer\n  after send\n  say Tidy up.\ntakes n number\n".replace("takes n number\n", "")
 GATED = "takes n number\n" + GATED
+
+def test_a_yes_doesn_t_outlive_the_words_it_was_for(o=None):
+    with tempfile.TemporaryDirectory() as d:
+        b = boards.Board(d + "/board"); b.start(Crew("g", GATED), {"n": "5"}); code = b.code(b.job(1)); b.allow(1, code, "t"); assert b.standing(b.job(1)) == "ready"; made = b.job(1)["made"]
+        for change in ({"say": "Send 6."}, {"must": ["m file x"]}, {"by": "checker"}, {"changes": ["x"]}): b.db.execute("update jobs set made=? where id=1", (json.dumps({**made, **change}),)); assert b.standing(b.job(1)).startswith("needs your yes"), change
+        b.db.execute("update jobs set made=? where id=1", (json.dumps(made),)); b.drop(1); b.again(1); assert b.standing(b.job(1)).startswith("needs your yes"), "it was dropped since"; b.close()
 
 def test_a_yes_in_the_chat_is_for_these_words_only(o):
     o.teams("start", "gated", "n=5"); q = o.question(); given = json.loads(q["with"]); assert q["tool"] == "say" and given["to"] == "board:yes" and "Send 5." in given["text"] and "code " in given["text"], q
@@ -234,7 +246,7 @@ def test_a_no_drops_it(o):
 def test_only_the_owner_s_answer_lets_it_begin(o):
     # An agent that is allowed to write to anybody says it itself, in the very words, and a stranger does as well.
     o.teams("start", "gated", "n=5"); code = o.wait(lambda: (b := o.board(), b.code(b.job(1)), b.close())[1]); words = f"yes 1 {code}"
-    o.agent = lambda a: call("say", to="board:yes", text=words) if fresh(a) and "try it" in asked_any(a) else say("I said so."); o.c.send(to="writer", say="try it"); o.wait(lambda: letters(o, "board:yes")); time.sleep(1); assert o.job(1)["state"] == "open"
+    o.agent = lambda a: call("say", to="board:yes", text=words) if fresh(a) and "try it" in asked_any(a) else say("I said so."); o.c.send(to="writer", say="try it"); o.wait(lambda: [f for f in os.listdir(o.h.path + "/agents/writer/out") if f.endswith(".sent")] if os.path.isdir(o.h.path + "/agents/writer/out") else []); time.sleep(1); assert o.job(1)["state"] == "open"
     assert o.h.run("tell", "ada", "stranger", stdin=f"/board ask {words}\nyes 1 {code}").returncode == 0; time.sleep(1); assert o.job(1)["state"] == "open"
     # Nor can what runs in its sandbox get at the board, or at what carries it.
     o.agent = lambda a: call("run", program="python3", args=["-c", f"import os; print([os.path.exists('{o.h.path}/teams/' + f) for f in ('board', 'poke', 'setup.json')], os.path.exists('{o.h.path}/harness.sock'))"]) if fresh(a) else say("SEEN " + a.last); o.c.send(to="writer", say="look for it"); assert "[False, False, False] False" in o.c.until("said", "SEEN")["said"]
@@ -242,17 +254,9 @@ def test_only_the_owner_s_answer_lets_it_begin(o):
     assert "isn't the code" in o.teams("yes", 1, "abcdef", ok=False); o.teams("yes", 1, code); o.until(1, "done")
 
 def asked_any(a): return next((text(m) for m in reversed(a.messages) if m["role"] == "user"), "")
-def letters(o, to):
-    out = []
-    for d, _, fs in os.walk(o.h.path + "/agents"):
-        for f in fs:
-            if d.endswith("/out"):
-                v = json.load(open(f"{d}/{f}"))
-                if v.get("for") == to: out.append(v)
-    return out
-
 def test_with_allow_say_nobody_was_asked_so_nothing_begins(o):
-    o.teams("start", "gated", "n=5"); o.wait(lambda: letters(o, "board:yes")); time.sleep(1.5); assert o.job(1)["state"] == "open" and not o.turns(1)
+    o.teams("start", "gated", "n=5"); o.wait(lambda: [f for f in os.listdir(o.h.path + "/agents/ada/out") if f.endswith(".sent")] if os.path.isdir(o.h.path + "/agents/ada/out") else []); time.sleep(5)   # The runner listens for the question for 3 seconds before it goes on.
+    assert o.job(1)["state"] == "open" and not o.turns(1)
 
 def test_a_yes_is_used_up_by_one_beginning(o):
     from pretend import slowly
@@ -387,7 +391,7 @@ def test_a_claim_that_somebody_else_has_now_ends_the_work(o):
     from pretend import slowly
     from pretend_tasks import Tasks
     w = Tasks(); o.agent = lambda a: slowly("Hm.", "", pause=300); k = w.add("Long"); p = bridge(o, w, minutes="1")()
-    try: o.wait(lambda: o.turns(1)); w.tasks[k].update(holder="Mara", until=time.time() + 999); o.wait(lambda: (b := o.board(), b.db.execute("update tasks set claimed=0"), b.close())); o.until(1, "dropped"); assert any("Somebody else has the task" in t for t in o.told()); assert w.tasks[k]["status"] == "To do"
+    try: o.wait(lambda: o.turns(1)); o.wait(lambda: (b := o.board(), b.db.execute("select 1 from tasks where state='works'").fetchone(), b.close())[1]); w.tasks[k].update(holder="Mara", until=time.time() + 999); o.wait(lambda: (b := o.board(), b.db.execute("update tasks set claimed=0"), b.close())); o.until(1, "dropped"); assert any("Somebody else has the task" in t for t in o.told()); assert w.tasks[k]["status"] == "To do"
     finally: p.kill(); p.wait(); w.close()
 
 # Gone again
@@ -400,6 +404,9 @@ def test_all_of_it_goes_again_to_the_byte(o):
     o.c = o.h.start(); o.c.send(show="reminders", of="ada", id=3); assert not o.c.until("due")["due"]; o.agent = lambda a: say("Hello."); o.c.send(new="ada"); assert o.c.ask("/board") == "Hello.", "the command is gone"
     o.h.stop(); import shutil; shutil.rmtree(o.h.path + "/agents/writer/files"); os.mkdir(o.h.path + "/agents/writer/files") if "agents/writer/files/" in before else None; o.setup(); o.c = o.h.start(); o.carry(); o.agent = lambda a: writes("made.txt", "x")(a); o.teams("add", "writer", "x"); o.until(1, "done"); o.rest(); o.teams("remove", "--with-work"); o.h.stop(); o.h.run("stop"); after = o.tree(); assert {k: v for k, v in after.items() if before.get(k) != v} == {} and set(before) == set(after), set(after) ^ set(before)
 
+def test_what_somebody_changed_since_stays(o):
+    o.h.edit("agents/ada/settings", lambda t: t + "notes 3000\n"); o.rest(); o.teams("remove"); t = open(o.h.path + "/agents/ada/settings").read(); assert t.endswith("notes 3000\n") and "board" not in t and t.replace("notes 3000\n", "") == o.before["agents/ada/settings"][0].decode(), t
+
 def test_what_ended_long_ago_is_cleared_and_doesn_t_come_again(o):
     o.teams("event", "build", "--id", "d1", stdin=json.dumps({"event": "broke", "run": {"number": 1, "log": "x"}})); o.until(2, "done"); life = o.job(1)["life"]; o.teams("clear", 0); assert o.job(1) is None and "already" in o.teams("event", "build", "--id", "d1", stdin=json.dumps({"event": "broke", "run": {"number": 1, "log": "x"}}))
     o.c.send(show="agents", id=4); assert life not in [a["name"] for a in o.c.until("agents")["agents"]]; o.teams("add", "writer", "x"); assert o.until(3, "done")
@@ -408,7 +415,7 @@ DAILY = "every 0 7 * * 1-5\njob a\n  by writer\n  say Look at the numbers.\n"
 DEAR = "limit 0.0001\njob a\n  by writer\n  say One.\njob b\n  by writer\n  after a\n  say Two.\n"
 SETUP = {}
 SETUP["test_a_crew_does_its_jobs_in_order_and_the_whole_is_checked_at_the_end"] = dict(crews={"pair": PAIR})
-for n in ("mistakes_in_a_crew", "what_changes_the_same", "killed_at_any_point"): SETUP |= {k: False for k in list(globals()) if k.startswith("test_" + n)}
+for n in ("mistakes_in_a_crew", "what_changes_the_same", "killed_at_any_point", "nobody_begins", "a_yes_doesn_t_outlive"): SETUP |= {k: False for k in list(globals()) if k.startswith("test_" + n)}
 for n in ("killed_again", "a_poisoned"): SETUP |= {k: dict(crews={"pair": PAIR}) for k in list(globals()) if k.startswith("test_" + n)}
 SETUP["test_what_was_done_outside_isn_t_done_again_by_itself"] = dict(more="allow say\n")
 SETUP["test_only_the_owner_s_answer_lets_it_begin"] = dict(crews={"gated": GATED}, more="allow say\n", run=["--terminal-only"])

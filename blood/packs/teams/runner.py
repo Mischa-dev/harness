@@ -252,7 +252,7 @@ class Runner:
         """Goes on until it is stopped. It sleeps while nothing happens: the harness wakes it, and so does teams.py."""
         poke = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); at = self.home + "/teams/poke"
         if os.path.exists(at): os.remove(at)
-        poke.bind(at); wait = 0
+        poke.bind(at); wait, soon = 0, 0.2
         try:
             while not stop():
                 try:
@@ -262,7 +262,7 @@ class Runner:
                             while self.once(): pass
                             wait = 0; busy = bool(self.board.lives()) or any(self.board.standing(j).startswith("needs your yes") for j in self.board.jobs(states=("open",)))
                             if any(f"{j['made']['by']}:" not in watched for j in self.board.jobs(states=("works",))): break
-                            self.sleep(l, poke, 5 if busy else self.until())
+                            soon = 0.2 if self.sleep(l, poke, soon if busy else self.until()) else min(soon * 2, 30)
                 except Trouble as e: self.said(f"the harness says: {e}"); time.sleep(2)
                 except sqlite3.Error as e: self.said(f"the board: {e}"); time.sleep(2)
                 except OSError: wait = min(max(wait * 2, 0.5), 30); select.select([poke], [], [], wait); drain(poke)
@@ -274,15 +274,16 @@ class Runner:
         ends = [j["until"] for j in self.board.jobs(states=("person",)) if j["until"]]; return max(1, min([3600, *(e - self.board.clock() + 1 for e in ends)]))
 
     def sleep(self, line, poke, seconds):
-        """Until something happens that may matter, or for so long."""
+        """Until something happens that may matter, or for so long. A life says that it rests a moment before its check is written down, so
+        after such a line the next look comes soon, and each one after that later."""
         end = time.time() + seconds
         while (left := end - time.time()) > 0:
-            if not (ready := select.select([line.wire, poke], [], [], left)[0]): return
-            if poke in ready: return drain(poke)
+            if not (ready := select.select([line.wire, poke], [], [], left)[0]): return False
+            if poke in ready: drain(poke); return True
             more = line.wire.recv(65536)
             if not more: raise OSError("the harness ended")
             line.rest += more; *lines, line.rest = line.rest.split(b"\n")
-            if any(k in v for v in map(json.loads, lines) for k in ("resting", "needs_yes", "answered", "paused", "proof")): return
+            if any(k in v for v in map(json.loads, lines) for k in ("resting", "needs_yes", "answered", "paused", "proof")): return True
 
 
 def drain(sock):

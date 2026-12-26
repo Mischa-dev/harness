@@ -84,7 +84,7 @@ class Bridge:
     def note(self, key, **what):
         with self.board.step() as db: db.execute(f"update tasks set {', '.join(k + '=?' for k in what)} where key=?", (*what.values(), key))
     def once(self, key, what): return re.sub(r"[^A-Za-z0-9._-]", "-", f"teams-{self.id}-{key}-{what}")[:128]
-    def claim(self, key, crew=""): self.at.do("claim", taskId=key, minutes=self.minutes, note=f"The crew {crew} works on it." if crew else "", clientRequestId=self.once(key, f"claim-{int(time.time())}"))
+    def claim(self, key, crew=""): self.at.do("claim", taskId=key, minutes=self.minutes, note=f"The crew {crew} works on it." if crew else "", clientRequestId=self.once(key, f"claim-{time.time_ns() // 1_000_000}"))
 
     def turn(self):
         # One task whose answers get lost doesn't hold up the others.
@@ -127,7 +127,7 @@ class Bridge:
         self.note(key, run=run, claimed=time.time(), state="works"); runner.poke(self.home); return 1
 
     def release(self, key):
-        try: self.at.do("release", taskId=key, clientRequestId=self.once(key, f"release-{int(time.time())}"))
+        try: self.at.do("release", taskId=key, clientRequestId=self.once(key, f"release-{time.time_ns() // 1_000_000}"))
         except Declined: pass
 
     def follow(self, r):

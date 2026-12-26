@@ -142,7 +142,7 @@ def flow(c):
     """How a crew goes, for someone who reads it before it runs."""
     print(f"{c.name}: {c.about or 'nobody wrote what it is about'}" + "".join(f"\n  takes {k}, {v[0]}" + (f", {v[1]} if you say nothing" if v[1] else "") for k, v in c.takes.items()))
     for j in c.jobs:
-        print(f"  {j['name']}: {j['person'] or j['by']}" + (f", after {', '.join(j['after'])}" if j["after"] else "") + (", waits for your yes" if j["yes"] else "") + (f", must {len(j['must'])}{' and all before' if j['all'] else ''}" if j["must"] or j["all"] else "" if j["person"] else ", nothing is checked"))
+        print(f"  {j['name']}: {j['person'] or j['by']}" + (f", after {', '.join(j['after'])}" if j["after"] else "") + (", waits for your yes" if j["yes"] else "") + (f", {len(j['must'])} checks{' and those of all before' if j['all'] else ''}" if j["must"] or j["all"] else "" if j["person"] else ", nothing is checked"))
 
 def event(name, data, id_, only=None):
     """Starts every crew that waits for this event. The same id starts each a single time."""
