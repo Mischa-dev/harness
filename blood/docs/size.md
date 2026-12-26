@@ -4,9 +4,9 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Second | Budget now |
 | --- | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 810 KB | +2% | +9% | +18.5% |
-| `libharness.so` | 854 KB | 935 KB | +2% | +9% | +18% |
-| `harness`, the standard program | 1,951 KB | 2,273 KB | +5% | +15% | +26% |
+| `tiny`, the smallest agent | 741 KB | 854 KB | +2% | +9% | +18.5% |
+| `libharness.so` | 854 KB | 985 KB | +2% | +9% | +18% |
+| `harness`, the standard program | 1,951 KB | 2,437 KB | +5% | +15% | +26% |
 | `broker` | 172 KB | 181 KB | +2% | +2% | +6% |
 
 **The budgets for size weren't kept, six times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except these: the first request may be 16% larger instead of 2, for `move`, `wait_for` and a question asked of a file, and memory at rest with its share of code, and the start of `harness`, follow its size.
@@ -47,20 +47,20 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 874 KB, `web` 345, `harness-part` 1,671, `harness-keep` 1,213, `harness-shelf` 854, `harness-prove` 612, `harness-agent` 832, `telegram` 488, `webhook` 500. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
+What runs only while someone uses it is a program of its own: `chat` 803 KB, `web` 336, `harness-part` 1,623, `harness-keep` 1,456, `harness-shelf` 827, `harness-beside` 692, `harness-prove` 625, `harness-agent` 863, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
 | | Baseline | Now |
 | --- | --- | --- |
-| Instructions of a turn, the loop alone | 260,725 | 256,520 |
-| of a whole turn, with socket, disk and broker | 2,071,386 | 1,449,021 |
-| to open an agent with 1,000 turns behind it | 45,942,495 | 45,525,027 |
-| what a part adds to a turn when nobody calls it | | 321,212, and 595,407 before its program was copied less |
-| what the flagship's parts add | | 1,714,732, and 3,504,787 before |
-| Memory at rest, their own | 1,408 KB | 1,300 KB |
-| with their share of code | 3,761 KB | 4,161 KB |
-| The flagship with goals, calendar and search, at rest | | 1,676 KB of its own, 4,529 with its share |
+| Instructions of a turn, the loop alone | 260,735 | 238,783 |
+| of a whole turn, with socket, disk and broker | 2,033,975 | 1,394,720 |
+| to open an agent with 1,000 turns behind it | 45,933,800 | 41,667,200 |
+| what a part adds to a turn when nobody calls it | | 106,992 |
+| what the flagship's parts add | | 1,429,308, and 3,055,346 at the end of phase one |
+| Memory at rest, their own | 1,364 KB | 1,076 KB |
+| with their share of code | 3,383 KB | 3,587 KB |
+| The flagship with goals, calendar and search, at rest | | 1,632 KB of its own, 4,163 with its share |
 | Wakeups and processor at rest | 0 | 0 |
 
 What was tried to get it back: one path through the layers instead of three (−50 KB, kept), scripts that stop at a tool instead of a service that calls it (−9 KB, kept), one call of `State.ask` instead of two (no change), and moving parts into a file of their own (it would save `harness` 170 KB, and cost everyone with a part a second program and 1.4 MB of memory, so not done).
@@ -111,7 +111,7 @@ What was tried to get it back: one path through the layers instead of three (−
 | `harness-keep` | 1,447,600 | 1,452,824 | +5,224: backup, rename, health and report know of them |
 | `chat` | 796,040 | 798,504 | +2,464: a model that has no key here |
 
-`tools/gate.py` doesn't measure `harness-beside` yet, because it has no budget. It would add its size to all that is installed.
+`harness-beside` has no budget yet. [The proposal](budget-proposal.md) has one, and its size counts in all that is installed.
 
 ## What was won back, 26 December 2026
 
