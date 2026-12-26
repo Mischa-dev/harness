@@ -381,7 +381,7 @@ def main():
             wrong, news = compared(old, ledger, since)
             print("\n".join([f"against what was claimed {since}:", *(news or ["  the same"])]))
             fail(wrong, "less is claimed than before")
-    old = stale(ledger, evidence)
+    old, at_first = stale(ledger, evidence), held(ledger)
     if not asked:
         fail([f"{id}: {', '.join(what[:4])}{' and more' if len(what) > 4 else ''}" for id, what in old.items()],
              "these changed since they were last held against everything. `make assure-heavy` does that, or `proofs/assure.py --stale` for these only")
@@ -393,7 +393,8 @@ def main():
     print("tests: all that are named in core and proofs/traces passed, and every search went as far as it is said to")
     if asked:
         heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]})
-        EVIDENCE.write_text(json.dumps(held(ledger), indent=1, ensure_ascii=False) + "\n")
+        fail([] if held(ledger) == at_first else ["do it again when nobody works on them"], "files changed while this was running, so nobody knows what it was about")
+        EVIDENCE.write_text(json.dumps(at_first, indent=1, ensure_ascii=False) + "\n")
     print(f"assured: {len(ledger['claims'])} claims, {sum(c['method'] == 'not covered' for c in ledger['claims'])} of them only say what isn't covered")
 
 
