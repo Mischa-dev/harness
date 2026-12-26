@@ -137,7 +137,7 @@ fn each_its_name(notes: Vec<str>) -> Vec<(str, str)> {
     out
 }
 
-fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+fn move_in(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let from = if args[1].ends_with("/") { args[1][..args[1].len() - 1].clone() } else { args[1].clone() }
     let name = if args.len() > 2 { args[2].clone() } else { "ada" }
     let _ = new_home(root, name)?
@@ -210,7 +210,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.Io
 }
 
 /// `harness copy ADA BEA [--before WORDS]`. The harness copies the life, because it alone writes lives.
-fn copy_agent(root: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+fn copy_agent(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, Oops } {
     if args.len() != 2 && (args.len() < 4 || args[2] != "--before") { fail oops("harness copy NAME NEW                  another agent that knows and remembers the same\nharness copy NAME NEW --before WORDS   the same as it was before you said that") }
     let (of, name) = (args[0].clone(), args[1].clone())
     let _ = new_home(root, name)?

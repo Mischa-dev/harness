@@ -120,13 +120,13 @@ def test_a_backup_brings_everyone_back_and_nothing_happens_twice():
     try:
         paid = with_server(h, {"pay": "ask"}); file = os.path.dirname(h.path) + "/all.tar"; secret = "hunter2-hunter2"
         h.edit("servers", lambda t: json.dumps((lambda s: (s["servers"][0].update(env={"BANK_KEY": secret, "HOME": ""}), s)[1])(json.loads(t))))
-        os.makedirs(h.agent + "/files", exist_ok=True); open(h.agent + "/files/big.txt", "w").write("WORKFILE")
+        os.makedirs(h.agent + "/files", exist_ok=True); open(h.agent + "/files/big.txt", "w").write("WORKFILE"); os.makedirs(h.path + "/proof/evidence/ada/look"); open(h.path + "/proof/evidence/ada/look/a.png", "w").write("WORKFILE")
         c = h.start(); c.ask("plan them"); assert h.run("reminders", "ada", "pause", "off").returncode == 0
         c.send(to="ada", say="pay it"); need = c.until("needs_yes")["needs_yes"]
         # It is made while everyone goes on, and nobody notices.
         out = h.run("backup", file); assert out.returncode == 0 and "1 agent in" in out.stdout, out
         assert time.time() < at, "too slow for this test"
-        for words in ("keys/main", "`env` of the server bank", "1 file that ada works with", h.path + "/paid"): assert words in out.stdout, (words, out.stdout)
+        for words in ("keys/main", "`env` of the server bank", "1 file that ada works with", "work that was checked", h.path + "/paid"): assert words in out.stdout, (words, out.stdout)
         raw = open(file, "rb").read(); assert stat.S_IMODE(os.stat(file).st_mode) == 0o600
         assert KEY.strip().encode() not in raw and secret.encode() not in raw and b"WORKFILE" not in raw and b"BANK_KEY" in raw and b"likes blue" in raw
         listed = subprocess.run(["tar", "tf", file], capture_output=True, text=True); assert listed.returncode == 0 and "home/agents/ada/agent.md" in listed.stdout and "keys" not in listed.stdout, listed
@@ -163,7 +163,7 @@ def test_a_backup_brings_everyone_back_and_nothing_happens_twice():
 def test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else():
     h = Home(lambda a: say("I am " + ("old" if "I am here" in a.all else "new")))
     try:
-        os.makedirs(h.agent + "/files/deep", exist_ok=True); open(h.agent + "/files/deep/a", "w").write("A"); os.chmod(h.agent + "/files/deep/a", 0o755); os.symlink("/etc/passwd", h.agent + "/files/link")
+        os.makedirs(h.agent + "/files/deep", exist_ok=True); open(h.agent + "/files/deep/a", "w").write("A"); os.chmod(h.agent + "/files/deep/a", 0o755); os.symlink("/etc/passwd", h.agent + "/files/link"); os.makedirs(h.path + "/proof/evidence/ada/look"); open(h.path + "/proof/evidence/ada/look/a.png", "w").write("PNG")
         assert subprocess.run([BIN + "/webhook", "new", "http://127.0.0.1:9/hooks"], env=h.env, capture_output=True).returncode == 0
         c = h.start(); c.ask("I am here"); file = os.path.dirname(h.path) + "/all.tar"
         out = h.run("backup", file, "--with-keys", "--with-files"); assert out.returncode == 0 and "The keys are in it" in out.stdout and "The link" in out.stdout and "as they are keys" not in out.stdout, out

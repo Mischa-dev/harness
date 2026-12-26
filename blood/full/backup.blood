@@ -10,7 +10,7 @@ harness restore FILE [--replace]                   a home from it. --replace put
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 7] = ["settings", "broker.settings", "servers", "people", "agents", "parts", "channels"]
+const WHOLE_HOME: [str; 8] = ["settings", "broker.settings", "servers", "people", "agents", "parts", "channels", "proof"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 
@@ -27,7 +27,7 @@ struct Bag {
     left_keys: Vec<str> = []
 }
 
-fn backup_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.IoError, Oops } {
     let args = given.clone()
     let keys = take_flag(mut args, "--with-keys")
     let files = take_flag(mut args, "--with-files")
@@ -104,6 +104,10 @@ priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoE
     let name = words[words.len() - 1].clone()
     match std.sys.Fs.lstat(full)?.kind {
         .Dir => {
+            // Copies of work, and pictures of it. What was found is in the lives.
+            if path == "proof" && !b.files { b.left.push("Copies and pictures of work that was checked, in $full (--with-files takes them)"); return }
+            // Somebody is just looking at that one.
+            if words.len() == 2 && words[0] == "proof" && name != "before" && name != "evidence" { return }
             b.pack.add("home/$path", is.mode.to_u32() & 0o777, true, [])?
             // What an agent's folder has besides who it is: its work, what was changed there, its own store, and messages on their way.
             if words.len() == 3 && words[0] == "agents" {
@@ -201,7 +205,7 @@ priv fn unframed(bytes: std.bytes.Bytes) -> Vec<harness.store.Past> fails { Oops
     out
 }
 
-fn restore_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+fn restore_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.IoError, Oops } {
     let args = given.clone()
     let replace = take_flag(mut args, "--replace")
     if args.len() != 1 || args[0].starts_with("-") { fail oops(BACKUP.trim()) }
@@ -262,15 +266,13 @@ priv fn put_back(path: str, i: Item) needs { std.sys.Fs } fails { std.sys.IoErro
 }
 
 /// Gives somebody their life back, in the store where they had it.
-priv fn bring_back(root: str, saved: harness.agent.Saved, folder: str, made: i64) -> Vec<str> needs { Machine } fails { std.sys.IoError, Oops } {
+priv fn bring_back(root: str, saved: harness.agent.Saved, folder: str, made: i64) -> Vec<str> needs { Plain } fails { std.sys.IoError, Oops } {
     let boss = harness.core.kind_of(harness.core.boss_of(saved.name))
     if !harness.core.is_agent(harness.core.boss_of(saved.name)) || folder != "store" && folder != "agents/$boss/store" { fail oops(DAMAGED) }
-    // One with a mistake in its settings has no clock here, and comes back all the same.
-    let offset: i32 = try { harness.home.Home.read(root)?.agent(harness.core.boss_of(saved.name), now())?.rules.offset } catch { _ => 0 }
     std.sys.Fs.make_dir_all("$root/$folder")?
     let store = harness.store.take_out("$root/$folder") catch { harness.store.Busy {} => fail oops("The new store can't be written. Nothing was changed."), harness.store.Corrupt { .. } => fail oops("The new store can't be written. Nothing was changed."), e => fail e }
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } {
-        harness.agent.revive(saved, made, now(), offset) catch { harness.agent.Unreadable {} => fail oops("The life of ${plain(saved.name)} is from a newer version of this program. Nothing was changed."), e => fail e } ?? { fail oops(DAMAGED) }
+        harness.agent.revive(saved, made, now()) catch { harness.agent.Unreadable {} => fail oops("The life of ${plain(saved.name)} is from a newer version of this program. Nothing was changed."), e => fail e } ?? { fail oops(DAMAGED) }
     }
 }

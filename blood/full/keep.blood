@@ -1,0 +1,28 @@
+/// What somebody types about a whole home, and rarely. It is a program of its own, `harness-keep`, so that `harness` and
+/// `harness-part` don't carry it.
+namespace harness.full
+
+pub fn keep_program() -> u8 needs { Plain } {
+    let args = std.os.args()
+    let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+    if args.is_empty() { std.sys.Stdio.eprintln(BACKUP); std.sys.Stdio.eprintln(SERVICE); return 2 }
+    let rest = args[1..].to_vec()
+    try {
+        match args[0] {
+            "backup" => backup_command(root, rest)?
+            "restore" => restore_command(root, rest)?
+            "service" => return service_command(root, rest)?
+            "restart" => restart(root)?
+            "reminders" => reminders_command(root, rest)?
+            "import" => return move_in(root, args)?
+            "remove" if args.len() == 2 => remove(root, args[1])?
+            "copy" => copy_agent(root, rest)?
+            _ => { std.sys.Stdio.eprintln("`harness ${plain(args[0])}` isn't in here."); return 2 }
+        }
+        0
+    } catch {
+        Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
+        harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+    }
+}

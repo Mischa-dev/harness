@@ -48,7 +48,7 @@ It has the settings, who they are, skills, parts, channels, the files of convers
 What isn't in it is named each time:
 
 - **Keys and secrets**: all in `keys/`, what `key_file` and `secret_file` name, what a channel keeps for nobody else to read, and the values in `env` in `servers`. `--with-keys` takes them, and then whoever has the file can use them. A secret that somebody wrote anywhere else, such as in `args` or in a message to an agent, is in it. Nothing can recognize those.
-- **`files/`**, where agents work, as it can be large and is often a repository of its own. `--with-files` takes it. A folder elsewhere that `files` in the settings names never is.
+- **`files/`**, where agents work, as it can be large and is often a repository of its own, and `proof/`, with copies and pictures of work that was checked. `--with-files` takes both. A folder elsewhere that `files` in the settings names never is.
 - What `/undo` keeps, messages that were just on their way to a channel, logs, links, and anything in the home that isn't the harness's.
 
 `restore` reads all of the file before it touches anything. If one byte is wrong it says so and changes nothing. It refuses while the harness runs and where there is a home already. With `--replace` the old one is put aside, and its new name is shown. You take it away yourself.
