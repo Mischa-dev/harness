@@ -30,13 +30,15 @@ harness servers NAME          ask an MCP server for its tools, so you can allow 
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
 harness import FOLDER [NAME]  an agent from Hermes, OpenClaw, Codex or Claude Code. --preview only looks
 harness copy NAME NEW         try something out on a copy, --before WORDS to go back to before you said them
-harness backup FILE           all that they are and know in one file, without the keys, while they go on
+harness backup FILE           all that they are and know in one file, without the keys, while they go on. --only NAME
 harness restore FILE          a home from it. What came due since then doesn't come all at once
 harness rename NAME NEW       call it something else. It remembers everything
 harness remove NAME           erase its life for good: all it ever heard, said and noted
 
 harness check                 look for mistakes in the settings
 harness doctor                the same, and see if everything works
+harness health                is everyone well, for a monitor. trace, replay: harness help server
+harness report FILE           for a bug report, with nothing of yours in it
 harness up                    run in the background. Talking does that by itself
 harness service install       start it with the machine, and again when it breaks. status, remove
 harness restart               stop it and run it again, for what it reads only at the start: `servers`, `people`, channels
@@ -46,7 +48,7 @@ harness line JSON             one line of the protocol, and its answer. docs/cli
 harness hook SETTINGS         let other systems wake an agent, with signed webhooks
 harness page [HOST ...]       an MCP server that reads web pages, for the settings in `servers`
 harness completion SHELL      for bash, zsh or fish
-harness help TOPIC            more about chat, keys, models, memory, money, web, scripts, files
+harness help TOPIC            more about chat, keys, models, memory, money, web, scripts, files, server
 """
 
 pub const VERSION: str = "0.1.0"
