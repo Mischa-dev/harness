@@ -324,9 +324,15 @@ class Gateway:
         self._tell(place or who, f"This is {p['who']} from now on." if place else "This account is yours from now on." if p["who"] == "owner" else f"Hello {p['who']}.", key); return True
 
     def _tell(self, to, text, key):
-        """A word of our own. It is a courtesy, so whatever goes wrong with it is only noted."""
-        try: self.post(to, text, "t" + hashlib.sha256(f"{key} {text}".encode()).hexdigest()[:20], False, time.time())
-        except Exception as e: self.warn(f"{to} couldn't be told something: {e if isinstance(e, (Later, Never, Declined)) else type(e).__name__}")
+        """A word of our own. It is a courtesy, so whatever goes wrong with it is only noted. Only a service that is busy is asked again."""
+        id_, first = "t" + hashlib.sha256(f"{key} {text}".encode()).hexdigest()[:20], time.time()
+        for left in (2, 1, 0):
+            try: return self.post(to, text, id_, left < 2, first)
+            except Later as e:
+                if left and e.seconds <= 10: time.sleep(max(e.seconds, 0.5)); continue
+                why = e
+            except Exception as e: why = e
+            return self.warn(f"{to} couldn't be told something: {why if isinstance(why, (Later, Never, Declined)) else type(why).__name__}")
 
     # Approvals.
 

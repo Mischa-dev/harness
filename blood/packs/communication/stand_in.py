@@ -61,7 +61,8 @@ class StandIn:
                 u = urllib.parse.urlsplit(self.path)
                 asked = Asked(self.command, u.path, dict(urllib.parse.parse_qsl(u.query, keep_blank_values=True)), self.headers, b"")
                 if self.headers.get("upgrade", "").lower() == "websocket": return self.upgrade(asked)
-                asked.raw = self.rfile.read(int(self.headers.get("content-length") or 0))
+                size = int(self.headers.get("content-length") or 0); asked.raw = self.rfile.read(size)
+                if len(asked.raw) < size: self.close_connection = True; return     # whoever asked was killed in the middle of it
                 with it.turn: it.asked.append(asked)
                 try:
                     for i, (what, status, head, body) in enumerate(it.refuse):
