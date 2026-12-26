@@ -590,14 +590,36 @@ priv fn Agent.also_came(mut a: Agent, along: Vec<harness.policy.Came>, names: Ve
 /// What a tool says that has nothing to tell but that it is done. A reader would cost a call and say it with less certainty.
 const DONE: Vec<str> = ["ok", "okay", "done", "sent", "saved", "created", "updated", "deleted", "removed", "added", "success", "successful", "true", "null", "{}", "[]", "{\"ok\":true}", "{\"success\":true}"]
 
+/// Others that say it, in a few words: "Booked as number 7."
+const DID: Vec<str> = ["accepted", "booked", "cancelled", "copied", "moved", "received", "scheduled", "stored", "successfully", "written"]
+/// What may be around them. None of these is a thing that somebody could be told to do, such as "order" or "file".
+const AROUND: Vec<str> = ["already", "as", "been", "entry", "event", "has", "id", "is", "it", "item", "no", "now", "number", "task", "the", "was", "with"]
+
 /// Where outside words are one of these and nothing else, the agent gets it as it stands here. So nothing of what was written outside
-/// comes in, only which one it was.
-priv fn done_word(o: harness.policy.Output) -> Option<str> {
-    if !o.outside || o.text.len() > 24 { return .None }
+/// comes in, only which one it was. A number is the only thing that somebody else can choose.
+fn done_word(o: harness.policy.Output) -> Option<str> {
+    if !o.outside || o.text.len() > 64 { return .None }
     let said = harness.small.swap(o.text.trim().lower(), " ", "")
     let said = said.strip_suffix(".") ?? said.strip_suffix("!") ?? said
     for d in DONE { if d == said { return .Some(d.clone()) } }
-    .None
+    let out = ""
+    let (numbers, done) = (0u64, false)
+    for w in std.text.split(o.text.trim().lower(), " ") {
+        let bare = w.strip_suffix(".") ?? w.strip_suffix("!") ?? w.strip_suffix(":") ?? w
+        let bare = bare.strip_prefix("#") ?? bare
+        if is_one_of(bare, DONE) || is_one_of(bare, DID) { done = true } else if !is_one_of(bare, AROUND) {
+            numbers += 1
+            if numbers > 1 || bare == "" || bare.len() > 12 || !is_digits(bare) { return .None }
+        }
+        if out != "" { out.push(" ") }
+        out.push(bare)
+    }
+    if done { .Some(out) } else { .None }
+}
+
+priv fn is_one_of(word: str, all: [str]) -> bool {
+    for a in all { if a == word { return true } }
+    false
 }
 
 /// How many go together with the first.
@@ -617,3 +639,8 @@ priv fn Setup.along(setup: Setup, s: harness.core.State, call: harness.core.Call
     out
 }
 
+
+priv fn is_digits(word: str) -> bool {
+    for i in 0..word.len() { if word.byte(i) < 48 || word.byte(i) > 57 { return false } }
+    true
+}
