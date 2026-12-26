@@ -23,5 +23,6 @@ def line(command, work=None, at=None, writes=True, see=(), env={}, cover=(), mou
     if work: out += ["--bind" if writes else "--ro-bind", work, at]
     for path, is_folder in cover: out += ["--tmpfs", f"{at}/{path}", "--remount-ro", f"{at}/{path}"] if is_folder else ["--ro-bind", "/dev/null", f"{at}/{path}"]
     out += [*mounts, "--remount-ro", "/", "--chdir", folder or at or "/tmp", "--"]
-    if os.path.exists("/usr/bin/prlimit"): out += ["/usr/bin/prlimit", f"--data={memory << 20}", f"--nproc={processes}", "--core=0", "--nofile=4096:", "--"]
+    prlimit = next((p for p in ("/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit") if os.path.exists(p)), None)      # The second is NixOS.
+    if prlimit: out += [prlimit, f"--data={memory << 20}", f"--nproc={processes}", "--core=0", "--nofile=4096:", "--"]
     return [*out, *command]
