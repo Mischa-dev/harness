@@ -30,6 +30,7 @@ fn unpack(root: str, name: str, pack: str) -> u8 needs { Machine } fails { std.s
         for l in std.text.from_utf8_lossy(bytes).lines() { if l.trim() != "" && !l.trim().starts_with("part ") { out.push(if l.trim().starts_with("#") { "$l\n" } else { "# $l\n" }) } }
     }
     harness.line.put("$room/settings", out)?
+    harness.line.put("$room/life", harness.host.NEW_LIFE)?
     std.sys.Fs.rename(room, home)?
     if asks is .Some(_) { say("This pack suggests some settings. They are in $home/settings with a `#` in front. Take it away from those you want.\n") }
     if answers(socket_of(root)) { let _ = tell_harness(root, "{\"new\":[${std.json.encode(name)}]}")? }
@@ -245,13 +246,34 @@ fn copy_agent(root: str, args: Vec<str>) needs { Machine } fails { std.sys.IoErr
     if links > 0 { say("${count_of(links, "link")} in its files weren't taken along.\n") }
 }
 
+/// `harness rename ADA BEA`. The harness does it, because it alone knows when an agent rests.
+fn rename_agent(root: str, name: str, to: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let _ = new_home(root, to)?
+    if !harness.host.agents_in(root)?.contains(name) { fail oops("There is no agent called ${plain(name)}.") }
+    ensure_running(root)?
+    let _ = tell_harness(root, "{\"change\":\"rename\",\"of\":${std.json.encode(name)},\"to\":${std.json.encode(to)}}")?
+    say("$name is called $to now, and remembers everything.\n")
+    for c in std.sys.Fs.list("$root/channels") catch { _ => [] } {
+        let file = "$root/channels/${c.name}/settings"
+        let text = text_in(file)
+        let new = std.text.join([if goes_to(l, name) { "to $to" } else { l.clone() } for l in text.lines()], "\n")
+        if new == text { continue }
+        harness.line.put(file, new)?
+        say("What comes through ${c.name} goes to $to from now on. Start that channel again, so that it knows.\n")
+    }
+    say("Other agents still know $to as $name, until you tell them. Programs of yours that write to $name don't reach anybody.\n")
+}
+
+/// Whether this line of a channel's settings sends everything to `name`.
+priv fn goes_to(line: str, name: str) -> bool { line.trim().starts_with("to ") && line.trim()[3..].trim() == name }
+
 /// Copies what is in a folder, and answers how many links it left out. What an agent's own folder has for the harness alone,
 /// such as messages that still have to go out, isn't taken.
 priv fn copy_tree(from: str, to: str, top: bool) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(to)?
     let links: u64 = 0
     for e in std.sys.Fs.list(from)? {
-        if top && (e.name == "out" || e.name == "back" || e.name == "mail" || e.name.ends_with(".log")) { continue }
+        if top && (e.name == "out" || e.name == "life" || e.name == "back" || e.name == "mail" || e.name.ends_with(".log")) { continue }
         // These two say who it is and what it may do. A link to them is as good as they are, and without them there would be no limits.
         if top && (e.name == "settings" || e.name == "agent.md") { std.sys.Fs.write("$to/${e.name}", std.sys.Fs.read("$from/${e.name}")?)?; continue }
         match e.kind {

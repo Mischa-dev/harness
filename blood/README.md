@@ -111,6 +111,7 @@ agents/ada/settings      what differs from the defaults
 agents/ada/skills/       how to do particular things
 agents/ada/files/        her work area
 parts/                   what was added to agents, and what each part complained about
+agents/ada/life          which life in store/ is hers, so that her folder can get another name
 agents/ada/kept/         files she was given in a message
 agents/ada/back/         her last changes to files, for `/undo`
 people                   whose accounts are whose, if anyone writes from elsewhere
@@ -118,7 +119,7 @@ channels/                a folder for each way that they do
 store/                   everything that ever happened to anyone
 ```
 
-`harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
+`harness rename ada bea` calls her something else, and she remembers everything. `harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
 
 ## Read on
 

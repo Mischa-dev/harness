@@ -67,6 +67,16 @@ For a backup every night, `cron` or a timer of systemd can call it with the same
 
 `harness backup FILE --with-keys --with-files`, and `harness restore FILE` there. Or stop the harness and copy the home as it is. A life is the folder `store/` and her own folder in `agents/`, with `kept/` in it, where the files of her conversations are. Without `kept/` she goes on, and is told that a picture isn't there any more. There is no command that takes one agent out of a home.
 
+## To another name
+
+`harness rename ada bea`, also while she runs. If she is in the middle of something, it waits up to 10 seconds for her. Her memory, her work, her reminders and what waits for your yes go along, and a channel that led to her leads to her still, once you start it again. Whoever is called ada after that is somebody else and knows nothing of her.
+
+What it doesn't change: what other agents noted about her name, your own programs, and full paths to her folder in anybody's settings.
+
+You can also rename her folder yourself while nothing runs, if there is a file `life` in it. Agents that are older than that file have none, so use the command for them.
+
+A folder that you copy by hand says that it is the same agent. The harness doesn't let two live one life, says so, and lets the copy in once you delete its `life`. `harness copy` is the way to get one that remembers.
+
 ## From the Rust runtime in particular
 
 - The walls are the same or stricter. They also refuse links that lead outside to something that doesn't exist yet, folders renamed to uncover a credential, and files the starter left open.

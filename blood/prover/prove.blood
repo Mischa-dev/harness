@@ -106,7 +106,7 @@ priv fn digest_at(l: Look, path: str) -> str needs { Eyes } fails { harness.hand
     let .Some(st) = at else { return "nothing" }
     if st.kind is .File { let b = std.sys.Fs.read(path) catch { _ => fail harness.hands.Unseen { why: "$path can't be read" } }; return std.enc.hex_str(std.crypto.sha256(b)).clone() }
     if !(st.kind is .Dir) { fail harness.hands.Unseen { why: "$path is neither a file nor a folder" } }
-    let h = harness.hands.Hands.new(harness.policy.Policy { root: path.clone(), ..l.walls.clone() }, l.hands.bwrap) catch { _ => fail harness.hands.Unseen { why: "$path can't be read" } }
+    let h = harness.hands.Hands.new(harness.policy.Policy { root: path.clone(), apart: [], ..l.walls.clone() }, l.hands.bwrap) catch { _ => fail harness.hands.Unseen { why: "$path can't be read" } }
     let t = harness.hands.Tally {}
     h.digest([], "", mut t)?
 }

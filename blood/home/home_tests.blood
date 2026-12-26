@@ -130,3 +130,92 @@ test "the clock of a zone, and when it changes next" {
     }
     }
 }
+
+fn link(to: str, at: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } { let _ = std.sys.Process.run(std.sys.Command { args: ["-sfn", to.clone(), at.clone()], ..std.sys.command("ln") })? }
+
+/// Why this agent can't be, or nothing.
+fn why_not(h: str, settings: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$h/agents/ada/settings", std.bytes.of_str(settings))?
+    try { let _ = Home.read(h)?.agent("ada", 1_766_000_000_000)?; "" } catch { harness.settings.Problem { line, what, .. } => "$line: $what" }
+}
+
+test "an agent whose files are around what decides about it isn't one" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let t = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move t)?
+        let h = t.join("home")?
+        for f in ["agents/ada/files", "agents/ada/checks", "agents/bob/files", "keys", "parts"] { std.sys.Fs.make_dir_all("$h/$f")? }
+        for f in ["work/deep", "dots", "secret"] { std.sys.Fs.make_dir_all("${t.path()}/$f")? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        assert why_not(h, "")? == ""
+        for fine in ["${t.path()}/work", "${t.path()}/dots", "$h/agents/ada/files/", "$h/agents/bob/files", "/usr/share", "${t.path()}/work/not/yet"] { assert why_not(h, "files $fine\n")? == "" }
+        for bad in [h.clone(), "$h/", t.path().clone(), "/", "$h/agents", "$h/agents/ada", "$h/agents/bob", "$h/agents/ada/checks", "$h/keys", "$h/parts/new", "$h/store",
+                    "${t.path()}/work/../home", "${t.path()}/work/none/../../home/keys", "$h/agents/ada/files/.."] {
+            assert (bad.clone(), why_not(h, "owner Sam\nfiles $bad\n")?.starts_with("2: ")) == (bad.clone(), true)
+        }
+        // By another name.
+        link(h, "${t.path()}/work/way")?
+        assert why_not(h, "files ${t.path()}/work/way\n")? != ""
+        assert why_not(h, "files ${t.path()}/work/way/agents/ada/files\n")? == ""
+        // What is kept elsewhere, and only led to from here.
+        for l in [("$h/agents/bob/settings", "bob"), ("$h/servers", "servers"), ("$h/agents/ada/checks/tests", "tests"), ("$h/parts/mine.js", "mine.js"), ("$h/agents/ada/agent.md", "ada.md")] {
+            link("${t.path()}/dots/${l.1}", l.0)?
+            assert (l.1.clone(), why_not(h, "files ${t.path()}/dots\n")? != "") == (l.1.clone(), true)
+            assert why_not(h, "")? == ""
+            std.sys.Fs.remove(l.0)?
+        }
+        std.sys.Fs.write("$h/broker.settings", std.bytes.of_str("route a\n  key_file ${t.path()}/secret/key\n"))?
+        assert why_not(h, "files ${t.path()}/secret\n")? != ""
+        // Its own folder can lead somewhere too.
+        std.sys.Fs.remove_tree("$h/agents/ada/files")?
+        link("${t.path()}/work", "$h/agents/ada/files")?
+        assert why_not(h, "")? == ""
+        std.sys.Fs.write("${t.path()}/work/mine.js", std.bytes.of_str(""))?
+        link("${t.path()}/work/mine.js", "$h/parts/mine.js")?
+        assert why_not(h, "")? != ""
+        std.sys.Fs.remove("$h/parts/mine.js")?
+        link("..", "$h/agents/ada/files")?
+        assert why_not(h, "")? != ""
+    }
+}
+
+test "what is put beside an agent later counts, although it was looked for before" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move dir)?
+        let h = dir.join("h")?
+        for d in ["$h/agents/ada/files", "$h/parts"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        std.sys.Fs.write("$h/agents/ada/settings", [])?
+        let home = Home.read(h)?
+        let first = home.agent("ada", 0)?
+        let kept = Apart { stamp: first.stamp, places: first.policy.apart.clone() }
+        let again = home.agent_again("ada", 0, kept)?
+        assert again.stamp == first.stamp && again.policy.apart.len() == first.policy.apart.len() && first.policy.apart.len() > 0
+        for (what, at) in [("settings", "$h/agents/ada/settings"), ("people", "$h/people"), ("tool.js", "$h/parts/tool.js"), ("keys", "$h/keys"), ("broker.settings", "$h/broker.settings")] {
+            // Links have times too, and those of two that are made at once can be the same.
+            std.sys.Clock.sleep(std.time.millis(12))
+            std.sys.Fs.write("$h/agents/ada/files/$what", [])?
+            link("$h/agents/ada/files/$what", at)?
+            let why = ""
+            try { let _ = home.agent_again("ada", 0, Apart { stamp: first.stamp, places: first.policy.apart.clone() })? } catch { harness.settings.Problem { what, .. } => { why = what.clone() } }
+            assert why.contains("give itself rights")
+            std.sys.Fs.remove(at)?
+            if what == "settings" { std.sys.Fs.write(at, [])? }
+            first = home.agent("ada", 0)?
+        }
+    }
+}
+
+test "a folder that is somewhere else is looked at each time" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move dir)?
+        let (h, away) = (dir.join("h")?, dir.join("away")?)
+        for d in ["$h/agents", "$away/files"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        std.sys.Fs.write("$away/settings", [])?
+        link(away, "$h/agents/ada")?
+        assert Home.read(h)?.agent("ada", 0)?.stamp == 0
+    }
+}

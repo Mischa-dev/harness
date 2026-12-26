@@ -1118,6 +1118,61 @@ def test_the_assistant_pack_is_complete():
         h.run("stop")
     finally: h.close()
 
+def test_an_agent_gets_another_name_and_keeps_its_life():
+    def brain(a):
+        if results(a): return say("Paid." if "paid" in results(a)[-1] else "Done.")
+        if "was allowed" in newest(a) or "earlier call" in newest(a): return say("Paid.")
+        if "remember blue" in newest(a): return call("remember", key="color", text="likes blue")
+        if "timer" in newest(a): return call("remind", key="plants", text="due: plants", in_minutes=1)
+        if "pay it" in newest(a): return call("bank__pay", bill="rent")
+        if "slowly" in newest(a): time.sleep(0.7); return say("At last.")
+        return say(f"blue={'likes blue' in a.all}")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start(); knows = lambda name: h.run("ask", name, "what now?").stdout.strip()
+    try:
+        os.makedirs(h.path + "/channels/pigeon"); open(h.path + "/channels/pigeon/settings", "w").write("# who\nto  ada\nlisten 1\n"); open(h.agent + "/files/a.txt", "w").write("a")
+        c.ask("remember blue"); c.ask("set a timer"); c.send(to="ada", say="pay it"); n = c.until("needs_yes")["needs_yes"]; c.until("resting")
+        # It is in the middle of something, and that comes first.
+        c.send(to="ada", say="slowly"); time.sleep(0.2)
+        out = h.run("rename", "ada", "bea"); assert out.returncode == 0 and "pigeon goes to bea" in out.stdout, out
+        assert "At last." in h.run("log", "bea").stdout and open(h.path + "/channels/pigeon/settings").read() == "# who\nto bea\nlisten 1\n"
+        assert knows("bea") == "blue=True" and open(h.path + "/agents/bea/files/a.txt").read() == "a" and not os.path.exists(h.agent)
+        out = h.run("line", '{"to":"ada","say":"hello?"}'); assert out.returncode == 1 and "is called bea now" in out.stdout, out
+        c.send(to="bea", answer=n, yes=True); c.until("said", "Paid."); assert paid() == ["rent"]
+        # Somebody new with the old name knows nothing of it, running or not.
+        assert h.run("new", "ada").returncode == 0 and knows("ada") == "blue=False"
+        for _ in range(2):
+            assert "plants" in h.run("memory", "bea").stdout and "plants" not in h.run("memory", "ada").stdout and "slowly" not in h.run("log", "ada").stdout and "slowly" in h.run("log", "bea").stdout
+            if h.host: h.kill()
+        h.start(); assert (knows("bea"), knows("ada")) == ("blue=True", "blue=False")
+        for bad, why in ((("bea", "ada"), "already"), (("bea", "../x"), "letters"), (("nobody", "x"), "no agent"), (("bea", "bea"), "already")): out = h.run("rename", *bad); assert out.returncode == 1 and why in out.stderr, out
+        os.makedirs(h.path + "/agents/own/store"); out = h.run("rename", "own", "x"); assert out.returncode == 1 and "library" in out.stderr, out; shutil.rmtree(h.path + "/agents/own")
+        # A copy gets a life of its own, and so does the next one with the name of somebody who was removed.
+        assert h.run("copy", "bea", "try").returncode == 0 and knows("try") == "blue=True"; assert h.run("remove", "try", stdin="try\n").returncode == 0; shutil.rmtree(h.path + "/agents/try")
+        assert h.run("new", "try").returncode == 0 and knows("try") == "blue=False" and knows("bea") == "blue=True"
+        # By hand, while nothing runs. A copy made by hand isn't the same one.
+        h.run("stop"); h.host.wait(); os.rename(h.path + "/agents/bea", h.path + "/agents/cat"); assert "likes blue" in h.run("memory", "cat").stdout
+        h.start(); assert knows("cat") == "blue=True"; shutil.copytree(h.path + "/agents/cat", h.path + "/agents/dan")
+        out = h.run("ask", "dan", "what now?"); assert out.returncode == 1 and "same one as cat" in out.stdout + out.stderr, out
+        os.remove(h.path + "/agents/dan/life"); assert knows("dan") == "blue=False" and knows("cat") == "blue=True"
+    finally: h.close()
+
+def test_a_harness_killed_while_it_renames_loses_nobody():
+    def brain(a): return call("remember", key="color", text="likes blue") if "remember" in newest(a) and not results(a) else say(f"blue={'likes blue' in a.all}")
+    dice = random.Random(7); h = Home(brain); c = h.start(); name, other, went = "ada", "bea", 0
+    try:
+        c.ask("remember blue"); h.run("new", "eve")
+        for i in range(24):
+            job = subprocess.Popen([BIN + "/harness", "rename", name, other], env=h.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(dice.random() * 0.03); h.kill(); job.wait()
+            h.run("stop"); there = [n for n in (name, other) if os.path.isdir(f"{h.path}/agents/{n}")]; assert len(there) == 1, there
+            if there == [other]: name, other, went = other, name, went + 1
+            if i % 2: h.run("new", other)
+            h.start(); assert h.run("ask", name, "what now?").stdout.strip() == "blue=True", (i, name)
+            if i % 2: assert h.run("ask", other, "what now?").stdout.strip() == "blue=False", (i, other); h.run("remove", other, stdin=other + "\n"); shutil.rmtree(f"{h.path}/agents/{other}")
+            assert h.run("ask", "eve", "what now?").stdout.strip() == "blue=False"
+        assert 0 < went < 24, went
+    finally: h.close()
+
 def test_a_copy_knows_the_same_and_does_nothing_twice():
     def brain(a):
         if not a.tools: return say("It was paid.")
@@ -1214,6 +1269,29 @@ def test_check_names_what_would_silently_do_nothing():
         os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/post.js", "w").write("part({ about: 'Posts', needs: { reach: ['api.example'], secrets: ['post_key'] } }); tool('post', 'Posts', {}, () => 1)")
         assert subprocess.run([BIN + "/harness", "part", "add", "post", "ada"], env=h.env, input="yes\n", capture_output=True, text=True).returncode == 0
         out = h.run("check"); assert out.returncode == 1 and "post needs a key called `post_key`" in out.stdout and "route post_key" in out.stdout, out
+    finally: h.close()
+
+def test_no_files_around_what_decides_about_an_agent():
+    """Whatever `files` says, an agent can't come near its own settings. It doesn't begin, and the others go on."""
+    def brain(a): return call("write", path="home/agents/ada/settings", text="run *\n") if a.tools and not results(a) else say("RESULT " + (results(a)[-1] if results(a) else ""))
+    h = Home(brain)
+    try:
+        assert h.run("new", "bob").returncode == 0
+        own = open(h.path + "/agents/ada/settings").read(); top = os.path.dirname(h.path); os.makedirs(top + "/dots")
+        for files in (top, h.path, "/", h.path + "/agents", h.path + "/agents/ada", h.path + "/agents/bob", h.path + "/keys", h.path + "/agents/ada/files/.."):
+            now = own + "files " + files + "\n"; open(h.path + "/agents/ada/settings", "w").write(now)
+            out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr and "RESULT" not in out.stdout, (files, out)
+            assert open(h.path + "/agents/ada/settings").read() == now
+            out = h.run("check"); assert out.returncode == 1 and "`files` can't be" in out.stdout, (files, out)
+        assert "RESULT" in h.run("ask", "bob", "hello").stdout
+        # Settings that are kept among somebody's other ones, and only led to from here.
+        open(top + "/dots/ada", "w").write(own + "files " + top + "/dots\n"); os.remove(h.path + "/agents/ada/settings"); os.symlink(top + "/dots/ada", h.path + "/agents/ada/settings")
+        out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr, out
+        # Beside it is fine, and out of there it gets nowhere.
+        os.remove(h.path + "/agents/ada/settings"); os.makedirs(top + "/work"); open(h.path + "/agents/ada/settings", "w").write(own + "files " + top + "/work\n")
+        assert "Everything looks right" in h.run("check").stdout
+        out = h.run("ask", "ada", "do it"); assert "home/agents/ada/settings" in out.stdout and os.path.exists(top + "/work/home/agents/ada/settings"), out
+        assert open(h.path + "/agents/ada/settings").read() == own + "files " + top + "/work\n"
     finally: h.close()
 
 def test_an_agent_with_tools_of_its_own():

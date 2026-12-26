@@ -1,0 +1,61 @@
+/// Which life an agent has. A life keeps the name it began with for ever, and that is the agent's own name unless the agent
+/// was renamed, or somebody else has that life by now.
+namespace harness.store
+
+/// Those whose life isn't called like themselves, both ways. Most homes have none.
+struct Lives {
+    lives: Map<str, str>
+    agents: Map<str, str>
+}
+
+fn Lives.none() -> Lives { Lives { lives: Map.new<str, str>(), agents: Map.new<str, str>() } }
+
+fn Lives.is_plain(l: Lives) -> bool { l.lives.is_empty() && l.agents.is_empty() }
+
+/// In place of a life for someone who can't have theirs. No agent's name begins like this.
+pub const NO_LIFE: str = "\n"
+
+priv fn end_of(name: str) -> u64 { name.find(":") ?? name.find("/") ?? name.len() }
+
+/// What `name` is called in the store. Workers and those of one kind go with whoever they belong to.
+fn Lives.of(l: Lives, name: str) -> str {
+    if l.is_plain() { return name.clone() }
+    let end = end_of(name)
+    let own = name[..end].clone()
+    if l.lives.lookup(own) is .Some(life) { return "$life${name[end..]}" }
+    // This life goes on under another name.
+    if l.agents.contains(own) { "$NO_LIFE$name" } else { name.clone() }
+}
+
+/// Who has this life. Empty if it is one that nobody has, although there is someone with its name.
+fn Lives.who(l: Lives, life: str) -> str {
+    if l.is_plain() { return life.clone() }
+    let end = end_of(life)
+    let own = life[..end].clone()
+    let name = "${l.agents.lookup(own) ?? own}${life[end..]}"
+    if l.of(name) == life { name } else { "" }
+}
+
+/// All who have one of these.
+fn Lives.those(l: Lives, move lives: Vec<str>) -> Vec<str> {
+    if l.is_plain() { return lives }
+    let all = [l.who(n) for n in lives]
+    all.retain { n => n != "" }
+    all
+}
+
+/// Gives `name` this life, and answers who has it already, which changes nothing. An empty `life` is the one with its own name,
+/// or none if that is taken.
+fn Lives.give(mut l: Lives, name: str, life: str) -> str {
+    if life == NO_LIFE { l.lives.insert(name.clone(), "$NO_LIFE$name"); return "" }
+    let has = l.agents.lookup(life) ?? ""
+    if has != "" && has != name { return has }
+    if l.lives.lookup(name) is .Some(old) {
+        let _ = l.lives.remove(name)
+        if l.agents.lookup(old) == .Some(name.clone()) { let _ = l.agents.remove(old) }
+    }
+    if life == "" || life == name { return "" }
+    l.lives.insert(name.clone(), life.clone())
+    l.agents.insert(life.clone(), name.clone())
+    ""
+}

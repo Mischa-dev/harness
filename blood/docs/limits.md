@@ -43,6 +43,7 @@ A running harness also uses these:
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
 - **A part that is a program can fill the memory too.** Its limit is for each of its processes. It sees all that is in `/usr`, and nothing of `/etc` but where libraries are.
+- **An agent can't be given files around its own rules,** but these aren't seen: a home that is mounted a second time somewhere else, a link in one of more than 5,000 folders of a home, and what an MCP server does, which runs with your rights and not in the sandbox. A link that you add while it runs counts at once in the home itself, in `parts/`, and in the agent's own folder with its `parts/` and `checks/`. Anywhere deeper it counts from the next start on.
 - **Every program of the same user can read the keys.** They are in files only that user can open. Agents can't, because of the walls and the sandbox.
 - **Whoever can open the socket speaks as the owner.** The same goes for whoever holds the phone that `harness phone` is paired with. Without `approve yes` in `people` they can talk and can't allow anything.
 - **Telegram can read what goes through it.** Messages to bots aren't encrypted end to end.
@@ -82,4 +83,6 @@ A running harness also uses these:
 - Each note adds about 10 microseconds to every turn, because all of them are looked through.
 - `harness show` and the search in the page read a whole life: 0.1 s after 9,900 turns. While several clients do that without a pause, other agents take 14 to 18 ms for a turn and not 2.
 - A file of 20 MB in a message holds up all others for some 70 ms, once.
+- After `harness rename` other agents and your own programs still use the old name, until you tell them. If it is killed right before it changes a channel's settings, that channel leads to nobody, and you write its `to` line yourself.
+- A life whose folder you deleted by hand stays in the store. `harness remove` is what erases one.
 - `harness copy` of a life of 9,900 turns takes 2 s.

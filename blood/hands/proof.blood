@@ -98,8 +98,8 @@ pub struct Checked { pub outcome: harness.core.Outcome, pub tests: u64, pub said
 /// that the agent knows. `least` is how many tests have to run, if it says how many did.
 pub fn Hands.check(h: Hands, copy: str, command: Vec<str>, least: u64, seconds: u64) -> Checked
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } {
-    // The copy is nobody's, so nothing in it has to be kept from being changed.
-    let there = Hands { walls: harness.policy.Policy { root: copy.clone(), protected_paths: [], only_change: .None, ..h.walls.clone() }, skills: "", ..h.clone() }
+    // The copy is nobody's, so nothing in it has to be kept from being changed, and it lies among the harness's own things.
+    let there = Hands { walls: harness.policy.Policy { root: copy.clone(), apart: [], protected_paths: [], only_change: .None, ..h.walls.clone() }, skills: "", ..h.clone() }
     // What the owner forbids, a check can't do either.
     if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) { return unclear(why) }
     if !there.finds(command[0]) { return unclear("There is no program `${command[0]}` here, so nothing was checked.") }

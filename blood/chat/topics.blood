@@ -14,7 +14,7 @@ fn topic(name: str) -> str {
         "scripts" | "ask" => SCRIPTS
         "files" => FILES
         "setup" | "init" => SETUP
-        "agents" | "new" | "import" | "copy" | "set" | "remove" => AGENTS
+        "agents" | "new" | "import" | "copy" | "rename" | "set" | "remove" => AGENTS
         "phone" => PHONE
         "parts" | "part" => PARTS
         _ => ""
@@ -45,6 +45,7 @@ harness new NAME PACK            from a folder with words, skills and parts, suc
 harness import FOLDER [NAME]     from Hermes or OpenClaw: who it is, what it noted, its skills and files
 harness copy NAME NEW            one that knows and remembers the same, to try something out on. Reminders stay with the first
 harness copy NAME NEW --before WORDS   as it was before you said that
+harness rename NAME NEW          call one something else, while it runs. It remembers everything
 harness remove NAME              erase one for good. It asks first
 
 What it is like is in ~/.harness/agents/NAME: `agent.md` says who it is, and `settings` what it may do.
