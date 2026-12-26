@@ -90,7 +90,7 @@ class Door:
     MOST, AT_ONCE = 4_000_000, 16
 
     def __init__(self, port, get=None, post=None):
-        room = threading.BoundedSemaphore(self.AT_ONCE)
+        room, reading = threading.BoundedSemaphore(self.AT_ONCE), {}       # `reading`: those that haven't said everything yet, the oldest first
         class Handler(http.server.BaseHTTPRequestHandler):
             timeout, server_version, sys_version = 15, "door", ""
             def log_message(self, *_): pass         # An address may have a secret in it.
@@ -98,26 +98,31 @@ class Door:
                 self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Connection", "close"); self.end_headers(); self.wfile.write(body); self.close_connection = True
             def do_GET(self):
-                path, _, query = self.path.partition("?"); self.answer(*(get(path, query) if get else (404,)))
+                reading.pop(self.connection, None); path, _, query = self.path.partition("?"); self.answer(*(get(path, query) if get else (404,)))
             def do_POST(self):
                 size = self.headers.get("content-length") or ""
                 if not size.isdigit(): return self.answer(411)
                 if int(size) > Door.MOST: return self.answer(413)
-                raw = self.rfile.read(int(size))
+                raw = self.rfile.read(int(size)); reading.pop(self.connection, None)
                 if len(raw) == int(size): self.answer(*(post(self.path, self.headers, raw) if post else (404,)))
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads, allow_reuse_address = True, True
             def process_request(self, *a):
-                if room.acquire(timeout=5): super().process_request(*a)
-                else: self.shutdown_request(a[0])
+                if not room.acquire(blocking=False):
+                    # A real one is read in no time. The one that has taken longest makes room, or a few that say a letter a second would keep all others out.
+                    for s in list(reading)[:1]:
+                        try: s.shutdown(2)
+                        except OSError: pass
+                    if not room.acquire(timeout=5): return self.shutdown_request(a[0])
+                reading[a[0]] = True; super().process_request(*a)
             def process_request_thread(self, *a):
                 try: super().process_request_thread(*a)
-                finally: room.release()
+                finally: reading.pop(a[0], None); room.release()
             def handle_error(self, *_): pass
         self.server = Server(("127.0.0.1", port), Handler); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, args=(3600,), daemon=True).start()       # By itself it would look twice a second whether it should end.
 
 
 def signed(raw, secret, said):
-    """`sha256=` and the HMAC of the bytes as they came. Read as JSON and written again they would be others."""
-    return hmac.compare_digest(("sha256=" + hmac.new(secret, raw, hashlib.sha256).hexdigest()).encode(), said.encode("utf-8", "replace"))
+    """`sha256=` and the HMAC of the bytes as they came. Read as JSON and written again they would be others. Without a secret everybody could sign."""
+    return bool(secret) and hmac.compare_digest(("sha256=" + hmac.new(secret, raw, hashlib.sha256).hexdigest()).encode(), said.encode("utf-8", "replace"))
