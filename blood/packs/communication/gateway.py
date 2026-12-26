@@ -358,11 +358,12 @@ class Gateway:
     # Approvals.
 
     def _code(self, m):
-        """Six digits for this question, the same whenever it is sent again."""
+        """Six digits for this question, the same whenever it is sent again. They are drawn and not worked out from its id, which anybody
+        can guess: where a sender can be forged, only the one who saw them can say yes."""
         with self.notes.turn:
-            n, asked = int(hashlib.sha256(m.id.encode()).hexdigest(), 16) % 1_000_000, self.notes.part("asked")
-            while asked.get(f"{n:06}", {"id": m.id})["id"] != m.id: n = (n + 1) % 1_000_000
-            self.notes.put("asked", f"{n:06}", {"id": m.id, "agent": m.agent, "call": m.question["call"], "text": m.text}, 100); return f"{n:06}"
+            asked = self.notes.part("asked"); n = next((c for c, q in asked.items() if q["id"] == m.id), "")
+            while not n or asked.get(n, {"id": m.id})["id"] != m.id: n = f"{secrets.randbelow(1_000_000):06}"
+            self.notes.put("asked", n, {"id": m.id, "agent": m.agent, "call": m.question["call"], "text": m.text}, 100); return n
 
     def decide(self, who, code, yes):
         """Somebody said yes or no. Answers what to tell them, and the question as it reads from now on, or `None` if it stays open."""
@@ -530,6 +531,7 @@ class Gateway:
         self.ask_more(given)
         for file, words in self.keys.items():
             if file not in given: given[file] = ask(words)
+            if not given[file]: raise SystemExit("Without that it can't work. Run `setup` again.")
             secret(f"{self.folder}/{file}", given[file] + "\n")
         routes = self.routes(given)
         if routes: secret(self.folder + "/broker.settings", f"socket {self.folder}/broker.sock\n" + "".join(f"\nroute {r.name}\nupstream {r.upstream}\nkey_header {r.header}\nkey_file {self.folder}/{r.key}\n" for r in routes))
