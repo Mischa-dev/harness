@@ -188,6 +188,10 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
         let .Some(.Told(v)) = line.next(.None)? else { fail oops("The harness stopped before there was an answer. It goes on with it when it runs again.") }
         let from = text(v, "from")
         if text(v, "shown") == "agents" { for a in items(v, "agents") { if text(a, "name") == name { before = number(a, "total") } } }
+        if text(v, "id") == "after" && answers.is_empty() && v.get_view("agent") is .Some(a) {
+            if !is_true(a, "busy") && items(v, "waiting").is_empty() && items(v, "jobs").is_empty() { fail Oops { what: "$name ended without an answer. Somebody stopped it, or it had nothing to say. See: harness log $name", code: if must.is_empty() { 1 } else { UNPROVEN } } }
+            continue
+        }
         if text(v, "key") == key && has(v, "heard") { heard = true; continue }
         if from != "" && from != name { continue }
         if has(v, "trouble") { fail oops(harness.line.plain(text(v, "trouble"))) }
@@ -210,7 +214,9 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
             fail Oops { what, code: NEEDS_YES }
         } else if text(v, "no_answer") == "refused" { fail oops(why_no_answer(v, std.i64.MAX)) } else if has(v, "no_answer") {
             if text(v, "no_answer") != "interrupted" { std.sys.Stdio.eprintln(why_no_answer(v, now())) }
-        } else if has(v, "resting") && number(v, "workers") == 0 && !answers.is_empty() {
+        } else if has(v, "resting") && number(v, "workers") == 0 {
+            // It may only be waiting, for a model or for a part. If not, nothing more comes.
+            if answers.is_empty() { line.send("{\"show\":\"agent\",\"of\":${std.json.encode(name)},\"id\":\"after\"}")?; continue }
             if json { say("$start${std.json.encode(std.text.join(answers, "\n\n"))},\"tools\":[${std.text.join(used, ",")}],\"cost\":${number(v, "total") - before}${if proof == "" { "" } else { ",\"proof\":\"$proof\"" }}}\n") }
             // Who said what has to hold wants to know if it does without reading.
             return if must.is_empty() || proof == "verified" { 0 } else { UNPROVEN }
