@@ -3,7 +3,7 @@
 /// has any of this. What follows from what it sees isn't decided here, but in `core/proof.blood`.
 ///
 /// `harness-prove aim ada` gets on its standard input what the owner asked for beyond their settings, and `harness-prove look ada`
-/// the goal as the core has it, both as a line of base64. It answers with a line for each event that there is to write down. If
+/// the goal as the core has it, both as a line of base64. A third word is the work area of a worker that has a copy of its own. It answers with a line for each event that there is to write down. If
 /// it doesn't, for whatever reason, the work counts as not checked. `harness proof` is in here too, see `show.blood`.
 ///
 /// Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on.
@@ -29,24 +29,32 @@ priv fn prove() -> u8 needs { Eyes, std.sys.Env, std.sys.Process, std.sys.Clock,
     let args = std.os.args()
     let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
     if args.len() > 0 && args[0] == "proof" { return show(root, args)? }
-    if args.len() != 2 || args[0] != "aim" && args[0] != "look" { fail Cannot { why: "`harness` starts this when something has to hold. See docs/proof.md" } }
+    if args.len() != 3 || args[0] != "aim" && args[0] != "look" { fail Cannot { why: "`harness` starts this when something has to hold. See docs/proof.md" } }
     let input = std.bytes.Bytes.new()
     while !input.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in(mut input)? > 0 {}
     let sent = input.view_range(0, std.num.max<u64>(input.len(), 1) - 1)
-    if args[0] == "aim" { let orders: Vec<str> = unpacked(sent)?; let l = look_of(root, args[1], orders)?; write_down(l.aim()?); return 0 }
+    if args[0] == "aim" { let orders: Vec<str> = unpacked(sent)?; let l = look_of(root, args[1], args[2], orders)?; write_down(l.aim()?); return 0 }
     let g: harness.core.Goal = unpacked(sent)?
-    look_of(root, args[1], g.orders)?.look(g)?
+    look_of(root, args[1], args[2], g.orders)?.look(g)?
     0
 }
 
-/// Everything there is to look with, for the agent of this name.
-fn look_of(root: str, name: str, orders: Vec<str>) -> Look needs { Eyes, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.settings.Problem } {
+/// Everything there is to look with, for the agent or worker of this name.
+fn look_of(root: str, name: str, copy: str, orders: Vec<str>) -> Look needs { Eyes, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.settings.Problem } {
     let home = harness.home.Home.read(root)?
     let me = home.agent(harness.core.boss_of(name), std.sys.Clock.wall().ns / 1_000_000)?
     std.sys.Fs.make_dir_all(me.policy.root)?
-    let walls = harness.policy.Policy { root: std.sys.Fs.resolve(me.policy.root)?, ..me.policy.clone() }
+    let hired = name.contains("/")
+    // Beside others in one work area, a worker is only held to what it was hired for.
+    if hired && copy == "" { me.proofs = [s.clone() for s in me.proofs if s.name == "aside"] }
+    let walls = harness.policy.Policy { root: std.sys.Fs.resolve(if copy == "" { me.policy.root.clone() } else { copy.clone() })?, ..me.policy.clone() }
     let l = Look.of(root, me, walls, harness.hands.Hands.new(walls, home.bwrap)?)?
-    for r in harness.home.rules_asked(orders) { l.rules.push(r.clone()) }
+    l.place = "$root/proof/${harness.small.swap(name, "/", "-")}-${std.sys.Process.pid()}"
+    for r in harness.home.rules_asked(orders) {
+        // An agent hired it. That one can't have a program run that its owner didn't give it, and it isn't the owner who says yes.
+        let no = hired && match r.kind { .Run => !me.programs.contains("*") && !me.programs.contains(r.words[0]), .You => true, _ => false }
+        l.rules.push(if no { harness.home.Rule { kind: .Wrong, words: ["whoever hired it can't ask for that"], ..r.clone() } } else { r.clone() })
+    }
     l.asked = !orders.is_empty()
     l
 }
@@ -106,7 +114,7 @@ priv fn Look.kept(l: Look, r: harness.home.Rule) -> str needs { Eyes } fails { h
 
 /// Everything there is to look with, for one agent.
 priv fn Look.of(root: str, me: harness.home.Agent, walls: harness.policy.Policy, hands: harness.hands.Hands) -> Look needs { std.sys.Process } fails { harness.settings.Problem } {
-    let l = Look { place: "$root/proof/${harness.small.swap(me.name, "/", "-")}-${std.sys.Process.pid()}", walls: walls.clone(), hands: hands.clone(), aside: asides(), checks: "$root/agents/${harness.core.kind_of(me.name)}/checks", rules: harness.home.rules_of(me)? }
+    let l = Look { place: "", walls: walls.clone(), hands: hands.clone(), aside: asides(), checks: "$root/agents/${harness.core.kind_of(me.name)}/checks", rules: harness.home.rules_of(me)? }
     for s in me.proofs { if s.name == "aside" { for w in s.value.split(" ") { if w != "" { l.aside.push(w.clone()) } } } }
     l
 }

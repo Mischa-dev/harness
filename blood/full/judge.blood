@@ -55,28 +55,28 @@ fn proof_shown(s: harness.core.State, mut f: harness.agent.Fields) {
     if g.accepted is .Some(why) { f.text("accepted", why) }
 }
 
-/// The program that looks, beside this one.
-layer harness.agent.Judge.Beside(root: str, name: str): harness.agent.Judge needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+/// The program that looks, beside this one. `copy` is the work area of a worker that has its own.
+layer harness.agent.Judge.Beside(root: str, name: str, copy: str): harness.agent.Judge needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     fn aim(orders: Vec<str>) -> Vec<harness.core.Event> {
         let ask = std.buf.new<u8>()
         bind.Pack.pack(orders, mut ask)
-        looked(root, name, "aim", ask.view_of()) ?? [harness.agent.unseen(false, orders)]
+        looked(root, [name.clone(), copy.clone()], "aim", ask.view_of()) ?? [harness.agent.unseen(false, orders)]
     }
     fn look(goal: harness.core.Goal) -> Vec<harness.core.Event> {
         let ask = std.buf.new<u8>()
         bind.Pack.pack(goal, mut ask)
-        looked(root, name, "look", ask.view_of()) ?? [harness.agent.unseen(true, [])]
+        looked(root, [name.clone(), copy.clone()], "look", ask.view_of()) ?? [harness.agent.unseen(true, [])]
     }
 }
 
 /// All it said. If the owner says stop, that is what it was, and what comes next is the stop itself.
-priv fn looked(root: str, name: str, what: str, ask: [u8]) -> Option<Vec<harness.core.Event>> needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+priv fn looked(root: str, whose: Vec<str>, what: str, ask: [u8]) -> Option<Vec<harness.core.Event>> needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let t = harness.child.Talk.none()
     defer harness.child.Talk.drop(move t)
     let late = std.sys.Clock.now() + LONGEST
     let out: Vec<harness.core.Event> = []
     try {
-        t.start(beside("harness-prove")?, [what.clone(), name.clone()], ["HARNESS_HOME=$root"], "", false)?
+        t.start(beside("harness-prove")?, [what.clone(), whose[0].clone(), whose[1].clone()], ["HARNESS_HOME=$root"], "", false)?
         t.write(std.enc.base64_str(ask, .Standard), late)?
         while std.sys.Clock.now() < late {
             if harness.agent.Door.stopped() { return .Some(out) }

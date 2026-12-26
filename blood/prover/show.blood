@@ -28,7 +28,7 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
     let verdict = text(v, "verdict")
     if verdict == "" { say("Nothing of $name was looked at yet. What has to hold is a line in agents/$name/settings, such as\n\n  must tests run python3 -m unittest\n\nor comes with a question: harness ask $name --must \"tests run python3 -m unittest\" WORDS\n"); return 1 }
     let orders: Vec<str> = [o.as_str() ?? "" for o in items(v, "orders")]
-    let l = look_of(root, name, orders)?
+    let l = look_of(root, name, "", orders)?
     let now = l.subject()?
     let same = now == text(v, "work") && l.policy()? == text(v, "policy")
     let stage = text(v, "stage")

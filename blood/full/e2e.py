@@ -705,7 +705,7 @@ def test_the_client_in_the_docs_works():
 def test_every_setting_is_in_the_docs_and_nothing_else():
     top = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); read = lambda *p: open(os.path.join(top, *p)).read()
     docs = read("docs", "settings.md"); part = lambda a, b: docs[docs.index("\n## `" + a):docs.index("\n## `" + b)] if b else docs[docs.index("\n## `" + a):]
-    home = read("home", "home.blood"); arms = lambda text: set(re.findall(r'^ +"(\w+)" => ', text, re.M))
+    home = read("home", "home.blood"); arms = lambda text: {w for l in re.findall(r'^ +((?:"\w+" \| )*"\w+") => ', text, re.M) for w in re.findall(r"\w+", l)}
     rows = lambda text: {w for r in re.findall(r"^\| (.*?) \|", text, re.M) for w in re.findall(r"`(\w+)", r)}
     main, model, agent = (home[home.index(f):] for f in ("pub fn Home.read", "priv fn Model.set", "priv fn Agent.set")); cut = lambda text: text[:text.index("\n}\n")]
     formats = {"anthropic", "openai", "responses"}

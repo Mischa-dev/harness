@@ -56,6 +56,12 @@ It ends with 0 if the work is verified and with 4 if not, so a script needs to r
 
 If nothing was changed in a turn, nothing is checked, and an answer to "what time is it?" has no such line.
 
+## Workers
+
+An agent with a `must` is told that it can hold its workers to something too. A line of its own in the task, such as `must tests run python3 -m unittest`, is checked by the harness before the report comes, and the report ends with what was found. The programs are only those that the agent may run itself.
+
+A worker with a copy of the work area (`git yes`) is held to your `must` lines as well, because its copy becomes a branch. In the work area that all share it is held only to what it was hired for: half of the work can't pass all tests yet. What counts in the end is the work as a whole, which is checked when the agent answers you, whatever its workers said.
+
 ## What each word means
 
 | | |

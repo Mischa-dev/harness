@@ -155,10 +155,12 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     if std.sys.Fs.exists("${walls.root}/AGENTS.md")? { system.push("\n\nYour work area has an AGENTS.md, which says how work is done there. Read it before you change anything.") }
     let parts = parts_of(home, me, known)?
     for p in parts { for s in p.shape.sections { system.push("\n\n$s") } }
-    if job is .Some(_) { rules.proves = false }
+    // What a worker does in the work area of all is a part of something. A copy of its own becomes a branch, and that has to hold.
+    if job is .Some(_) && !apart { rules.proves = false }
     if rules.proves {
         system.push("\n\nBefore the answer to work on your files goes out, the harness checks these itself, on a copy. What doesn't hold comes back to you:")
         for s in me.proofs { if s.name != "aside" { system.push("\n- ${s.name} ${s.value}") } }
+        if job is .None { system.push("\nA line of its own in a worker's task, such as `must NAME run PROGRAM ARGUMENTS`, `must NAME file PATHS` or `must NAME same PATHS`, is checked in the same way before its report comes.") }
     }
     if job is .None { rules.driven = parts.any({ p => p.shape.loop_ }) }
     let kept = harness.kept.folder_of(harness.host.home_of(root, name), name)
@@ -188,7 +190,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
         harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
         harness.agent.Mind.Http(address_of(home), models, helper.clone()),
     } {
-        provide { harness.agent.Judge.Beside(root.clone(), name.clone()) } {
+        provide { harness.agent.Judge.Beside(root.clone(), name.clone(), if apart { walls.root.clone() } else { "" }) } {
         provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
             provide { harness.policy.Toolbox.All(kit, seen) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
