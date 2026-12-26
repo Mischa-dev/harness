@@ -114,6 +114,13 @@ def skill():
     if a.agent not in mine: x.setdefault("skills", {})[a.agent] = {"line": add(f"{HOME}/agents/{a.agent}/settings", f"run /skills/{SKILL}/media\n"), "made": made}; note(x)
     print("\nNow: harness restart")
 
+def tidy(home, agent):
+    """What is empty belongs to nobody, whichever pack made it. So the last one to go takes it along."""
+    at = home + "/servers"
+    if os.path.isfile(at) and json.load(open(at)) == {"servers": []}: os.remove(at)
+    for d in (home + "/parts", f"{home}/agents/{agent}/checks", f"{home}/agents/{agent}/skills"):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
+
 def remove():
     left = others(); x = notes()
     if os.path.isdir(PART) or re.search(r"(?m)^part media\b", read(f"{HOME}/agents/{a.agent}/settings")):
@@ -136,7 +143,7 @@ def remove():
             if os.path.isdir(d) and not os.listdir(d): os.rmdir(d)
         if not x["skills"]: x.pop("skills")
         note(x)
-    if os.path.isdir(HOME + "/parts") and not os.listdir(HOME + "/parts"): os.rmdir(HOME + "/parts")
+    tidy(HOME, a.agent)
     print("\nNow: harness restart. What was heard is in the agent's conversation, and `harness remove` erases that too. Then withdraw the key where you got it.")
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["program", "service", "skill", "drop", "remove"]); p.add_argument("agent"); p.add_argument("name", nargs="?"); p.add_argument("kind", nargs="?")

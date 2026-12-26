@@ -12,6 +12,13 @@ def put(path, text, mode=0o600):
     os.chmod(path + ".new", mode); os.replace(path + ".new", path)
 
 
+def tidy(home, agent):
+    """What is empty belongs to nobody, whichever pack made it. So the last one to go takes it along."""
+    at = home + "/servers"
+    if os.path.isfile(at) and json.load(open(at)) == {"servers": []}: os.remove(at)
+    for d in (home + "/parts", f"{home}/agents/{agent}/checks", f"{home}/agents/{agent}/skills"):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
+
 class Pack:
     """One pack for one agent. What it keeps is in HOME/NAME/AGENT, and what it changed elsewhere in HOME/NAME/before.json."""
     def __init__(self, name, agent, harness="harness", home=None):
@@ -113,6 +120,7 @@ class Pack:
             os.remove(self.memo); os.rmdir(os.path.dirname(self.memo))
             for m in self.others() if s.get("made parts") else []: v = json.loads(read(m)); v["made parts"] = True; put(m, json.dumps(v))
             if s.get("made parts") and os.path.isdir(self.home + "/parts") and not os.listdir(self.home + "/parts"): os.rmdir(self.home + "/parts")
+        tidy(self.home, self.agent)
 
     def _without_lines(self, m):
         parts = "|".join(map(re.escape, m["parts"])) or "(?!)"

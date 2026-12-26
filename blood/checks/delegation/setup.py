@@ -29,6 +29,13 @@ def add(agent, plan):
     t = read(settings); may = sorted({w for l in t.splitlines() if l.startswith("run ") for w in l.split()[1:]}); need = "" if {"python3", "*"} & {*may} else "\nThe agent may not run python3 yet, and then nothing can be looked at. Add `run python3` to its settings."
     put(settings, t + ("" if t.endswith("\n") else "\n") + LINE + ",".join(may or ["python3"]) + "\n"); was["wrote"] = read(settings); put(state, json.dumps(was)); print(f"\nWhat {agent} gives away is looked at again before it counts. /children shows it.{need}\nNow: harness restart")
 
+def tidy(home, agent):
+    """What is empty belongs to nobody, whichever pack made it. So the last one to go takes it along."""
+    at = home + "/servers"
+    if os.path.isfile(at) and json.load(open(at)) == {"servers": []}: os.remove(at)
+    for d in (home + "/parts", f"{home}/agents/{agent}/checks", f"{home}/agents/{agent}/skills"):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
+
 def remove(agent):
     was = json.loads(read(state) or "{}")
     others = [a for a in os.listdir(HOME + "/agents") if a != agent and re.search(r"(?m)^part children\b", read(f"{HOME}/agents/{a}/settings") or "")]
@@ -36,6 +43,7 @@ def remove(agent):
     now = ours(read(settings)); same = now.rstrip("\n") == ours(was.get("wrote") or "").rstrip("\n"); put(settings, was["settings"] if same else now); shutil.rmtree(to, ignore_errors=True); os.path.exists(state) and os.remove(state)
     for d in was.get("made", []):
         if os.path.isdir(d) and not os.listdir(d): os.rmdir(d)
+    tidy(HOME, agent)
     print(f"All of it is gone from {agent}. `.children.json` in its work area can go too.\nNow: harness restart")
 
 if __name__ == "__main__":

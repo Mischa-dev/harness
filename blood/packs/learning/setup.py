@@ -62,6 +62,13 @@ def memory_off():
         else: put(path, json.dumps(v, indent=2) + "\n"); wrote(path)
     shutil.rmtree(f"{HOME}/learning/{agent}", ignore_errors=True)
 
+def tidy(home, agent):
+    """What is empty belongs to nobody, whichever pack made it. So the last one to go takes it along."""
+    at = home + "/servers"
+    if os.path.isfile(at) and json.load(open(at)) == {"servers": []}: os.remove(at)
+    for d in (home + "/parts", f"{home}/agents/{agent}/checks", f"{home}/agents/{agent}/skills"):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
+
 def remove():
     memory_off(); take("learning"); take("corrections")
     left = [d for d in os.listdir(HOME + "/learning") if d != "before.json"] if os.path.isdir(HOME + "/learning") else []
@@ -69,6 +76,7 @@ def remove():
     if not left and not others:
         if before().get("parts") is False and os.path.isdir(HOME + "/parts") and not os.listdir(HOME + "/parts"): os.rmdir(HOME + "/parts")
         shutil.rmtree(HOME + "/learning", ignore_errors=True)
+    tidy(HOME, agent)
     print(f"All of it is gone from {agent}. Its notes stay, and what was said stays in its log.\nNow: harness restart")
 
 if __name__ == "__main__":

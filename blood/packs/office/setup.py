@@ -108,6 +108,13 @@ def calendar():
 
 def without_route(text): return re.sub(r"(?ms)\n?^route diary$.*?(?=^route |\Z)", "", text)
 
+def tidy(home, agent):
+    """What is empty belongs to nobody, whichever pack made it. So the last one to go takes it along."""
+    at = home + "/servers"
+    if os.path.isfile(at) and json.load(open(at)) == {"servers": []}: os.remove(at)
+    for d in (home + "/parts", f"{home}/agents/{agent}/checks", f"{home}/agents/{agent}/skills"):
+        if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
+
 def remove():
     for part in ("mailroom", "diary"):
         has = lambda who: re.search(rf"(?m)^part {part}\b", read(settings(who)))
@@ -126,6 +133,7 @@ def remove():
         if os.path.isdir(path): shutil.rmtree(path); print("  erased", path)
         elif os.path.exists(path): os.remove(path); print("  erased", path)
     if os.path.isdir(HOME + "/office") and not os.listdir(HOME + "/office"): os.rmdir(HOME + "/office")
+    tidy(HOME, a.agent)
     print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. Then withdraw the password at your provider.")
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["mail", "calendar", "remove"]); p.add_argument("agent")
