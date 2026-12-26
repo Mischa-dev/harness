@@ -23,9 +23,10 @@ const ask = (host, path, body) => {
   return r.json();
 };
 const open_one = (host, c, branch) => {
-  if (c.lab) return (ask(host, `${c.at}/merge_requests?state=opened&source_branch=${encodeURIComponent(branch)}&target_branch=${encodeURIComponent(c.into)}`) || [])[0];
+  // Anybody can have a fork with a branch of the same name. Ours is in the project itself.
+  if (c.lab) return (ask(host, `${c.at}/merge_requests?state=opened&per_page=100&source_branch=${encodeURIComponent(branch)}&target_branch=${encodeURIComponent(c.into)}`) || []).find(m => m.source_project_id === m.target_project_id);
   for (let page = 1; page < 20; page++) {
-    const some = ask(host, `${c.at}/pulls?state=open&limit=50&page=${page}`) || [], it = some.find(p => p.head && p.head.ref === branch && p.base && p.base.ref === c.into);
+    const some = ask(host, `${c.at}/pulls?state=open&limit=50&page=${page}`) || [], it = some.find(p => p.head && p.head.ref === branch && p.base && p.base.ref === c.into && p.head.repo_id === p.base.repo_id);
     if (it || !some.length) return it;
   }
 };

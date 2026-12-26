@@ -62,7 +62,7 @@ account a2a:bo
 
 - Each message is a task, and the answer its result. One is open at a time.
 - A message that is sent again, with the same id, is the same task. It is heard once, also when everything was killed in between.
-- After six hours without an answer a task counts as failed. She may have nothing to say.
+- After six hours without an answer a task counts as failed. She may have nothing to say. If you say yes to an answer after that, it still goes to the task that it answers, and to no other.
 - She can't write to it by herself through this, and files don't go out. There is no streaming, nothing is pushed, and it can't cancel: only you can stop her.
 
 For the other way, `parts/colleague.js` gives her two tools: one that writes, and one that looks for an answer later. Each message needs your yes, the key stays with the broker, and what comes back goes to a reader first. The file says at its top how to set it up.

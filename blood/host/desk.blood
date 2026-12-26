@@ -63,7 +63,7 @@ pub fn speak(root: str, name: str, key: str, to: str, text: str, files: Vec<harn
     if !files.is_empty() {
         let folder = harness.kept.folder_of(home_of(root, name), name)
         let all: Vec<str> = []
-        for f in files { if harness.kept.find(folder, f.id) is .Some(k) { all.push("{\"path\":${std.json.encode(k.path)},\"name\":${std.json.encode(f.name)},\"type\":${std.json.encode(f.media)},\"size\":${f.size}}") } }
+        for f in files { if harness.kept.find(folder, f.id) is .Some(k) { all.push("{\"path\":${std.json.encode(k.path)},\"name\":${std.json.encode(harness.core.unsealed(f.name))},\"type\":${std.json.encode(f.media)},\"size\":${f.size}}") } }
         line.push(",\"files\":[${std.text.join(all, ",")}]")
     }
     line.push("}")

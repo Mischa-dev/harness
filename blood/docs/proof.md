@@ -23,7 +23,7 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `must NAME run PROGRAM ARGUMENTS` | this has to end well. Arguments with spaces are a list: `run ["python3","-c","print(1)"]` |
 | `must NAME least 12 run …` | and so many tests have to have run |
 | `must NAME within 300 run …` | in so many seconds, 600 by itself and 3600 at most |
-| `must NAME same PATHS` | these are as they were when the turn began |
+| `must NAME same PATHS` | these are as they were when the turn began, also after a restart or a worker in between |
 | `must NAME file PATHS` | these are there and not empty |
 | `must NAME part PART TOOL` | [a tool of a part](parts.md) looks. A part can ask a server, which a program in the sandbox can't |
 | `must NAME with before run …` | the check finds the work as it was when the turn began in `.before` |
@@ -32,7 +32,7 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `should …` | the same, but it is only told, and decides nothing |
 | `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
 
-Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't open them itself, and a line that it writes for a worker never gets them, whatever its name is. [Its own code runs beside them](limits.md), though. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then.
+Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't open them itself, and a line that it writes for a worker never gets them, whatever its name is. [Its own code runs beside them](limits.md), though. So it can change its own tests as it likes, and yours still count. If you put a link there, the check gets the file that it leads to, as it is then. Files and parts that [came with the agent's definition](agents.md) are only for rules that came with it too, and never for one of yours.
 
 A check says what it found with its end: 0 for yes, 77 for "I can't tell", anything else for no. What it writes to `.evidence`, such as pictures, is kept for you, and `harness proof ada` says where.
 
@@ -75,9 +75,9 @@ It ends with 0 if the work is verified and with 4 if not, so a script needs to r
 
 ## What happens
 
-1. When a turn begins, the harness takes a digest of the work.
+1. When a turn begins, the harness takes a digest of the work, and of each path that a rule names, even if it lies in `target` or is `secret`.
 2. The agent works. When it means to end, its answer is held back.
-3. The work is copied, and each check runs on the copy, in the sandbox, without a network. What it leaves behind is thrown away.
+3. The work is copied, and each check runs on the copy, in the sandbox, without a network. What it finds is about that copy, and not about what the folder is by then. What it leaves behind is thrown away.
 4. The work is looked at once more. If it isn't what was checked, all is checked again.
 5. If something fails, the agent gets back what the check said. That happens up to three times, and not for work that hasn't changed since.
 6. The answer goes out with what was found. If it still fails, you hear the answer and the failure, because half of the work may be of use to you.
@@ -98,7 +98,7 @@ A worker's own lines are checked once, when it is done. Nobody looks at them aga
 | --- | --- |
 | `verified` | the harness saw every `must` hold, for exactly the work that is there now and by the rules that count now |
 | `failed` | at least one doesn't hold. A failure isn't taken back by trying the same work again until it passes, by asking for more in between, or by handing it to a worker |
-| `unclear` | at least one couldn't be checked: the program is missing, it took too long, it was killed, or no test ran |
+| `unclear` | at least one couldn't be checked: the program is missing, it took too long, it was killed, no test ran, all of them were left out, or a definition hides something from the check and you haven't said yes to that |
 | `waiting` | all else holds, and something is for you to say |
 | `stale` | the work or the rules changed while it was checked, more than three times |
 
@@ -106,11 +106,13 @@ A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","fo
 
 ## Why you can rely on it
 
-- **The model has no way to say it.** Its own words are searched for that line, and it is taken out. The verdict comes from one function, `Goal.verdict` in [core/proof.blood](../core/proof.blood), and everything that ends a turn goes through it: our loop, one of your own, a restart, a stop.
+- **The model has no way to say it.** Its own words are searched for that line, and it is taken out, whatever signs, spaces or line ends are between its letters. That goes for its answer, its messages, its words while they come, the names of its files, and the log. The verdict comes from one function, `Goal.verdict` in [core/proof.blood](../core/proof.blood), and everything that ends a turn goes through it: our loop, one of your own, a restart, a stop.
 - **Every order of events was tried** in a model with two edits by the agent, one by somebody else, changed rules, a crash, a stop, a check that can't answer, more asked for in passing, and a yes or no of the owner. That is closed: [core/proof_model_tests.blood](../core/proof_model_tests.blood) goes through all states there are, with the program's own functions, and fails if it had to leave any out.
 - **It is proven for turns and work of any length**, of a model in Lean that is compared with the program: [what exactly](guarantees.md#completion-and-evidence). The two functions that turn findings into a verdict, and the verdict into what happens next, are compared as compiled code.
-- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 56 ways, one at a time, and a test has to notice each.
+- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 81 ways, one at a time, and a test has to notice each.
 - **You can watch it.** `python3 demo/assurance.py` has a piece of work verified, then changes the work, the rules, the owner's test, the checker and a worker's branch, one at a time, and shows that the verdict is gone each time.
+- **All that a rule looks at is part of what the verdict is about.** That is the work, the paths that the rule names, the files for the check, the program and every path outside that its line names. If one of them changes, `harness proof` no longer says yes.
+- **Somebody tried to get past it.** `python3 reviews/claims.py` has their attacks and ours, on real programs. Each of them worked before it was closed.
 - **It was tried on real programs.** `python3 proof/test.py` has the cases that got through before: a missing checker, a test that fails, no tests at all, and a pass from before the last change. `python3 proof/false_success.py` shows them on a harness without this.
 
 What isn't proved: that a check is a good one, that the work does what you meant, and that the programs which run it are right. Code that is tested runs in the same process as its test, so work that is made to deceive its own test can. Take checks that look from outside if that matters to you, and keep them in `checks/`.

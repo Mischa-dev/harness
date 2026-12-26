@@ -33,7 +33,7 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | | State | Evidence | Next step |
 | --- | --- | --- | --- |
 | Verified completion | works for agents, workers, the coder and restarts, from settings and from a request, with a person's yes, an owner's override, the work as it was before, and parts that ask a server. With a real model it raised hidden tests passed from 74 to 82 of 100 where the owner had tests, for 1.4 times the money | `core/proof.blood`, `proof/test.py` (29), `docs/proof.md`, `docs/experiments.md` | a cache of digests |
-| Verifier packs | code, pages, actions, research | `checks/`, `checks/test.py` (18) | agents in Git, delegation as a whole |
+| Verifier packs | code, pages, agents from Git, actions, research, delegation | `checks/`, `checks/test.py` (19), `checks/delegation/`, `agents/test.py` | |
 | Formal methods | money, approvals and completion proven in Lean for any length; seven false properties found and mended; a ledger of 14 subsystems with a gate, so that no obligation goes away unseen; the rewriting of the compiler's output shown equal for 14 builds | `proofs/`, `make proofs`, `make assure`, `docs/guarantees.md` | repairs of what a reviewer said is claimed too broadly (`lab/proofs-2`) |
 | Capability matrix | 145 rows, kept up as packs land | `parity/`, `docs/parity.md` | |
 | Agents in Git | `harness agent` with all its words, from folders, Git and archives, with locks, plans, rollback and doctor; updates killed at every step; 30 hostile repositories | `defs/`, `agents/test.py` (29), `docs/agents.md` | an SDK, plans in the page |
@@ -42,12 +42,12 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Benchmark project | frozen protocol, a pilot of 24 open tasks with four contestants: no difference can be shown yet | `../agent-bench/`, `../agent-bench/published/pilot/` | the held-out run, about $5, on a quiet machine |
 | Everyday gaps | clock changes, laptops that sleep, service, backup | `core/next.blood`, `host/alarm.blood`, `lab/everyday` | importers |
 | Program size | `harness` is smaller than at the end of phase one. The build rewrites what the compiler puts out, and Z3 shows for each build that this changes nothing | `docs/size.md`, `tools/small-clang`, `make rewriting` | |
-| Registry | works from a folder or Git, with pins and rollback. A reviewer broke it in nine places, all mended | `shelves/`, `docs/design/shelf.md`, `reviews/shelf.py` | channels and providers as packages (`lab/beside`) |
-| Packs | assistant, communication, office, research, protocols, learning, voice, developer, execution, teams, operations, and an agent inside another program. A reviewer found 20 mistakes in those that reach outside | `packs/*/tests/`, `packs/together.py`, `reviews/packs.py`, `docs/operations.md`, `examples/embedded/` | repairs (`lab/fix-packs`), profiles (`lab/profiles`) |
-| False verdicts | a second reviewer looked for work that is called verified and isn't, and found 22 ways, 5 of them serious | `reviews/claims.py` | repairs (`lab/fix-claims`) |
+| Registry | works from a folder or Git, with pins and rollback, for parts, skills, checks, channels and models. A reviewer broke it in nine places and another one the packaged channels and models in ten, all mended | `shelves/`, `beside/`, `docs/design/shelf.md`, `reviews/shelf.py`, `full/beside.py`, `reviews/beside.py`, `demo/developer.py` | what the second reviewer left open stands in `docs/limits.md` |
+| Packs | assistant, communication, office, research, protocols, learning, voice, developer, execution, teams, operations, and an agent inside another program. A reviewer found 20 mistakes in those that reach outside, all mended. Six profiles, archives, and a first answer on an empty Ubuntu | `packs/*/tests/`, `packs/together.py`, `reviews/packs.py`, `docs/operations.md`, `examples/embedded/`, `profiles/`, `docs/install.md` | real accounts, which need Mischa. Nobody has reviewed the assistant, learning and teams packs |
+| False verdicts | a second reviewer looked for work that is called verified and isn't, and found 22 ways. 18 of them and 16 more that were found on the way are closed | `reviews/claims.py` (35 of 39), `docs/journal.md` | its last four are about the gate of the proofs (`lab/proofs-2`) |
 | Developers who had never seen it | two built a provider, a channel, a loop, a memory and a page from the documents alone, and found what was wrong for them | `docs/journal.md`, `full/senses.py`, `full/shelves.py` | |
 | Graphical application | works. What a reviewer broke is mended | `desk/`, `docs/desk.md`, `reviews/desk.py` | making agents and adding parts in the page |
-| Two-reference gate | runs against both. Most of what is counted is lower than at the end of phase one. Twelve numbers are past a budget, and none was raised | `tools/gate.py`, `tools/gate/` | win back what can be, and a proposal for the rest |
+| Two-reference gate | runs against both. 53 of 56 limits hold: the sum of all programs, `harness-keep` and memory after an old agent don't. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
 
 ## Decisions
 
@@ -61,6 +61,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Agents in Git: `agent.md` with a head of settings lines, one rename as the whole transaction, a life with an id of its own | Five formats were compared on two real agents, and the core was tried in a prototype. `docs/design/agents-in-git.md` |
 
 ## Failures worth remembering
+
+- A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
 
 - Whatever a program shows before somebody says yes has to be read whole. The desk looked for the end of a question in what had arrived so far, and a part could put that end wherever it liked.
 - A record of consent belongs to one agent and one exact thing. One file for all agents let an update say "stays the same" to somebody who had agreed to less.

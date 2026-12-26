@@ -22,7 +22,7 @@ def tidy(home, agent):
 class Pack:
     """One pack for one agent. What it keeps is in HOME/NAME/AGENT, and what it changed elsewhere in HOME/NAME/before.json."""
     def __init__(self, name, agent, harness="harness", home=None):
-        self.home = os.path.realpath(home or os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness")); self.name, self.agent, self.program = name, agent, harness
+        self.home = os.path.realpath(home or os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness")); self.name, self.agent, self.program, self.left = name, agent, harness, []
         if not re.fullmatch(r"[\w-]+", agent) or not os.path.isdir(f"{self.home}/agents/{agent}"): raise SystemExit(f"There is no {agent} in {self.home}.")
         self.at, self.memo, self.settings, self.servers = f"{self.home}/{name}/{agent}", f"{self.home}/{name}/before.json", f"{self.home}/agents/{agent}/settings", self.home + "/servers"
 
@@ -87,7 +87,7 @@ class Pack:
 
     def unpart(self, name):
         """Takes one part of ours out again."""
-        self._out(self.state(), self.mine(), [name]); s = self.state()
+        self._out(self.state(), self.mine(), [name]); s = self.state(); self.failed()
         if self.agent in s["agents"]: s["agents"][self.agent]["parts"] = [p for p in s["agents"][self.agent]["parts"] if p != name]; self.keep(s)
 
     def made(self, path): self.note("made", path)
@@ -98,7 +98,8 @@ class Pack:
             if not has(self.agent): continue
             alone = not any(has(x) for x in os.listdir(self.home + "/agents") if x != self.agent); path = self.settings; was = s["files"].get(path, {}).get("after") == digest(raw(path))
             r = self.harness("part", *(["remove", p] if alone else ["off", p, self.agent]), capture_output=True, text=True)
-            if r.returncode: raise SystemExit(f"The part {p} couldn't be taken out, and nothing else was touched: {(r.stdout + r.stderr).strip()}")
+            # The rest goes all the same. A server that stays without the part that guards it would be worse.
+            if r.returncode: self.left.append(f"The part {p} couldn't be taken out: {(r.stdout + r.stderr).strip()}"); continue
             if was: s["files"][path]["after"] = digest(raw(path)); self.keep(s)
             print("  took out the part", p)
 
@@ -121,6 +122,10 @@ class Pack:
             for m in self.others() if s.get("made parts") else []: v = json.loads(read(m)); v["made parts"] = True; put(m, json.dumps(v))
             if s.get("made parts") and os.path.isdir(self.home + "/parts") and not os.listdir(self.home + "/parts"): os.rmdir(self.home + "/parts")
         tidy(self.home, self.agent)
+
+    def failed(self):
+        """Says at the end what stayed."""
+        if self.left: raise SystemExit("\n".join(self.left))
 
     def _without_lines(self, m):
         parts = "|".join(map(re.escape, m["parts"])) or "(?!)"

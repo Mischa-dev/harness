@@ -216,3 +216,27 @@ package followup
   asks tools remind cancel, the conversation, stands at arrive turn
   size 11776
   sum 076345df2d5ec7f2aa2f7fa097c833570096da81e195b779f9fea6156f0c89ee
+package learning
+  version 1.0.2
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32256
+  sum b73352267d7ae663cd8dacc07eabbfa0d4d148e3b2ddd63d35e96cc906279daf
+package colleague
+  version 1.0.1
+  kind part
+  about Writes to an agent of somebody else
+  api 1
+  asks key colleague, talk $at
+  size 12288
+  sum ec78a5704c73d0d13d274c5bb2520a4341ab1dfa58be3aab40bb287903fe0a2c
+package plan-first
+  version 1.0.0
+  kind part
+  about Makes a plan when you say so, and lets nothing be changed before you say go
+  api 1
+  asks stands at arrive turn call
+  size 10752
+  sum 3b55ecb74d435f98869220d4630446aba6fd4264db2c16cd933107d5e27a77ec

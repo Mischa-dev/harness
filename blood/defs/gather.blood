@@ -224,7 +224,14 @@ priv fn fold(chain: Vec<Layer>, mut out: Whole) fails { harness.settings.Problem
     while i > 0 {
         i -= 1
         let l = chain[i]
-        for x in l.lines { if x.name == "without" { leave_out(mut out, x)? } }
+        // Whatever judges by a rule of a base is the base's, so that nobody who builds on it says what holds there.
+        let rules = [r.clone() for r in out.lines if r.name == "must" || r.name == "should"]
+        let taken = "is for a check of what this is based on, and nobody can put something else in its place"
+        for x in l.lines {
+            let part = if x.name == "set" { x.value.split(" ")[0].clone() } else if x.name == "without" && x.value.starts_with("part ") { x.value[5..].trim().clone() } else { "" }
+            if part != "" && judges(rules, part) { fail x.wrong("part ${shown(part)} $taken") }
+            if x.name == "without" { leave_out(mut out, x)? }
+        }
         for x in l.lines {
             // What it is made of is in here by now. What it is called is only about the last one.
             if x.name == "base" || x.name == "without" || x.name == "part" || x.name == "skill" || i > 0 && ["format", "id", "name", "about", "version"].any({ n => n == x.name }) { continue }
@@ -240,7 +247,11 @@ priv fn fold(chain: Vec<Layer>, mut out: Whole) fails { harness.settings.Problem
         if l.prose != "" { out.prose = if out.prose == "" { l.prose.clone() } else { "${out.prose}\n\n${l.prose}" } }
         let skills = [up(f.path) for f in l.files if f.path.starts_with("skills/") && f.path.ends_with("/SKILL.md")]
         for f in l.files {
-            if f.path.starts_with("checks/") && out.files.any({ o => o.path == f.path || o.path.starts_with("checks/${f.path.split("/")[1]}/") }) { fail odd("${l.name}/${f.path}", "is for a check of what this is based on, and nobody can put something else in its place") }
+            let part = part_named(f.path)
+            if part != "" && judges(rules, part) { fail odd("${l.name}/${f.path}", taken) }
+            if !f.path.starts_with("checks/") { continue }
+            let check = f.path.split("/")[1].clone()
+            if rules.any({ r => key_of(r) == "must $check" }) || out.files.any({ o => o.path == f.path || o.path.starts_with("checks/$check/") }) { fail odd("${l.name}/${f.path}", taken) }
         }
         // A part or a skill is there in place of another as a whole, and never half of each.
         out.files.retain { o => !(part_named(o.path) != "" && l.files.any({ f => part_named(f.path) == part_named(o.path) })) && !skills.any({ s => o.path.starts_with("$s/") }) }
@@ -251,6 +262,9 @@ priv fn fold(chain: Vec<Layer>, mut out: Whole) fails { harness.settings.Problem
         x < y || x == y && a.value < b.value
     } }
 }
+
+/// Whether one of these rules goes by what this part says.
+fn judges(rules: Vec<harness.settings.Setting>, part: str) -> bool { rules.any({ r => (r.name == "must" || r.name == "should") && "${r.value} ".contains(" part $part ") }) }
 
 priv fn leave_out(mut out: Whole, x: harness.settings.Setting) fails { harness.settings.Problem } {
     let gap = x.value.find(" ") ?? x.value.len()

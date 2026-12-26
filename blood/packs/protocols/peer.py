@@ -44,7 +44,6 @@ class Tasks:
                 if t and t["peer"] == peer and t["state"] == "WORKING":
                     if t["at"] > time.time() - PATIENCE: return t
                     self.put({**t, "state": "FAILED", "at": time.time()})
-    def has(self, peer, answer): return any(t["peer"] == peer and t.get("by") == answer for t in map(self.get, [n.removesuffix(".json") for n in os.listdir(self.folder)]) if t)
     def wait(self, id_, seconds):
         end = time.monotonic() + seconds
         with self.news:
@@ -80,11 +79,12 @@ class Peers:
         return found
 
     def say(self, m):
-        """An answer. It goes to an account, and a peer has one open task at a time, so that is the one."""
-        if m.again and self.tasks.has(m.to, m.id): return
-        t = self.tasks.open(m.to)
+        """An answer. The place that it goes to is the task, so it never comes under another, however late it is."""
+        peer, _, id_ = m.to.partition("/"); t = self.tasks.get(id_)
         if m.question: raise Never("a peer can't decide for the owner")
-        if not t: raise Never("a peer only gets answers, since nothing can be pushed to it")
+        if not t or t["peer"] != peer: raise Never("a peer only gets answers, since nothing can be pushed to it")
+        if t.get("by") == m.id: return
+        if t["state"] == "COMPLETED": raise Never("that task has its answer already")
         if m.file: raise Never("files don't go to peers")
         self.tasks.put({**t, "state": "COMPLETED", "at": time.time(), "said": m.text, "by": m.id})
 
@@ -117,7 +117,7 @@ class Peers:
                 # The answer may be there before `bring` comes back.
                 if not t: t = {"id": id_, "peer": peer, "context": str(m.get("contextId") or id_), "state": "WORKING", "at": time.time(), "said": ""}; self.tasks.put(t)
                 # Killed between the two it would wait for ever, and what is brought twice counts once.
-                if t["state"] == "WORKING" and not self.channel.bring(peer, id_, "\n\n".join(words) or "(See the file.)", name=peer, files=files): self.tasks.put({**t, "state": "REJECTED", "at": time.time()})
+                if t["state"] == "WORKING" and not self.channel.bring(peer, id_, "\n\n".join(words) or "(See the file.)", name=peer, at=f"{peer}/{id_}", files=files): self.tasks.put({**t, "state": "REJECTED", "at": time.time()})
             return {"task": shown(self.tasks.wait(id_, 0 if (p.get("configuration") or {}).get("returnImmediately") else WAIT))}
         if method == "GetTask": return shown(self.mine(peer, p["id"]))
         if method == "CancelTask": self.mine(peer, p["id"]); raise Wrong(-32002, "Only its owner can stop it")

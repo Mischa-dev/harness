@@ -4,6 +4,8 @@ Times are kept as the clock on the wall and the zone it hangs in, because that i
 nine stays at nine when the clocks change."""
 import datetime as dt, re, zoneinfo
 DAY, UTC = dt.timedelta(days=1), dt.timezone.utc
+# A stranger's invitation may repeat a million times. Nobody's does that who wants to meet, so it counts as one that can't be understood.
+MOST_STEPS, MOST_TIMES, MOST_PARTS = 20_000, 2_000, 300
 WEEK = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 
 
@@ -22,7 +24,10 @@ class Line:
 
 
 def line(name, value, **more):
-    return Line(name + "".join(f';{k}="{v}"' if re.search("[:;,]", v) else f";{k}={v}" for k, v in more.items()) + ":" + value)
+    raw = name + "".join(f';{k}="{v}"' if re.search("[:;,]", v) else f";{k}={v}" for k, v in more.items()) + ":" + value
+    # What stands after a break would be a line of its own, such as one more guest.
+    if re.search(r"[\r\n]", raw): raise Odd
+    return Line(raw)
 
 
 class Box:
@@ -44,7 +49,7 @@ class Box:
         return out + [f"END:{self.name}"]
 
 
-def escaped(text): return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r", "").replace("\n", "\\n")
+def escaped(text): return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n")
 
 def read(text):
     open_, top = [], None
@@ -74,18 +79,23 @@ def write(box):
 class Own:
     """A zone that a calendar describes itself (3.6.5), as those do whose names only their program knows."""
     def __init__(self, box):
-        self.rules = []
+        self.rules, self.years = [], {}
+        if len(box.boxes) > MOST_PARTS: raise Odd
         for b in box.boxes:
             start = clock(b.one("DTSTART").value); rule = b.one("RRULE"); dates = [clock(v) for l in b.all("RDATE") for v in l.value.split(",")]
             self.rules.append((start, rule and Rule(rule.value), dates, offset(b.one("TZOFFSETFROM").value), offset(b.one("TZOFFSETTO").value)))
-        if not self.rules: raise Odd
+        # No clocks change by the month. A rule that says so would only take our time.
+        if not self.rules or sum(len(r[2]) for r in self.rules) > MOST_PARTS or any(r[1] and r[1].r["FREQ"] != "YEARLY" for r in self.rules): raise Odd
+    def changes(self, year):
+        """All that matter for a moment in that year."""
+        if year not in self.years:
+            since, until = dt.datetime(max(1, year - 3), 1, 1), dt.datetime(year, 12, 31, 23, 59) + min(2 * DAY, dt.datetime.max - dt.datetime(year, 12, 31, 23, 59))
+            self.years[year] = [(d, before, after) for start, rule, dates, before, after in self.rules for d in [start, *dates, *(rule.days(start, since, until) if rule else ())] if not (rule and rule.until and not rule.fits(d, d - before))]
+            if len(self.years[year]) > MOST_PARTS: raise Odd
+        return self.years[year]
     def last(self, at, of):
         """The last change up to a moment, whichever clock that is on."""
-        best = None
-        for start, rule, dates, before, after in self.rules:
-            for d in [start, *dates, *(rule.days(start, at - 800 * DAY, at + 2 * DAY) if rule else ())]:
-                if rule and rule.until and not rule.fits(d, d - before): continue
-                if of(d, before) <= at and (best is None or d > best[0]): best = (d, before, after)
+        best = max((c for c in self.changes(at.year) if of(c[0], c[1]) <= at), key=lambda c: c[0], default=None)
         first = min(self.rules, key=lambda r: r[0]); return best or (first[0], first[3], first[3])
     def utc(self, at):
         # In the hour that comes twice this is the first, and in the one that isn't there it goes by what was before (3.3.5).
@@ -95,8 +105,12 @@ class Own:
 
 class Known:
     def __init__(self, zone): self.zone = zone
-    def utc(self, at): return at.replace(tzinfo=self.zone).astimezone(UTC).replace(tzinfo=None)
-    def wall(self, at): return at.replace(tzinfo=UTC).astimezone(self.zone).replace(tzinfo=None)
+    def utc(self, at): return self.turned(at, self.zone, UTC)
+    def wall(self, at): return self.turned(at, UTC, self.zone)
+    def turned(self, at, one, other):
+        # "For ever" is often written as the last day that there is, and a few hours more would be past it.
+        try: return at.replace(tzinfo=one).astimezone(other).replace(tzinfo=None)
+        except OverflowError: return at
 
 class Flat:
     def utc(self, at): return at
@@ -174,6 +188,7 @@ class Calendar:
             series = bool(rule or m.one("RDATE")); not_ = {self.when(l, v).utc() for l in m.all("EXDATE") for v in l.value.split(",")}
             days = {start.at} | {self.when(l, v).at for l in m.all("RDATE") for v in l.value.split(",")}
             if rule: days |= set(Rule(rule.value).times(start, since - longest - 2 * DAY, until + 2 * DAY))
+            if len(days) > MOST_TIMES: raise Odd
             for at in sorted(days):
                 u = start.utc(at)
                 if u not in not_ and u not in moved: add(m, start, at, start.like(at) if series else None)
@@ -193,6 +208,7 @@ class Time:
 class Rule:
     """RRULE (3.3.10), without what goes by hours, by the number of a week or by the day of a year."""
     def __init__(self, text):
+        if not re.fullmatch(r"[A-Za-z0-9=;,+-]{1,400}", text.strip()): raise Odd
         self.r = r = dict(p.upper().split("=", 1) for p in text.strip().split(";") if "=" in p)
         if r.get("FREQ") not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or set(r) - {"FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMONTHDAY", "BYMONTH", "BYSETPOS", "WKST"}: raise Odd
         try:
@@ -200,25 +216,27 @@ class Rule:
             self.n, self.count, self.months, self.dates, self.pos = max(1, int(r.get("INTERVAL", 1))), int(r.get("COUNT", 0)), nums("BYMONTH"), nums("BYMONTHDAY"), nums("BYSETPOS")
             self.days_ = [(int(d[:-2] or 0), WEEK.index(d[-2:])) for d in r["BYDAY"].split(",")] if "BYDAY" in r else []; self.first = WEEK.index(r.get("WKST", "MO"))
         except ValueError: raise Odd
-        self.until = r.get("UNTIL")
+        self.until = r.get("UNTIL"); self.until and clock(self.until)
         if r["FREQ"] in ("DAILY", "WEEKLY") and any(n for n, _ in self.days_): raise Odd
     def fits(self, at, utc): u = clock(self.until); return at <= u.replace(hour=23, minute=59, second=59) if len(self.until) == 8 else (utc if self.until.endswith("Z") else at) <= u
     def times(self, start, since, until):
         """All that begin up to `until`, and at least those since `since`. `start` counts as the first."""
-        count = self.count
-        out = [start.at]
+        count, n = self.count, 1; out = [start.at]
         for at in self.days(start.at, None if count else since, until):
             if at == start.at: continue
             if self.until and not self.fits(at, start.utc(at)): break
-            if count and len(out) >= count: break
-            out.append(at)
+            if count and n >= count: break
+            n += 1
+            if at >= since: out.append(at)
+            if n > MOST_STEPS or len(out) > MOST_TIMES: raise Odd
         return out
     def days(self, start, since, until):
         k = 0
         if since and since > start:
             gap = (since - start).days; k = max(0, {"DAILY": gap, "WEEKLY": gap // 7, "MONTHLY": gap // 31, "YEARLY": gap // 366}[self.r["FREQ"]] // self.n - 1)
-        empty = 0
+        empty, end = 0, k + MOST_STEPS
         while empty < 1500:
+            if k > end: raise Odd
             got, begins = self.period(start, k * self.n); k += 1
             if begins is None or begins > until: return
             got = sorted({d for d in got})

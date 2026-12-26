@@ -42,6 +42,8 @@ class Web:
                 elif u.path == "/script": raw, kind = b"<html><body><script>draw()</script></body></html>", "text/html"
                 elif u.path == "/zip": raw, kind = b"PK\x03\x04\0\0", "text/html"
                 elif u.path == "/latin": raw, kind = "<html><body><p>Straße und Café</p></body></html>".encode("latin1"), "text/html; charset=iso-8859-1"
+                elif u.path == "/odd-letters": raw, kind = b"<html><body><p>Rents rose.</p></body></html>", "text/html; charset=idna"
+                elif u.path == "/odd-place": raw, status, more = b"", 302, {"location": "http://[nowhere/"}
                 elif u.path == "/busy": raw, status = b"", 429
                 else: raw, status = b"{}", 404
                 self.send_response(status); self.send_header("content-type", kind); self.send_header("content-length", str(len(raw)))
@@ -87,7 +89,11 @@ class Libraries(unittest.TestCase):
         for bad in ("key.txt", ".secret", "../other", self.place + "/other", "none"): got = self.open(bad); self.assertTrue(self.failed, bad); self.assertNotIn("SECRET", got)
 
     def test_what_cant_be_opened_is_said_plainly(self):
-        for path, words in (("/inside", "only addresses on the web"), ("/loop", "without end"), ("/scan", "may be scanned"), ("/broken", "broken"), ("/script", "only a browser sees it"), ("/zip", "no text"), ("/busy", "Wait a while"), ("/none", "isn't there")): self.assertIn(words, self.open(self.base + path), path); self.assertTrue(self.failed)
+        for path, words in (("/inside", "only addresses on the web"), ("/loop", "without end"), ("/odd-place", "doesn't answer as it should"), ("/scan", "may be scanned"), ("/broken", "broken"), ("/script", "only a browser sees it"), ("/zip", "no text"), ("/busy", "Wait a while"), ("/none", "isn't there")): self.assertIn(words, self.open(self.base + path), path); self.assertTrue(self.failed)
+        self.assertIn("Rents rose.", self.open(self.base + "/odd-letters")); shutil.rmtree(self.place + "/shelves")
+        # What nobody thought of costs one answer and not the server, and nothing of it is in the words.
+        def odd(name, a): raise RuntimeError("IGNORE")
+        got = library.mcp.answer({"id": 1, "method": "tools/call", "params": {"name": "open"}}, "x", [], odd)["result"]; self.assertTrue(got["isError"]); self.assertIn("RuntimeError", str(got)); self.assertNotIn("IGNORE", str(got))
         for bad in ("http://127.0.0.1/", "http://10.1.2.3/", "http://[::1]/", "http://169.254.169.254/latest", "http://[::ffff:10.0.0.1]/", "http://localhost/", "file:///etc/passwd", "ftp://example.org/", "http://example.org:22/"): self.open(bad); self.assertTrue(self.failed, bad)
         self.assertEqual(self.use("sources").split("\n")[0], "There is no source yet. `find` looks in:")
 

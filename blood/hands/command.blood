@@ -21,7 +21,7 @@ const MOST_CHECKED: u64 = 200_000
 /// Bubblewrap takes no more than 9,000 arguments, with the program's own.
 const MOST_ARGUMENTS: u64 = 9_000
 /// Sets limits for what it starts. It comes with util-linux, which nearly every Linux has.
-const PRLIMIT: str = "/usr/bin/prlimit"
+const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
 
 /// Whoever started this program may have left files open in it, and every program it starts would get
 /// them too, past any sandbox. From here on they end here.
@@ -64,7 +64,8 @@ fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u
 
 /// 4 GB for each process, and 1,024 processes.
 fn limits() -> Vec<str> needs { std.sys.Fs } {
-    if std.sys.Fs.exists(PRLIMIT) ?? false { [PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"] } else { [] }
+    for p in PRLIMIT { if std.sys.Fs.exists(p) ?? false { return [p.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"] } }
+    []
 }
 
 /// A program that is over: how it ended, and the start and the end of what it said.

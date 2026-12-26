@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-prove harness-desk harness-agent
+PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-beside harness-prove harness-desk harness-agent
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -12,7 +12,7 @@ all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/sdk $(OUT)/shop $(OUT)/telegram $(OUT)/webhoo
 ifneq ($(findstring --opt z,$(FLAGS)),)
 # No turn of a plain agent waits for these, so they are made smaller still, at the cost of some speed. The setting for that is in a
 # copy of the compiler, because Blood keeps what it compiled for as long as the compiler is the same file.
-RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-desk harness-prove harness-agent telegram webhook)
+RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-beside harness-desk harness-prove harness-agent telegram webhook)
 $(RARE): export BLOOD_CC := $(abspath $(OUT))/.rare-clang
 $(RARE): $(OUT)/.rare-clang
 $(OUT)/.rare-clang: tools/small-clang
@@ -24,6 +24,17 @@ small:
 arm64:
 	$(MAKE) OUT=bin/arm64 FLAGS="--release --opt z --lto full --target aarch64-linux-gnu" -B all
 
+# An archive of each profile, with its checksum and licences, in dist/. `make archives PROFILES=minimal` makes one. Nothing is published.
+# The programs are built in a new copy, so that the same source gives the same bytes. That takes some ten minutes.
+PROFILES ?=
+archives:
+	@python3 profiles/archive.py $(PROFILES) --build
+archives-arm64:
+	@python3 profiles/archive.py $(PROFILES) --build --platform linux-arm64
+# From one of them to a first answer, updates and out again, on a plain Ubuntu without anything. ARM=1 does it through qemu-user.
+clean-machine:
+	@python3 profiles/test.py clean $(if $(ARM),--arm64)
+
 # Blood knows what changed, so make always asks it.
 $(OUT)/%: FORCE
 	@mkdir -p $(OUT) && cd $* && blood build harness.$*.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
@@ -32,9 +43,13 @@ $(OUT)/%: FORCE
 $(OUT)/sdk: FORCE
 	@rm -rf $@ && mkdir -p $(OUT) && cp -r sdk/new $@
 	@cp sdk/typescript/harness.d.ts $@/js/ && cp sdk/typescript/* $@/node/ && cp sdk/python/harness_part.py $@/python/
+	@cp sdk/python/harness_channel.py sdk/python/harness_model.py sdk/python/harness_rehearse.py $@/
+	@cp sdk/python/harness_channel.py sdk/python/harness_rehearse.py $@/channel/ && cp sdk/python/harness_model.py sdk/python/harness_rehearse.py $@/model/
 	@mkdir -p $@/rust/harness-part && cp -r sdk/rust/Cargo.toml sdk/rust/src $@/rust/harness-part/
 	@cp -r sdk/examples $@/ && cp sdk/typescript/harness.d.ts $@/examples/js/
 	@for e in $@/examples/python/*/; do cp sdk/python/harness_part.py $$e; done
+	@for e in $@/examples/channel/*/; do cp sdk/python/harness_channel.py sdk/python/harness_rehearse.py $$e; done
+	@for e in $@/examples/model/*/; do cp sdk/python/harness_model.py sdk/python/harness_rehearse.py $$e; done
 	@for e in $@/examples/node/*/; do cp sdk/typescript/* $$e; done
 	@for e in $@/examples/rust/*/; do cp -r $@/rust/harness-part $$e; done
 
@@ -65,6 +80,10 @@ $(OUT)/harness-part: FORCE
 # What `harness part` starts for shelves.
 $(OUT)/harness-shelf: FORCE
 	@mkdir -p $(OUT) && cd shelves && blood build harness.shelves.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
+# What looks after channels and models that somebody packed. `harness` starts it in a home that has one.
+$(OUT)/harness-beside: FORCE
+	@mkdir -p $(OUT) && cd beside && blood build harness.beside.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 $(OUT)/harness-keep: FORCE
 	@mkdir -p $(OUT) && cd keep && blood build harness.keep.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
@@ -169,9 +188,10 @@ stress: all
 # One page with every result, from the files in docs/. It measures nothing.
 report:
 	@python3 tools/report.py
+	@python3 tools/report.py --phase
 
 # The system as it was before the scaling work, to compare with. It is built from its own commit.
 baseline:
 	@tools/baseline.sh
 
-.PHONY: all small arm64 test demo evaluate scale baseline benchmark gate small-now compare stress report context-bench intelligence-bench FORCE
+.PHONY: all small arm64 archives archives-arm64 clean-machine test demo evaluate scale baseline benchmark gate small-now compare stress report context-bench intelligence-bench FORCE

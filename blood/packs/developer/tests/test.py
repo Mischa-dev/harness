@@ -60,7 +60,35 @@ def test_a_checkpoint_before_each_turn():
         got = o.c.ask("/back 2"); assert open(o.work + "/made.bin", "rb").read() == b"\x00\xff\r\n" and not os.path.exists(o.work + "/use.py"), got; assert o.git("for-each-ref") == head, "it left something in the agent's repository"
     finally: o.close()
 
+def test_the_question_before_a_push_knows_what_is_there():
+    """Others went on in `main`, and the agent hasn't heard of it. A file that was taken away again goes out all the same."""
+    o = Owner()
+    try:
+        r = remote_(o); o.setup("worktree", "ada", o.repo); o.setup("remote", "ada", r, "--name", "work"); o.start(); other = o.top + "/other"; sh(o.top, "clone", "-q", r, other); write(other, {"theirs.py": "x\n"}); sh(other, "add", "-A"); sh(other, "commit", "-qm", "from others"); sh(other, "push", "-q")
+        for t in ("1", None): (write(o.work, {"key.txt": t}) if t else os.unlink(o.work + "/key.txt")); o.git("add", "-A"); o.git("commit", "-qm", "with a key" if t else "without it")
+        c = o.git("rev-parse", "HEAD"); need = o.wants("dev__push", branch="ada/work", commit=c); said = json.dumps(need); assert "2 commits" in said and "with a key" in said and "AD key.txt" in said and "1 files" in said and "theirs" not in said and "first" not in said, said
+        o.answer(need, False); assert "ada/work" not in sh(r, "for-each-ref")
+        # The other side is gone: nobody is asked for a yes to something that can't be shown.
+        os.rename(r, r + ".gone"); got = o.do("dev__push", branch="ada/work", commit=c); assert "can't be asked" in got and "no such repository" in got and "fatal" not in got and "fatal" in open(o.h.path + "/developer/ada/said").read(), got
+    finally: o.close()
+
 def remote_(o): at = o.top + "/remote.git"; sh(o.top, "clone", "-q", "--bare", o.repo, at); return at
+
+def test_a_plan_first_and_nothing_before_the_owner_says_go():
+    seen = []
+    def brain(a):
+        if "You are making a plan" in newest(a) or "has agreed to the plan" in newest(a): seen.append(newest(a))
+    o = Owner(brain)
+    try:
+        o.setup("worktree", "ada", o.repo); o.setup("plan", "ada"); o.start(); no = "nothing is changed before your owner says go"; new = {"path": "new.py", "text": "x = 1\n"}
+        o.c.send(to="ada", say=f"plan: do write {json.dumps(new)}"); said = o.c.until("said", "GOT", trouble=True)["said"]; assert no in said and seen, said
+        # Each way around it, and what is still there to look with. The checkpoint before a turn is one of those.
+        assert no in o.do("run", program="/skills/developer/test") and no in o.do("dev__back", number=1) and no in o.do("git", do="branch", of="x"); assert "return a - b" in o.do("look", path="calc.py") and "first" in o.do("git", do="log")
+        assert not os.path.exists(o.work + "/new.py"); assert "failed" not in o.h.run("part", "log", "developer").stdout.lower()
+        # It is killed and holds on to it.
+        o.h.kill(); o.start(); assert no in o.do("write", **new) and not os.path.exists(o.work + "/new.py")
+        o.c.send(to="ada", say="Go, but call it other.py"); o.c.until("said", "has agreed to the plan"); assert no not in o.do("write", **new) and os.path.exists(o.work + "/new.py")
+    finally: o.close()
 
 def test_a_push_after_a_yes():
     o = Owner()
@@ -129,7 +157,7 @@ def test_the_harness_is_killed_at_bad_moments():
 def test_it_leaves_nothing_behind():
     o = Owner()
     try:
-        plain = o.files(); o.setup("worktree", "ada", o.repo); with_code(o); o.setup("remote", "ada", remote_(o)); o.setup("check", "ada", "--tests", "python3 -m unittest"); write(o.work, {"n.py": "x = 1\n"}); said = o.setup("remove", "ada", ok=False); assert "aren't committed" in said and os.path.exists(o.work + "/n.py"), said
+        plain = o.files(); o.setup("worktree", "ada", o.repo); with_code(o); o.setup("remote", "ada", remote_(o)); o.setup("check", "ada", "--tests", "python3 -m unittest"); o.setup("plan", "ada"); write(o.work, {"n.py": "x = 1\n"}); said = o.setup("remove", "ada", ok=False); assert "aren't committed" in said and os.path.exists(o.work + "/n.py"), said
         o.git("add", "-A"); o.git("commit", "-qm", "work"); said = o.setup("remove", "ada", ok=False); assert "ada/work has commits" in said, said; o.setup("bring", "ada"); o.setup("remove", "ada"); now = o.files(); assert now == plain, {k for k in now.keys() | plain.keys() if now.get(k) != plain.get(k)}
         # Together with the other pack, and taken out in either order.
         ex = os.path.dirname(PACK) + "/execution/setup.py"; other = lambda *a: subprocess.run([sys.executable, ex, *a, "--harness", o.h.bin + "/harness"], env=o.h.env, input="yes\n", capture_output=True, text=True, check=True)

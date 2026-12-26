@@ -64,28 +64,32 @@ def pieces_of(text, longest, size=len):
 
 
 class People:
-    """The file `people`, read the way the harness does."""
-    def __init__(self, home): self.file, self.was, self.all, self.teams, self.strangers, self.wrong = home + "/people", 0, {}, set(), 0, False
+    """The file `people`, read the way the harness does. Several threads ask at once, so one that comes while it is read waits:
+    in a list that is only begun the owner would be a stranger, and their words would be left."""
+    def __init__(self, home): self.turn = threading.RLock(); self.file, self.was, self.all, self.teams, self.strangers, self.wrong = home + "/people", 0, {}, set(), 0, False
     def look(self):
+        with self.turn: return self._look()
+    def _look(self):
         try: s = os.stat(self.file); now = (s.st_mtime_ns, s.st_size, s.st_ino)
         except OSError: now = None
         if now == self.was: return self
-        self.was, self.all, self.teams, self.strangers, self.wrong, who = now, {}, set(), 0, False, None
+        all_, teams, strangers, wrong, who = {}, set(), 0, False, None
         try: lines = open(self.file, encoding="utf-8", errors="replace").read().splitlines() if now else []
-        except OSError: lines, self.wrong = [], True
+        except OSError: lines, wrong = [], True
         for l in lines:
             word, _, value = l.strip().partition(" "); value = value.strip()
             if not word or word.startswith("#"): continue
             if word == "person": who = value
-            elif word == "account" and who: self.all.setdefault(value, who)
-            elif word == "team": self.teams.add(value)
-            elif word == "strangers" and value.isdigit(): self.strangers = int(value)
-            elif word != "approve": self.wrong = True
+            elif word == "account" and who: all_.setdefault(value, who)
+            elif word == "team": teams.add(value)
+            elif word == "strangers" and value.isdigit(): strangers = int(value)
+            elif word != "approve": wrong = True
+        self.was, self.all, self.teams, self.strangers, self.wrong = now, all_, teams, strangers, wrong
         return self
     def name(self, account):
         """What the owner calls them, `""` for a colleague who isn't in the file, `None` for a stranger."""
         whole = account.split("/")[0]
-        return self.all[whole] if whole in self.all else "" if account.split(":")[0] in self.teams else None
+        with self.turn: return self.all[whole] if whole in self.all else "" if account.split(":")[0] in self.teams else None
 
 
 class Notes(dict):
@@ -228,6 +232,9 @@ class Gateway:
     def is_known(self, who):
         """In the file by name, and not only as a colleague."""
         return bool(self.people.look().name(f"{self.name}:{who}"))
+    def called(self, who, name):
+        """Somebody in the words of another. What a stranger calls themselves is for the reader alone, and here nobody would read it first."""
+        known = self.people.look().name(f"{self.name}:{who}"); return "@" + (known or (name if known == "" else "") or f"{self.name}:{who}")
     def is_owner(self, who): return self.people.look().name(f"{self.name}:{who}") == "owner"
 
     def heard(self, who, key, text, *, name="", at="", title="", private=True, meant=True, outside=False, files=()):
@@ -236,7 +243,7 @@ class Gateway:
         size and a function that writes it to a path. Comes back once it is on disk."""
         text, to, own = text.strip(), at or who, f"{who} {key}"
         if own in self.notes.part("own"): return
-        if re.fullmatch(r"\d{8}", text) and self._pair(who, to if not private else "", text, key): self.notes.put("own", own, 1); return
+        if self._pair(who, to if not private else "", text, key): self.notes.put("own", own, 1); return
         if not self.welcome(who): return
         code = re.fullmatch(r"(yes|no)\W+(\d{6})\W*", text, re.I)
         if code and code[2] in self.notes.part("asked"):
@@ -248,7 +255,8 @@ class Gateway:
         fetched = [self._fetch(*f) for f in list(files)[:10]]
         try:
             self._expect(who, key, to, private, meant and known)
-            self.here.bring(who, key, text, name=name, at=at, place=title, optional=not meant, files=fetched,
+            # Anybody may name a thread or a room. Where the owner has a name for the place, that one counts.
+            self.here.bring(who, key, text, name=name, at=at, place=at and self.people.name(f"{self.name}:{at}") or title, optional=not meant, files=fetched,
                             passed_on=outside and not self.is_known(who))
         finally:
             for f in fetched:
@@ -317,9 +325,13 @@ class Gateway:
         """Whether it was a number for this. One for a person counts in private only, and one for a place only there."""
         p = self.is_pairing()
         if not p: return False
+        if place and not p["place"] and p["number"] in text:
+            # Whoever is there has read it, and could be the first to send it in private.
+            self._pairing(p["who"], p["number"], 0, 5, False); self._tell(place, "Everybody here could read that number, so it doesn't count any more. Make a new one, and send me that in private.", key); return True
+        if not re.fullmatch(r"\d{8}", text): return False
         account = f"{self.name}:{(place or who).split('/')[0]}"
         if not hmac.compare_digest(text, p["number"]): self._pairing(p["who"], p["number"], p["until"], p["tries"] + 1, p["place"]); return True
-        if bool(place) != p["place"]: self._tell(place or who, "This number is for a place where several are." if p["place"] else "Send me this number in private.", key); return True
+        if p["place"] and not place: self._tell(who, "This number is for a place where several are.", key); return True
         if self.people.look().name(account): return False
         add_person(self.home, p["who"], account); self._pairing(p["who"], p["number"], 0, 5, p["place"])
         self._tell(place or who, f"This is {p['who']} from now on." if place else "This account is yours from now on." if p["who"] == "owner" else f"Hello {p['who']}.", key); return True

@@ -12,24 +12,27 @@ Whose models?
   3  anything that speaks like OpenAI, such as a model on this machine
 ```
 
-After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it weighs about as much as one photo: 6 MB on disk for everything, 1 MB of memory while it waits, and no processor.
+After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.5 MB on disk for the usual five programs and 11 for all of them, 1 MB of memory of its own while it waits, and no processor.
 
 **Status:** complete enough to use, tried with a small model on one machine. The Rust runtime in this repository is still the one that is deployed.
 
 ## Try it
 
-There is no download yet, so you build it. That takes a few minutes, once:
+You need Linux with glibc on x86-64 or ARM64, and an archive with its `install.sh` and `SHA256SUMS`. **Nothing is offered for download yet**, so somebody [builds the archives](docs/install.md#build-the-archives) once. The machine that gets one needs no compiler, no Python and no root:
 
 ```sh
-tools/get-blood.sh                      # the pinned compiler, in ~/.blood
-export PATH="$HOME/.blood/bin:$PATH"
-blood pkg fetch
-make small && export PATH="$PWD/bin:$PATH"
-
-harness                                 # asks whose model and which, tries it, and then you talk
+sh install.sh harness-minimal-0.1.0-linux-x86_64.tar.gz
+export PATH="$HOME/harness/bin:$PATH"
+harness init http://127.0.0.1:11434 pretend </dev/null
+harness ask "Are you there?"
+harness doctor
 ```
 
-`make demo` is a tour with a pretend model, without a key or cost. With Nix, `nix develop` in this folder gives you the compiler and everything else, and `nix build` makes the programs.
+The third line is for a model on this machine that needs no key, and `pretend` is its name there. For Anthropic it is `harness init anthropic MODEL < key`. Or type only `harness`, and it asks whose model and which, tries it, and then you talk.
+
+These five commands took less than half a second together on a plain Ubuntu 24.04 without a network, with a pretend model that answers at once. `profiles/clean.py` types them there as they stand here. [docs/install.md](docs/install.md) has the rest: other profiles, updates, taking it away, Nix, ARM64, Mac and Windows.
+
+From this repository, `make demo` is a tour with a pretend model, without a key or cost.
 
 | You want | |
 | --- | --- |
@@ -53,7 +56,7 @@ In a conversation, enter sends, also in the middle of its work. Esc stops it. `y
 
 ```sh
 make evaluate                           # every check and measurement, with a report. QUICK=1 is shorter
-make report                             # docs/report.html: all results on one page, with what was missed
+make report                             # docs/phase-two.html and docs/report.html: all results, with what was missed
 ```
 
 One part at a time:
@@ -78,7 +81,7 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 | Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 4.4 ms. For a word that is in every message 76 ms |
 | Processor at rest | none | none |
 | Average request in a long life | 5 KB | **missed:** 12.2 KB. It was 172 |
-| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 873 KB, 2.6 MB, and 6.5 MB with every face and channel |
+| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 854 KB, 2.6 MB for `harness` and `broker`, and 10.8 MB with every face, channel and tool |
 | Start | 1 ms | **missed:** 2.1 (1.7 to 2.4) ms |
 | The harness's part of a turn | 250 µs | **missed:** 639 (607 to 1,208) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 323 without a disk |
 
@@ -126,6 +129,7 @@ store/                   everything that ever happened to anyone
 
 ## Read on
 
+- [docs/install.md](docs/install.md): archives, profiles, updates, Nix, ARM64, and what there is for Mac and Windows
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
 - [docs/embedding.md](docs/embedding.md): an agent inside your own program, in C, Rust or Python

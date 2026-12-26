@@ -51,7 +51,10 @@ const INDEX: str = "index"
 const MOST_INDEX: u64 = 4_000_000
 const MOST_ABOUT: u64 = 300
 const MOST_NEEDS: u64 = 50
-const KINDS: [str; 3] = ["part", "skill", "check"]
+const KINDS: [str; 5] = ["part", "skill", "check", "channel", "model"]
+
+/// A program that stays, and is there once for the whole home.
+fn stays(kind: str) -> bool { harness.beside.is_kind(kind) }
 
 /// `away` is whoever can't be asked just now, which is nobody's fault.
 struct Wrong { why: str, away: bool = false }

@@ -5,7 +5,7 @@
 namespace harness.defs
 
 /// Goes up when the same files would make another plan.
-pub const RULES: u64 = 1
+pub const RULES: u64 = 2
 
 /// A model of this home.
 pub struct Model { pub name: str, pub id: str, pub pictures: bool, pub context: u64, pub output: u64 }
@@ -17,6 +17,8 @@ pub struct Here {
     pub settings: str = ""
     /// The files of the definition it has now, and the folder's.
     pub old: Vec<File> = []
+    /// Those of earlier ones that a check of it still goes by, each with its digest.
+    pub held: Vec<(str, Vec<File>)> = []
     pub models: Vec<Model> = []
     /// Names in `servers`, and the routes in `broker.settings`, which are the names of keys.
     pub servers: Vec<str> = []
@@ -107,6 +109,7 @@ priv fn why(l: harness.settings.Setting) -> str {
         "wake_for" => "looks at everything that is said around it, and not only at what is worth it. That costs more"
         "look_every" => "looks around by itself every ${l.value} minutes"
         "every" => if times_of(l) is .Some(e) { "wakes by itself ${if e.when.contains(":") { "at ${e.when}" } else { "every ${e.when} minutes" }}, and does this: ${e.words}" } else { "" }
+        "secret" => "can't look at it, whatever you say here. What checks its work can't either, and without your yes no check can tell while it is there"
         "aside" => "says that this isn't part of its work, so no check looks at it"
         "daily_limit" => "may spend $$${l.value} a day. The usual is 15"
         "worker_limit" => "may spend $$${l.value} on one piece of work it gives away. The usual is 1"
@@ -118,13 +121,51 @@ priv fn why(l: harness.settings.Setting) -> str {
     }
 }
 
+/// What a check goes by that came with this `from`. An owner who said no to other files for it still has those of before.
+priv fn judging(from: str, check: str, here: Here, own: Vec<File>) -> Vec<File> {
+    let of = holder(from, check)
+    let all = if of == noted(from, "definition") { own.clone() } else if here.held.find_index({ h => h.0 == of }) is .Some(i) { here.held[i].1.clone() } else { [] }
+    [f.clone() for f in all if f.path.starts_with("checks/$check/")]
+}
+
+/// The definition whose files those are.
+priv fn holder(from: str, check: str) -> str { for (c, of) in held_in(from) { if c == check { return of.clone() } }; noted(from, "definition") }
+
+/// Which checks go by the files of which earlier definition.
+pub fn held_in(from: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for l in harness.settings.read("", from) {
+        let words = l.value.split(" ")
+        if l.name == "came" && words.len() == 3 && words[0] == "checks" { out.push((words[1].clone(), words[2].clone())) }
+    }
+    out
+}
+
+/// The checks that stay what they were by their line, and go by other files now.
+priv fn other_files(was: Vec<harness.settings.Setting>, now: Vec<harness.settings.Setting>, then: str -> Vec<File>, is: str -> Vec<File>) -> Vec<Ask> {
+    let out: Vec<Ask> = []
+    for l in now {
+        if l.name != "must" && l.name != "should" || !was.any({ o => o.name == l.name && o.value == l.value }) { continue }
+        let check = l.value[..l.value.find(" ") ?? l.value.len()].clone()
+        let (a, b) = (then(check), is(check))
+        let why: Vec<str> = []
+        let after = "checks/$check/".len()
+        for n in b { if a.find_index({ o => o.path == n.path }) is .Some(i) { if a[i].bytes != n.bytes || a[i].runs != n.runs { why.push("${n.path[after..]} is another") } } else { why.push("${n.path[after..]} is new") } }
+        for o in a { if !b.any({ n => n.path == o.path }) { why.push("${o.path[after..]} is gone") } }
+        if why.is_empty() { continue }
+        why.push("so `${l.name} ${l.value}` isn't what it was")
+        out.push(.{ name: "checks $check", line: "checks $check ${digest(b)[..24]}", why })
+    }
+    out
+}
+
 /// What was given by this `from`, in the same words.
 pub fn given_in(from: str) -> Vec<str> {
     let out: Vec<str> = []
     for l in harness.settings.read("", from) {
         if l.name == "part" { if !l.value.starts_with("$TIMES ") { out.push("part ${l.value}") } }
-        else if l.name == "came" { if l.value.starts_with("every ") { out.push(l.value.clone()) } }
-        else if l.name != "definition" && l.name != "model" && asks(l) { out.push("${l.name} ${l.value}") }
+        else if l.name == "came" { if l.value.starts_with("every ") || l.value.starts_with("secret ") { out.push(l.value.clone()) } }
+        else if l.name != "secret" && l.name != "definition" && l.name != "model" && asks(l) { out.push("${l.name} ${l.value}") }
     }
     out
 }
@@ -151,6 +192,15 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
     let all = w.wishes()
     let was = harness.settings.read("", here.from)
     for l in let_go(here.from, w.lines) { all.push(.{ name: l.clone(), line: l.clone(), why: ["the version you have says so, and this one doesn't. Without your yes it goes on"] }) }
+    for a in other_files(was, w.lines, { c => judging(here.from, c, here, here.old) }, { c => [f.clone() for f in content if f.path.starts_with("checks/$c/")] }) {
+        let why = a.why.clone()
+        why.push("without your yes the ones of before go on")
+        all.push(.{ why, ..a.clone() })
+    }
+    let own = harness.settings.read("", here.settings)
+    let rules = [l.clone() for l in w.lines]
+    for l in was { rules.push(l.clone()) }
+    for l in own { rules.push(l.clone()) }
     for g in give { if g != "all" && !all.any({ a => matches(a, [g.clone()]) }) { fail odd(agent, "doesn't ask for `${shown(g)}`, so it can't be given") } }
     for t in take { if !all.any({ a => matches(a, [t.clone()]) }) { fail odd(agent, "doesn't ask for `${shown(t)}`, so there is nothing to take away") } }
     let changes: Vec<Change> = []
@@ -159,14 +209,16 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
     for a in all {
         let why = a.why.clone()
         let kept = before.contains(a.line)
+        let judging_part = a.name.starts_with("part ") && judges(rules, a.name[5..])
         if !kept && a.name.starts_with("part ") {
             let name = a.name[5..].clone()
             let old = before.find_index({ b => b.starts_with("${a.name} ") })
             let (then, now) = (was_parts.find_index({ p => p.name == name }), w.parts.find_index({ p => p.name == name }))
             if old is .Some(_) && then is .Some(i) && now is .Some(k) {
                 let (o, n) = (was_parts[i].says.clone(), w.parts[k].says.clone())
-                let same = o.shows == n.shows && !o.is_strong() && !n.is_strong()
+                let same = o.shows == n.shows && !o.is_strong() && !n.is_strong() && !judging_part
                 if same { kept = true; changes.push(.{ sign: "differs", what: a.name.clone(), why: ["its code is another. It asks for the same as before, and that is neither a key nor a place where it can change something"] }) }
+                else if o.shows == n.shows && judging_part { why.insert(0, "its code is another, and a check goes by what it says") ?? () }
                 else if o.shows == n.shows { why.insert(0, "its code is another, and with what it may do it could do something else now") ?? () }
                 else { why = ["also: ${s.0} ${s.1}" for s in n.shows if !o.shows.contains(s)]; if why.is_empty() { why = ["asks for less than before, and its code is another"] } }
             }
@@ -175,7 +227,7 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
             let name = a.name[5..].clone()
             let (then, now) = (sets_of(was, name), sets_of(w.lines, name))
             if then != now {
-                if w.parts.any({ p => p.name == name && p.says.is_strong() }) { kept = false; why.insert(0, "it is set differently than before") ?? () }
+                if judging_part || w.parts.any({ p => p.name == name && p.says.is_strong() }) { kept = false; why.insert(0, "it is set differently than before") ?? () }
                 else { changes.push(.{ sign: "differs", what: a.name.clone(), why: ["is set to $s" for s in now if !then.contains(s)] }) }
             }
         }
@@ -189,15 +241,12 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
     }
     for b in before {
         let same = all.any({ a => b == a.line || a.name.starts_with("part ") && b.starts_with("${a.name} ") || b.starts_with("${a.name} ") && !known_many(a.name) || a.name.starts_with("every ") && b.starts_with("${a.name} ") })
-        if !same { gone.push(b.clone()); changes.push(.{ sign: "gone", what: short(b), why: ["it doesn't ask for this any more"] }) }
+        // A wall goes only with a yes, and is among what is asked about.
+        if !same && !b.starts_with("secret ") { gone.push(b.clone()); changes.push(.{ sign: "gone", what: short(b), why: ["it doesn't ask for this any more"] }) }
     }
     compare(here.old, content, mut changes)
-    for o in was {
-        let at = place_of(o.name) ?? continue
-        if o.name == "set" || o.name == "total_limit" || !(known()[at].kind is .Counts | .Upto { .. }) || w.lines.any({ l => l.name == o.name && l.value == o.value }) { continue }
-        changes.push(.{ sign: "differs", what: o.name.clone(), why: ["it was ${o.value}, and ${if w.value(o.name) == "" { "nothing is said about it now" } else { "is ${w.value(o.name)} now" }}"] })
-    }
-    let from = from_file(definition, source, commit, w, has, not_given, model_for(w, here, mut changes))
+    other_values(was, w.lines, mut changes)
+    let from = from_file(here.from, definition, source, commit, w, has, not_given, model_for(w, here, mut changes))
     beside(w, here, has, mut changes)
     let p = Plan {
         plan: 1, rules: RULES, does: does.clone(), agent: agent.clone(), source: source.clone(), commit: commit.clone(), give: give.clone(), take: take.clone(),
@@ -206,15 +255,40 @@ pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec
     Made { plan: p, changes }
 }
 
+/// What is allowed now in another way than before, and needs no yes.
+priv fn other_values(was: Vec<harness.settings.Setting>, now: Vec<harness.settings.Setting>, mut changes: Vec<Change>) {
+    for o in was {
+        let at = place_of(o.name) ?? continue
+        if o.name == "set" || o.name == "total_limit" || !(known()[at].kind is .Counts | .Upto { .. }) || now.any({ l => l.name == o.name && l.value == o.value }) { continue }
+        let is = now.find_index({ l => l.name == o.name })
+        changes.push(.{ sign: "differs", what: o.name.clone(), why: ["it was ${o.value}, and ${if is is .Some(i) { "is ${now[i].value} now" } else { "nothing is said about it now" }}"] })
+    }
+}
+
 /// Going back to `to`, which is the `from` of an earlier day. `then` is what that definition consists of. What was taken away
 /// since then is something new again.
-pub fn plan_back(agent: str, to: str, then: Vec<File>, here: Here) -> Made {
+pub fn plan_back(agent: str, to: str, then: Vec<File>, here: Here) -> Made needs { Trees } {
     let (before, after) = (given_in(here.from), given_in(to))
     let given = [a.clone() for a in after if !before.contains(a)]
     let gone = [b.clone() for b in before if !after.contains(b)]
     let changes = [Change { sign: "new", what: short(g), why: ["it had this then, and doesn't have it now"] } for g in given]
+    gone.retain { b => !b.starts_with("secret ") }
     for g in gone { changes.push(.{ sign: "gone", what: short(g), why: ["it didn't have this then"] }) }
-    for l in let_go(here.from, harness.settings.read("", to)) { given.push(l.clone()); changes.push(.{ sign: "new", what: l.clone(), why: ["it wasn't held to this then"] }) }
+    let (was, will, own) = (harness.settings.read("", here.from), harness.settings.read("", to), harness.settings.read("", here.settings))
+    for a in after {
+        let name = short(a)
+        if !a.starts_with("part ") || !before.contains(a) || sets_of(was, name[5..]) == sets_of(will, name[5..]) { continue }
+        let judging_part = judges(will, name[5..]) || judges(was, name[5..]) || judges(own, name[5..])
+        let sets = ["is set to $s" for s in sets_of(will, name[5..]) if !sets_of(was, name[5..]).contains(s)]
+        if judging_part || old_parts(then).any({ p => p.name == name[5..] && p.says.is_strong() }) {
+            sets.insert(0, "it is set differently than before") ?? ()
+            given.push(a.clone())
+            changes.push(.{ sign: "new", what: name, why: sets })
+        } else { changes.push(.{ sign: "differs", what: name, why: sets }) }
+    }
+    for a in other_files(was, will, { c => judging(here.from, c, here, here.old) }, { c => judging(to, c, here, then) }) { given.push(a.line.clone()); changes.push(.{ sign: "new", what: a.name.clone(), why: a.why.clone() }) }
+    other_values(was, will, mut changes)
+    for l in let_go(here.from, will) { given.push(l.clone()); changes.push(.{ sign: "new", what: l.clone(), why: ["it wasn't held to this then"] }) }
     compare(here.old, then, mut changes)
     let p = Plan {
         plan: 1, rules: RULES, does: "rollback", agent: agent.clone(), source: noted(to, "source"), commit: noted(to, "commit"), give: [], take: [],
@@ -233,8 +307,8 @@ pub fn hex(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_st
 priv fn known_many(name: str) -> bool { name.contains(" ") }
 
 /// Without the digest behind the name of a part, which says nothing to people.
-priv fn named(a: Ask) -> str { if a.name.starts_with("part ") { a.name.clone() } else { a.line.clone() } }
-pub fn short(line: str) -> str { let w = line.split(" "); if w[0] == "part" && w.len() > 1 { "part ${w[1]}" } else { line.clone() } }
+priv fn named(a: Ask) -> str { if a.name.starts_with("part ") || a.name.starts_with("checks ") { a.name.clone() } else { a.line.clone() } }
+pub fn short(line: str) -> str { let w = line.split(" "); if (w[0] == "part" || w[0] == "checks") && w.len() > 1 { "${w[0]} ${w[1]}" } else { line.clone() } }
 
 /// Whether `new` is a limit that is no higher than the one there was.
 priv fn less(new: str, old: str) -> bool {
@@ -248,14 +322,22 @@ priv fn less(new: str, old: str) -> bool {
 priv fn old_parts(old: Vec<File>) -> Vec<Part> needs { Trees } { parts_in(old, "") catch { _ => [] } }
 
 /// Every line of this counts as if it were in the agent's settings, and nothing else that came with the definition does.
-priv fn from_file(definition: str, source: str, commit: str, w: Whole, has: Vec<str>, not_given: Vec<str>, model: str) -> str {
+priv fn from_file(before: str, definition: str, source: str, commit: str, w: Whole, has: Vec<str>, not_given: Vec<str>, model: str) -> str {
     let out = "# `harness agent` writes this. What you set yourself is in `settings`, and wins.\ndefinition $definition\ncame source $source\n"
     if commit != "" { out.push("came commit $commit\n") }
     if w.value("id") != "" { out.push("came id ${w.value("id")}\n") }
     for p in w.pins { out.push("came with ${p.source} ${if p.kind == "" { std.text.join(["${o.0}=${o.1}" for o in p.on], ",") } else { p.commit }}\n") }
     let times: Vec<str> = []
     for h in has { if h.starts_with("every ") { out.push("came $h\n"); times.push(h.split(" ")[1].clone()) } }
-    for n in not_given { out.push("came without $n\n") }
+    for h in has { if h.starts_with("secret ") { out.push("came $h\n") } }
+    for n in not_given {
+        out.push("came without $n\n")
+        if n.starts_with("${NO_LONGER}secret ") && given_in(before).contains(n[NO_LONGER.len()..]) { out.push("came ${n[NO_LONGER.len()..]}\n") }
+        // Whoever keeps a rule as it was keeps what it goes by, too.
+        let words = n.split(" ")
+        let check = if words[0] == "checks" { words[1].clone() } else if n.starts_with("${NO_LONGER}must ") || n.starts_with("${NO_LONGER}should ") { words[3].clone() } else { "" }
+        if check != "" { out.push("came checks $check ${holder(before, check)}\n") }
+    }
     if model != "" { out.push("model $model\n") }
     // What goes on although this version doesn't say it any more.
     let still = [n[NO_LONGER.len()..].clone() for n in not_given if n.starts_with(NO_LONGER)]
@@ -266,7 +348,7 @@ priv fn from_file(definition: str, source: str, commit: str, w: Whole, has: Vec<
         let kind = known()[place_of(l.name) ?? 0].kind
         if kind is .About | .Source || l.name == "set" || l.name == "every" { continue }
         if held.any({ h => key_of(h) == key_of(l) || h.name == "total_limit" && l.name == h.name }) { continue }
-        if !asks(l) || has.contains("${l.name} ${l.value}") { out.push("${l.name} ${l.value}\n") }
+        if !asks(l) || l.name == "secret" || has.contains("${l.name} ${l.value}") { out.push("${l.name} ${l.value}\n") }
     }
     for s in still { out.push("$s\n") }
     for p in w.parts {
@@ -300,7 +382,7 @@ priv fn compare(old: Vec<File>, new: Vec<File>, mut changes: Vec<Change>) {
     for o in old { if !new.any({ n => n.path == o.path }) { note(mut told, o.path) } }
     harness.small.sort_names(mut told)
     for t in told {
-        if t == "head" || t.starts_with("part ") && changes.any({ c => c.what == t }) { continue }
+        if t == "head" || t.starts_with("part ") && changes.any({ c => c.what == t }) || changes.any({ c => t.starts_with("checks/") && c.what == "checks ${t.split("/")[1]}" }) { continue }
         changes.push(.{ sign: "differs", what: t.clone(), why: [] })
     }
 }
@@ -323,11 +405,18 @@ priv fn beside(w: Whole, here: Here, has: Vec<str>, mut changes: Vec<Change>) {
             if !k.many || key_of(o) == key_of(l) && l.name != "every" { changes.push(.{ sign: "yours", what: "${o.name} ${o.value}", why: ["it says ${l.value}"] }) }
         }
         if was.contains("\n${l.name} ${l.value}\n") {}
-        else if l.name == "must" || l.name == "should" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [if l.value.contains(" run ") { "runs in its sandbox, on a copy, when it means to be done" } else { "is looked at when it means to be done" }] }) }
-        else if k.kind is .Forbids || l.name == "total_limit" || l.name == "quiet" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [] }) }
+        else if l.name == "must" || l.name == "should" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [if l.value.contains(" run ") { "runs in its sandbox, on a copy, when it means to be done${goes_by(w, l.value.split(" ")[0])}" } else { "is looked at when it means to be done" }] }) }
+        else if k.kind is .Forbids && l.name != "secret" || l.name == "total_limit" || l.name == "quiet" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [] }) }
         if l.name == "server" && !here.servers.contains(l.value) { changes.push(.{ sign: "missing", what: "the server ${l.value}", why: ["`servers` in your home has none with that name. docs/settings.md says how to add one"] }) }
         if l.name == "run" && here.lacks.contains(l.value) { changes.push(.{ sign: "missing", what: "the program ${l.value}", why: ["it isn't on this machine"] }) }
         if l.name == "channel" { changes.push(.{ sign: "mind", what: "it is made for ${l.value}", why: ["`harness help` says how to connect that"] }) }
+    }
+    let told: Vec<str> = []
+    for f in w.files {
+        let words = f.path.split("/")
+        if words[0] != "checks" || words.len() < 3 || told.contains(words[1]) || w.lines.any({ l => key_of(l) == "must ${words[1]}" }) { continue }
+        told.push(words[1].clone())
+        changes.push(.{ sign: "mind", what: "checks/${words[1]}", why: ["No rule that comes with it has that name, so nothing goes by what is in there, and no rule of yours does"] })
     }
     for p in w.parts {
         for o in own { if o.name == "part" && o.value.starts_with("${p.name} ") { changes.push(.{ sign: "yours", what: "part ${p.name}", why: ["you have one of your own by that name"] }) } }
@@ -337,6 +426,12 @@ priv fn beside(w: Whole, here: Here, has: Vec<str>, mut changes: Vec<Change>) {
         let words = o.value.split(" ")
         if o.name == "part" && words.len() > 1 && words[1].split("-")[0].len() == 24 { changes.push(.{ sign: "mind", what: "part ${words[0]}, which you added", why: ["You agreed to it by a mark that is shorter than those of today. It goes on working. `harness part add ${words[0]} AGENT` writes a whole one"] }) }
     }
+}
+
+/// The files that came for a check, in words that go on.
+priv fn goes_by(w: Whole, check: str) -> str {
+    let all = [f.path.clone() for f in w.files if f.path.starts_with("checks/$check/")]
+    if all.is_empty() { "" } else { ". It goes by what came with it: ${std.text.join(all[..std.num.min<u64>(all.len(), 5)].to_vec(), ", ")}${if all.len() > 5 { " and ${all.len() - 5} more" } else { "" }}" }
 }
 
 /// Why a plan that is made again doesn't come out as this one did.

@@ -142,7 +142,7 @@ fn Run.play(r: Run, what: str, name: str, input: str, mut t: Trace) -> str
         let played = Programs.play(r.part, first_line(what, name, input, r.part.config)) { line => r.hear(line, mut t, mut e) }
         return r.part.over(e, played, about)?
     }
-    let s = r.part.script(what, name, input, RUN)
+    let s = Programs.loaded(r.part)?.call(r.part.words_for(what, name, input), RUN)
     while s.next() is .Some(asked) { s.give(r.answer(asked.arguments, mut t)) }
     let done = s.end()
     let logs = std.text.join(done.logs, "\n")
@@ -495,23 +495,32 @@ priv fn Run.took(r: Run, out: harness.policy.Output, mut t: Trace) -> str fails 
     out.text.clone()
 }
 
+/// Beside words from outside that a part keeps stands the one host that they are from, if it was one. They may go back there.
+const FROM: str = "\0from "
+
+priv fn Run.kept_from(r: Run, key: str) -> str {
+    for k in r.me.state.kept_by(r.part.name) { if k.key == "$FROM$key" { return k.text.clone() } }
+    ""
+}
+
 /// What a part keeps in the agent, and what it may see of it.
 priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.json.Value fails { harness.script.ToolProblem } {
     let key = harness.own.text(op, "key")
+    if key.starts_with(FROM) { fail wrong("no name begins like that") }
     match what {
         "get" => {
             // What it kept a moment ago isn't in the agent yet.
             for i in 0..t.events.len() {
                 if t.events[t.events.len() - 1 - i] is .Put { key: k, text, .. } && k == key { return json(if text == "" { "null" } else { text }) }
             }
-            for thing in r.me.state.kept_by(r.part.name) { if thing.key == key { if thing.outside { t.hears("") }; return json(thing.text) } }
+            for thing in r.me.state.kept_by(r.part.name) { if thing.key == key { if thing.outside { t.hears(r.kept_from(key)) }; return json(thing.text) } }
             .Null
         }
         "keys" => {
-            let all = [k.key.clone() for k in r.me.state.kept_by(r.part.name)]
+            let all = [k.key.clone() for k in r.me.state.kept_by(r.part.name) if !k.key.starts_with(FROM)]
             // A name can be words from outside just as well as what it stands for.
-            for k in r.me.state.kept_by(r.part.name) { if k.outside && !is_known(k.key, r.part.source, "") { t.hears("") } }
-            for e in t.events { if e is .Put { key: k, text, .. } { all.retain { a => a != k }; if text != "" { all.push(k.clone()) } } }
+            for k in r.me.state.kept_by(r.part.name) { if k.outside && !is_known(k.key, r.part.source, "") { t.hears(r.kept_from(k.key)) } }
+            for e in t.events { if e is .Put { key: k, text, .. } && !k.starts_with(FROM) { all.retain { a => a != k }; if text != "" { all.push(k.clone()) } } }
             json(std.json.encode(all))
         }
         "set" => {
@@ -521,6 +530,10 @@ priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.jso
             for k in r.me.state.kept_by(r.part.name) { if k.key != key { held += k.text.len() + k.key.len() } }
             for e in t.events { if e is .Put { key: k, text: other, .. } { held += other.len() + k.len() } }
             if held > harness.core.MOST_KEPT { fail wrong("a part can keep ${harness.core.MOST_KEPT} bytes, and this would be more. Put large things in a file") }
+            let from = if t.outside && t.heard != FILES && text != "" { t.heard.clone() } else { "" }
+            if from != r.kept_from(key) || t.events.any({ e => e is .Put { key: k, .. } && k == "$FROM$key" }) {
+                t.events.push(.Put { part: r.part.name.clone(), key: "$FROM$key", text: from, outside: false })
+            }
             t.events.push(.Put { part: r.part.name.clone(), key, text, outside: t.outside })
             .Null
         }
@@ -586,11 +599,20 @@ priv fn Run.may_fetch(r: Run, one: std.json.Value, t: Trace) -> Fetch fails { ha
     // With one it talks to, it can go on after it has read what stands there. Nobody else's words get there,
     // and nothing else can be changed.
     let place = place_at(ask.url)
-    let talks = t.heard == place && r.part.shape.needs.talk.contains(place)
+    let talks = t.heard == place && r.named(r.part.shape.needs.talk, place)
     // It may send on a file that somebody else sent, as long as it has read nothing but such files.
     let hands_on = t.heard == FILES && r.part.shape.needs.hear.contains(place)
     if !only_looks(ask.method) && !(t.heard != "" && (talks || hands_on) && !r.reads) { r.may_change(t)? }
     ask
+}
+
+/// Whether one of these is the host, by its name or as the owner's setting for it: `$at` is the host of the address in `at`.
+priv fn Run.named(r: Run, hosts: Vec<str>, place: str) -> bool {
+    if hosts.contains(place) { return true }
+    if place == "" || !hosts.any({ h => h.starts_with("$") }) { return false }
+    let set: Option<std.json.Value> = try std.json.Value.parse(r.part.config)
+    let .Some(set) = set else { return false }
+    hosts.any({ h => h.starts_with("$") && place_at(harness.own.text(set, h[1..])) == place })
 }
 
 /// What to fetch, if the part was granted that.
@@ -612,7 +634,7 @@ fn Run.fetch_of(r: Run, op: std.json.Value) -> Fetch fails { harness.script.Tool
     let needs = r.part.shape.needs
     let may = if only_looks(ask.method) { needs.read } else { needs.write }
     let place = place_of(u)
-    ask.named = may.contains(place)
+    ask.named = r.named(may, place)
     // Any host means any that everyone can reach, and nothing in the clear.
     if !ask.named && !(may.contains("*") && u.scheme == "https") {
         let how = if only_looks(ask.method) { place.clone() } else { "write $place" }

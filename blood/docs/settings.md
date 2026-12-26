@@ -22,13 +22,14 @@ A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything
 | `at_once 16` | 16 | how many agents may be awake at the same moment. Needs a restart |
 | `bwrap PATH` | `/usr/bin/bwrap` | what runs programs in a sandbox. Without it nothing is run |
 | `programs FOLDER` | | a folder with programs that parts and `run` may see, such as `/opt/node22`. May be repeated |
+| `beside NAME MARK` | | a channel or a model from [a package](parts.md#channels-and-models), and which files you said yes to. `harness part add` writes it, and `harness part off` puts `off` in between. By hand it is no yes to anything |
 | `model NAME` | | begins a model. All that follows is about it, up to the next `model` |
 
 ### A model
 
 | | If it isn't there | |
 | --- | --- | --- |
-| `path /main/v1/responses` | has to be there | the name of a `route` in `broker.settings`, then the provider's path |
+| `path /main/v1/responses` | has to be there | the name of a `route` in `broker.settings`, then the provider's path. `beside:quill/v1/chat/completions` is a model from [a package](parts.md#a-model-with-a-format-of-its-own), and goes to that program and not to the broker |
 | `id NAME` | has to be there | what the provider calls it |
 | `format` | `anthropic` | `anthropic`, `openai` or `responses`. [Which one](building.md#which-format-a-model-speaks) |
 | `context 80000` | 80000 | tokens after which a conversation is put away, whatever else is set |
@@ -141,6 +142,7 @@ A route:
 | `upstream https://api.example.com` | has to be there | where it goes. `http://` only on this machine |
 | `key_header x-api-key` | one of the two | the header that carries the key. `key_header Authorization: Bearer` puts a word in front |
 | `key_path /bot` | one of the two | for a key that belongs in the path |
+| `key_hides yes` | | stars where the key would be in an answer. It is there for the hosts of [packages](parts.md#channels-and-models), whose programs may not see it |
 | `key_file keys/main` | has to be there | the file with the key. Only you may be able to read it. It holds `none` for a server that wants no key |
 | `header x-team: blue` | | goes with every request. May be repeated |
 

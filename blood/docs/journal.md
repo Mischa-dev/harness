@@ -981,4 +981,91 @@ removed. They aren't people, so those minutes say how much there is to read and 
 
 Looking at the second one we found something of our own. If the owner had words forgotten through the page or a client, and not by asking the agent, files with these words stayed in `kept/`. Phase one has that too. Both ways are the same code now.
 
-A part that sorts a list had sorting compiled again at each call, and copied its whole program for that. With all parts of the assistant a turn went from 3.9 to 3.3 million instructions once that happens when the part is loaded.
+A part that sorts a list had sorting compiled again at each call, and copied its whole program for that. Now that happens when the part is loaded, and all parts of the assistant add 3.3 million instructions to a turn instead of 3.8.
+
+Then we looked at who calls `memcpy`. Each time somebody asked which parts an agent has, the loaded program of every part was copied, 1.6 times a turn, and once more to run it. A loaded program never changes, so it stays where it is and only what runs is copied. The same parts add 1.35 million now, against 1.71 at the end of phase one, when there were three of them and not five. A line number for each step of a script was the other half: it is a list of changes now, and a quarter of the size.
+
+## A stranger for a moment (26 December 2026)
+
+One test of the messenger pack failed now and then, and only on a busy machine. It would have been easy to call it a slow test. We ran it 60 times beside itself: 11 runs failed, all at the same line. The owner had pressed a button and written a message while the program for Discord was down. When it came back both arrived at once, on two threads, and both
+wanted to know who that is. The first began to read the file `people`, and the second found the list it had just emptied. There the owner was a stranger, and what strangers write is left without a word. Nobody would have seen why. The list is only replaced once it is whole now, and 48 runs in a row were fine.
+
+## Twenty broken promises (26 December 2026)
+
+Somebody who hadn't written them looked for what the packs promise and don't keep, and wrote a failing test for each of twenty: a pairing number said in a group that anybody there could use, a mail sent twice, a question that left out commits. All pass now, and `reviews/packs.py` keeps them. Three things came up again and again.
+
+**A question has to look at what will happen, and not at what should be there.** The one before a push compared with our own `main`, and the one before a form with what our reader of JSON made of it. Both now go by what the other side has and what is sent, to the byte.
+
+**"It failed" is a claim too.** Half an answer counted as a no, so the mail went out again. Only a whole answer says anything. The rest is "nobody knows", and then one looks.
+
+**Somebody else's words come in by the side door.** We guard what people write. They also got in as a display name, the name of a file, a folder or a server, and as the text of an error. A tool that is spared the reader may say only what stands in its own source.
+
+## What judges, and what it is about (26 December 2026)
+
+Somebody who hadn't built it attacked the word "verified" and what comes with an agent from Git, and found 18 holes. While we closed those, we found 16 more of the same kinds. Most gave a "verified" that wasn't true. They had three things in common.
+
+**Nobody asked whose file judges.** Files for a check were found by its name. So a definition could bring a `unittest.py` for a rule that the owner had written, and an update could empty a test while its line stayed the same. Now whoever's rule it is says what judges by it, and other files, another part or
+something that is hidden from a check are another rule, which needs a yes.
+
+**The verdict was about one thing and the look was at another.** A digest was taken, and then `same` and `file` looked at the folder as it was a moment later. A file in `target` wasn't in the digest at all. A link was known by where it leads, and not by what is there. The worst one was ours to find: when a worker was through, its agent's turn went on,
+and "as it was when the turn began" was noted down anew, with what the worker had changed. Now each look is at the copy that the digest is of, and what a rule names is part of the digest.
+
+**A list of what to look for always lacks something.** The search for our own line knew the line and no invisible sign in it. The list of words for "no tests" knew five runners. The search looks only at the letters now, and so needs no list of signs. For the runners it is still a list, with more words and a rule for numbers. It will lack one again.
+
+One repair would have made a hole itself. We told `same` how things were from a note on the disk, and a note from an older turn would have done as well. So the note counts only if its digest is the one that the turn began with.
+
+## Channels and models that somebody packed (26 December 2026)
+
+Two developers from outside each wrote something that the platform had no kind for: a channel to a letter service, and a way to a model with a format of its own. Both came out as "skills" with a program inside, started by hand, with all rights of the owner and the key in reach. Now they are packages of their own kind, looked after by `harness-beside`.
+
+What was written before the code: a list of what a channel may say, with a test for each word it may not, and a program that kills. `full/beside.py` packs both again with the new SDK. The channel has 33 lines and had 193, the model 32 and had 144.
+
+What only showed when it ran:
+
+- **Anybody could stop a channel by writing `yes 1`.** The harness says no to such an answer from somebody who can't allow anything, the SDK raised that, and the channel brought the same letter again at once, for ever, with every other letter behind it. Now the examples catch it, and the SDK waits longer each time in any case. This was so for every channel written with it.
+- **A letter was lost while an agent got another name.** The channel still had the old one, was told that nobody is called that, and went on. While the settings differ from those that the channel was started with, or an agent isn't there, it hears `later` now.
+- **The program that only waits for another one woke 100 times a second.** Waiting for the end of a program is done by looking every 10 ms in this version of Blood. It now waits for the end of that program's output. In 3 seconds of rest neither `harness` nor either process of `harness-beside` wakes once.
+- **A model's socket was a way to other sockets.** It is a file in a folder that the program writes to, so it could have put a link there to a socket of its owner's, and the harness would have called that. Now the supervisor gives the socket a second name in a folder that the program doesn't see. It is a hard link, so it can't be led elsewhere later.
+
+Tried and dropped:
+
+- **Having `harness.sock` itself know what a channel may do**, by a token in the first line. That would have been smaller. But then the one list of what is forbidden would be all other words of the harness, and each new word would have to be thought of there. A list of what is allowed, in front, stays right when nobody thinks of it.
+- **Passing a channel's lines on as they are**, after a look. They are written anew from what was understood. So a field given twice, or a word that only the harness reads in some other way, has no way through.
+- **Letting a channel hear everything on its connection.** Whoever brings words to an agent hears on that connection what it says to anybody. Only what came of its own line goes back.
+- **Handing a channel the paths of files.** It would have to see folders of the owner's. The bytes are in the line, which costs a third more and a limit of 16 MB for a line.
+- **Moving `telegram`, `webhook` and the messengers over.** They need to be called from outside or to keep a WebSocket open, which a package can't.
+
+A run of 25 seconds with some 35 to 40 kills at random, of the harness, of what looks after the programs, of their brokers and of the programs themselves, while a fifth of what the letter service does fails, lost none of about 70 letters. 2 to 4 were sent twice under the same `id`, and dropped there. The order stayed.
+
+`harness` grew by 3,584 bytes. `harness-beside` has 692,168, and was meant to have 500,000: 240 KB of it are Blood's own library and 200 KB are ours, half of that for the words that a person types.
+
+## Two repairs that met, and what a small part couldn't do (26 December 2026)
+
+After ten branches were together, 48 test programs ran and one failed: a report was never checked any more. Two repairs were right alone. One made whatever judges a part of the rule. The other, much older, lets an owner put a link beside the files of a check, to something that grows while the agent works, such as the library of what it opened. So the rule was
+another one in the middle of each turn, and no check ever got to an end. It failed on the safe side, with "nobody knows" instead of a wrong "verified", and it was useless. What is behind such a link belongs to the name of the work now. If it changes, the verdict is over, and until then it holds.
+
+A smaller repair led to something larger. `colleague` writes to an agent of somebody else. It should send the same message again under the same name if an answer got lost, and remember what is still open. Both need what it kept from the last time, and what a part kept from outside was "words from outside" for good, after which it may change nothing. That is right for `write`. But there is `talk HOST`
+for looking first and sending then, and that one ended with the play. And no part whose address is the owner's to say could ask for it at all. Now what is kept knows the one host it is from and may go back there, and `reach: ["talk $at"]` is the host in the owner's setting. In the event it is a second thing kept, under a name that no part can write, so no life looks different on the disk.
+
+The test for this was written to fail, and said that the part did what it should. In fact it had never sent: the refusal counted as a lost answer. A stand-in that writes down what arrived is worth more than one that only answers.
+
+**Where 1 MB at rest comes from.** After an old agent was opened, the programs hold 3.7 MB of their own instead of 1.3. A walk through the memory of the process found two pieces of 1 MB: Blood's library has a scratch area for each thread that ever worked, and never gives it back. Two threads work here, since one waits for the network. Other settings of the allocator changed nothing in 6 of 6 runs. With one thread
+it is 2.2 MB, but then an agent waits while another one asks its model. It was the same at the end of phase one.
+
+**A new agent** costs 11,605 instructions instead of 12,329, and 11,694 in the baseline, since what an empty one is made of is written out once.
+
+## A plan, a box and an answer without an end
+
+**A plan first is a part and not a prompt.** Asked to plan before it changes anything, a model mostly does. `plan-first` is 40 lines that stand before each call and let through what is known to only look. A tool that comes later is refused until somebody names it, which is the right way around to be wrong. It needed nothing new in the harness.
+
+**In a container the sandbox needs less than people say.** What one finds on the web for bubblewrap in Docker is `--privileged` or `CAP_SYS_ADMIN`. Tried one by one, it needs five more system calls and a `/proc` that isn't covered up, and runs with no capability at all on a system that can't be written. A test takes the exceptions away and sees that a program is then refused, and not run without a sandbox.
+
+**A new home comes into being beside its place.** That is why an installation that is cut off leaves nothing. It is also why `~/.harness` itself can't be a volume, because a folder can't be put in the place of a mount. The volume is the folder above.
+
+**Ten holes in what we had just called done.** A second reviewer took the packaged channels and models apart. While an agent's settings had a mistake, every letter was told that it would never be taken, so the channel threw it away. A package called `main` took the owner's key `main` with it when it was removed. A line of 16 MB took 1.5 GB. An update that was cut off between two renames left a channel that nobody could start. We had a test for that one: it killed the program at each rename, by a count that `strace` keeps for each kind of call and not for all of them, so it never stood where it hurts.
+
+**Two words in a sentence of our own.** A provider that says "prompt is too long" gets a shorter conversation. We called an answer without an end "too long" as well, in our own words, and so a broken model made the agent forget. Now it is a broken answer, and another model is asked if there is one. Deciding by words is only safe for words that aren't ours.
+
+**The packs for every day, looked at by somebody who wants to break them.** 37 holes in what assistant, learning and teams promise. The worst: after an owner said no to a note, the next one under that key was kept without asking, also one with a stranger's words in it. A goal set in the evening for "tomorrow" came a day late. The bridge to a board set a task to done that somebody else had by then. Five attacks got nowhere.
+
+Two of its points were in the harness itself. An agent that writes to `telegram:7` and not to `owner` reached the owner at night, uncounted, because an address is a person like any other. Now it is told who that is. And "forget these words" looked for them as they are said. In what a part keeps, and in what a tool was called with, they stand as JSON writes them: a quote has a backslash before it, and a model may write `\u00fc` for a letter. There they stayed. Both had been true since phase one, and a search for the words by hand never found them, because we searched for words without a quote.

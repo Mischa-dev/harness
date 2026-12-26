@@ -15,6 +15,7 @@ A part adds something to an agent: a tool, a command, a routine, a look at what 
 - [Limits](#limits)
 - [The sandbox](#the-sandbox)
 - [When something goes wrong](#when-something-goes-wrong)
+- [Channels and models](#channels-and-models)
 - [Packing and sharing](#packing-and-sharing)
 - [The commands](#the-commands)
 - [Any other language](#any-other-language)
@@ -331,7 +332,7 @@ tool("file_bug", "Files a bug", { title: "string" }, ({ title }, host) =>
 The owner sees all of this in plain words before saying yes. The yes is for exactly these files, and for exactly what they said about themselves. If a file changes, a new one comes into the folder, or a program asks for more when it starts than it did then, the agent stops and says so until the owner has looked again.
 
 - **Tools** go through the same gate as the agent's own. `"*"` is all of them but the ones that let other parts fetch. What needs a yes still needs one, and what is forbidden stays so.
-- **`reach`** names hosts, without a path. `"write HOST"` may change things there, but not once the part has read words from outside. `"talk HOST"` may do that even after reading there, which a service such as GitHub takes: look first, then send. It holds only as long as everything it has read came from that one host, and no model has seen it. `"*"` is any public address. `http://` and a port have to be written out: `"http://127.0.0.1:8080"`. An address inside the owner's own network works only by its name.
+- **`reach`** names hosts, without a path. `"write HOST"` may change things there, but not once the part has read words from outside. `"talk HOST"` may do that even after reading there, which a service such as GitHub takes: look first, then send. It holds only as long as everything it has read came from that one host, and no model has seen it. `"*"` is any public address. `http://` and a port have to be written out: `"http://127.0.0.1:8080"`. An address inside the owner's own network works only by its name. `$at` in place of a name is the host of the address that the owner set as `at`, for a service that is somewhere else for everybody: `reach: ["talk $at"]`. What it keeps with `host.set` from the one host it talks to may go back there in a later play as well, and nowhere else.
 - **`"hear HOST"`** is for a service that hears or looks at files. A file that came with a message may go there, whoever sent it, as long as the part has read nothing else from outside. What the service answers about a voice note counts as what was said in it, so name only one that you would believe. About any other file its answer is from outside.
 - **Keys** stay with the broker, which adds them on the way out and only for the host they belong to. A part names a key and never sees it. If the host repeats it in an answer, there are stars in its place. A host that wants to give your key away can still do that in other ways, so name only hosts you would trust with it. The owner puts a key where the broker finds it with a `route` in `broker.settings`, as for a model.
 
@@ -519,6 +520,107 @@ Every part that is a program can then read that folder. So it can't be one with 
 | `this part has read words from outside, so it can't change anything any more` | see [Words from outside](#words-from-outside) |
 | `it did something else this time than before` | see [Jobs, and starting again](#jobs-and-starting-again) |
 
+## Channels and models
+
+A part is asked at certain moments and is for one agent. Two things can't be done like that: carrying messages to a place where people are, and answering in the place of a model. Each is **a program that stays**. It has a folder with a `beside.json`, is there once for the whole home, and the harness looks after it: in the sandbox that parts have, without a network, with a broker of its own that holds the keys.
+
+```console
+$ harness part new pigeon channel
+pigeon is a channel that works with what its test pretends. main.py is where yours goes. Next:
+
+  harness part test pigeon
+  harness part add pigeon
+$ harness part test pigeon
+ok
+$ harness part new owl model
+owl is a model that works with what its test pretends. main.py is where yours goes. Next:
+
+  harness part test owl
+  harness part add owl
+$ harness part test owl
+ok
+```
+
+`main.py` is 23 lines for a channel and 19 for a model, and works against what `test.py` pretends. Nothing of it needs a network. Change both to what the other side really says.
+
+`beside.json` is what the owner reads before anything runs. A model called `quill`, whose service speaks a format of its own, says:
+
+```json
+{
+  "api": 1,
+  "kind": "model",
+  "about": "Quill, whose models speak a format of their own",
+  "version": "1.0.0",
+  "run": ["python3", "main.py"],
+  "test": ["python3", "test.py"],
+  "hosts": {"quill": {"at": "https://api.quill.example", "key": "pass", "header": "x-quill-pass"}},
+  "settings": {"style": "how it should write, such as short"},
+  "models": {"quill": {"id": "q1", "context": 100000, "max_output": 8000, "input": 3, "output": 15}}
+}
+```
+
+| | |
+| --- | --- |
+| `kind` | `channel` or `model` |
+| `about`, `version` | a line for a person, and three numbers |
+| `run` | the program and its arguments, each at most 300 letters. It runs in its own folder, all the time |
+| `test` | what `harness part test` and `publish` run, in the same sandbox |
+| `megabytes` | the most memory for each process. 1024 if it isn't there |
+| `hosts` | where it can go. The word in front is the first one of its paths: `/quill/think` goes to `https://api.quill.example/think`. `at` is an `https://` address, `http://` for a program on this machine, or `{server}` for one that the owner gives as the setting `server` |
+| `key`, `header` or `path` | the name of the key for this host, and where the broker puts it: `Authorization: Bearer` if nothing else is said, or into the path, as Telegram wants it |
+| `headers` | more that go with each request, such as `["x-version: 2"]` |
+| `settings` | what the owner can set, each with a few words about it. A channel also has `to`, the agents that people reach |
+| `models` | only for a model: the names that agents use, each with `id`, and `context`, `max_output`, `input`, `output`, `cache_read`, `cache_write` and `pictures` as in [the settings](settings.md#a-model). At least one |
+
+A word that isn't in this list is refused. So are two blanks in a row, and signs that nobody sees: the owner reads these words. The folder can't have the name of something that is in the owner's `keys` already.
+
+`harness part add quill` shows all of it in plain words, and what it means. **Whoever says yes to a channel believes what it says about who wrote.** Whoever says yes to a model lets it read everything that agents who use it think, and does what it answers. The yes is for exactly these files. If one of them changes, the program is stopped, and `harness check` says so. Then:
+
+```text
+harness part key quill pass          asks for the key. It goes to the broker, and the program never sees it, also if the host sends it back
+harness part set quill style short
+harness model try quill
+harness model use quill
+```
+
+`harness part`, `harness status`, `harness check` and `harness health` say how it is, and `harness part log quill` what it wrote and why it ended. If it ends it is started again, after a second at first and after 5 minutes at most. So is one that doesn't come up within a minute, a model that doesn't answer three times in a row, and a channel that says nothing for 10 minutes while a message waits. `off`, `on`, `update`, `diff`, `pin`, `rollback`, `audit`, `publish`, `export` and `import` do what they do for parts. **`remove` takes everything of it:** its files, what it wrote down, its settings and keys, the messages that never got there, and the `model` lines that came with it. What you wrote in `people` stays. A model that somebody still thinks with isn't removed.
+
+### A model with a format of its own
+
+If a service speaks one of the [three formats](building.md#which-format-a-model-speaks), you need nothing of this: a `route` and a `model` in the settings are enough. For any other there is [`harness_model.py`](../sdk/python/harness_model.py). You write one function:
+
+```python
+import json
+from harness_model import Broker, Call, Model, Usage
+
+quill = Model()
+
+@quill.answers
+def think(ask):
+    turns = [{"by": m.role, "words": m.text} for m in ask.messages]
+    for line in Broker().lines("POST", "/quill/think", {"engine": ask.model, "rules": ask.system, "turns": turns}):
+        v = json.loads(line)
+        if "text" in v: yield v["text"]                          # goes on to whoever listens right away
+        if "tool" in v: yield Call(v["id"], v["tool"], v["with"])
+        if "read" in v: yield Usage(v["read"], v["wrote"], v["kept"])
+
+quill.run()
+```
+
+- `ask` has `model` (the `id` from the manifest), `system`, `messages`, `tools`, `limit` and `raw`. A message has `role`, `text`, `calls`, `of` (which call a tool's answer belongs to) and `pictures`. A tool has `name`, `about` and `takes`, a JSON schema.
+- Give pieces with `yield`, or all of it as a list or a text. **Without a `Usage` no limit in dollars holds.** `Usage.cached` are those of `read` that cost less. `Full()` says that there was no more room.
+- `Busy(seconds)` has the harness ask again, then or later, or take the agent's next model. `Refused(why)` ends the turn, and the owner reads why. `Refused(why, "context_length_exceeded")` has the harness shorten the conversation and ask again. `Broker` raises both by itself from the status of an answer.
+- When the owner says stop, what your function had open is closed: at the next `yield` it ends.
+- [`sdk/examples/model/quill`](../sdk/examples/model/quill) has tools, half answers and errors in 32 lines.
+
+In another language, listen on the unix socket in `HARNESS_MODEL` and serve `POST /v1/chat/completions` over HTTP as OpenAI describes it, streamed if the request says `"stream": true`, with `usage` in the last piece. Answer any `GET` with 200: that is how the harness sees that you are there. 429 and 5xx mean later, with `retry-after` if you know when. Delete the socket's file before you listen. `HARNESS_BROKER` is the socket of your broker, which takes HTTP too: `POST /quill/think`. `HARNESS_SETTINGS` has the settings as a JSON object, and `HARNESS_DATA` is the only folder that you can write to.
+
+In the settings such a model has `path beside:quill/v1/chat/completions`. Everything else about it is as for any other: streaming, retries, a second model for when it is down, readers, workers, prices and limits.
+
+### A channel
+
+[Reaching an agent from elsewhere](channels.md#one-in-a-package) has the short way in Python, and the whole protocol for any other language.
+
 ## Packing and sharing
 
 A part is its files. Libraries belong into the folder, since nothing is installed for it:
@@ -660,6 +762,8 @@ From nothing to a part on a shelf it takes three commands and none of your own l
 
 A folder with a `SKILL.md` is a skill, and `publish --kind check --about "WHAT IT LOOKS AT"` packs a [check](proof.md). They are for one agent each. You see all words of a skill before you say yes, since the agent will do what they say. A check does nothing until you write its line. What you put into its folder yourself stays there when it is updated.
 
+[Channels and models](#channels-and-models) are packed like parts: `harness part publish quill --to shelf`. What they are, what they may do and their version are in their `beside.json`, so nothing of them has to run for that but their test. A new version needs another number there.
+
 [shelf/](../shelf) has the parts, skills and checks of this repository.
 
 ### All of it on another machine
@@ -671,6 +775,8 @@ A folder with a `SKILL.md` is a skill, and `publish --kind check --about "WHAT I
 ```text
 harness part                       the parts there are, and who has them
 harness part new NAME [--js, --python, --node or --rust]   write a first part to start from
+harness part new NAME channel      a first way for messages to come and go
+harness part new NAME model        a first way to a model that speaks a format of its own
 harness part check PART            look for mistakes in one
 harness part test PART             run its tests
 harness part try PART NAME [INPUT] run one of its tools, commands or routines, without an agent
@@ -679,6 +785,7 @@ harness part update NAME [PART]    see what is new in it, and agree
 harness part show NAME             what it does and may do
 harness part log NAME              what it complained about, and why it failed
 harness part set NAME KEY VALUE [AGENT]   one of its settings
+harness part key NAME KEY          asks for a key of a channel or a model, which only its broker sees
 harness part off NAME [AGENT]      switch it off, and keep its settings
 harness part on NAME [AGENT]       and on again
 harness part remove NAME           off for everyone, and gone
@@ -698,7 +805,7 @@ harness part import FOLDER         and there again
 harness part publish PATH --to SHELF [--version 1.2.0] [--needs "NAME 1.0.0"] [--kind check] [--about WORDS]
 ```
 
-`PART` is a script, its https address, or a folder with a `part.json`. `NAME` can be `SHELF/NAME`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
+`PART` is a script, its https address, or a folder with a `part.json` or a `beside.json`. `NAME` can be `SHELF/NAME`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
 
 `~/.harness/parts` has the parts that are in use, each with a file `NAME.agreed` that says where it came from and what was agreed to, once for each version that some agent has a yes for. An agent's settings have a line for each part: `part dice` and its mark, which tells these very files from any others.
 

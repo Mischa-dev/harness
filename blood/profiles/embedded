@@ -1,0 +1,5 @@
+about    An agent inside a program of yours: the C library, and the broker without which it reaches no model
+program  libharness.so harness.h broker
+take     sdk/python/harness_agent.py examples/embedded docs/embedding.md
+wants    libssl.so.3 libssl3t64 a provider that is reached over https
+wants    /etc/ssl/certs/ca-certificates.crt ca-certificates a provider that is reached over https

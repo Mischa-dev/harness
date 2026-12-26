@@ -67,6 +67,8 @@ jobs:
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
       - run: python3 full/desk.py
+      # Channels and models that somebody packed: what they can't do, and what is left when any of it is killed at any moment.
+      - run: python3 full/beside.py
       - run: python3 tools/shelf.py --check
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py
@@ -82,7 +84,7 @@ jobs:
           sudo python3 broker/e2e.py bin/broker
       - run: bin/exam exam/scenarios
       - run: make bin/iq-ask && python3 iq/test_iq.py
-      - run: python3 demo/demo.py --fast && python3 demo/git.py && python3 demo/server.py
+      - run: python3 demo/demo.py --fast && python3 demo/git.py && python3 demo/server.py && python3 demo/developer.py
       # Its Node is the one the runner brings.
       - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
 
@@ -118,12 +120,18 @@ jobs:
       # Editors, programs that expect a model, and agents of others.
       - run: python3 packs/protocols/test.py
       - run: python3 sdk/tests/sdks.py
+      - run: python3 sdk/tests/beside.py
       # Research and a browser, with sites and answers of our own. Those with the browser need a Chromium and say so where there is none.
       - run: for t in test_forms test_library test_browser test; do python3 packs/research/tests/$t.py || exit 1; done
       # Mail, calendar and documents, with servers that are only pretended.
       - run: for t in test test_mail test_diary test_documents; do python3 packs/office/tests/$t.py || exit 1; done
       # What it learns and forgets, and a week with an assistant, with a clock that is moved on. Then each is broken in one place at a time.
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
+      # What a reviewer found in the packs that reach outside.
+      - run: python3 reviews/packs.py
+      - run: python3 reviews/beside.py
+      # And what another one found in those that somebody lives with day after day: assistant, learning and teams.
+      - run: python3 reviews/daily.py
       # Several packs for one agent, put in and taken out in any order.
       - run: python3 packs/together.py --orders 6
       # Where programs run, with stand-ins for Docker and the other machine, and what a developer needs, with real git and a pretend model.
@@ -164,6 +172,9 @@ jobs:
       - run: python3 agents/test.py
       - run: python3 full/desk.py
       - run: python3 examples/embedded/test.py
+      # Profiles, archives, and the way of somebody with nothing: a plain Ubuntu, from the archive to a first answer, updates and out again.
+      - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test.py
+      - run: HARNESS_BIN=$PWD/bin/small CONTAINER_REAL=1 python3 container/test.py
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:

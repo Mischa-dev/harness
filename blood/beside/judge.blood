@@ -1,0 +1,160 @@
+/// What a channel in the sandbox may say. It has one socket, and behind that one is this. Nothing of what it wrote goes on as it is: each line is
+/// read, held against the few things there are, and written anew. So whatever this doesn't know can't get through by being odd.
+///
+/// ```text
+/// {"by":"loft:sam","key":"9","say":"hello"}     words of somebody, as in docs/channels.md, with `at`, `in`, `name`, `news`, `files` and so on
+/// {"by":"loft:sam","key":"a7","answer":7,"yes":true}   {"by":"loft:sam","key":"10","stop":true}   and `resume`
+/// {"listen":true}                                from now on this connection gets what agents have to say
+/// {"arrived":"ID"}                               the other side has it, so it is never given again
+/// {"later":"ID","why":"..."}                     not yet. It stays, and whoever asks how the channel is reads why
+/// {"lost":"ID","why":"..."}                      the other side will never take it, and the agent hears so
+/// ```
+namespace harness.beside
+
+/// The longest line, which is what the harness takes itself.
+const MOST_LINE: u64 = 16_777_216
+const MOST_KEY: u64 = 200
+const MOST_NAME: u64 = 300
+/// So many things in one line, such as numbers in a list. Each takes a hundred times the room that it has there.
+const MOST_THINGS: u64 = 200_000
+
+pub enum Word {
+    /// For the harness. `answer` is what the harness calls it when it has it.
+    Bring { line: str, key: str, answer: str }
+    Listen
+    Arrived { id: str }
+    Later { id: str, why: str }
+    Lost { id: str, why: str }
+    Refused { why: str, key: str }
+}
+
+priv fn no(why: str, key: str) -> Word { .Refused { why: why.clone(), key: key.clone() } }
+
+/// `to` are the agents that it may bring words to, the first being the one it means if it names none.
+pub fn judge(name: str, to: Vec<str>, line: [u8]) -> Word {
+    let things: u64 = 0
+    for c in line { if c == ',' || c == '[' || c == '{' { things += 1 } }
+    if things > MOST_THINGS { return no("nothing has so many things in it", "") }
+    let v = std.json.Value.parse_bytes(line) catch { _ => return no("that isn't JSON", "") }
+    let .Object { keys, .. } = v else { return no("a line is an object, such as {\"listen\":true}", "") }
+    let all: Vec<str> = []
+    for i in 0..keys.len() {
+        if all.contains(keys.get(i)) { return no("`${shown(keys.get(i))}` is there twice", "") }
+        all.push(keys.get(i).clone())
+        if all.len() > 20 { return no("nothing has so many fields", "") }
+    }
+    let key = harness.own.text(v, "key")
+    if key.len() > MOST_KEY || key != harness.line.one_line(key) { return no("`key` is at most $MOST_KEY letters on one line", "") }
+    let what = ""
+    for w in ["listen", "arrived", "later", "lost", "answer", "stop", "resume", "news", "say", "files"] { if what == "" && all.contains(w) { what = w.clone() } }
+    let more: Vec<str> = match what {
+        "listen" | "arrived" => []
+        "later" | "lost" => ["why"]
+        "answer" => ["by", "at", "to", "key", "yes"]
+        "stop" | "resume" => ["by", "at", "to", "key"]
+        "say" | "news" | "files" => ["by", "at", "to", "key", "name", "in", "files", "optional", "urgent"]
+        _ => return no("a channel can bring words with `say` or `news`, `answer`, `stop`, `resume`, `listen`, and say that something `arrived` or is `lost`", key)
+    }
+    for k in all { if k != what && !more.contains(k) { return no("a channel can't say `${shown(k)}` with `$what`", key) } }
+    for k in ["by", "at", "to", "key", "name", "in", "say", "news", "why", "arrived", "later", "lost"] { if v.get_view(k) is .Some(x) { if !x.is_str() { return no("`$k` is text", key) } } }
+    for k in ["listen", "stop", "resume"] { if v.get_view(k) is .Some(x) { if x.as_bool() != .Some(true) { return no("`$k` is true", key) } } }
+    for k in ["yes", "optional", "urgent"] { if v.get_view(k) is .Some(x) { if !x.is_bool() { return no("`$k` is true or false", key) } } }
+    match what {
+        "listen" => return .Listen
+        "arrived" | "later" | "lost" => {
+            let id = harness.own.text(v, what)
+            if !is_id(id) { return no("`$what` needs the id that the message came with", "") }
+            let why = harness.line.brief_in(harness.line.one_line(harness.own.text(v, "why")), MOST_NAME)
+            return match what { "arrived" => .Arrived { id }, "later" => .Later { id, why }, _ => .Lost { id, why } }
+        }
+        _ => {}
+    }
+    let by = harness.own.text(v, "by")
+    if !is_own(name, by) || !harness.host.is_account(by) { return no("`by` says who wrote, and looks like $name:123", key) }
+    let at = harness.own.text(v, "at")
+    if at != "" && !is_own(name, at) { return no("`at` is a place of this channel, and looks like $name:123 or $name:123/4", key) }
+    let who = harness.own.text(v, "to")
+    if who == "" {
+        if to.is_empty() { return no("nobody said yet which agent people reach here", key) }
+        who = to[0].clone()
+    } else if !to.contains(who) { return no("people don't reach `${shown(who)}` here", key) }
+    let f = harness.agent.Fields {}
+    f.text("to", who)
+    f.text("by", by)
+    if at != "" { f.text("at", at) }
+    if what == "answer" {
+        let n = harness.own.number(v, "answer") ?? -1
+        if n < 0 || v.get_view("yes") is .None { return no("an `answer` is the number of the question, with `yes` true or false", key) }
+        f.text("key", if key == "" { "answer $n" } else { key })
+        f.number("answer", n)
+        f.yes("yes", harness.agent.is_true(v, "yes"))
+        return .Bring { line: f.end(), key, answer: "$n" }
+    }
+    if key == "" { return no("it needs a `key`, which is the same when it is brought again", "") }
+    f.text("key", key)
+    if what == "stop" || what == "resume" { f.yes(what, true); return .Bring { line: f.end(), key: key.clone(), answer: "$by $key" } }
+    for k in ["name", "in"] { if v.get_view(k) is .Some(_) { let t = harness.own.text(v, k); if t.len() > MOST_NAME { return no("`$k` is longer than $MOST_NAME letters", key) }; f.text(k, t) } }
+    if what != "files" { f.text(what, harness.own.text(v, what)) } else { f.text("say", "") }
+    for k in ["optional", "urgent"] { if harness.agent.is_true(v, k) { f.yes(k, true) } }
+    if v.get_view("files") is .Some(list) {
+        if !list.is_array() || list.len() > harness.kept.MOST_FILES { return no("`files` is a list of at most ${harness.kept.MOST_FILES}", key) }
+        let files: Vec<str> = []
+        for i in 0..list.len() { if list.at_view(i) is .Some(x) {
+            let .Object { keys: has, .. } = x else { return no("each of `files` has a `name`, and `data` or `lost`", key) }
+            // A path would be one of the owner's machine, read with the owner's rights.
+            for j in 0..has.len() { if !["name", "data", "lost", "spoken"].any({ k => k == has.get(j) }) { return no("a file has `name`, `data`, `lost` and `spoken`, and not `${shown(has.get(j))}`", key) } }
+            let (called, lost, data) = (harness.own.text(x, "name"), harness.own.text(x, "lost"), harness.own.text(x, "data"))
+            if called == "" || called.len() > MOST_NAME { return no("a file needs a `name`", key) }
+            if lost == "" && data == "" { return no("a file needs its bytes as `data` in base64, or `lost` with why it isn't there", key) }
+            let one = harness.agent.Fields {}
+            one.text("name", called)
+            if lost != "" { one.text("lost", lost) } else { one.text("data", data) }
+            if harness.agent.is_true(x, "spoken") { one.yes("spoken", true) }
+            files.push(one.end())
+        } }
+        f.list("files", files)
+    }
+    .Bring { line: f.end(), key: key.clone(), answer: "$by $key" }
+}
+
+priv fn shown(word: str) -> str { harness.line.brief_in(harness.line.one_line(word), 40) }
+
+/// An account or a place of this very channel.
+fn is_own(name: str, address: str) -> bool { harness.host.channel_of(address) == name }
+
+/// What a file in `out` is called, so nothing that leads anywhere.
+fn is_id(id: str) -> bool { id != "" && id.len() <= 40 && std.bytes.of_str(id).all({ c => c >= '0' && c <= '9' || c >= 'a' && c <= 'z' }) }
+
+/// What the harness said to a line that was brought, as the channel gets it. `.None` is that this line is about something else.
+///
+/// Whoever brings words to an agent also gets to hear what that one says from then on, and that is none of a channel's business.
+pub fn passed_back(v: std.json.Value, key: str, answer: str) -> Option<str> {
+    let f = harness.agent.Fields {}
+    f.text("key", key)
+    for k in ["kept", "dropped", "done"] { if harness.own.text(v, k) == answer { f.text(k, answer); return .Some(f.end()) } }
+    if v.get_view("open") is .Some(open) { if "${harness.own.number(v, "question") ?? -1}" == answer { f.json("question", answer); f.yes("open", open.as_bool() ?? false); return .Some(f.end()) } }
+    let trouble = harness.own.text(v, "trouble")
+    if trouble == "" { return .None }
+    // Such as a mistake in `people`. Where that is and what is in it stays here. One without a key isn't about this line: its agent can't wake just now.
+    let later = harness.agent.is_true(v, "later") || harness.own.text(v, "key") == ""
+    f.text("trouble", if later { "something in the owner's settings has to be put right first" } else { trouble })
+    if later { f.yes("later", true) }
+    .Some(f.end())
+}
+
+/// So many lines a second go through in the long run, and so many at once after a quiet time. Whoever writes more waits, and nothing is lost.
+pub struct Flow { pub left: u64 = BURST, pub at: u64 = 0 }
+const BURST: u64 = 200
+const EACH: u64 = 50_000_000
+/// So many bytes of a line count as one more.
+const BYTES: u64 = 262_144
+
+/// Answers how long to wait before the next one, or 0 if it may go now.
+pub fn Flow.wait(mut f: Flow, now: u64) -> u64 {
+    if f.at == 0 { f.at = now }
+    let more = (now - f.at) / EACH
+    if more > 0 { f.left = std.num.min<u64>(f.left + more, BURST); f.at += more * EACH }
+    if f.left == 0 { return f.at + EACH - now }
+    f.left -= 1
+    0
+}

@@ -91,7 +91,7 @@ def test_an_attached_text_goes_through_a_reader_and_into_the_work_area_with_a_ye
     finally: h.close()
 
 def test_whoever_asks_once_hears_what_went_wrong_and_what_it_waits_for():
-    h = Home(lambda a: say("hello"))
+    h = Home(lambda a: (401, "wrong: sk-secret") if "locked" in a.all else say("hello"))
     try:
         os.makedirs(h.path + "/parts"); open(h.path + "/parts/odd.js", "w").write("part({ needs: { model: true } });\nloop((turn, host) => host.ask('hm').no.no)\n"); h.start()
         assert h.run("part", "add", "odd", stdin="yes\n").returncode == 0
@@ -99,10 +99,20 @@ def test_whoever_asks_once_hears_what_went_wrong_and_what_it_waits_for():
         # A program that leaves its input open waits, and sees why.
         p = subprocess.Popen([BIN + "/harness", "ask", "hi"], env=h.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True); assert "Waiting for more" in p.stderr.readline() and p.poll() is None
         assert p.communicate("there\n")[0] == "hello\n" and "there" in h.provider.asked[-1].all
+        out = h.run("ask", "locked"); assert out.returncode != 0 and "`harness key` gives it another one" in out.stderr and "sk-secret" not in out.stderr, out
         # A folder that is there and empty is fine for a home, and one with something in it isn't.
         for name, code in (("empty", 0), ("full", 1)):
             os.makedirs(f"{h.path}/../{name}/x" if code else f"{h.path}/../{name}"); out = subprocess.run([BIN + "/harness", "init", "http://127.0.0.1:1", "pretend"], env={**h.env, "HARNESS_HOME": f"{h.path}/../{name}"}, input="k", capture_output=True, text=True)
             assert (os.path.exists(f"{h.path}/../{name}/settings") != bool(code)) and ("There is something in" in out.stderr) == bool(code), out
+    finally: h.close()
+
+def test_an_answer_without_an_end_is_no_reason_to_make_the_talk_shorter():
+    first = []
+    def brain(a):
+        if first: return say("I heard it all" if "END OF IT" in said_now(a) and "the middle" in said_now(a) else "SOMETHING IS MISSING")
+        first.append(1); return say("la " * 6_000_000)
+    h = Home(brain)
+    try: assert "I heard it all" in h.start().ask("word " * 3000 + "the middle " + "word " * 3000 + "END OF IT")
     finally: h.close()
 
 def test_the_agent_can_look_at_pictures_and_forget_them():

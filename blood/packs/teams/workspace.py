@@ -80,6 +80,7 @@ class Bridge:
             self.set[w[0]] = w[1].strip()
         self.board = Board(home + "/teams/board"); self.at = Service(home, self.set["server"]); self.id = json.loads(open(home + "/teams/setup.json").read())["id"]; self.minutes = int(self.set["minutes"])
 
+    def crews(self): return runner.crews(self.home, lambda e: print(e, file=sys.stderr, flush=True))
     def rows(self, *states): return [dict(r) for r in self.board.db.execute(f"select * from tasks where state in ({','.join('?' * len(states))}) order by claimed, key", states)]
     def note(self, key, **what):
         with self.board.step() as db: db.execute(f"update tasks set {', '.join(k + '=?' for k in what)} where key=?", (*what.values(), key))
@@ -93,8 +94,8 @@ class Bridge:
             try: self.take(r["key"]) if r["state"] == "taking" else self.follow(r)
             except Later as e: trouble = e
         if trouble: raise trouble
-        room = int(self.set["at_once"]) - len(self.rows("taking", "works"))
-        for c in runner.crews(self.home):
+        crews = self.crews(); room = int(self.set["at_once"]) - len(self.rows("taking", "works"))
+        for c in crews:
             if not c.label or room <= 0: continue
             for t in self.waiting(c.label):
                 key = str(t.get("key") or t.get("taskId") or t.get("id") or "")
@@ -116,7 +117,7 @@ class Bridge:
             # Somebody else was faster.
             with self.board.step() as db: db.execute("delete from tasks where key=?", (key,))
             return 0
-        t = t.get("task", t); labels = [l.get("name") if isinstance(l, dict) else l for l in t.get("labels", ())]; crew = crew or next((c for c in runner.crews(self.home) if c.label and c.label in labels), None)
+        t = t.get("task", t); labels = [l.get("name") if isinstance(l, dict) else l for l in t.get("labels", ())]; crew = crew or next((c for c in self.crews() if c.label and c.label in labels), None)
         words = "\n\n".join(x for x in (t.get("title", ""), t.get("description", ""), "\n".join("- " + str(a.get("text", a) if isinstance(a, dict) else a) for a in t.get("acceptanceCriteria") or ())) if x)
         try:
             if not crew: raise Wrong("no crew here takes tasks with its labels")
@@ -133,18 +134,19 @@ class Bridge:
     def follow(self, r):
         key, jobs = r["key"], self.board.jobs(r["run"])
         if not jobs: return self.note(key, state="forgotten")
-        if all(j["state"] == "done" for j in jobs):
-            if r["state"] == "left": self.claim(key)
-            last = [j for j in jobs if not self.board.db.execute("select 1 from after where needs=?", (j["id"],)).fetchone()]
-            self.say(key, f"said-{r['run']}", "\n\n".join(j["result"] for j in last) + f"\n\n{self.board.held(r['run'])}"); self.finish(key); self.release(key); return self.note(key, state="finished")
-        if r["state"] == "left": return
-        if time.time() > r["claimed"] + self.minutes * 60 / 2:
+        done = all(j["state"] == "done" for j in jobs)
+        if r["state"] == "left" and not done: return
+        # Also before it says that it is done: the claim may have run out meanwhile, or was let go.
+        if r["state"] == "left" or time.time() > r["claimed"] + self.minutes * 60 / 2:
             try: self.claim(key); self.note(key, claimed=time.time())
             except Declined as e:
                 # Two who work on the same is worse than one who stops.
                 for j in jobs:
                     if j["state"] not in ENDS: self.board.drop(j["id"])
-                self.board.notice(f"Somebody else has the task {key} now ({e}), so its jobs were dropped."); runner.poke(self.home); return self.note(key, state="lost")
+                self.board.notice(f"Somebody else has the task {key} now ({e}), so " + ("what came of it here wasn't written there." if done else "its jobs were dropped.")); runner.poke(self.home); return self.note(key, state="lost")
+        if done:
+            last = [j for j in jobs if not self.board.db.execute("select 1 from after where needs=?", (j["id"],)).fetchone()]
+            self.say(key, f"said-{r['run']}", "\n\n".join(j["result"] for j in last) + f"\n\n{self.board.held(r['run'])}"); self.finish(key); self.release(key); return self.note(key, state="finished")
         for j in jobs:
             if j["state"] == "person" and not self.board.db.execute("select 1 from handed where job=? and state=?", (j["id"], str(j["try"]))).fetchone():
                 self.say(key, f"person-{j['id']}-{j['try']}", f"This waits for a person: {j['paper'].get('needs') or j['made']['say'][:1000]}")

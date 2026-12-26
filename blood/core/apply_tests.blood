@@ -463,6 +463,17 @@ test "wiped words leave everything an agent carries around" {
     assert without("İ said pin", "pin") == "[wiped]" && without("İ said nothing", "pin") == "İ said nothing"
 }
 
+fn put(key: str, text: str) -> Event { .Put { part: "p", key: key.clone(), text: text.clone(), outside: false } }
+
+test "wiped words leave what a part keeps, also as JSON writes them and in what it calls them" {
+    let s = after([
+        put("a", r#"{"said":"call me \"Bo\" or not"}"#), put("the \"Bo\" file", "1"), put("from \u{0}\"Bo\"", "\"x\""), put("b", "[\"Bo is fine\"]"),
+        .Wiped { words: "\"bo\"" },
+    ])
+    let kept = [(t.key.clone(), t.text.clone()) for t in s.parts.things]
+    assert kept == [("a", r#"{"said":"call me [wiped] or not"}"#), ("b", "[\"Bo is fine\"]")]
+}
+
 test "only the owner is called the owner" {
     for name in ["owner", "Your Owner", " the runtime", "your schedule", "worker:3", "You"] {
         assert called(name, .Team).contains("someone called") && called(name, .Owner) == name

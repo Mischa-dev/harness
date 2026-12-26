@@ -134,5 +134,5 @@ Whether a small model says anything about harnesses is another question. On 4 co
 - Harness isn't allowed to use a shell for its commands, the others are. That is how it's documented.
 - Seconds are measured on whatever else the machine is doing.
 - What a harness does by itself while nobody talks to it, such as its own alarms, isn't tested: the days here are only told. Messages that come in while it works are tested only as an interruption.
-- The source of the public randomness was written down from memory. Nobody has fetched a round with this yet.
+- The source of the public randomness was fetched once, to see that it is there. No held-out run was made with it yet.
 - It is all in English, on Linux, with text only.

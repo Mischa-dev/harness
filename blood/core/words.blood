@@ -148,17 +148,18 @@ const GONE: str = "[wiped]"
 /// The text without these words, in large letters or small.
 fn without(text: str, words: str) -> str {
     let (low, what) = (text.lower(), words.lower())
-    if what == "" || !low.contains(what) { return text.clone() }
+    // The harness's own line is looked for in another way.
+    let seal = words == SEAL
     // Some letters are longer in small, and then there is no telling where the words are.
-    if low.len() != text.len() || what.len() != words.len() { return GONE.clone() }
-    let out = ""
-    let at: u64 = 0
-    loop {
-        let found: Option<u64> = try low[at..].find(what)
-        let .Some(i) = found else { break }
-        out.push(text[at..at + i])
+    if low.len() != text.len() && !seal && low.contains(what) { return GONE.clone() }
+    let (out, at, met) = ("", 0u64, 0u64)
+    while words != "" {
+        let (from, to) = if seal { seal_in(text, at, mut met) } else { let i = low.find_from(what, at) catch { _ => break }; (i, i + what.len()) }
+        if to == 0 { break }
+        out.push(text[at..from])
         out.push(GONE)
-        at += i + what.len()
+        at = to
+        met = 0
     }
     out.push(text[at..])
     out

@@ -27,11 +27,13 @@ pub struct Played {
     pub log: str = ""
 }
 
-/// Runs the programs of parts.
+/// Runs the programs of parts, and keeps scripts ready.
 pub shareable service Programs {
     /// Has the program of `p` do one play. `hear` is given each line it says, or `.None` now and then while it says
     /// nothing.
     fn play(p: Part, first: str, hear: |Option<str>| -> Next) -> Played
+    /// The script of `p`, ready for one call.
+    fn loaded(p: Part) -> harness.script.Loaded fails { Broken }
     /// Writes down what a part said while it did `what`, and why it failed, for whoever looks after it.
     fn note(part: str, what: str, said: str, why: str)
     /// Ends the programs that rest: all of them, or those that did so for a while.
@@ -40,6 +42,7 @@ pub shareable service Programs {
 
 pub layer Programs.None: Programs {
     fn play(_p: Part, _first: str, hear: |Option<str>| -> Next) -> Played { let _ = hear(.None); Played { lost: "it is a program, and this one can only run scripts" } }
+    fn loaded(p: Part) -> harness.script.Loaded fails { Broken } { p.loaded()? }
     fn note(_part: str, _what: str, _said: str, _why: str) {}
     fn tidy(_all: bool) {}
 }

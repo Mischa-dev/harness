@@ -62,6 +62,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `kept` | The files of a conversation, and what is said about them | files |
 | `channel` | What every way in from elsewhere needs: a line to the harness, pairing, and sending each thing once | clock, files, network, programs |
 | `channel/telegram`, `channel/webhook` | Two of them, each a program of its own | clock, files, network, programs |
+| `beside` | Looks after channels and models that somebody packed. A program of its own, `harness-beside`, started only in a home that has one | clock, files, network, programs |
 | `hook` | Signed webhooks, in a process of its own but the same file: `harness hook` | files, network |
 | `page` | Reads public web pages, as an MCP server of its own in the same file: `harness page` | network, `curl` |
 | `index` | An earlier way to search a million messages. It ranks whole messages, no program uses it, and it stays to compare with. [The journal](docs/journal.md) says why | files |
@@ -69,6 +70,10 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 
 `tiny` and `full` are the same system with different parts. What a program leaves out isn't in it: `tiny` has no MCP, no sandbox, no interpreter and no threads.
+
+## Programs that stay
+
+A channel or a way to a model that somebody packed is a program that runs all day, for the whole home. `harness-beside` starts each one in the sandbox of parts, with a broker of its own that knows its hosts and its keys, and starts it again when it ends. The program sees one socket. For a channel, `beside/judge.blood` stands behind that socket: it reads each line, holds it against a short list, and writes it anew for `harness.sock`, so what it doesn't know can't get through. What agents say to people there goes the other way over the same socket, and stays on the disk until the channel says that it arrived. For a model, the harness sends its call to the program's socket in place of the broker's, and nothing else about a turn is different. `harness` knows two things of all this: to start `harness-beside` if the settings have a line `beside`, and where a model's socket is. That costs it 3.5 KB, and a home without such a line has no process, no thread and no wake-up more.
 
 ## What can be replaced
 

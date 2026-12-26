@@ -19,7 +19,7 @@ WHEN = ["hour", "week", "month"]
 KNOWN = {"observed", "source", "advertised", "nothing found"}
 FROM = {"official", "third party"}
 # Only these go through what is installed. The others look at a piece of it, or play it in a host of their own.
-WHOLE = re.compile(r"full/\w+\.py::|consumers/test\.py::|packs/\w+/(?:tests/)?test\.py::|sdk/tests/\w+\.py$|parity/test_make\.py::")
+WHOLE = re.compile(r"full/\w+\.py::|agents/test\.py::|consumers/test\.py::|packs/\w+/(?:tests/)?test\.py::|sdk/tests/\w+\.py$|profiles/test\.py::|parity/test_make\.py::")
 # Nothing here may open these, so no row may name them.
 SEALED = re.compile(r"(^|/)(final|second_final|storm_final|test_storm_final|test_weeks_final)")
 DATE = re.compile(r"20\d\d-\d\d-\d\d")

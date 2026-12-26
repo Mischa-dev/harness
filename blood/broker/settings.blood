@@ -14,6 +14,7 @@
 ///     key_header x-api-key                or `Authorization: Bearer`, to put a word before the key
 ///                                         or `key_path /bot`, for a key that belongs in the path
 ///     key_file /etc/harness/anthropic.key
+///     key_hides yes                       stars where the key would be in an answer, for a caller that may not see it
 ///     header x-team: blue                 added to every request; may be repeated
 ///
 /// A path that doesn't start with / begins at the folder of this file. A change to the file counts from the next call that
@@ -51,6 +52,8 @@ pub linear struct Route {
     pub key_header: str
     /// The key goes between the upstream's path and the caller's, and not into a header.
     pub in_path: bool = false
+    /// Whoever calls doesn't get to see the key either, if an answer has it.
+    pub hides: bool = false
     /// The whole header line that carries the key, or the piece of the path.
     pub credential: Secret
     /// Header lines added to every request, and their names.
@@ -189,7 +192,7 @@ priv fn check_names(lines: [Setting], known: Vec<str>, repeats: str) fails { Pro
 
 /// Reads one route. The first line is its `route` line.
 priv fn read_route(lines: [Setting], folder: str) -> Route needs { std.os.Libc } fails { Problem } {
-    check_names(lines, ["route", "upstream", "key_header", "key_path", "key_file", "header"], "header")?
+    check_names(lines, ["route", "upstream", "key_header", "key_path", "key_file", "key_hides", "header"], "header")?
     let name = lines[0]
     if !is_plain_name(name.value) { fail name.wrong("a route's name may use only letters, digits, - and _") }
 
@@ -203,8 +206,8 @@ priv fn read_route(lines: [Setting], folder: str) -> Route needs { std.os.Libc }
     // `key_header Authorization: Bearer` sends `Authorization: Bearer KEY`.
     let place = find_setting(lines, if in_path { "key_path" } else { "key_header" })?
     let (key_header, scheme) = if in_path { ("", "") } else { split_header(place.value) }
-    // The owner writes this one, and Google has `me%40example.com` in it. A caller's path has no escapes at all.
-    if in_path && (!place.value.starts_with("/") || !is_safe_path(place.value.replace("%40", "@"))) { fail place.wrong("this isn't the start of a path, such as /bot") }
+    // The owner writes this one, and Google has `me%40example.com` in it.
+    if in_path && (!place.value.starts_with("/") || !stays_below(place.value)) { fail place.wrong("this isn't the start of a path, such as /bot") }
     if !in_path && !may_set(key_header) { fail place.wrong("this isn't a header that can carry a key") }
 
     let extra = ""
@@ -224,7 +227,7 @@ priv fn read_route(lines: [Setting], folder: str) -> Route needs { std.os.Libc }
     let credential = Secret.new(prefix, key.bytes, if in_path { "" } else { "\r\n" })
     key.wipe()
     if !fits { credential.wipe(); fail file.wrong("key_file: this key can't be part of a path") }
-    Route { name: name.value.clone(), upstream, key_header, in_path, credential, extra, extra_names }
+    Route { name: name.value.clone(), upstream, key_header, in_path, hides: lines.any({ s => s.name == "key_hides" }), credential, extra, extra_names }
 }
 
 priv fn find_setting(lines: [Setting], name: str) -> view Setting fails { Problem } {

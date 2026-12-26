@@ -34,7 +34,7 @@ const read = text => {
     const [name, ...more] = l.slice(0, c).split(";"), v = l.slice(c + 1), zone = (more.find(m => /^TZID=/i.test(m)) || "").slice(5);
     switch (name.toUpperCase()) {
       case "X-WR-TIMEZONE": main = v; break;
-      case "BEGIN": if (v === "VEVENT") e = { not: [] }; else if (v === "VTIMEZONE") z = { parts: [] }; else if (z) { part = { also: [] }; z.parts.push(part) } break;
+      case "BEGIN": if (v === "VEVENT") e = { not: [], also: [] }; else if (v === "VTIMEZONE") z = { parts: [] }; else if (z) { part = { also: [] }; z.parts.push(part) } break;
       case "END":
         if (v === "VEVENT") { if (e && e.start && e.status !== "CANCELLED") events.push(e); else if (e && e.instead) events.push({ ...e, start: null }); e = null }
         else if (v === "VTIMEZONE") { if (z && z.id && z.parts.length) zones[z.id] = z.parts; z = part = null }
@@ -42,7 +42,7 @@ const read = text => {
       case "TZID": if (z) z.id = v; break;
       case "TZOFFSETFROM": if (part) part.from = shift(v); break;
       case "TZOFFSETTO": if (part) part.to = shift(v); break;
-      case "RDATE": if (part) for (const x of v.split(",")) { const t = time(x); if (t) part.also.push(t.at) } break;
+      case "RDATE": if (part) for (const x of v.split(",")) { const t = time(x); if (t) part.also.push(t.at) } else if (e) for (const x of v.split(",")) { const t = time(x, zone); if (t) e.also.push(t) } break;
       case "DTSTART": if (part) part.start = (time(v) || {}).at; else if (e) e.start = time(v, zone); break;
       case "RRULE": if (part) part.rule = rule(v); else if (e) e.rule = rule(v); break;
       case "DTEND": if (e) e.end = time(v, zone); break;
@@ -87,8 +87,18 @@ const clocks = ({ zones, main }, offset, now) => {
   return t => { const u = utc(t); return u === null ? t.at : u + (mine ? ahead(mine, u, true) : offset * MINUTE) };
 };
 
-// Whether an event that repeats is on the day that begins at `day`.
+// Whether an event that repeats is on the day that begins at `day`. With BYSETPOS only some of the days of its week, month or year count.
 const falls = (r, first, day) => {
+  if (!fits(r, first, day)) return false;
+  if (!r.BYSETPOS) return true;
+  const d = new Date(day), y = d.getUTCFullYear(), m = d.getUTCMonth(), all = [];
+  const [from, to] = r.FREQ === "YEARLY" ? [Date.UTC(y, 0, 1), Date.UTC(y + 1, 0, 1)] : r.FREQ === "WEEKLY" ? [day - into(r, d) * DAY, day - into(r, d) * DAY + 7 * DAY] : r.FREQ === "MONTHLY" ? [Date.UTC(y, m, 1), Date.UTC(y, m + 1, 1)] : [day, day + DAY];
+  for (let x = from; x < to; x += DAY) if (fits(r, first, x)) all.push(x);
+  return r.BYSETPOS.split(",").some(p => all[+p > 0 ? +p - 1 : all.length + +p] === day);
+};
+// How many days of its week are over, which begins on Monday if the rule doesn't say.
+const into = (r, d) => (d.getUTCDay() - Math.max(DAYS.indexOf(r.WKST || "MO"), 0) + 7) % 7;
+const fits = (r, first, day) => {
   const start = first - first % DAY, d = new Date(day), s = new Date(start), n = +(r.INTERVAL || 1), days = (day - start) / DAY;
   const months = (d.getUTCFullYear() - s.getUTCFullYear()) * 12 + d.getUTCMonth() - s.getUTCMonth();
   const by = r.BYDAY ? r.BYDAY.split(",") : null, name = DAYS[d.getUTCDay()];
@@ -96,10 +106,11 @@ const falls = (r, first, day) => {
   // `2TU` is the second Tuesday, and `-1FR` the last Friday.
   const nth = () => by.some(b => { if (b.slice(-2) !== name) return false; const k = +b.slice(0, -2) || 0; return !k || (k > 0 ? Math.ceil(d.getUTCDate() / 7) === k : Math.ceil((last - d.getUTCDate() + 1) / 7) === -k) });
   const date = () => r.BYMONTHDAY ? r.BYMONTHDAY.split(",").some(x => (+x > 0 ? +x : last + 1 + +x) === d.getUTCDate()) : by ? nth() : d.getUTCDate() === s.getUTCDate();
+  if (r.BYMONTH && !r.BYMONTH.split(",").includes(String(d.getUTCMonth() + 1))) return false;
   if (r.FREQ === "DAILY") return days % n === 0 && (!by || by.includes(name));
-  if (r.FREQ === "WEEKLY") return (by || [DAYS[s.getUTCDay()]]).includes(name) && Math.floor((days + (s.getUTCDay() + 6) % 7) / 7) % n === 0;
+  if (r.FREQ === "WEEKLY") return (by || [DAYS[s.getUTCDay()]]).includes(name) && Math.floor((days + into(r, s)) / 7) % n === 0;
   if (r.FREQ === "MONTHLY") return months % n === 0 && date();
-  if (r.FREQ === "YEARLY") return months % (12 * n) === 0 && date();
+  if (r.FREQ === "YEARLY") return (r.BYMONTH || d.getUTCMonth() === s.getUTCMonth()) && (d.getUTCFullYear() - s.getUTCFullYear()) % n === 0 && date();
   return false;
 };
 
@@ -109,6 +120,7 @@ const between = (events, from, to, here) => {
     if (!e.start) continue;
     const { zone, whole } = e.start, long = e.end ? here(e.end) - here(e.start) : e.long || (whole ? DAY : 0), not = e.not.map(here);
     const add = at => { if (at < to && at + Math.max(long, 1) > from) out.push({ at, end: at + long, whole, what: e.what || "(no title)", where: e.where || "" }) };
+    for (const t of e.also.map(here)) if (!not.includes(t) && !moved.has(`${e.id} ${t}`)) add(t);
     if (!e.rule) { add(here(e.start)); continue }
     const until = e.rule.UNTIL ? time(e.rule.UNTIL) : null, end = until ? here(until) + (until.whole ? DAY - 1 : 0) : Infinity, clock = e.start.at % DAY;
     let count = +(e.rule.COUNT || 0), day = e.start.at - clock;

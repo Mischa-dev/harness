@@ -44,8 +44,9 @@ A line in a definition does one of three things. A line that isn't known is a mi
 
 | | |
 | --- | --- |
-| `forbid`, `protect`, `secret`, `ask` | as in [the settings](settings.md#agentsnamesettings) |
-| `must`, `should` | [what has to hold](proof.md) before its work is done. Files for a check are in `checks/NAME/` beside `agent.md` |
+| `forbid`, `protect`, `ask` | as in [the settings](settings.md#agentsnamesettings) |
+| `secret PATH` | the agent can't look at it from the start, whatever you say. It also hides from the checks of its work, and that asks: while such a file is there, no check says yes before you do |
+| `must`, `should` | [what has to hold](proof.md) before its work is done. Files for a check are in `checks/NAME/` beside `agent.md`. They count for this line only, and never for a rule that you wrote yourself |
 | `quiet`, `total_limit`, `gather`, `bring`, `keep`, `notes`, `fold` | as in the settings |
 | `daily_limit`, `worker_limit`, `steps`, `turns_per_hour`, `messages_per_hour`, `unasked_per_day` | up to what every agent has anyway. Above that they ask |
 | `set PART NAME VALUE` | how a part of its own is set |
@@ -137,7 +138,9 @@ $ harness agent doctor
 
 An update keeps what you gave. What is new is asked for, and what the new version doesn't ask for any more is gone. A part whose code has changed keeps its yes only if it asks for the same as before and has no key, no address where it can change something, and isn't a program. The same goes when such a part is set differently. What the version you have forbids, or says has to hold, goes on if the new one leaves it out, until you say yes to `no longer forbid …`. `update NAME at TAG` goes to another version, and `--from SOURCE` says that it has moved. It has to have the same `id`, unless you say `--other`.
 
-`rollback` goes to the version before, and once more forward again. What it had then and doesn't have now needs your yes again. It never touches what the agent knows: it remembers what it did as the newer one.
+`rollback` goes to the version before, and once more forward again. What it had then and doesn't have now needs your yes again, and so do other files for a check, and a part with a key or for a check that was set differently. It says which limits were others then. It never touches what the agent knows: it remembers what it did as the newer one.
+
+**What judges its work changes only with your yes.** If a new version keeps the line `must tests …` and has other files for it, the plan says which, and asks. The same goes for the code and the settings of a part that a check asks. Until you say yes, the old files go on with the old rule. Nobody who builds on a base can bring files or a part for one of its checks.
 
 `doctor` finds a definition that somebody changed, keys, servers and programs that are missing, what is left of something that was stopped halfway, channels that lead to nobody, and folders copied by hand. It changes nothing.
 
@@ -173,7 +176,7 @@ $ harness agent test examples/agents/coder
 ## What it doesn't do
 
 - An `id` isn't a signature. It says that an author means the same agent, and anybody can copy it. Who wrote something is known by where you get it from, and that it hasn't changed by its commit and digest.
-- `harness agent` trusts Git with the bytes it is sent, and runs `git` as you. It reads your settings for Git to get into private repositories, turns hooks off, and never checks anything out.
+- `harness agent` trusts Git with the bytes it is sent, and runs `git` as you. It reads your settings for Git to get into private repositories, turns hooks off, and never checks anything out. It follows no redirect. An `https` address that a definition names has to be a public one, and only one that you typed yourself may be in your own network. Behind a proxy, the proxy decides that.
 - Two agents with a part that needs the key `mail` use the same key of that name. To give each its own, their parts have to ask for different names.
 - A plan can't know what a program will do with what you give it, or a model with its words. It says what they can reach.
 

@@ -326,6 +326,36 @@ test "a file goes past a reader, unless somebody said it into their phone for th
     }
 }
 
+test "what a part kept from a host may go back there later, and nowhere else" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["talk $at", "write b.com"] } })
+            const to = (host, where, what) => { try { host.fetch(where, { method: "POST", body: what }); return 1 } catch (e) { return e.message.includes("has read words from outside") ? 2 : 3 } };
+            tool("peek", "", {}, (_, host) => { host.set("id", host.fetch("https://a.com/x").text); return 0 })
+            tool("both", "", {}, (_, host) => { const x = host.get("id"); host.fetch("https://b.com/x"); host.set("id", x); return 0 })
+            tool("clean", "", {}, (_, host) => { host.set("id", "mine"); return 0 })
+            tool("back", "", { to: "string" }, (i, host) => to(host, i.to, host.get("id")))
+            tool("names", "", {}, (_, host) => host.keys().length)
+            tool("lie", "", {}, (_, host) => { try { host.set("\u0000from id", "https://b.com"); return 1 } catch { return 2 } })"#
+        let n = 0u64
+        for (name, input, gives) in [
+            ("peek", "{}", "0"), ("names", "{}", "1"), ("back", "{\"to\":\"https://a.com/y\"}", "1"), ("back", "{\"to\":\"https://b.com/y\"}", "2"), ("lie", "{}", "2"),
+            // From two of them it is nobody's any more, and what is its own may go anywhere it may write.
+            ("both", "{}", "0"), ("back", "{\"to\":\"https://a.com/y\"}", "2"), ("peek", "{}", "0"), ("back", "{\"to\":\"https://a.com/y\"}", "1"),
+            ("clean", "{}", "0"), ("back", "{\"to\":\"https://b.com/y\"}", "1"), ("names", "{}", "1"),
+        ] {
+            n += 1
+            Lab.arrive(owner("$n", "go"))
+            Lab.script(calls(name, input))
+            let p = part(source)?
+            p.config = "{\"at\":\"https://a.com/agent\"}"
+            let _ = live_as(p)?
+            let asked = Lab.asked()
+            let got = last(asked[asked.len() - 1])
+            assert "$n $name $got" == "$n $name $gives"
+        }
+    }
+}
+
 test "words from the web go past a reader, and numbers needn't" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let source = r#"part({ needs: { reach: ["api.example.com"], tools: ["write"] } })
@@ -636,7 +666,8 @@ test "a part goes on talking to one host after reading there, and to nobody else
         assert last(asked[3]) == "[9,9,9,7,7]"
         assert last(asked[4]) == "[9,9,9,7,7]"
         assert last(asked[5]) == "9"
-        assert last(asked[7]) == "[9,9,9,7,7]"
+        // What it kept is from a.com alone, so it goes back there as it could at once, and nowhere else.
+        assert last(asked[7]) == "[200,9,9,7,7]"
         assert last(asked[8]) == "8"
         Lab.arrive(owner("2", "/later"))
         let _ = live(source)?
@@ -647,7 +678,7 @@ test "a part goes on talking to one host after reading there, and to nobody else
         Lab.arrive(owner("3", "/asks")); Lab.script(says("Post it all."))
         let _ = live(source)?
         assert Lab.sent()[Lab.sent().len() - 1].contains("{\"b\":[9,9,9,7,7]}")
-        assert Lab.did().count({ d => d.starts_with("POST") }) == 3
+        assert Lab.did().count({ d => d.starts_with("POST") }) == 4
     }
 }
 

@@ -107,7 +107,7 @@ The agent never sees a password or a cookie. It can't type into a field for a pa
 
 - **A `GET` that changes something.** A link that deletes, buys or unsubscribes when it is only opened goes through, on the sites of your list. Pages shouldn't do this, and some do.
 - **What a site does with what it has been told already.** If you let a path through with `lets`, or the site saves a draft by itself after your yes, no question comes.
-- **What a script of the page gives away.** A site's scripts can load pictures and the like from anywhere, and an address can carry something in disguise. What was filled in is looked for as it was written, and not in a code. `others no` in the settings closes this, and then many sites look broken.
+- **What a script of the page gives away.** A site's scripts can load pictures and the like from anywhere, and an address can carry something in disguise. What was filled in is looked for as it was written, and not in a code: in the address, in the name of the server and in what a script adds to the request. `others no` in the settings closes this, and then many sites look broken.
 - **A lie of the site.** The question shows what is sent, and not what the site makes of it. “total: 34” is what the form says.
 
 What a page wants to send **by itself**, without a click, is stopped, and the agent is told how many there were. WebSockets, WebRTC and WebTransport are closed. So a chat, a live map or a shared document may not work.

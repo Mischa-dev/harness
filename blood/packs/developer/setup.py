@@ -8,7 +8,8 @@
     setup.py remote AGENT URL [--key FILE]        where it may push a branch, after your yes each time
     setup.py forge AGENT KIND URL PROJECT --key FILE             merge requests on a gitlab or a gitea (also forgejo)
     setup.py coder AGENT NAME KIND --model M --route R           codex, claude, opencode or pi as a worker
-    setup.py off AGENT WHAT                       takes away `code`, `check`, `remote`, `forge`, `checkpoints`, or a coder by its name
+    setup.py plan AGENT                           a message that begins with `plan:` gets a plan, and nothing is changed before you say `go`
+    setup.py off AGENT WHAT                       takes away `code`, `check`, `remote`, `forge`, `plan`, `checkpoints`, or a coder by its name
     setup.py remove AGENT [--erase]               takes away all that it put here. With work you don't have yet, only with --erase
 
 It writes into the home of your harness (~/.harness, or HARNESS_HOME), and shows what. README.md has the lines you can add with --line."""
@@ -39,9 +40,15 @@ def save(all_=None, **top):
         pack.made(skills + "/developer"); shutil.copytree(HERE + "/skills/developer", skills + "/developer", ignore=shutil.ignore_patterns("__pycache__")); print("  the skill", skills + "/developer")
     pack.lines("run /skills/developer/test", *[f"run {r}" for r in a.run])
     # Everything these say comes from the work area, and from programs that had no network. A coder's words are a model's, and are read as such.
-    pack.server("dev", HERE + "/servers/dev.py", MAY, trusted=("code", "checkpoint", "back", "update", "push", "preview", "bring"), idle=600, seconds=600, env={k: os.environ[k] for k in ("SSH_AUTH_SOCK", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "LD_LIBRARY_PATH") if os.environ.get(k)} | {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home})
+    pack.server("dev", HERE + "/servers/dev.py", MAY, trusted=("code", "checkpoint", "back", "update", "push", "preview"), idle=600, seconds=600, env={k: os.environ[k] for k in ("SSH_AUTH_SOCK", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "LD_LIBRARY_PATH") if os.environ.get(k)} | {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home})
     pack.part(HERE + "/parts/developer.js", has=",".join([*(["checkpoints"] if s.checkpoints else []), *(["code"] if s.languages else [])]) or "nothing", **({} if pack.called == "dev" else {"server": pack.called})); print(f"  {pack.at}/dev"); return s
 
+
+def plan():
+    called = next((x["name"] for x in pack.all()["servers"] if pack.is_mine(x) and x["name"] in ("dev", f"dev-{a.agent}")), "dev")
+    # `code` and the preview of a push only look, and a checkpoint changes nothing that the agent works on.
+    pack.part(HERE + "/parts/plan-first.js", also=", ".join(f"{called}__{t}" for t in ("code", "checkpoint", "preview")))
+    print(f"\nBegin a message to {a.agent} with `plan:`, and nothing is changed before you say `go`.\nNow: harness restart")
 
 # A copy of its own
 
@@ -61,6 +68,9 @@ def worktree():
         # files of both, no hooks, no filters and no submodules.
         git("-c", "protocol.file.allow=always", "clone", "--quiet", "--no-hardlinks", "--no-checkout", "--no-tags", "--template=", "--origin", "home", "--no-recurse-submodules", "--", there, new, seconds=600)
         git("-C", new, "checkout", "--quiet", "--no-track", "-b", name, head, seconds=600)
+        # What the pack `delegation` writes there is no work of the agent's, and isn't in the way when this goes again.
+        os.makedirs(new + "/.git/info", exist_ok=True)
+        with open(new + "/.git/info/exclude", "a") as f: f.write("/.children.json\n")
     except No as e: shutil.rmtree(new, ignore_errors=True); raise SystemExit(f"It couldn't be copied, and nothing is changed. {e}")
     if was: os.rmdir(to)
     os.rename(new, to); pack.note("made", to); state = pack.state(); state["agents"][a.agent]["was"] = was; pack.keep(state)
@@ -191,6 +201,7 @@ def off():
     what = one("what"); _, all_ = blocks()
     if what == "check":
         pack.unline(r"must developer .*"); shutil.rmtree(f"{pack.home}/agents/{a.agent}/checks/developer", ignore_errors=True); print("Now: harness restart"); return
+    if what == "plan": pack.unpart("plan-first"); print("Now: harness restart"); return
     if what == "forge": unforge(); pack.unpart(f"forge-{a.agent}"); print("Now: harness restart"); return
     left = {k: v for k, v in all_.items() if not (what == "code" and k.startswith("language ") or what == "remote" and k.startswith("remote ") or k == "coder " + what or k == "language " + what)}
     if what == "checkpoints": save(checkpoints="no")
@@ -208,18 +219,18 @@ def remove():
         for x in j.all(): x.over() or j.stop(x)
     was, to = pack.mine().get("was"), folder(); unforge(); pack.remove()
     if made and was: os.makedirs(to)
-    print("\nNow: harness restart")
+    print("\nNow: harness restart"); pack.failed()
 
 def one(what): return a.more[0] if a.more else stop(f"Name {what}: setup.py {a.what} {a.agent} …")
 def stop(why): raise SystemExit(why)
 
 
-p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["worktree", "bring", "code", "check", "remote", "forge", "coder", "off", "remove"]); p.add_argument("agent"); p.add_argument("more", nargs="*")
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["worktree", "bring", "code", "check", "remote", "forge", "coder", "plan", "off", "remove"]); p.add_argument("agent"); p.add_argument("more", nargs="*")
 for o, h in (("branch", "the branch it starts on, AGENT/work unless given"), ("at", "another folder for the copy"), ("program", "the program, by name or path"), ("files", "the ends of its files, such as \"py pyi\""), ("key", "a file with a key for the remote"), ("name", "what the remote is called"), ("into", "the branch that merge requests go into, main unless given"), ("model", "the model that the coder may ask"), ("route", "its route in broker.settings, with the start of its path")): p.add_argument("--" + o, help=h)
 for o, h in (("arg", "one more argument for a language server"), ("line", "one more line for this block, such as `memory 1000`"), ("run", "a program that the agent may run, such as cargo"), ("tests", "a command that has to end well"), ("old-tests", "tests that have to hold as they were too")): p.add_argument("--" + o, action="append", default=[], help=h)
 p.add_argument("--ask", action="store_true", help="have you asked before each task"); p.add_argument("--erase", action="store_true"); p.add_argument("--harness", default="harness", help="where the program is")
 if __name__ == "__main__":
     a = p.parse_args(); pack = Pack("developer", a.agent, a.harness)
-    try: {"worktree": worktree, "bring": bring, "code": code, "check": check, "remote": remote_, "forge": forge, "coder": coder, "off": off, "remove": remove}[a.what]()
+    try: {"worktree": worktree, "bring": bring, "code": code, "check": check, "remote": remote_, "forge": forge, "coder": coder, "plan": plan, "off": off, "remove": remove}[a.what]()
     except (KeyboardInterrupt, EOFError): raise SystemExit("\nStopped.")
     except No as e: raise SystemExit(f"It didn't work: {e}.")

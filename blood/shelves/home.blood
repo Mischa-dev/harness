@@ -19,6 +19,16 @@ fn Book.read(root: str) -> Book needs { std.sys.Fs } fails { Wrong } {
 }
 
 fn Book.write(b: Book, root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if b.shelves.is_empty() && b.pins.is_empty() {
+        // Whoever took their last shelf away has a home as before.
+        let _ = try std.sys.Fs.remove("$root/shelf/list")
+        for e in std.sys.Fs.list("$root/shelf") catch { _ => return } {
+            let what: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list("$root/shelf/${e.name}")
+            if !(what is .Some(w) && w.is_empty()) { return }
+        }
+        std.sys.Fs.remove_tree("$root/shelf")?
+        return
+    }
     let out = "# `harness part` writes this.\n"
     for s in b.shelves { out.push("shelf ${s.name} ${s.place}\n") }
     for p in b.pins { out.push("pin $p\n") }
@@ -85,8 +95,14 @@ fn part_of(root: str, name: str) -> Option<Thing> needs { std.sys.Fs } {
     if !harness.parts.is_name(name) { return .None }
     let folder = "$root/parts/$name"
     let path = if std.sys.Fs.exists("$folder/${harness.parts.MANIFEST}") ?? false { folder.clone() } else { "$folder.js" }
-    if !(std.sys.Fs.exists(path) ?? false) { return .None }
-    let t = Thing { kind: "part", name: name.clone(), path }
+    let t = Thing { kind: "part", name: name.clone(), path: path.clone() }
+    if !(std.sys.Fs.exists(path) ?? false) {
+        folder = "$root/beside/$name"
+        if !(std.sys.Fs.exists(folder) ?? false) { return .None }
+        // One whose manifest can't be read any more is still there, to be taken away.
+        let kind = harness.own.text(std.json.Value.parse(text_of("$folder/${harness.beside.MANIFEST}")) ?? .Null, "kind")
+        t = Thing { kind: if stays(kind) { kind } else { "channel" }, name: name.clone(), path: folder.clone() }
+    }
     let all = harness.parts.agreed_in(text_of("$folder.agreed"))
     let one = harness.parts.agreed_here(all, if all.len() > 1 { t.mark() } else { "" })
     .Some(Thing { note: one.from.clone(), lines: one.lines.clone(), ..t })
@@ -106,6 +122,7 @@ fn things_in(root: str) -> Vec<Thing> needs { std.sys.Fs } {
         if f.name.starts_with(".") { continue }
         if f.name.ends_with(".js") { names.push(f.name[..f.name.len() - 3].clone()) } else if f.kind is .Dir { names.push(f.name.clone()) }
     }
+    for f in std.sys.Fs.list("$root/beside") catch { _ => [] } { if f.kind is .Dir && !f.name.contains(".") { names.push(f.name.clone()) } }
     harness.small.sort_names(mut names)
     let out: Vec<Thing> = []
     for n in names { if (out.is_empty() || out[out.len() - 1].name != n) && part_of(root, n) is .Some(t) { out.push(t.clone()) } }

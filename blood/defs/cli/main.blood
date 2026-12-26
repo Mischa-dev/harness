@@ -93,7 +93,10 @@ priv fn command() -> u8 needs { Hands, std.sys.Random } fails { harness.settings
     let online = !s.has("offline")
     // What only concerns what is here already never asks a network.
     let asks = online && ["validate", "show", "lock", "plan", "install", "update", "run", "diff", "export", "fork"].any({ c => c == args[0] })
-    provide { harness.defs.Trees.Real(cache_of(root), asks) } {
+    let own = args.clone()
+    // Where it came from was typed once, too.
+    if s.words.len() > 0 && harness.defs.is_name(s.words[0], 64) { own.push(harness.defs.noted(text_at("${agent_folder(root, s.words[0])}/from")?, "source")) }
+    provide { harness.defs.Trees.Real(cache_of(root), asks, own) } {
         match args[0] {
             "schema" if given == 0 => { say(harness.defs.SCHEMA); return 0 }
             "init" if given <= 1 => return first(if given == 0 { "." } else { s.words[0].clone() }, s.has("json"))?
@@ -230,7 +233,7 @@ priv fn lock(folder: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fai
 
 /// The tests of its parts, each part in its sandbox. This does run what is in there, so it is for one's own.
 priv fn try_out(root: str, source: str) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
-    let w = provide { harness.defs.Trees.Real(cache_of(root), true) } { whole_at(start_of(source, "")?)? }
+    let w = provide { harness.defs.Trees.Real(cache_of(root), true, [source.clone()]) } { whole_at(start_of(source, "")?)? }
     let room = "${cache_of(root)}/.test-${std.sys.Process.pid()}"
     defer { let _ = try std.sys.Fs.remove_tree(room) }
     write_files(room, w.files)?
@@ -433,7 +436,9 @@ priv fn roll_back(root: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } 
     if s.words.len() == 2 { n = s.words[1].parse_u64() catch { _ => fail oops("Which one is a number: ${std.text.join(["${e.0}" for e in all], ", ")}") } }
     let .Some(i) = all.find_index({ e => e.0 == n }) else { fail oops("Which one is a number: ${std.text.join(["${e.0}" for e in all], ", ")}") }
     let then = stored(root, harness.defs.noted(all[i].1, "definition")) ?? { fail oops("What $name was made of then isn't here any more, or was changed. `harness agent update $name at REVISION` gets it from its source") }
-    let made = harness.defs.plan_back(name, all[i].1, then, here_of(root, name, [])?)
+    let here = here_of(root, name, [])?
+    hold(mut here, root, all[i].1)
+    let made = harness.defs.plan_back(name, all[i].1, then, here)
     settle(root, s, made, .None, .{ text: "", place: .{ tree: "", path: "" } }, s.has("preview"))?
 }
 

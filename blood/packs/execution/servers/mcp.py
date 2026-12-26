@@ -1,5 +1,5 @@
 """The Model Context Protocol, as far as a server of tools needs it: one line of JSON for each message."""
-import json, sys
+import json, sys, traceback
 
 
 def text(words, failed=False): return {"content": [{"type": "text", "text": words}], "isError": failed}
@@ -21,7 +21,11 @@ def answer(m, name, tools, use):
     if m["method"] == "initialize": r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": name, "version": "1"}}
     elif m["method"] == "ping": r = {}
     elif m["method"] == "tools/list": r = {"tools": tools}
-    elif m["method"] == "tools/call": p = m.get("params") or {}; r = use(p.get("name"), p.get("arguments") or {})
+    elif m["method"] == "tools/call":
+        p = m.get("params") or {}
+        # Whatever is odd in what it was given to read costs one answer, and never the server. The kind of an error is Python's word, and the rest could be a stranger's.
+        try: r = use(p.get("name"), p.get("arguments") or {})
+        except Exception as e: traceback.print_exc(); r = text(f"Something went wrong in here ({type(e).__name__}). Look what became of it before you do it again.", True)
     else: return {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "unknown method"}}
     return {"jsonrpc": "2.0", "id": m["id"], "result": r}
 

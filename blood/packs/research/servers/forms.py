@@ -16,35 +16,42 @@ class Asked:
     type: str = ""           # the content type
     body: bytes = b""
     unseen: bool = False     # part of what it sends couldn't be read, such as a file
+    headers: str = ""        # what a script of the page can write into them
 
+
+def says(text, typed):
+    text = urllib.parse.unquote_plus(text).casefold(); return any(len(v.strip()) >= 3 and v.strip().casefold() in text for v in typed)
 
 def carries(url, typed):
-    """Whether an address has something in it that was filled in."""
-    u = urllib.parse.urlsplit(url); text = urllib.parse.unquote_plus(f"{u.path}?{u.query}").casefold()
-    return any(len(v.strip()) >= 3 and v.strip().casefold() in text for v in typed)
+    """Whether an address has something in it that was filled in, behind the name of the server."""
+    u = urllib.parse.urlsplit(url); return says(f"{u.path}?{u.query}", typed)
 
 
-def decide(a, sites, others, acting, typed):
+def decide(a, sites, others, acting, typed, known=()):
     """`go`, `hold` for the owner's yes, or why it is stopped: `elsewhere`, `other`, `itself` or `odd`. It goes by what is asked of which
-    server and never by what a button says. `acting` is true from a click or a key until the next step."""
+    server and never by what a button says. `acting` is true from a click or a key until the next step. The names of the
+    servers in `known` give nothing away, since they were asked before."""
     at = split(a.url)
     if not at: return "odd"
     site, get = site_of(sites, a.url), a.method in ("GET", "HEAD")
-    if a.method == "OPTIONS": return "go" if site or others else "other"
     if not site:
         if a.top: return "elsewhere"
         # Scripts, pictures and styles come from anywhere. What was typed goes nowhere else.
-        return "go" if get and others and not a.form and not carries(a.url, typed) else "other"
+        return "go" if (get or a.method == "OPTIONS") and others and not a.form and not carries(a.url, typed) and not says(a.headers, typed) and (at[1] in known or not says(at[1], typed)) else "other"
+    if a.method == "OPTIONS": return "go"
     if get: return "hold" if not site.searches and (a.form or acting and carries(a.url, typed)) else "go"
     path = urllib.parse.urlsplit(a.url).path or "/"
     if any(path == l or path.startswith(l.rstrip("/") + "/") for l in site.lets) and "/../" not in path and "%" not in path: return "go"
     return "hold" if acting else "itself"
 
 
+class Pairs(list):
+    """An object of JSON with all that is written there. A name can stand in it twice, and then each server takes the one it likes."""
+
 def flat(v, at=""):
-    if isinstance(v, dict) and v: return [x for k, w in v.items() for x in flat(w, f"{at}.{k}" if at else str(k))]
+    if isinstance(v, Pairs) and v: return [x for k, w in v for x in flat(w, f"{at}.{k}" if at else str(k))]
     if isinstance(v, list) and v: return [x for i, w in enumerate(v, 1) for x in flat(w, f"{at} {i}".strip())]
-    return [(at, v if isinstance(v, str) else json.dumps(v))]
+    return [(at, v if isinstance(v, str) else json.dumps({} if isinstance(v, Pairs) else v))]
 
 
 def fields(a):
@@ -62,17 +69,17 @@ def fields(a):
                 raw = p.get_payload(decode=True) or b""
                 out.append((name, f"the file {file}, {len(raw)} bytes" if file is not None else raw.decode()))
             return out or None
-        if kind.endswith("json") or a.body[:1] in (b"{", b"["): return flat(json.loads(a.body))
+        if kind.endswith("json") or a.body[:1] in (b"{", b"["): return flat(json.loads(a.body, object_pairs_hook=Pairs, parse_float=str))
     except (ValueError, KeyError, AttributeError, RecursionError): pass
     return None
 
 
 def mark(a, files=()):
     """Stands for exactly this: the same again has the same one, and with one letter changed it is another."""
-    got = fields(a); u = urllib.parse.urlsplit(a.url)
-    # The line between the parts of a form is made up anew each time.
-    what = got if got is not None and not a.unseen else base64.b64encode(a.body).decode()
-    return hashlib.sha256(json.dumps([a.method, f"{u.scheme}://{u.netloc}{u.path}?{u.query}", what, a.unseen, sorted(files)]).encode()).hexdigest()[:12]
+    u = urllib.parse.urlsplit(a.url); kind, body = a.type, [a.body]
+    # The line between the parts of a form is made up anew each time. All the rest counts to the byte, however we would read it.
+    if m := re.match(r"(?i)(multipart/form-data;.*?boundary=)\"?([^\s\";]+)", kind): kind, body = m[1] + kind[m.end():], re.split(rb"(?:^|\r\n)--" + re.escape(m[2].encode()), a.body)
+    return hashlib.sha256(json.dumps([a.method, f"{u.scheme}://{u.netloc}{u.path}?{u.query}", kind, [base64.b64encode(b).decode() for b in body], a.unseen, sorted(files)]).encode()).hexdigest()[:12]
 
 
 def clean(t, most=MOST_SHOWN):

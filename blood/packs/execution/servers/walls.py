@@ -170,12 +170,7 @@ class Area:
 
 
 def leads_out(path, target):
-    """Whether a link at `path` would lead out of the folder that all of it is in."""
-    if target.startswith("/") or "\0" in target: return True
-    at = parts_of(path)[:-1]
-    for p in target.split("/"):
-        if p == "..":
-            if not at: return True
-            at.pop()
-        elif p not in ("", "."): at.append(p)
-    return False
+    """Whether a link at `path` could lead out of the folder that all of it is in. The folders above it are real ones, so it may go up at
+    its start. What it names after that may be a link itself, and up from there is anywhere."""
+    parts = parts_of(target); up = next((n for n, p in enumerate(parts) if p != ".."), len(parts))
+    return target.startswith("/") or "\0" in target or up >= len(parts_of(path)) or ".." in parts[up:]

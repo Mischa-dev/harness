@@ -135,27 +135,26 @@
    "ours": {
     "status": "partial",
     "path": [
-     "README.md",
-     "tools/get-blood.sh",
-     "Makefile"
+     "docs/install.md",
+     "profiles/install.sh",
+     "profiles/archive.py",
+     "profiles/clean.py"
     ],
-    "interface": "tools/get-blood.sh, blood pkg fetch, make small",
+    "interface": "sh install.sh ARCHIVE, harness",
     "test": [
-     "full/e2e.py::test_from_nothing_to_a_conversation"
+     "profiles/test.py::test_from_nothing_to_a_first_answer_and_out_again",
+     "profiles/test.py::test_a_bad_archive_changes_nothing",
+     "profiles/test.py::test_an_update_keeps_what_is_yours"
     ],
-    "limits": "There is no download. You build it with a pinned pre-alpha compiler, some minutes. The test begins with programs that are already built.",
+    "limits": "Nothing is offered for download, and nothing is signed. Somebody builds the archives with `make archives`. From there it is one command and the line with PATH, tried on a plain Ubuntu 24.04 without a compiler or root.",
     "setup": [
-     "tools/get-blood.sh",
-     "put ~/.blood/bin in PATH",
-     "blood pkg fetch",
-     "make small",
-     "put bin in PATH"
+     "sh install.sh harness-minimal-0.1.0-linux-x86_64.tar.gz",
+     "put ~/harness/bin in PATH",
+     "harness"
     ],
     "needs": [
-     "Linux",
-     "git",
-     "a C compiler",
-     "the pinned Blood compiler"
+     "Linux with glibc 2.34",
+     "an archive that somebody built"
     ]
    },
    "competitors": {
@@ -332,7 +331,7 @@
     "score": 11,
     "why": "Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them."
    },
-   "next": "Release archives for x86-64 and ARM64 with checksums, and a short install script that a test runs in an empty container."
+   "next": "Choose a licence, sign the archives and offer them. Then let a few people who never saw it install it, with a watch."
   },
   {
    "id": "start-mac-windows",
@@ -350,11 +349,12 @@
    "ours": {
     "status": "missing",
     "path": [
+     "docs/install.md",
      "docs/limits.md"
     ],
     "interface": "",
     "test": [],
-    "limits": "Linux only. WSL2 may work and was never tried here."
+    "limits": "Linux only. docs/install.md has what is Linux only, with file and line, and what the compiler says for a Mac. WSL 2 and a Linux machine inside a Mac weren't tried."
    },
    "competitors": {
     "hermes": {
@@ -486,14 +486,15 @@
     "status": "partial",
     "path": [
      "Makefile",
+     "docs/install.md",
      "docs/size.md",
      "docs/speed.json"
     ],
-    "interface": "make arm64",
+    "interface": "make archives-arm64, sh install.sh ARCHIVE",
     "test": [
      "full/e2e.py::test_an_idle_harness_never_wakes"
     ],
-    "limits": "6.5 MB and about 1 MB of memory are measured on x86-64. The ARM64 programs are made in CI, and no board was tried."
+    "limits": "6.4 MB of programs and about 3.5 MB of memory for host and broker after an answer are measured on x86-64. The ARM64 archive goes the whole way through qemu-user, and CI tests on an ARM64 server. No board was tried."
    },
    "competitors": {
     "hermes": {
@@ -1422,14 +1423,19 @@
    "ours": {
     "status": "partial",
     "path": [
-     "full/run.blood",
-     "store/"
+     "profiles/install.sh",
+     "docs/install.md"
     ],
-    "interface": "build the new one, and harness restart",
+    "interface": "sh install.sh ARCHIVE",
     "test": [
-     "full/senses.py::test_a_home_of_an_earlier_version_goes_on"
+     "profiles/test.py::test_an_update_keeps_what_is_yours",
+     "profiles/test.py::test_an_update_that_was_cut_off_can_be_done_again"
     ],
-    "limits": "An older home goes on after an update, tested. There is no command to update, and no word on whether an older program may read a newer home."
+    "limits": "The same line as for the first time, with the newer archive that you got yourself. Going back is the older archive. An older program goes on with a newer home, or says for an agent that its life is too new and changes nothing.",
+    "setup": [
+     "sh install.sh ARCHIVE"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -1738,15 +1744,21 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "full/main.blood"
+     "profiles/install.sh",
+     "docs/install.md"
     ],
-    "interface": "harness remove NAME",
+    "interface": "sh ~/harness/install.sh --remove; harness remove NAME",
     "test": [
-     "full/e2e.py::test_a_life_is_erased_only_when_its_name_is_typed_again"
+     "profiles/test.py::test_in_and_out_again",
+     "profiles/test.py::test_from_nothing_to_a_first_answer_and_out_again"
     ],
-    "limits": "Removes an agent for good. There is no word on how to remove the harness itself: it is one folder and the programs."
+    "limits": "Your home stays unless you delete the folder, and the page says which one. A disk may keep what was erased from it.",
+    "setup": [
+     "sh ~/harness/install.sh --remove"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -6089,6 +6101,7 @@
     "interface": "quiet 22:00-08:00; unasked_per_day 5; the part urgent",
     "test": [
      "full/everyday.py::test_the_night_is_quiet_in_the_zone_of_the_owner",
+     "full/channels.py::test_the_owner_s_own_account_is_no_way_around_the_night",
      "agent/live_tests.blood::words nobody asked for are kept for the morning, as one message",
      "core/apply_tests.blood::what nobody asked for waits out the night, and past the allowance until morning",
      "exam/scenarios/night.scenario",
@@ -13519,14 +13532,20 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
-     "parts/",
-     "walls/"
+     "packs/developer/parts/plan-first.js"
     ],
-    "interface": "\"make a plan first\"; ask write",
-    "test": [],
-    "limits": "You can say it, and it will mostly keep to it. No mode forbids it to write."
+    "interface": "plan: WORDS, go; /plan",
+    "test": [
+     "packs/developer/tests/test.py::test_a_plan_first_and_nothing_before_the_owner_says_go"
+    ],
+    "limits": "A part that you add. What isn't known to only look is refused, so it can't run your tests while it plans. How good the plans of a real model are was never measured.",
+    "setup": [
+     "packs/developer/setup.py plan NAME, or harness part add packs/developer/parts/plan-first.js NAME",
+     "harness restart"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -16069,14 +16088,23 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "partial",
     "path": [
-     "packs/",
-     "docs/parts.md"
+     "shelves/",
+     "shelf/"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "An address or a folder. No list, no search."
+    "interface": "harness part search WORDS; harness part shelf add ADDRESS",
+    "test": [
+     "full/shelves.py::test_a_part_goes_onto_a_shelf_and_from_there_to_somebody_else_and_back",
+     "full/shelves.py::test_a_shelf_in_a_repository_and_one_behind_https",
+     "full/shelves.py::test_a_shelf_that_lies_in_every_way_puts_nothing_into_a_home"
+    ],
+    "limits": "Search, versions and a way back are there. What there is to find is not: one shelf with 26 things, all by us, and none that comes with the installation. Others have hundreds.",
+    "setup": [
+     "harness part shelf add ADDRESS",
+     "harness part search WORDS"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -16485,18 +16513,21 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "wire/",
-     "broker/"
+     "beside/",
+     "docs/channels.md"
     ],
-    "interface": "harness init ADDRESS MODEL; harness model add",
+    "interface": "harness init ADDRESS MODEL; harness model add; harness part add FOLDER",
     "test": [
-     "wire/answer_tests.blood::an OpenAI answer keeps bad arguments and leaves cached tokens out of the input",
-     "full/e2e.py::test_openai_itself_is_asked_in_its_newer_format",
-     "full/e2e.py::test_a_small_program_says_which_format_it_is_without"
+     "full/beside.py::test_an_agent_thinks_with_a_model_from_a_package",
+     "full/beside.py::test_a_model_from_a_package_streams_uses_tools_waits_and_is_cut_off"
     ],
-    "limits": "Whatever speaks like Anthropic or OpenAI. A fourth way of speaking has to be built in. No Google of its own, no Bedrock."
+    "limits": "Whatever speaks like Anthropic or OpenAI goes by address. Anything else is a package of some 30 lines, which somebody has to write. There is none ready for Google or Bedrock, and what a package says about its tokens is believed.",
+    "setup": [
+     "harness init ADDRESS MODEL"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -17305,22 +17336,23 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "full/move.blood",
-     "packs/assistant"
+     "defs/",
+     "agents/"
     ],
-    "interface": "harness new NAME FOLDER",
+    "interface": "harness agent install SOURCE",
     "test": [
-     "full/e2e.py::test_a_pack_brings_words_and_skills_but_no_rights",
-     "full/e2e.py::test_the_assistant_pack_is_complete"
+     "agents/test.py::test_an_install_from_a_folder_of_a_repository_over_https",
+     "agents/test.py::test_an_archive_and_a_folder_are_the_same_agent",
+     "agents/test.py::test_a_hostile_repository_runs_nothing",
+     "agents/test.py::test_the_examples_and_their_recipe"
     ],
-    "limits": "From a folder on this machine. No address, no version, no list of keys it needs, no routines and no servers in it.",
+    "limits": "From a folder, a Git repository or an archive. What it needs, such as keys and servers, is listed, and you give each by hand. An archive behind https was never tried with a real server.",
     "setup": [
-     "get the folder yourself",
-     "harness new NAME FOLDER",
-     "take away the # of the settings you want",
-     "agree to each part"
+     "harness agent install SOURCE",
+     "agree to what it may do",
+     "harness agent give NAME WHAT"
     ],
     "needs": []
    },
@@ -17463,17 +17495,22 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "parts/",
-     "full/part.blood"
+     "defs/",
+     "shelves/"
     ],
-    "interface": "the mark behind `part NAME`",
+    "interface": "harness.lock; harness part add NAME@VERSION",
     "test": [
-     "parts/program_tests.blood::the mark is of every file, and links and changes after a yes are refused",
-     "full/e2e.py::test_a_part_from_the_first_file_to_the_last"
+     "agents/test.py::test_what_comes_from_another_repository_is_locked",
+     "agents/test.py::test_a_new_home_without_a_network",
+     "full/shelves.py::test_what_each_agent_agreed_to_stays_its_own"
     ],
-    "limits": "Each part is held to its very files. Skills and packs have no mark, and nothing says which commit something came from."
+    "limits": "Each file is held by its digest, for agents, parts, skills and checks. Nothing is signed, so a mark says that it is the same as before, and not who wrote it.",
+    "setup": [
+     "harness agent lock"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -17602,17 +17639,23 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "full/part.blood",
-     "full/import.blood"
+     "defs/",
+     "shelves/",
+     "parts/consent.blood"
     ],
-    "interface": "harness part add; harness part update",
+    "interface": "harness agent plan; harness part update",
     "test": [
-     "full/e2e.py::test_a_part_from_the_first_file_to_the_last",
-     "full/arriving.py::test_a_profile_of_hermes_moves_and_nothing_of_it_goes_unmentioned"
+     "agents/test.py::test_an_update_that_wants_more_doesnt_get_it_by_itself",
+     "agents/test.py::test_an_old_plan_and_one_that_was_changed_do_nothing",
+     "full/shelves.py::test_nothing_of_a_package_runs_before_the_yes_and_then_it_has_to_be_what_it_said"
     ],
-    "limits": "For parts, with what is new. For an import every file and setting with what becomes of it, and the second time what is new. For a pack only its settings."
+    "limits": "For agents, parts, skills, checks and imports. For a pack with a setup.py it is what that program prints.",
+    "setup": [
+     "harness agent plan SOURCE"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -17740,15 +17783,21 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "full/part.blood"
+     "defs/"
     ],
-    "interface": "harness part update NAME",
+    "interface": "harness agent update NAME; harness agent rollback NAME",
     "test": [
-     "full/e2e.py::test_a_part_from_the_first_file_to_the_last"
+     "agents/test.py::test_an_update_that_is_killed_at_any_step_is_there_wholly_or_not_at_all",
+     "agents/test.py::test_going_back_and_forward_again",
+     "agents/test.py::test_whoever_owns_it_has_the_last_word"
     ],
-    "limits": "Parts only. No way back in one step."
+    "limits": "What the agent remembers isn't rolled back with it.",
+    "setup": [
+     "harness agent update NAME"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -17877,14 +17926,22 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "verified end-to-end",
     "path": [
-     "full/move.blood",
-     "docs/moving.md"
+     "defs/",
+     "full/backup.blood"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "`harness export` gives what was said, and not an agent. The documents say to copy the whole folder."
+    "interface": "harness agent export NAME --archive FILE; harness backup FILE",
+    "test": [
+     "agents/test.py::test_what_is_given_away_has_nothing_of_its_owner",
+     "agents/test.py::test_an_archive_and_a_folder_are_the_same_agent",
+     "agents/test.py::test_one_that_comes_back_alone_brings_what_it_was_made_of"
+    ],
+    "limits": "To give one away: without memory, keys and people. To move one with its memory: a backup, from which one agent alone comes back.",
+    "setup": [
+     "harness agent export NAME --archive FILE"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -18015,13 +18072,20 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "verified end-to-end",
     "path": [
-     "skills/"
+     "shelves/"
     ],
-    "interface": "copy the folder",
-    "test": [],
-    "limits": "A skill is a folder in the usual format, so it can be given away. Nothing installs one from an address."
+    "interface": "harness part publish FOLDER --to SHELF; harness part add NAME",
+    "test": [
+     "full/shelves.py::test_skills_and_checks_come_from_shelves_too"
+    ],
+    "limits": "From a shelf, which is a folder or a Git repository. A skill that lies somewhere else is copied by hand.",
+    "setup": [
+     "harness part shelf add ADDRESS",
+     "harness part add NAME"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -18304,19 +18368,22 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "home/",
-     "settings/",
-     "flake.nix"
+     "defs/",
+     "agents/"
     ],
-    "interface": "agents/NAME/",
+    "interface": "harness agent init; validate; plan; apply; diff",
     "test": [
-     "home/home_tests.blood::an empty folder is an agent with the defaults",
-     "home/home_tests.blood::settings and character change what they say",
-     "full/e2e.py::test_check_names_what_would_silently_do_nothing"
+     "agents/test.py::test_every_command_of_the_page",
+     "agents/test.py::test_the_doctor_finds_what_is_wrong",
+     "agents/test.py::test_what_is_given_away_has_nothing_of_its_owner"
     ],
-    "limits": "Everything that isn't a life is a plain file already. Nothing keeps files and life apart, says what differs, or takes only what is meant."
+    "limits": "Agents one by one. The home around them, with providers, people and channels, is files too, but no command plans changes to it. The module for NixOS was built and never run on a real NixOS.",
+    "setup": [
+     "harness agent init FOLDER"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -20286,17 +20353,22 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
-     "full/set.blood",
-     "docs/limits.md"
+     "desk/",
+     "web/"
     ],
-    "interface": "harness set KEY VALUE",
+    "interface": "harness desk",
     "test": [
-     "full/e2e.py::test_from_nothing_to_a_conversation",
-     "full/e2e.py::test_every_setting_is_in_the_docs_and_nothing_else"
+     "full/desk.py::test_settings_are_changed_and_a_mistake_is_not",
+     "full/desk.py::test_a_part_is_agreed_to_word_for_word",
+     "full/desk.py::test_settings_are_written_whole_or_not_at_all"
     ],
-    "limits": "By command. The page and the phone can't change any setting, and the agent can't either."
+    "limits": "By clicking, on this machine. Not from the phone, and not by telling the agent. The page can't make or remove agents, add parts, make backups or set keys.",
+    "setup": [
+     "harness desk"
+    ],
+    "needs": []
    },
    "competitors": {
     "hermes": {
@@ -20861,14 +20933,27 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "partial",
     "path": [
-     "flake.nix",
-     "docs/limits.md"
+     "container/",
+     "docs/install.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it."
+    "interface": "docker compose -f container/compose.yaml up -d",
+    "test": [
+     "container/test.py::test_it_talks_and_its_programs_have_a_sandbox_in_there",
+     "container/test.py::test_it_remembers_after_the_box_is_killed_and_made_anew",
+     "container/test.py::test_without_the_exceptions_a_program_is_refused_and_not_run_anyway"
+    ],
+    "limits": "You build the image yourself, as none is offered. Programs of an agent need three exceptions from Docker's rules, and without them they are refused. Podman and Kubernetes weren't tried.",
+    "setup": [
+     "make archives PROFILES=server",
+     "docker build -f container/Dockerfile -t harness dist",
+     "docker compose -f container/compose.yaml run --rm harness harness",
+     "docker compose -f container/compose.yaml up -d"
+    ],
+    "needs": [
+     "Docker with compose"
+    ]
    },
    "competitors": {
     "hermes": {

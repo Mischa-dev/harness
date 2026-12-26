@@ -29,6 +29,8 @@ def before(): return json.loads(read(HOME + "/learning/before.json") or "{}")
 def keep(**what):
     v = {**before(), **{k: x for k, x in what.items() if k not in before()}}; os.makedirs(HOME + "/learning", mode=0o700, exist_ok=True); put(HOME + "/learning/before.json", json.dumps(v))
 def wrote(path): v = before(); v["wrote"] = read(path); put(HOME + "/learning/before.json", json.dumps(v))
+def drop(*names): put(HOME + "/learning/before.json", json.dumps({k: x for k, x in before().items() if k not in names}))
+def ours(v): return any(x["args"][1:2] == [HERE + "/memory/shelf.py"] for x in v["servers"] if x.get("args"))
 def take(name):
     if not has(name): return
     # `harness part remove` takes it from everyone.
@@ -42,7 +44,9 @@ def add(): keep(parts=os.path.isdir(HOME + "/parts")); part(HERE + "/parts/learn
 def memory():
     server = "memory-" + agent; name = "recall-" + agent; where = f"{HOME}/learning/{agent}"; path = HOME + "/servers"; text = read(path); v = json.loads(text or '{"servers": []}')
     if any(x["name"] == server for x in v["servers"]): raise SystemExit(f"{agent} has that memory already.")
-    keep(parts=os.path.isdir(HOME + "/parts"), servers=text); os.makedirs(where, mode=0o700, exist_ok=True)
+    # Changed by somebody since, it isn't to be again what it was before.
+    if before().get("wrote", text) != text: drop("servers")
+    keep(parts=os.path.isdir(HOME + "/parts"), **({} if ours(v) else {"servers": text})); os.makedirs(where, mode=0o700, exist_ok=True)
     v["servers"].append({"name": server, "program": sys.executable, "args": ["-B", HERE + "/memory/shelf.py", where + "/memory.sqlite"], "trusted": True, "seconds": 10}); put(path, json.dumps(v, indent=2) + "\n")
     out = harness("servers", server, capture_output=True, text=True)
     if out.returncode: memory_off(); raise SystemExit(out.stdout + out.stderr)
@@ -56,10 +60,12 @@ def memory_off():
     server = "memory-" + agent; path = HOME + "/servers"; text = read(path); take("recall-" + agent); t = read(settings())
     if f"server {server}\n" in t: put(settings(), "".join(l for l in t.splitlines(True) if l.strip() != "server " + server))
     if text is not None and any(x["name"] == server for x in json.loads(text)["servers"]):
-        v = json.loads(text); v["servers"] = [x for x in v["servers"] if x["name"] != server]; b = before(); more = any(x["args"][1:2] == [HERE + "/memory/shelf.py"] for x in v["servers"] if x.get("args"))
+        v = json.loads(text); v["servers"] = [x for x in v["servers"] if x["name"] != server]; b = before()
         # As it was to the byte, if nobody else has changed it since.
-        if not more and b.get("wrote") == text: put(path, b["servers"]) if b["servers"] is not None else os.remove(path)
+        if not ours(v) and "servers" in b and b.get("wrote") == text: put(path, b["servers"]) if b["servers"] is not None else os.remove(path)
         else: put(path, json.dumps(v, indent=2) + "\n"); wrote(path)
+        # The next time begins with what is there then.
+        if not ours(v): drop("servers", "wrote")
     shutil.rmtree(f"{HOME}/learning/{agent}", ignore_errors=True)
 
 def tidy(home, agent):

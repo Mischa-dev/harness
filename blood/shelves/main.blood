@@ -20,7 +20,7 @@ harness part doctor                      the same, and has each part say what it
 harness part export FOLDER               all that is here, for another machine
 harness part import FOLDER               and there again
 harness part publish PATH --to SHELF [--version 1.2.0] [--needs "NAME 1.0.0"] [--kind check] [--about WORDS]
-                                         puts a part, a skill or a check onto a shelf, which is a folder of yours
+                                         puts a part, a skill, a check, a channel or a model onto a shelf, which is a folder of yours
 
 NAME can be SHELF/NAME, for when two of them have one.
 """

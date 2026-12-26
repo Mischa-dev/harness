@@ -103,13 +103,22 @@ pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.setting
                 }
                 home.programs = "${home.programs}${s.value}:"
             }
+            // `harness-beside` reads these.
+            "beside" => {}
             "at_once" => { home.at_once = std.num.max<u64>(s.number(1_000)?, 1) }
             _ => fail unknown(s)
         }
     }
     while at < all.len() {
         let end = harness.settings.next_block(all, "model", at + 1)
-        home.models.push(read_model(all[at..end])?)
+        let m = read_model(all[at..end])?
+        // One from a package has a socket of its own, and the rest is the path as ever.
+        let slash = m.profile.path.find("/") ?? 0
+        if slash > 7 && m.profile.path.starts_with("beside:") {
+            m.profile.at = "$root/beside/.run/${m.profile.path[7..slash]}/model"
+            m.profile.path = m.profile.path[slash..].clone()
+        }
+        home.models.push(m)
         at = end
     }
     if home.models.is_empty() { fail harness.settings.Problem { file, line: 0, what: "there is no `model`" } }

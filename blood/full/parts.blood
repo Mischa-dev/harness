@@ -50,7 +50,7 @@ fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex
                 // The newest goes. They are asked for in the same order each time, so if the oldest went, not one would be there
                 // when its turn comes.
                 while held > MOST_KNOWN && all.try_pop() is .Some(p) { held -= p.source.len() + EACH }
-                all.push(read.clone())
+                all.push(read.clone().light())
             }
             read
         }

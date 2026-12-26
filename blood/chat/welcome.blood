@@ -73,7 +73,7 @@ priv fn reach(root: str, way: Way, name: str, from_outside: str, color: bool) ->
                 // Some don't have a list, and answer all the same.
                 if what.starts_with(NO_LIST) { tell(what, WARN); break }
                 if !what.starts_with(NOT_THERE) { tell(what, WARN); continue }
-                tell("$NOT_THERE Is this machine online, and is the address right?", WARN)
+                tell("$NOT_THERE Is this machine online, and is the address right?${what[NOT_THERE.len()..]}", WARN)
                 match line_of("Enter tries again. `back` is another provider, and `later` goes on without it", "again")? {
                     "back" => return .None
                     "later" => {
@@ -104,7 +104,7 @@ priv fn about_owner(color: bool) -> str needs { Machine } fails { Oops, std.sys.
     loop {
         let zone = line_of("Your time zone, such as Europe/Paris", if here == "" { "UTC" } else { here })?
         if is_zone(zone) { if zone != "UTC" { out.push("zone $zone\n") }; break }
-        say("This computer doesn't know that one. They look like Europe/Paris or America/New_York.\n")
+        say(if std.sys.Fs.exists("/usr/share/zoneinfo/Europe/Paris") ?? false { "This computer doesn't know that one. They look like Europe/Paris or America/New_York.\n" } else { "This computer knows no time zones, as the package `tzdata` isn't here. Take UTC for now, and later: harness set zone $zone\n" })
     }
     loop {
         let quiet = line_of("When it shouldn't write unless you ask, or `never`", "22:00-08:00")?

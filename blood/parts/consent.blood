@@ -63,7 +63,7 @@ pub fn Shape.consent(s: Shape) -> Vec<(str, Vec<str>)> {
     [("It adds", adds), ("It sees", sees), ("It may", may), ("Mind", warns)]
 }
 
-priv fn place(host: str) -> str { if host == "*" { "any public address" } else { host.clone() } }
+priv fn place(host: str) -> str { if host == "*" { "any public address" } else if host.starts_with("$") { "the address that you set as `${host[1..]}`" } else { host.clone() } }
 
 /// What somebody said yes to: where the files with this mark came from, and each line that was shown, after its heading and a tab.
 pub struct Agreed { pub mark: str = "", pub from: str = "", pub lines: Vec<str> = [] }

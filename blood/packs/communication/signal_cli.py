@@ -62,7 +62,7 @@ class Signal(Gateway):
     def message(self, who, e, m):
         me, group, text, said = self.notes.get("me"), (m.get("groupInfo") or {}).get("groupId", ""), m.get("message") or "", m.get("mentions") or []
         meant = not group or any(x.get("uuid") == me for x in said) or (m.get("quote") or {}).get("authorUuid") == me
-        for x in sorted(said, key=lambda x: x.get("start", 0)): text = text.replace("\ufffc", "" if x.get("uuid") == me else "@" + (x.get("name") or "somebody"), 1)
+        for x in sorted(said, key=lambda x: x.get("start", 0)): text = text.replace("\ufffc", "" if x.get("uuid") == me else self.called(x.get("uuid") or "somebody", x.get("name")), 1)
         files = [(a.get("filename") or a["id"], a.get("size") or 0, lambda path, a=a: put_file(path, base64.b64decode(self.rpc("getAttachment", id=a["id"], **({"groupId": group} if group else {"recipient": who}))["data"]))) for a in m.get("attachments") or []]
         self.heard(who, str(e["timestamp"]), text, name=e.get("sourceName") or "", at="g." + group.rstrip("=").replace("+", "-").replace("/", "_") if group else "",
                    title=(m.get("groupInfo") or {}).get("groupName") or ("a group" if group else ""), private=not group, meant=meant, files=files)

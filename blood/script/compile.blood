@@ -144,7 +144,8 @@ pub fn Compiler.emit(mut c: Compiler, op: Op) {
     }
     c.program.ops.push(op)
     // What an instruction does was read just now.
-    c.program.lines.push(if c.library { 0 } else { c.tokens[c.at.saturating_sub(1)].line })
+    let line = if c.library { 0 } else { c.tokens[c.at.saturating_sub(1)].line }
+    if c.program.lines.is_empty() || c.program.lines[c.program.lines.len() - 1].1 != line { c.program.lines.push((count.to_u32(), line)) }
 }
 
 /// One instruction that does the work of two: a value nobody wants needn't be pushed, and a number

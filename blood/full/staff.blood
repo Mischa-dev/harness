@@ -67,6 +67,10 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
         fail harness.policy.ToolFailed { why: "there is no tool named `$name`" }
     }
     fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        let to = harness.own.text(call.arguments(), "to")
+        if !me.by_runtime && !harness.core.is_owner(me.state.answers_to()) && harness.host.is_owners(kit.root, to) {
+            fail harness.policy.ToolFailed { why: "`$to` is your owner. Write to `owner`, or to `owner#$to` if it has to be there" }
+        }
         if harness.own.run(call, me)? is .Some(out) { return out }
         if harness.crew.run(call, me, kit.walls, kit.worker_limit, if kit.programs.is_empty() { "" } else { harness.hands.SKILLS }, kit.came)? is .Some(out) {
             for e in out.events { if e is .Hired { worker } && harness.hands.copy_of(worker.changes) is .Some(b) { kit.hands.copy_for(b)? } }
@@ -126,7 +130,7 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
     fn chores() -> i64 { chores() }
     fn quiet() { harness.parts.Programs.tidy(true) }
     fn leaving(name: str) -> str { leaving(root, name) }
-    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
+    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") == "beside" { Broker.beside(false); "{\"changed\":\"beside\"}" } else if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
 }
 
 fn nobody_woken() -> Shared<Mutex<Vec<harness.home.Apart>>> { Shared.new_mutex<Vec<harness.home.Apart>>([]) }
@@ -140,6 +144,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
     Broker.up()?
+    Broker.beside(true)
     let home = harness.home.Home.read(root)?
     let job = harness.host.job_of(name) catch {
         harness.agent.Unreadable {} => .None

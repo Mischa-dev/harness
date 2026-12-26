@@ -13,10 +13,11 @@ harness new dev packs/developer                       # or use an agent that you
 packs/developer/setup.py worktree dev ~/code/shop     # a copy, on the branch dev/work
 packs/developer/setup.py code dev                     # the language servers that you have
 packs/developer/setup.py check dev --tests "python3 -m unittest" --old-tests tests
+packs/developer/setup.py plan dev                     # a plan before it changes anything, when you want one
 harness restart
 ```
 
-Only the first two lines are needed. `harness new` also names the parts `developer` and `forge`. Leave both to `setup.py`, which gives them to the agent with what they need.
+Only the first two lines are needed. `harness new` also names the parts `developer`, `forge` and `plan-first`. Leave them to `setup.py`, which gives them to the agent with what they need.
 
 When it is done:
 
@@ -50,6 +51,14 @@ For you, in the chat: `/checkpoints`, `/checkpoints 3`, `/back 3`, `/review` and
 
 The test runner knows unittest, pytest, `node --test`, jest, vitest, mocha, go, cargo, maven, gradle, phpunit, rspec, rake and make. For rake and make it can only count, and shows the end of what they said instead of a file and a line.
 
+## A plan first
+
+`plan: add a login` gets you a plan. Until you say `go`, the harness refuses every tool that could change something, for the agent and for its workers, scripts and parts. So it isn't up to the model to keep to it. `go, but keep the old name` is a yes as well, and `go through it again` isn't. `/plan` does it for all that follows, and `/plan off` ends it.
+
+Meanwhile it reads, looks at the history, asks the language server, sends workers to read, and writes to you. It can't run programs, not even your tests. If you have a tool of your own that only looks, name it: `harness part set plan-first also "dev__code, dev__checkpoint, dev__preview, shop__prices" dev`.
+
+It works for any agent: `harness part add packs/developer/parts/plan-first.js NAME`.
+
 ## Its work only counts when your tests hold
 
 `setup.py check` puts [checks/coding](../../checks/coding) in front of the agent. `--old-tests` is the part that matters: the tests are run as they were before, too. An agent that breaks something and changes the test to fit doesn't pass. This is tried from start to end in `tests/test.py`, with a broken repair whose own changed tests pass.
@@ -62,11 +71,12 @@ packs/developer/setup.py forge dev gitlab https://gitlab.example.com team/shop -
 packs/developer/setup.py forge dev gitea https://git.example.com team/shop --key ~/keys/shop       # also Forgejo
 ```
 
-- The question shows the branch, the commit, and what goes out. The yes is for that commit. If the branch has moved since, nothing is pushed.
+- The question shows the branch, the commit, and what goes out: every commit that the other side doesn't have, also one of yours that you never pushed, and each file in them, also one that is gone again by the last. For that it asks the other side first. The yes is for that commit. If the branch has moved since, nothing is pushed.
 - Never `main`, `master` or the branch named with `into`, and never by force.
 - The key goes to the host you named and to no other, also if that one sends git elsewhere. The agent never sees it.
 - If the line breaks while it pushes, it looks what is there now. If it can't, it says that nobody knows. A merge request whose answer was lost isn't opened a second time.
-- What others say in a merge request goes to a reader first, and not to the agent as it is.
+- What others say in a merge request goes to a reader first, and not to the agent as it is. A merge request from somebody's copy of the project isn't taken for yours, whatever its branch is called.
+- If a push fails, the agent hears in our words which kind of failure it was. What the server said is in `developer/NAME/said`, for you.
 
 For GitHub, `remote` works the same, and [github.js](../../sdk/examples/js/github.js) opens the pull request.
 

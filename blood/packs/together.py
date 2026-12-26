@@ -18,10 +18,11 @@ PACKS = {
     "office": ([["packs/office/setup.py", "mail", "ada", "--user", standins.USER, "--name", "Me", "--imap", "127.0.0.1:{imap}", "--smtp", "127.0.0.1:{smtp}", "--line", "plain yes", "--zone", "Europe/Paris"],
                 ["packs/office/setup.py", "calendar", "ada", "--user", standins.USER, "--url", "{dav}", "--zone", "Europe/Paris"]], ["packs/office/setup.py", "remove", "ada"]),
     "teams": ([["packs/teams/teams.py", "setup", "ada"]], ["packs/teams/teams.py", "remove"]),
+    "assistant": ([["packs/assistant/setup.py", "add", "ada"]], ["packs/assistant/setup.py", "remove", "ada"]),
     "delegation": ([["checks/delegation/setup.py", "add", "ada"]], ["checks/delegation/setup.py", "remove", "ada"]),
 }
 # The harness's own, which it makes when it is started for the first time.
-OWN = {"store", "log", "run", "channels"}
+OWN = {"store", "log", "run", "channels", ".lock"}
 
 def run(top, *command, ok=True):
     r = subprocess.run([sys.executable, HERE.parent / command[0], *command[1:]], input=(standins.PASSWORD + "\n" if "office" in command[0] else "") + "yes\n" * 40, capture_output=True, text=True, timeout=120, cwd=top,

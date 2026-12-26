@@ -72,6 +72,22 @@ def test_the_walls_around_an_account():
         os.remove(h.path + "/people"); c.send(to="ada", by="pigeon:1", key="9", say="hi"); c.until("dropped")
     finally: h.close()
 
+def test_the_owner_s_own_account_is_no_way_around_the_night():
+    def brain(a):
+        to = re.search(r"tell (\S+)", said_now(a))
+        return call("say", to=to[1], text="psst") if to and not answered(a) else say("told: " + str(a.messages[-1])) if to else say("done")
+    h = Home(brain)
+    try:
+        now = time.gmtime(); at = lambda m: "%02d:%02d" % (m // 60 % 24, m % 60); m = now.tm_hour * 60 + now.tm_min
+        known(h); open(h.agent + "/settings", "a").write(f"quiet {at(m + 1380)}-{at(m + 120)}\n"); c = h.start()
+        # Bo writes at night, and the agent wants the owner to hear of it.
+        for to, says in (("pigeon:1", "is your owner"), ("owner#pigeon:1", "")):
+            c.send(to="ada", by="pigeon:2", key=to, say="tell " + to); waits(h, lambda o: o["for"] == "pigeon:2" and says in o["line"]["said"] and "told:" in o["line"]["said"])
+            assert not any("psst" == o["line"]["said"] for o in out(h)), to
+        # Asked by the owner it may go there at once.
+        c.send(to="ada", say="tell pigeon:1"); assert waits(h, lambda o: o["for"] == "pigeon:1" and o["line"]["said"] == "psst")
+    finally: h.close()
+
 def test_words_to_someone_the_owner_does_not_know_need_a_yes():
     def brain(a):
         to = re.search(r"tell (\S+)", said_now(a))

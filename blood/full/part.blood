@@ -5,6 +5,8 @@ namespace harness.full
 const PART_USAGE: str = """
 harness part                       the parts there are, and who has them
 harness part new NAME [--js, --python, --node or --rust]   write a first part to start from
+harness part new NAME channel      a first way for messages to come and go
+harness part new NAME model        a first way to a model that speaks a format of its own
 harness part check PART            look for mistakes in one. --write puts what it needs beside it, for an agent in Git
 harness part test PART             run its tests: tests.json in its folder, or NAME.tests.json beside a script
 harness part try PART NAME [INPUT] run one of its tools, commands or routines here, without an agent
@@ -16,15 +18,17 @@ harness part set NAME KEY VALUE [AGENT]   one of its settings
 harness part off NAME [AGENT]      switch it off, and keep its settings
 harness part on NAME [AGENT]       and on again
 harness part remove NAME           off for everyone, and gone
+harness part key NAME KEY          give a channel or a model a key that it asks for, from standard input
 harness part shelf                 parts of other people: how to find, add, update and publish them
 
-PART is a script that ends in .js, or its https address, or a folder with a part.json. add also takes
-the name of one that is here already.
+PART is a script that ends in .js, or its https address, or a folder with a part.json, or one with a
+beside.json, which is a channel or a model. add also takes the name of one that is here already.
 """
 
 /// What a part has to say to whoever tries it out goes right to them.
 layer harness.parts.Programs.Aloud: harness.parts.Programs needs { harness.parts.Programs, std.sys.Stdio } {
     fn play(p: harness.parts.Part, first: str, hear: |Option<str>| -> harness.parts.Next) -> harness.parts.Played { harness.parts.Programs.play(p, first, hear) }
+    fn loaded(p: harness.parts.Part) -> harness.script.Loaded fails { harness.parts.Broken } { harness.parts.Programs.loaded(p)? }
     fn note(_part: str, _what: str, said: str, _why: str) { if said != "" { std.sys.Stdio.eprintln(plain(said)) } }
     fn tidy(all: bool) { harness.parts.Programs.tidy(all) }
 }
@@ -45,8 +49,14 @@ pub fn part_program() -> u8 needs { Machine } {
             // `harness-agent` asks these.
             "would" if given == 3 => { would(root, args[1], args[2])?; 0 }
             "tell" if given == 3 => { if args[2] == "away" { ensure_running(root)?; let _ = tell_harness(root, "{\"change\":\"away\",\"of\":${std.json.encode(args[1])}}")? } else if args[2] != "new" { ring(root, args[1]) } else if answers(socket_of(root)) { let _ = tell_harness(root, "{\"new\":[${std.json.encode(args[1])}]}")? }; 0 }
+            // Where `git` may go for an address, and by which proxy.
+            "way" if given == 2 => {
+                let setup = harness.page.Setup.of([])
+                say("${harness.page.way_to(args[1], setup) catch { harness.page.NotThere { why } => fail oops(why) }}\n${setup.proxy}\n")
+                0
+            }
             "fetch" if given == 3 => { fetch_to(args[1], args[2])?; 0 }
-            "new" if given == 3 && !args[2].starts_with("--") => unpack(root, args[1], args[2])?
+            "pack" if given == 3 => unpack(root, args[1], args[2])?
             _ => part_command(root, args)?
         }
     } catch {
@@ -79,6 +89,7 @@ priv fn verify(root: str, agent: str, part: str, tool: str) needs { Machine, har
 fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let given = args.len()
     let what = if given == 0 { "" } else { args[0].clone() }
+    if what == "key" || given > 1 && stays(root, what, args[1])? { become("harness-beside", args)? }
     // A folder is looked at as it would be here, so a copy without what is left out is made first.
     let cache = "${std.sys.Env.var("HOME") ?? "/root"}/.cache/harness"
     let copies = "${if std.sys.Fs.exists("$root/settings") catch { _ => false } { "$root/parts" } else { cache }}/.new-${std.sys.Process.pid()}"
@@ -87,7 +98,11 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
     let broker = if what == "verify" { address_of(harness.home.Home.read(root)?) } else { harness.net.Address.Loopback(0) }
     provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.parts.Programs.Aloud, harness.parts.Web.Live(broker, harness.page.Setup.of([]).proxy) } {
         match what {
-            "" => list_parts(root)?
+            "" => {
+                let more = std.sys.Fs.exists("$root/beside")?
+                list_parts(root, more)?
+                if more { let _ = ask_beside(root, "list")? }
+            }
             "new" if given == 2 || given == 3 => new_part(args[1], if given == 3 { args[2] } else { "--js" })?
             "says" if given == 2 => {
                 let p = read_part(root, copies, args[1], false)?
@@ -129,6 +144,17 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
         }
         0
     } }
+}
+
+/// Whether this is about a channel or a model, which another program looks after.
+priv fn stays(root: str, what: str, which: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if what == "new" || what == "try" && !std.sys.Fs.exists("$which/beside.json")? { return false }
+    if what == "try" { return true }
+    if what != "show" && what != "log" && what != "set" && what != "off" && what != "on" && what != "remove" && std.sys.Fs.exists("$which/beside.json")? { return true }
+    if !harness.parts.is_name(which) { return false }
+    // What is left of one whose removal broke off belongs to it too.
+    for end in ["", ".agreed", ".data"] { if std.sys.Fs.exists("$root/beside/$which$end")? { return true } }
+    false
 }
 
 /// Switches a part off for an agent, or on if `agreed` is what it is now. What was agreed to is kept while it is off, so switching it on again needs no
@@ -272,13 +298,14 @@ priv fn show_part(p: harness.parts.Part) needs { std.sys.Stdio } {
 }
 
 @inline(never)
-priv fn list_parts(root: str) needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+priv fn list_parts(root: str, more: bool) needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let names: Vec<str> = []
     for f in std.sys.Fs.list("$root/parts") catch { _ => [] } {
         if f.name.starts_with(".") { continue }
         if f.name.ends_with(".js") { names.push(name_in(f.name)) } else if f.kind is .Dir { names.push(f.name.clone()) }
     }
     harness.small.sort_names(mut names)
+    if names.is_empty() && more { return }
     if names.is_empty() { say("There are no parts yet. `harness part new NAME` writes a first one.\n\n$PART_USAGE"); return }
     let agents = harness.host.agents_in(root)?
     for name in names {
@@ -293,20 +320,34 @@ priv fn list_parts(root: str) needs { Machine, harness.parts.Programs } fails { 
 @inline(never)
 priv fn new_part(name: str, language: str) needs { Machine } fails { std.sys.IoError, Oops } {
     if !harness.parts.is_name(name) { fail oops("A part's name has small letters, digits, - and _.") }
+    if language == "channel" || language == "model" { return new_beside(name, language)? }
     if !["--js", "--python", "--node", "--rust"].any({ l => l == language }) { fail oops("A part can be --js, --python, --node or --rust. In any other language it speaks the lines that docs/parts.md describes.") }
     let script = language == "--js"
     let start = if script { "$name.js" } else { name.clone() }
     if std.sys.Fs.exists(start)? { fail oops("There is already a $start here.") }
-    let from = beside("sdk/${language[2..]}")?
+    copy_start(language[2..].clone(), name, if script { "" } else { "$name/" })?
+    let build = if language == "--rust" { "  sh $start/build.sh\n" } else { "" }
+    say("$start is a part that works. Next:\n\n$build  harness part test $start\n  harness part try $start greet '{\"who\":\"Bo\"}'\n  harness part add $start\n")
+}
+
+/// The files of `sdk/WHAT`, with the new name for NAME in them.
+priv fn copy_start(what: str, name: str, into: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let from = beside("sdk/$what")?
+    if !std.sys.Fs.exists(from)? { fail oops("What a new one is made of isn't in this installation: there is no $from. The profile `complete` has it.") }
     let found = harness.parts.Found.in_folder(from, true) catch { b => fail broken(from, b) }
     for x in found.files {
-        let to = "${if script { "" } else { "$name/" }}${harness.small.swap(x.path, "NAME", name)}"
+        let to = "$into${harness.small.swap(x.path, "NAME", name)}"
         let folder = to[..to.rfind("/") ?? 0]
         if folder != "" { std.sys.Fs.make_dir_all(folder)? }
         std.sys.Fs.write(to, std.bytes.of_str(harness.small.swap(std.text.from_utf8_lossy(std.sys.Fs.read("$from/${x.path}")?), "NAME", name)))?
     }
-    let build = if language == "--rust" { "  sh $start/build.sh\n" } else { "" }
-    say("$start is a part that works. Next:\n\n$build  harness part test $start\n  harness part try $start greet '{\"who\":\"Bo\"}'\n  harness part add $start\n")
+}
+
+/// A first channel, or a first way to a model.
+priv fn new_beside(name: str, kind: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    if std.sys.Fs.exists(name)? { fail oops("There is already a $name here.") }
+    copy_start(kind, name, "$name/")?
+    say("$name is a $kind that works with what its test pretends. main.py is where yours goes. Next:\n\n  harness part test $name\n  harness part add $name\n")
 }
 
 /// Waits for a yes, and for nothing like it. Whoever reads this and is no person, such as `harness desk`, says what the question has to end
