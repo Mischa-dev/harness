@@ -20,7 +20,7 @@
     "chat_bytes": {"most": 880000, "why": "The terminal. Was 860,000 until it could take back changes, and say what is covered by a yes for good. Runs only while somebody sits there."},
     "web_bytes": {"most": 350000, "why": "The page in the browser. Runs only while it is open."},
     "harness_part_bytes": {"most": 1700000, "why": "The commands of `harness part`, `set`, packs and the reader of web pages. Was 1,400,000, until those came over from `harness`. `copy`, `import` and `remove` are in `harness-keep` now. Runs only while one is typed."},
-    "harness_keep_bytes": {"most": 943597, "why": "Provisional: 925,096 measured, and 2%. What is typed about a whole home: backup, restore, service, restart, reminders, copy, import, remove. Runs only while one is typed."},
+    "harness_keep_bytes": {"most": 1236998, "why": "Provisional, and the first one: 1,212,744 measured, and 2%. What is typed about a whole home: backup, restore, service, restart, reminders, copy, import, remove. Without the readers and tables of what other programs call their files and settings it was 925,096. Runs only while one is typed."},
     "telegram_bytes": {"most": 510000, "why": "A channel. Runs only for whoever has a bot."},
     "webhook_bytes": {"most": 510000, "why": "A channel. Runs only for whoever has a service."},
     "installed_bytes": {"most": 6550000, "why": "Everything an installation can have, together. Was 6,050,000, then 6,500,000. See harness_part_bytes."},
