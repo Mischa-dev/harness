@@ -43,7 +43,7 @@ test "its broker gets its own hosts and keys, and says what is missing" {
         let second: Result<str, Wrong> = try p.broker(m)
         assert second is .Err(e) && e.why.contains("harness part set loft server")
         std.sys.Fs.write("/h/beside/loft.settings", std.bytes.of_str("server https://loft.home.example\nother x\nto bo ada\n"))?
-        assert p.broker(m)? == "socket /h/beside/.run/loft/door/broker.sock\n\nroute loft\nupstream https://api.loft.example\nkey_header x-loft-key\nkey_file /h/keys/loft/pass\n\nroute own\nupstream https://loft.home.example\nkey_header x-no-key\nkey_file /h/beside/.run/loft/none\n"
+        assert p.broker(m)? == "socket /h/beside/.run/loft/door/broker.sock\n\nroute loft\nupstream https://api.loft.example\nkey_header x-loft-key\nkey_file /h/keys/loft/pass\nkey_hides yes\n\nroute own\nupstream https://loft.home.example\nkey_header x-no-key\nkey_file /h/beside/.run/loft/none\n"
         assert std.text.join(["${v.0}=${v.1}" for v in p.values(m)], ",") == "server=https://loft.home.example,to=bo ada"
         std.sys.Fs.write("/h/beside/loft.settings", std.bytes.of_str("server http://evil.example\n"))?
         let third: Result<str, Wrong> = try p.broker(m)
@@ -64,4 +64,6 @@ test "the section of a model comes and goes, and nothing else does" {
 test "a line of the settings is a name and a mark" {
     let all = listed_in(["loft abc", "quill off def", "bare", "loft again", "../x abc"])
     assert all.len() == 3 && all[0].mark == "abc" && !all[0].off && all[1].off && all[1].mark == "def" && all[2].mark == ""
+    let two = listed_in(["loft abc def", "quill off abc def"])
+    assert two[0].mark == "abc def" && !two[0].off && two[1].mark == "abc def" && two[1].off
 }

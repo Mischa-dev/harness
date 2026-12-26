@@ -1,0 +1,21 @@
+# docker compose -f container/compose.yaml run --rm harness harness      the first time: it asks you what it needs
+# docker compose -f container/compose.yaml up -d                         and from then on
+# docker compose -f container/compose.yaml exec harness harness          to talk
+services:
+  harness:
+    image: harness
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    tmpfs: [/tmp, /run]
+    volumes: [home:/home/me]
+    cap_drop: [ALL]
+    security_opt:
+      # Programs that agents run get a sandbox of their own, and Docker forbids to make one. docs/install.md says what this opens.
+      - no-new-privileges:true
+      - seccomp:seccomp.json
+      - systempaths=unconfined
+      - apparmor=unconfined
+volumes:
+  home:

@@ -42,12 +42,12 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Benchmark project | frozen protocol, a pilot of 24 open tasks with four contestants: no difference can be shown yet | `../agent-bench/`, `../agent-bench/published/pilot/` | the held-out run, about $5, on a quiet machine |
 | Everyday gaps | clock changes, laptops that sleep, service, backup | `core/next.blood`, `host/alarm.blood`, `lab/everyday` | importers |
 | Program size | `harness` is smaller than at the end of phase one. The build rewrites what the compiler puts out, and Z3 shows for each build that this changes nothing | `docs/size.md`, `tools/small-clang`, `make rewriting` | |
-| Registry | works from a folder or Git, with pins and rollback, for parts, skills, checks, channels and models. A reviewer broke it in nine places, all mended | `shelves/`, `beside/`, `docs/design/shelf.md`, `reviews/shelf.py`, `full/beside.py`, `demo/developer.py` | a reviewer is attacking channels and models (`lab/review-beside`) |
+| Registry | works from a folder or Git, with pins and rollback, for parts, skills, checks, channels and models. A reviewer broke it in nine places and another one the packaged channels and models in ten, all mended | `shelves/`, `beside/`, `docs/design/shelf.md`, `reviews/shelf.py`, `full/beside.py`, `reviews/beside.py`, `demo/developer.py` | what the second reviewer left open stands in `docs/limits.md` |
 | Packs | assistant, communication, office, research, protocols, learning, voice, developer, execution, teams, operations, and an agent inside another program. A reviewer found 20 mistakes in those that reach outside, all mended. Six profiles, archives, and a first answer on an empty Ubuntu | `packs/*/tests/`, `packs/together.py`, `reviews/packs.py`, `docs/operations.md`, `examples/embedded/`, `profiles/`, `docs/install.md` | real accounts, which need Mischa. Nobody has reviewed the assistant, learning and teams packs |
 | False verdicts | a second reviewer looked for work that is called verified and isn't, and found 22 ways. 18 of them and 16 more that were found on the way are closed | `reviews/claims.py` (35 of 39), `docs/journal.md` | its last four are about the gate of the proofs (`lab/proofs-2`) |
 | Developers who had never seen it | two built a provider, a channel, a loop, a memory and a page from the documents alone, and found what was wrong for them | `docs/journal.md`, `full/senses.py`, `full/shelves.py` | |
 | Graphical application | works. What a reviewer broke is mended | `desk/`, `docs/desk.md`, `reviews/desk.py` | making agents and adding parts in the page |
-| Two-reference gate | runs against both. 47 of 50 limits hold: the sum of all programs, `harness-keep` and memory after an old agent don't. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
+| Two-reference gate | runs against both. 53 of 56 limits hold: the sum of all programs, `harness-keep` and memory after an old agent don't. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
 
 ## Decisions
 
@@ -61,6 +61,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Agents in Git: `agent.md` with a head of settings lines, one rename as the whole transaction, a life with an id of its own | Five formats were compared on two real agents, and the core was tried in a prototype. `docs/design/agents-in-git.md` |
 
 ## Failures worth remembering
+
+- A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
 
 - Whatever a program shows before somebody says yes has to be read whole. The desk looked for the end of a question in what had arrived so far, and a part could put that end wherever it liked.
 - A record of consent belongs to one agent and one exact thing. One file for all agents let an update say "stays the same" to somebody who had agreed to less.

@@ -26,7 +26,7 @@ pub fn Place.key(p: Place, key: str) -> str { "${p.root}/keys/${p.name}/$key" }
 fn Place.socket(p: Place) -> str { "${p.data()}/model.sock" }
 fn Place.called(p: Place) -> str { "${p.run()}/model" }
 
-/// A line `beside NAME MARK` of the main settings, or `beside NAME off MARK`.
+/// A line `beside NAME MARK` of the main settings, or `beside NAME off MARK`. While an update is under way there are two marks.
 pub struct Listed { pub name: str, pub mark: str, pub off: bool = false }
 
 pub fn listed_in(values: Vec<str>) -> Vec<Listed> {
@@ -35,7 +35,7 @@ pub fn listed_in(values: Vec<str>) -> Vec<Listed> {
         let w = v.split(" ")
         if out.any({ l => l.name == w[0] }) || !harness.parts.is_name(w[0]) { continue }
         let off = w.len() > 1 && w[1] == "off"
-        out.push(Listed { name: w[0].clone(), off, mark: if off { if w.len() > 2 { w[2].clone() } else { "" } } else if w.len() > 1 { w[1].clone() } else { "" } })
+        out.push(Listed { name: w[0].clone(), off, mark: std.text.join(w.slice(if off { 2 } else { 1 }, w.len()), " ") })
     }
     out
 }
@@ -87,7 +87,8 @@ fn Place.broker(p: Place, m: Manifest) -> str needs { std.sys.Fs } fails { Wrong
         if h.key == "" { out.push("key_header x-no-key\nkey_file ${p.run()}/none\n") } else {
             if !(std.sys.Fs.exists(p.key(h.key)) ?? false) { fail wrong("it needs its key `${h.key}`: harness part key ${p.name} ${h.key}") }
             out.push(if h.path == "" { "key_header ${h.header}\n" } else { "key_path ${h.path}\n" })
-            out.push("key_file ${p.key(h.key)}\n")
+            // Many a service says in an error what it was asked, with the key.
+            out.push("key_file ${p.key(h.key)}\nkey_hides yes\n")
         }
         for l in h.more { out.push("header $l\n") }
     }

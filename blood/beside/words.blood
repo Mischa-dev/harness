@@ -153,6 +153,8 @@ priv fn add(root: str, from: str, agent: str, note: str, how: str) needs { Machi
     if was is .None && p.line() is .None {
         if TAKEN.contains(" $name ") { fail wrong("`$name` means somebody else here. Its folder needs another name") }
         if (std.sys.Fs.exists("$root/parts/$name") ?? false) || (std.sys.Fs.exists("$root/parts/$name.js") ?? false) { fail wrong("there is a part called $name already. One of them needs another name") }
+        // Its keys lie there, and they go when it goes.
+        if std.sys.Fs.exists("$root/keys/$name") ?? false { fail wrong("there is a key of yours in $root/keys/$name, and `remove` would take it away. Its folder needs another name") }
         if m.kind == "channel" && (std.sys.Fs.exists("$root/channels/$name") ?? false) { fail wrong("there is a channel called $name already, in $root/channels/$name. One of them needs another name") }
     }
     let agents = harness.host.agents_in(root)?

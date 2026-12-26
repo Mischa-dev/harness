@@ -62,6 +62,10 @@ test "odd JSON is refused and nothing worse" {
     for line in ["", " ", "null", "true", "7", "\"quit\"", "[]", "[{\"quit\":true}]", "{", "{}", "{}{}", deep, "{\"say\":$deep", "{\"by\":7,\"key\":\"1\",\"say\":\"x\"}", "{\"by\":[\"loft:sam\"],\"key\":\"1\",\"say\":\"x\"}", "{\"by\":\"loft:sam\",\"key\":1,\"say\":\"x\"}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":null}",
         "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":{\"quit\":true}}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"stop\":\"yes\"}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"stop\":false}", "{\"by\":\"loft:sam\",\"say\":\"no key\"}", "{\"by\":\"loft:sam\",\"key\":\"$long\",\"say\":\"x\"}", "{\"by\":\"loft:sam\",\"key\":\"a\\nb\",\"say\":\"x\"}",
         "{\"by\":\"loft:sam\",\"answer\":-1,\"yes\":true}", "{\"by\":\"loft:sam\",\"answer\":1.5,\"yes\":true}", "{\"by\":\"loft:sam\",\"answer\":\"1\",\"yes\":true}", "{\"by\":\"loft:sam\",\"answer\":1}", "{\"by\":\"loft:sam\",\"answer\":99999999999999999999,\"yes\":true}", "{\"listen\":1}"] { assert asked(line) is .Refused { .. } }
+    let many = "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"x\",\"files\":["
+    for _ in 0..MOST_THINGS { many.push("[") }
+    assert why_not(many).contains("so many things")
+    assert why_not("{\"later\":\"1\",\"by\":\"x\"}") != "" && asked("{\"later\":\"1\",\"why\":\"${harness.small.swap("a".repeat(9_000), "a", "\u{301}")}\"}") is .Later { why, .. } && why.len() <= 16 * MOST_NAME
     let bytes: Vec<u8> = [255, 254, 0, 123, 125]
     assert judge("loft", ["ada"], bytes) is .Refused { .. }
 }
@@ -74,6 +78,10 @@ test "what an agent says and does isn't told to whoever brought it words" {
     for line in ["{\"from\":\"ada\",\"said\":\"a secret\"}", "{\"from\":\"ada\",\"thinking\":\"x\"}", "{\"from\":\"ada\",\"kept\":\"loft:bo 8\"}", "{\"from\":\"ada\",\"question\":8,\"open\":true}", "{\"from\":\"ada\",\"needs_yes\":7}"] { assert back(line, "loft:sam 9") is .None && back(line, "7") is .None }
     let later = back("{\"trouble\":\"/home/me/.harness/people:3: there is no setting called `secret`\",\"later\":true}", "x") ?? ""
     assert later.contains("\"later\":true") && !later.contains("/home") && !later.contains("secret")
+    // Without a key it is about the agent, which can't wake just now, and not about what was brought.
+    let ill = back("{\"from\":\"ada\",\"trouble\":\"/home/me/.harness/agents/ada/settings:3: there is no setting called `secret`\"}", "x") ?? ""
+    assert ill.contains("\"later\":true") && !ill.contains("/home")
+    assert back("{\"from\":\"ada\",\"trouble\":\"only the owner can do that\",\"key\":\"9\"}", "x") == .Some("{\"key\":\"9\",\"trouble\":\"only the owner can do that\"}")
 }
 
 test "a flood goes on slowly" {

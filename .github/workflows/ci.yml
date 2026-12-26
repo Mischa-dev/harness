@@ -129,6 +129,9 @@ jobs:
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
       # What a reviewer found in the packs that reach outside.
       - run: python3 reviews/packs.py
+      - run: python3 reviews/beside.py
+      # And what another one found in those that somebody lives with day after day: assistant, learning and teams.
+      - run: python3 reviews/daily.py
       # Several packs for one agent, put in and taken out in any order.
       - run: python3 packs/together.py --orders 6
       # Where programs run, with stand-ins for Docker and the other machine, and what a developer needs, with real git and a pretend model.
@@ -171,6 +174,7 @@ jobs:
       - run: python3 examples/embedded/test.py
       # Profiles, archives, and the way of somebody with nothing: a plain Ubuntu, from the archive to a first answer, updates and out again.
       - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test.py
+      - run: HARNESS_BIN=$PWD/bin/small CONTAINER_REAL=1 python3 container/test.py
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:

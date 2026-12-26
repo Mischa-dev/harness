@@ -45,15 +45,15 @@ The part `followup` sees who writes to the agent, through a chat or as a colleag
 
 ## Quiet hours
 
-What you ask is always answered, and a reminder that you asked for comes at its time, at night too. Everything else waits until the quiet hours end, and then comes as one message. It also waits if the day's number of messages is used up. This is in the harness, and a model can't get around it, but for one thing: it may call something urgent. Then it comes at night, up to three a day more than `unasked_per_day`.
+What you ask is always answered, and a reminder that you asked for comes at its time, at night too. Everything else waits until the quiet hours end, and then comes as one message. It also waits if the day's number of messages is used up. This is in the harness. A model that writes to your own account by its address, such as `telegram:7`, is told to write to `owner`, so that is no way around it. But it may call something urgent. Then it comes at night, up to three a day more than `unasked_per_day`.
 
-With the part `urgent` that is for you to say:
+With the part `urgent` it is for you to say what is urgent:
 
 ```sh
 harness part set urgent if "school, hospital, burst pipe" bea
 ```
 
-Only a message with one of these words in it, as a whole word, may be urgent. Without that line nothing may. `/held` shows what waits, and `/held now` brings it at once. **It goes by words.** So "Tim broke his arm" doesn't come at night with the list above, and an advertisement with the word `school` does if the model calls it urgent. Name people and places too.
+Only a message with one of these words in it, as a whole word, may be urgent. Without that line nothing may. `/held` shows what waits, and `/held now` brings it at once. **It goes by words.** So "Tim broke his arm" doesn't come at night with the list above, and an advertisement with the word `school` does if the model calls it urgent. Name people and places too. A language that puts no spaces between its words, such as Chinese, has no whole words to find, so there it lets nothing through.
 
 ## What it costs
 
@@ -86,6 +86,8 @@ Only a message with one of these words in it, as a whole word, may be urgent. Wi
 - a goal after three days
 - one conversation in the terminal and in the chat, over a kill and four days
 
+`reviews/daily.py` has what somebody else found who looked for holes, such as a goal set in the evening, a change to summer time, and names with line breaks in them.
+
 `tests/controls.py` breaks ten places, one at a time, and looks whether the test for it fails. The parts `calendar` and `search` are tested with a server on this machine (`consumers/test.py`).
 
-**Never tried:** a real model, so nobody knows how well it judges what to say in the morning. A real chat, mailbox or calendar with these parts. A change to summer time in one of these tests. A real week.
+**Never tried:** a real model, so nobody knows how well it judges what to say in the morning. A real chat, mailbox or calendar with these parts. A real week.
