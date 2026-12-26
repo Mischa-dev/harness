@@ -117,7 +117,7 @@ interface Moments {
   /** A request goes to the model. Give back what should change of it. */
   ask: (request: { system: string; tools: string[]; messages: Message[] }, host: Host) => Gives<{ system?: string; tools?: string[]; messages?: Message[] } | null | undefined | void>;
   /** A tool is about to be used. */
-  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string | (string | number)[] } | null | undefined | void>;
+  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string | (string | number)[]; shows?: string } | null | undefined | void>;
   /** A tool has answered. Give back another text for the agent. */
   result: (result: { name: string; args: any; text: string; outside: boolean }, host: Host) => Gives<string | object | null | undefined | void>;
   /** A turn is about to end with these words. A text you give back sends the agent on. */

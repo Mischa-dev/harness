@@ -112,7 +112,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
             s.set_phase(call, .Done {
-                text: "This needs the owner's yes ($why), so it hasn't run. They have been asked. You'll hear what happens.",
+                text: "This needs the owner's yes (${unshown(why)}), so it hasn't run. They have been asked. You'll hear what happens.",
                 failed: false,
             })
             s.aside.push(held)

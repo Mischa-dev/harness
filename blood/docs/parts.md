@@ -157,7 +157,7 @@ The types are `string`, `number`, `integer`, `boolean`, `object`, and any of the
 A tool is taken for one that changes something, unless you say otherwise. Then what it does is subject to the owner's rules for actions. The last argument says more:
 
 - `reads: true` says that it changes nothing. It may run at the same time as other tools that only read, and again after a restart, and it isn't allowed to change anything by mistake.
-- `ask: "why"` makes the owner say yes first. It can also be a function that gets the input, and gives a reason or nothing. The reason may be a list of pieces, which are put together as they are: `["moves ", title, " to ", "09:30"]`. The agent reads it too, so if the function has looked outside, each piece has to be a number, a time or a text from the part or its input, as in [Words from outside](#words-from-outside). Otherwise the question only says that the reason has words from outside in it.
+- `ask: "why"` makes the owner say yes first. It can also be a function that gets the input, and gives a reason or nothing. The reason may be a list of pieces, which are put together as they are: `["moves ", title, " to ", "09:30"]`. The agent reads it too, so if the function has looked outside, each piece has to be a number, a time or a text from the part or its input, as in [Words from outside](#words-from-outside). Otherwise the question only says that the reason has words from outside in it. A part that stands before a `call` can give `shows` beside `ask`, for what only the owner should read.
 - `replaces: true` puts it in the place of a tool that is there already. Without it, the one that is there stays.
 
 Any other word there is a mistake, and is refused.
@@ -196,7 +196,7 @@ If your loop fails, the agent answers that turn in its usual way.
 | `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }` |
 | `turn` | a turn starts | `text`: all that is new in this turn, with a line above each message that says when it came and from whom | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
-| `call` | a tool is about to be used | `name, args` | `{ refuse: "why" }` or `{ ask: "why" }` |
+| `call` | a tool is about to be used | `name, args` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
 | `result` | it has answered, `say` and `remember` too | `name, args, text, outside` | another text for the agent |
 | `settle` | the turn is about to end | `text, step` | a text that sends the agent on, at most 3 times in a turn |
 

@@ -327,7 +327,7 @@ priv fn Run.allowed(r: Run, name: str, move verdict: harness.policy.Answer, t: T
     match move verdict {
         .Go(cleared) => { if !cleared.repeatable() { r.may_change(t)? }; cleared }
         .No(why) => fail wrong(why)
-        .Ask(why) => fail wrong("a tool or a moment can't do this, because it needs a yes ($why)")
+        .Ask(why) => fail wrong("a tool or a moment can't do this, because it needs a yes (${harness.core.unshown(why)})")
         .Stop(_) => fail wrong("a tool or a moment can't send messages. A command, a routine or a loop can")
     }
 }

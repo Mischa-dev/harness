@@ -201,7 +201,8 @@ priv fn guard(parts: Vec<Part>, walls: harness.policy.Policy, name: str, argumen
     needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } fails { harness.policy.ToolFailed } {
     for p in parts {
         if !p.stands_at("call") { continue }
-        let (said, raw) = look(p, walls, "on", "call", "{\"name\":${std.json.encode(name)},\"args\":${std.json.encode(arguments)}}") catch { b => {
+        let call = "{\"name\":${std.json.encode(name)},\"args\":${std.json.encode(arguments)}}"
+        let (said, raw) = look(p, walls, "on", "call", call) catch { b => {
             // It may be the agent's very words to its owner that can't go out now.
             harness.agent.Door.show(.Broke { part: p.name.clone(), why: "it has a say in every use of a tool, and failed. So `$name` wasn't used: ${b.told()}" })
             fail failed(p, b)
@@ -212,7 +213,9 @@ priv fn guard(parts: Vec<Part>, walls: harness.policy.Policy, name: str, argumen
         if v.get_view("refuse") is .Some(why) { fail harness.policy.ToolFailed { why: why.as_str() ?? "the part `${p.name}` refused it" } }
         // The owner is told one reason. Whoever looked at this very call has a better one than that its tool always asks.
         if v.get_view("ask") is .Some(why) {
-            let rest = std.mem.replace(mut all, [.Ask(reason(p, why, raw))])
+            // What it shows is for the owner alone, so that may have anyone's words in it.
+            let shows = harness.own.text(v, "shows")
+            let rest = std.mem.replace(mut all, [.Ask("${reason(p, why.to_owned(), raw && !is_plain(why.to_owned(), p.source, call))}${if shows == "" { "" } else { "${harness.core.SHOWS}$shows" }}")])
             all.append_move(rest)
         }
     }

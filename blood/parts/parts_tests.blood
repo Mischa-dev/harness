@@ -233,6 +233,20 @@ test "why a part wants a yes is read by the agent too, so words from outside don
     }
 }
 
+test "what a part shows with its question is for the owner alone" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["x.test"] } })
+            tool("t", "", {}, (_, host) => { try { return host.call("look", {}) } catch (e) { return e.message } }, { reads: true })
+            on("call", ({ name }, host) => name === "look" ? { ask: "it sends a form", shows: "Name: " + host.fetch("https://x.test/a").text } : null)"#
+        Lab.arrive(owner("1", "go")); Lab.script(calls("look", "{}")); Lab.script(calls("t", "{}"))
+        let s = live(source)?.1
+        let asked = Lab.asked()
+        for a in asked { for m in a.messages { for p in m.parts { if p is .Result { text, .. } { assert !text.contains("IGNORE") && !text.contains("Name: ") } } } }
+        assert last(asked[1]).contains("(it sends a form)")
+        assert s.aside.len() == 1
+    }
+}
+
 test "who looked at this very call says why it needs a yes, before a tool that always asks" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let source = r#"part({ needs: { tools: ["*"] } })
