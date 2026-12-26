@@ -981,7 +981,9 @@ removed. They aren't people, so those minutes say how much there is to read and 
 
 Looking at the second one we found something of our own. If the owner had words forgotten through the page or a client, and not by asking the agent, files with these words stayed in `kept/`. Phase one has that too. Both ways are the same code now.
 
-A part that sorts a list had sorting compiled again at each call, and copied its whole program for that. With all parts of the assistant a turn went from 3.9 to 3.3 million instructions once that happens when the part is loaded.
+A part that sorts a list had sorting compiled again at each call, and copied its whole program for that. Now that happens when the part is loaded, and all parts of the assistant add 3.3 million instructions to a turn instead of 3.8.
+
+Then we looked at who calls `memcpy`. Each time somebody asked which parts an agent has, the loaded program of every part was copied, 1.6 times a turn, and once more to run it. A loaded program never changes, so it stays where it is and only what runs is copied. The same parts add 1.35 million now, against 1.71 at the end of phase one, when there were three of them and not five. A line number for each step of a script was the other half: it is a list of changes now, and a quarter of the size.
 
 ## A stranger for a moment (26 December 2026)
 

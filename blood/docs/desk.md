@@ -76,3 +76,18 @@ It never shows or changes `broker.settings`, `servers`, `people`, `channels/` or
 `front/` has the way in, which `harness web` uses too. `desk/answer.blood` lists what the page can ask of its program, and [clients.md](clients.md) what it can ask of the harness. The script is in the files `*_page.blood`. A page is an entry in `PAGES` with a `draw`, and a word in `PLACES` or `OF`. A program that a new page needs is one more line in `run_of`.
 
 `python3 full/desk.py` tests it, in a browser if there is Playwright. `python3 full/desk.py world` opens one with three agents and a pretend model, to look at.
+
+`python3 tools/desk.py` measures how it feels. The limits were written down before the first run. This is Chromium without a screen, a conversation of 1,000 turns, five starts, and a machine that had more to do than it has processors:
+
+| | Half of the time | 95 of 100 | Limit |
+| --- | --- | --- | --- |
+| From asking for the page until the conversation is there | 388 ms | 445 ms | 500 ms |
+| From a click until another page is there | 43 ms | 85 ms | 150 ms |
+| From a key to the screen | 8 ms | 21 ms | 50 ms |
+| From Enter until your words stand there | 17 ms | 30 ms | 100 ms |
+| Between two pictures while it scrolls through all of it | 17 ms | 17 ms | 34 ms |
+| To show 60 more things from before | 84 ms | 181 ms, and 257 once | 200 ms |
+| Memory of `harness-desk` itself | 600 KB | 604 KB | 4,096 KB |
+| Processor, and requests of the page, in 10 s without anybody doing anything | 0 | 0 | 0 |
+
+The browser's own memory isn't in there. Nobody who doesn't open the page pays for any of it: it is a program of its own, and nothing else starts it.
