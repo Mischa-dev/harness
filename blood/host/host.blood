@@ -192,7 +192,8 @@ fn attend(at_once: u64, mut poller: std.sys.Poller, listener: std.os.Fd, mut ala
         let Guests { clients, .. } = move guests
         clients.drain_with { move c => c.close() }
     }
-    let used = false
+    // Starting reads a lot, too. After an agent with 3,000 long answers it was 8 MB that stayed until somebody talked.
+    let used = true
     loop {
         // A wait inside a scope wakes once a second to see if it was cancelled, so there is only a
         // scope while someone is awake.
