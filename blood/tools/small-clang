@@ -21,7 +21,7 @@ BEGIN {
         "|rt\\.(buf_free|str_push_slow|str_join_alloc|str_alloc|buf_grow_val|str_small_word|str_copy_to|str_free_val|str_clone_val)"
     STR = "{ ptr, i64, i64 }"
     # What each of them looks like, word for word. `~` is the number that its names end in, and what is in <> is looked up. Nothing
-    # is changed that looks different, and proofs/small shows for each that what is written instead does the same.
+    # is changed that looks different, and proofs/small looks at every place whether what is written instead does the same.
     PUSH = "  %sp_ng_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 1\n  %sp_n_~ = load i64, ptr %sp_ng_~, align 8\n" \
         "  %sp_cg_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 2\n  %sp_c_~ = load i64, ptr %sp_cg_~, align 8\n  %sp_pos_~ = icmp sgt i64 %sp_c_~, 0\n" \
         "  br i1 %sp_pos_~, label %sp_chk_~, label %sp_slow_~\nsp_chk_~:\n  %sp_sum_~ = add nuw i64 %sp_n_~, <size>\n  %sp_go_~ = icmp ule i64 %sp_sum_~, %sp_c_~\n" \

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether what `tools/small-clang` makes of the LLVM code of a program still does what the source says. ../../docs/size.md has what this shows and what not.
+"""Whether what `tools/small-clang` makes of the LLVM code of a program still does what that code did. ../../docs/size.md has what this shows and what not.
 
     check.py                 `tiny` and the library
     check.py --all           every program that is shipped, and `harness` for ARM64
