@@ -144,7 +144,7 @@ def voice(host, text, chosen, mark=""):
 @on("result")
 def result(r, host):
     when = setting(host, "answers", "never")
-    if r["name"] != "say" or when == "never" or r["text"] != "Sent.": return None
+    if r["name"] != "say" or when == "never" or not r["text"].startswith("Sent."): return None
     to, words = str(r["args"].get("to", "")), str(r["args"].get("text", ""))
     if to.startswith(("agent:", "worker:")) or words.startswith((HEARD, UNHEARD)): return None
     if when != "always" and not host.get("heard"): return None
