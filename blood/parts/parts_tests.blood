@@ -866,3 +866,12 @@ test "a file that somebody else sent may go to the one place that is there for t
         assert Lab.sent()[Lab.sent().len() - 1].contains("[1,1,9]") && spent(s) == 2_000_500
     }
 }
+
+test "what was agreed is read as it was written, each with its mark, and also from before there were marks" {
+    let all: Vec<harness.parts.Agreed> = [harness.parts.Agreed { mark: "bb-2", from: "shelf tools dice 1.0.1 bb", lines: ["It adds\tx", "It may\ty"] }, harness.parts.Agreed { mark: "aa", from: "/a\nb\tc" }]
+    let back = harness.parts.agreed_in(harness.parts.agreed_text(all))
+    assert back.len() == 2 && back[0].mark == "bb-2" && back[0].lines == all[0].lines && back[1].mark == "aa" && back[1].from == "/a b c" && back[1].lines.is_empty()
+    assert harness.parts.agreed_here(back, "aa").mark == "aa" && harness.parts.agreed_here(back, "bb").mark == "bb-2" && harness.parts.agreed_here(back, "cc").mark == "bb-2" && harness.parts.agreed_here(back, "").mark == "bb-2"
+    let old = harness.parts.agreed_in("/before\nIt adds\tx\n")
+    assert old.len() == 1 && old[0].mark == "" && old[0].from == "/before" && old[0].lines == ["It adds\tx"] && harness.parts.agreed_in("").is_empty() && harness.parts.agreed_here([], "aa").from == ""
+}
