@@ -161,6 +161,8 @@ def otherwise(l):
         if a in l: yield l.replace(a, b, 1)
     for m in re.finditer(r"(?<=i64 )-?\d+(?=[,)\]]|$)|(?<=, )-?\d+(?=$|,)", l):
         if ("getelementptr" not in l or "i8," in l) and not ("extractvalue" in l and m[0] == "2"): yield l[:m.start()] + str(int(m[0]) + 1) + l[m.end():]
+    # Another version of the same function, which there would be if it became generic.
+    if m := re.search(r"@blood\$std\.[\w.$]*\$[0-9a-f]{28}(?=[0-9a-f]{4}\()", l): yield l[:m.end()] + "0000" + l[m.end() + 4:]
     if m := re.match(r"(  br i1 \S+ label )(\S+), label (\S+?)(,.*|)$", l): yield f"{m[1]}{m[3]}, label {m[2]}{m[4]}"
     if l.startswith("  ") and not l.startswith(("  br", "  unreachable")) and " = phi " not in l: yield l + "\n  call void @anything()"; yield l + "\n  fence seq_cst\n  store i64 7, ptr @anywhere, align 8"
     if m := re.match(r"(  store .*, ptr )(%\S+?|@\S+?)(, align 8.*)$", l): yield m[1] + "@anywhere" + m[3]
