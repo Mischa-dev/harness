@@ -113,7 +113,8 @@ pub fn Machine.line(m: Machine) -> u32 {
     let next = m.next
     let i = m.frames.len()
     loop {
-        let line = if next > 0 && next <= m.program.lines.len() { m.program.lines[next - 1] } else { 0 }
+        let line: u32 = 0
+        for l in m.program.lines { if l.0.to_u64() < next { line = l.1 } }
         if line > m.limits.before || i == 0 { return line }
         i -= 1
         next = m.frames[i].next
