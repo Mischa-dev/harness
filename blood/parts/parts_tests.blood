@@ -210,6 +210,28 @@ test "a part that refuses a call can't be gone around, and one that breaks refus
     }
 }
 
+test "a REPORT only looks, and what is changed after it has to be where it looked" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let source = r#"part({ needs: { reach: ["x.test", "talk y.test", "write z.test"] } })
+            const go = (host, method, at) => { try { return host.fetch(at, { method, body: "<q/>" }).status } catch (e) { return e.message.includes("read words from outside") ? "no more" : e.message } }
+            tool("looks", "", {}, (_, host) => go(host, "report", "https://x.test/a"), { reads: true })
+            tool("both", "", {}, (_, host) => [go(host, "REPORT", "https://y.test/a"), go(host, "PUT", "https://y.test/a"), go(host, "PUT", "https://z.test/a")])
+            tool("nowhere", "", {}, (_, host) => go(host, "REPORT", "https://w.test/a"), { reads: true })
+            tool("reads", "", {}, (_, host) => go(host, "PUT", "https://z.test/a"), { reads: true })
+            tool("odd", "", {}, (_, host) => go(host, "MOVE", "https://z.test/a"))"#
+        Lab.arrive(owner("1", "go"))
+        for c in ["looks", "both", "nowhere", "reads", "odd"] { Lab.script(calls(c, "{}")) }
+        let _ = live(source)?
+        let asked = Lab.asked()
+        assert last(asked[1]) == "200"
+        assert last(asked[2]) == "[200,200,\"no more\"]"
+        assert last(asked[3]).contains("may not do that at w.test")
+        assert last(asked[4]).contains("only reads")
+        assert last(asked[5]).contains("can GET, REPORT")
+        assert Lab.did().count({ d => d.starts_with("REPORT ") || d.starts_with("PUT ") }) == 3
+    }
+}
+
 test "a file goes past a reader, unless it is a recording that counts as spoken" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let n = 0u64
