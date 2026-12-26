@@ -217,3 +217,62 @@ def test_a_life_is_gone_through_again_and_the_first_other_decision_is_named():
     finally:
         h.close()
         if os.path.exists(trail): os.remove(trail)
+
+def test_a_report_about_what_is_wrong_has_nothing_of_anyones_in_it():
+    from e2e import with_server
+    # One for each place where something could be that is nobody else's business. Some look like keys, some are plain words, one is only digits.
+    planted = {}
+    def plant(where, like="%s"): n = len(planted); return planted.setdefault(where, like % ("plant%s%swolf" % (chr(97 + n // 26), chr(97 + n % 26))))
+    def brain(a):
+        if a.messages[-1]["role"] == "user" and "note it" in last_words(a): return call("remember", key=plant("note key"), text=plant("note"))
+        if a.messages[-1]["role"] == "user" and "strange" in last_words(a): return call(plant("tool that isn't there"), x=plant("argument"))
+        return busy_brain(a) if "plant" not in last_words(a) else say(plant("answer"))
+    h = Home(brain, "gather 0\nowner %s\nrun %s\nfiles /srv/%s\nallow say {\"to\":\"%s\"}\n%s yes\ndaily_limit 4\nquiet %s\nprotect sk-%s\n" % (plant("owner"), plant("run"), plant("files"), plant("allow"), plant("unknown setting"), plant("quiet"), plant("protect", "%s1A2b3C4d5E")))
+    try:
+        # A setting that is wrong stops the agent from waking, so these come at the end.
+        whole = open(h.agent + "/settings").read()
+        fine = "".join(l + "\n" for l in whole.splitlines() if not l.startswith(("quiet", planted["unknown setting"], "files", "run", "allow", "protect"))); open(h.path + "/agents/ada/settings", "w").write(fine)
+        with_server(h, {"read": "read"}); h.run("new", plant("name of an agent")); h.run("stop")
+        c = h.start(); c.ask("hello " + plant("what the owner said")); c.ask("read the page"); c.ask("note it"); c.ask("strange")
+        assert h.run("reminders", "ada", "add", plant("reminder key"), "0 8 * * *", plant("reminder")).returncode == 0
+        c.close(); h.stop()
+        open(h.path + "/agents/ada/settings", "w").write(whole)
+        s = json.load(open(h.path + "/servers")); s["servers"].append({"name": plant("server"), "program": "/opt/" + plant("program"), "args": ["--token", plant("server argument")], "env": {plant("env name"): plant("env value"), "TOKEN": "4929123456781234"}}); planted["digits"] = "4929123456781234"
+        s["servers"].append({"name": "web", "url": "http://%s:%s@127.0.0.1:9/" % (plant("user in an address"), plant("password in an address"))}); json.dump(s, open(h.path + "/servers", "w"))
+        open(h.path + "/settings", "a").write("model %s\nid %s\npath /pretend/%s\nsend extra \"%s\"\n" % (plant("model"), plant("model id"), plant("path"), plant("send")))
+        open(h.path + "/broker.settings", "a").write("route %s\nupstream https://u:%s@%s.example\nkey_header Authorization: Bearer\nkey_file keys/%s\nheader x-team: %s\n" % (plant("route"), plant("password upstream"), plant("host"), plant("key file"), plant("header")))
+        os.makedirs(h.path + "/keys", exist_ok=True); open(h.path + "/keys/" + planted["key file"], "w").write(plant("key", "sk-ant-%s1A2B3C4D5E6F"))
+        os.makedirs(h.path + "/channels/" + plant("channel")); open(h.path + "/channels/%s/settings" % planted["channel"], "w").write("agent ada\nperson %s\nsecret_file %s\n%s\n" % (plant("person"), plant("secret file"), plant("a word alone")))
+        open(h.path + "/people", "a").write("person %s\naccount telegram:4929123456781234\n" % plant("somebody"))
+        open(h.path + "/harness.log", "a").write("panic at core/next.blood:91: key %s\n%s/%s.blood:7 core/%s1.blood:x\nAuthorization: Bearer %s\n" % (plant("log"), plant("folder in a log"), plant("file in a log"), plant("another in a log"), plant("bearer")))
+        os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/%s.log" % plant("part"), "w").write("%s\n" % plant("part log"))
+        os.makedirs(h.path + "/agents/ada/out", exist_ok=True); open(h.path + "/agents/ada/out/%s.json" % plant("message on its way"), "w").write("{}"); os.utime(h.path + "/agents/ada/out/%s.json" % planted["message on its way"], (1, 1))
+        h.env["SOME_KEY"] = plant("environment"); planted["home"] = h.path; planted["ada"] = "ada"; planted["tool of a server"] = "bank"; planted["host name"] = os.uname().nodename
+        # They are really there: the same search finds each of them in the home or in what the store shows.
+        there = subprocess.run(["grep", "-rhoa", "plant[a-zA-Z]*wolf", h.path], capture_output=True, text=True).stdout + " ".join(subprocess.run(["find", h.path], capture_output=True, text=True).stdout.split("/"))
+        for where, word in planted.items():
+            core = re.search("plant.*?wolf", word)
+            if core and where not in ("environment",): assert core[0] in there, (where, word)
+        before = tree(h.path); to = h.path + "-report"
+        out = h.run("report", "--show"); assert out.returncode == 0, out; text = shown = out.stdout
+        found = {where: [l for l in text.splitlines() if word in l][:2] for where, word in planted.items() if word in text}; assert not found, found
+        assert not re.search("plant|wolf|sk-|Bearer", text), text[:3000]
+        # And it says what somebody needs who looks for the mistake.
+        for want in ("version ", "HEALTH", "critical running", "critical settings agent-1: it can't be woken: a mistake in line", "daily_limit 4", "1 that this program doesn't know", "core/next.blood:91", "part-1: 1 lines", "server-1: a program", "2 arguments, 2 in env", "AGENT agent-2", "by those that hold without any", " Replied of ", "critical channel agent-1: 1 message", "channel-1: agent, person, secret_file"): assert want in text, (want, text[:3500])
+        whole_home = open(h.path + "/settings").read(); open(h.path + "/settings", "a").write("cache %s\ncontext 4929123456781234\n" % plant("cache")); line = len(whole_home.splitlines())
+        text = h.run("report", "--show").stdout; assert any("critical settings: a mistake in settings, line %d\n" % n in text for n in (line + 1, line + 2)) and "plant" not in text, text; open(h.path + "/settings", "w").write(whole_home)
+        # Nothing is written without a yes, and the lists come first.
+        out = h.run("report", to, stdin="no\n"); assert out.returncode == 1 and not os.path.exists(to) and "Not in it:" in out.stdout and "agent-1 is ada" in out.stdout, out
+        out = h.run("report", to, stdin="yes\n"); assert out.returncode == 0 and out.stdout.index("Not in it:") < out.stdout.index("Type yes"), out
+        written = open(to).read(); assert stat.S_IMODE(os.stat(to).st_mode) == 0o600 and [l for l in written.splitlines() if not l.startswith(("made", "ok disk"))] == [l for l in shown.splitlines() if not l.startswith(("made", "ok disk"))]
+        out = h.run("report", to, stdin="yes\n"); assert out.returncode == 1 and "is there already" in out.stderr, out
+        assert tree(h.path) == before
+        # With the settings in order again the events are there, by kind and time alone, and damage in the store is said and stops nothing.
+        open(h.path + "/agents/ada/settings", "w").write(fine); text = h.run("report", "--show").stdout
+        assert re.search(r"^\d+ .*:\d\d\.\d\d\d Asked of \d+ bytes, ask$", text, re.M) and "without any" not in text and "gone through again they give the state" in text and "spent on reader" in text and not re.search("plant|wolf", text), text[:5000]
+        log = max(glob.glob(h.path + "/store/*.log"), key=os.path.getsize); kept = open(log, "rb").read(); end = len(kept.rstrip(b"\0"))
+        open(log, "wb").write(kept[:end // 4] + b"\xff" * 40 + kept[end // 4 + 40:])
+        out = h.run("report", "--show"); assert out.returncode == 0 and "PROGRAM" in out.stdout and "AGENT agent-2" in out.stdout and "damaged" in out.stdout and not re.search("plant|wolf", out.stdout), out
+    finally:
+        h.close()
+        if os.path.exists(h.path + "-report"): os.remove(h.path + "-report")

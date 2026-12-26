@@ -36,7 +36,9 @@ fn Level.name(l: Level) -> str { match l { .Fine => "ok", .Known => "note", .War
 fn Level.code(l: Level) -> u8 { match l { .Fine | .Known => 0, .Warning => 1, .Wrong => 2 } }
 
 /// One thing that was looked at. It has names of agents and channels, and never what anybody said.
-struct Finding { check: str, level: Level, who: str = "", what: str }
+///
+/// If `what` has a path or a word that isn't the harness's own, `short` is the same without it.
+struct Finding { check: str, level: Level, who: str = "", what: str, short: str = "" }
 
 struct Limits { stuck: i64 = 1_800_000, disk: u64 = 1_000 }
 
@@ -90,22 +92,22 @@ fn health(root: str, limits: Limits) -> Vec<Finding> needs { Plain, Disks } {
         out.push(if is_ready(root) { .{ check: "running", level: .Fine, what: "it answers" } } else { .{ check: "running", level: .Wrong, what: "it runs and doesn't answer. `harness restart`" } })
     }
     let home = harness.home.Home.read(root) catch { harness.settings.Problem { file, line, what } => {
-        out.push(.{ check: "settings", level: .Wrong, what: "$file:$line: $what" })
+        out.push(.{ check: "settings", level: .Wrong, what: "$file:$line: $what", short: "a mistake in ${if file == "$root/settings" { "settings" } else { "another file" }}, line $line" })
         return out
     } }
     if runs && address_of(home) is .Unix(at) && !answers(at) { out.push(.{ check: "broker", level: .Wrong, what: "the program that holds the keys doesn't answer, so no model can be asked" }) }
-    let names = harness.host.agents_in(root) catch { _ => { out.push(.{ check: "store", level: .Wrong, what: "$root/agents can't be read" }); return out } }
+    let names = harness.host.agents_in(root) catch { _ => { out.push(.{ check: "store", level: .Wrong, what: "$root/agents can't be read", short: "the agents can't be read" }); return out } }
     for n in names {
-        let _ = home.agent(n, now()) catch { harness.settings.Problem { file, line, what } => { out.push(.{ check: "settings", level: .Wrong, who: n.clone(), what: "it can't be woken: $file:$line: $what" }); continue } }
         waiting_to_go_out(root, n, limits, mut out)
+        let _ = home.agent(n, now()) catch { harness.settings.Problem { file, line, what } => { out.push(.{ check: "settings", level: .Wrong, who: n.clone(), what: "it can't be woken: $file:$line: $what", short: "it can't be woken: a mistake in line $line" }); continue } }
     }
     let folders: Vec<str> = []
     for n in names { let f = harness.host.store_with(root, n) ?? harness.host.store_of(root); if !folders.contains(f) { folders.push(f) } }
     for f in folders {
         try { lives_in(root, f, names, limits, runs, mut out)? } catch {
             harness.store.Corrupt { at } => out.push(.{ check: "store", level: .Wrong, what: "it is damaged at $at. Restore it from a backup" })
-            harness.agent.Unreadable {} => out.push(.{ check: "store", level: .Wrong, what: "a life in $f is from a newer version of this program" })
-            std.sys.IoError { path, kind } => out.push(.{ check: "store", level: .Wrong, what: "$path: ${kind.message()}" })
+            harness.agent.Unreadable {} => out.push(.{ check: "store", level: .Wrong, what: "a life in $f is from a newer version of this program", short: "a life is from a newer version of this program" })
+            std.sys.IoError { path, kind } => out.push(.{ check: "store", level: .Wrong, what: "$path: ${kind.message()}", short: kind.message() })
         }
     }
     if !out.any({ f => f.check == "store" }) { out.push(.{ check: "store", level: .Fine, what: "${names.len()} agents can be read" }) }
@@ -167,17 +169,20 @@ priv fn lives_in(root: str, folder: str, names: Vec<str>, limits: Limits, runs: 
             let s = harness.agent.peek(n)? ?? harness.core.State {}
             // Nobody waits for a worker any more whose boss let it go.
             if n != boss && harness.host.job_of(n)? is .None { continue }
-            out.push(.{ check: "stuck", level: if runs { .Wrong } else { .Warning }, who: n.clone(), what: held_up(s) })
+            out.push(.{ check: "stuck", level: if runs { .Wrong } else { .Warning }, who: n.clone(), what: held_up(s), short: held_up_in(s, "a tool") })
         }
     }
 }
 
 /// What somebody is at who should have gone on long ago.
-priv fn held_up(s: harness.core.State) -> str needs { std.sys.Clock } {
+priv fn held_up(s: harness.core.State) -> str needs { std.sys.Clock } { held_up_in(s, "") }
+
+/// Every tool is called `tool`, unless that is empty.
+priv fn held_up_in(s: harness.core.State, tool: str) -> str needs { std.sys.Clock } {
     let since = if s.at == 0 { "" } else { " for ${how_long(now() - s.at)}" }
     if s.asking { return "it has waited$since for its model" }
-    for c in s.calls { if c.phase is .Started | .Allowed { .. } { return "`${plain(c.name)}` has been running$since" } }
-    for c in s.aside { if c.phase is .Started | .Allowed { .. } { return "`${plain(c.name)}` has been running$since" } }
+    for c in s.calls { if c.phase is .Started | .Allowed { .. } { return "${if tool == "" { "`${plain(c.name)}`" } else { tool.clone() }} has been running$since" } }
+    for c in s.aside { if c.phase is .Started | .Allowed { .. } { return "${if tool == "" { "`${plain(c.name)}`" } else { tool.clone() }} has been running$since" } }
     let late = [d.at for d in s.due if d.at < now()]
     if !late.is_empty() { return "${late.len()} of its reminders should have come by now" }
     "it has something to do, and nothing has happened$since"

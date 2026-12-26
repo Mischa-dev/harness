@@ -21,6 +21,8 @@ pub struct Place {
     pub n: u32
     pub at: i64
     pub kind: str
+    /// How many bytes it has in the log.
+    pub size: u64
     /// Of the state after it.
     pub hash: u64
     /// What this program would do before it, in our words and numbers alone.
@@ -52,12 +54,15 @@ pub fn Again.step(mut r: Again, n: u32, e: harness.core.Entry) -> Place {
     let packed = std.buf.new<u8>()
     bind.Pack.pack(r.s, mut packed)
     let again = unpacked(packed.view_of()) ?? harness.core.State {}
+    packed.clear()
+    bind.Pack.pack(e, mut packed)
+    let size = packed.len()
     r.s.apply(e)
     again.apply(e)
     if again != r.s && r.broke is .None { r.broke = .Some(n) }
     packed.clear()
     bind.Pack.pack(r.s, mut packed)
-    Place { n, at: e.at, kind: kind_of(e.event), hash: std.hash.xxh64(packed.view_of(), 0), step, was }
+    Place { n, at: e.at, kind: kind_of(e.event), size, hash: std.hash.xxh64(packed.view_of(), 0), step, was }
 }
 
 priv fn unpacked(bytes: [u8]) -> Option<harness.core.State> {
@@ -107,7 +112,9 @@ priv fn decided(s: harness.core.State, e: harness.core.Event, next: harness.core
         .Gathered { fresh, .. } => said(.Gather { fresh })
         .Wants { .. } => "write down what has to hold"
         .Checked { .. } | .Looked { .. } => "check the work"
-        .Thinks { job, .. } | .Wished { job, .. } | .Learned { job, .. } | .Parked { job, .. } | .Took { job, .. } | .Settled { job, .. } => "go on with job $job"
+        .Thinks { job, .. } | .Wished { job, .. } | .Learned { job, .. } | .Parked { job, .. } | .Took { job, .. } => "go on with job $job"
+        // A part that is gone ends its jobs too, and nobody decided that here.
+        .Settled { job, .. } => if step == "go on with job $job" { step.clone() } else { "" }
         .Fired { .. } | .Closing | .GaveUp | .Trimmed | .Drove { .. } | .Woke { .. } | .Clocked { .. } => mine
         .Started { call, .. } | .Held { call, .. } | .Acts { call, .. } | .Finished { call, .. } => {
             let begins = match phase_of(s, call) { .Some(.Waiting) | .Some(.Allowed { .. }) => true, _ => false }

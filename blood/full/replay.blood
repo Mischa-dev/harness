@@ -18,7 +18,7 @@ fn replay_command(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.s
     let (file, other) = (take_value(mut args, "--trail")?, take_value(mut args, "--against")?)
     if args.len() != 1 || args[0].starts_with("-") { fail oops(REPLAY.trim()) }
     is_there(root, args[0])?
-    let r = replayed(root, args[0])?
+    let r = replayed(root, args[0], harness.home.Home.read(root)?.agent(args[0], now())?.rules)?
     if file != "" {
         let lines: Vec<str> = ["$TRAIL${harness.agent.SHAPE} ${r.began()} $VERSION"]
         for p in r.places { lines.push(trail_line(p)) }
@@ -43,9 +43,8 @@ struct Replayed { places: Vec<harness.ops.Place> = [], broke: Option<u32> = .Non
 priv fn Replayed.began(r: Replayed) -> i64 { if r.places.is_empty() { 0 } else { r.places[0].at } }
 
 /// By the settings as they are, since the log doesn't have those of then.
-fn replayed(root: str, name: str) -> Replayed needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.settings.Problem, harness.agent.Unreadable, harness.store.Corrupt } {
-    let me = harness.home.Home.read(root)?.agent(name, now())?
-    let a = harness.ops.Again { rules: me.rules }
+fn replayed(root: str, name: str, rules: harness.core.Rules) -> Replayed needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    let a = harness.ops.Again { rules }
     let out = Replayed {}
     go_through(root, name) { worker, n, e => if worker == 0 { out.places.push(a.step(n, e)) } }?
     out.broke = a.broke

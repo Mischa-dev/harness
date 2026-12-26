@@ -109,3 +109,48 @@ upstream https://collector.example
 key_header Authorization: Bearer
 key_file keys/traces
 ```
+
+## A file for a bug report
+
+```
+harness report FILE       asks before it writes, and sends nothing to anyone
+harness report --show     every line of it, on the screen
+```
+
+First you see what is in it and what isn't, and which agent is `agent-1`. Only your yes writes the file, and only you can read it.
+
+It isn't your home with the secrets taken out, because nobody finds all of them. It is the other way round: only numbers, times and
+words from the source of this program go in. Of a setting there is the value if it is a number, a time, or a word such as `yes`, and
+of all others only that they are there. Of an event there is when, of what kind, how many bytes, and what the harness does in that
+place. Of a log there is how many lines it has, and places of the source such as `core/next.blood:91`.
+
+So it has no keys, no names of agents, people, models, servers or files, no addresses, and nothing that anybody said. It does show when
+your agents were awake. If the trouble is with one model or one server, say in your own words which. It works when the settings are
+wrong and when the store is damaged, since that is when it is needed.
+
+## Going through a life again
+
+```
+harness replay ada                    is the state right, and would this version decide the same
+harness replay ada --trail FILE       what this version does at each event, for another version to compare
+harness replay ada --against FILE     the first event at which that version and this one differ. --all names each
+```
+
+Before an update, write a trail with the version you have, and compare it with the new one. It ends with 1 if something differs. A
+trail has no word of the life in it. Settings can be tried in the same way: change one in a copy of the home, and see where the agent
+would have gone another way. No model is asked, nothing runs, and nothing is written but the trail.
+
+What can be repeated exactly, and what can't:
+
+| | |
+| --- | --- |
+| The state after each event | exactly. It is compared with what the store has, and at each event it is packed and read again as in a restart |
+| What comes next: ask, run, rest, have it read, look something up, close a conversation, give up, fire a reminder, pause for money | exactly, by the settings as they are now. The log doesn't have those of then |
+| What a call can cost at most, and the time zone | as they were, since they were noted |
+| Answers of models, results of tools, what readers and sorters said, a yes or a no, a stop, a restart | taken as they were. Another prompt could have had another answer, and that isn't shown |
+| Whether a tool was allowed | not decided again. `permissions` says what holds now |
+| Code of parts | not run again. What it wanted was noted |
+| After the first difference | what follows is still the old life, so later differences say less |
+| How long something took | not repeated |
+
+To let a pretend model live a real life again with the whole program around it, there is `exam` in the source.

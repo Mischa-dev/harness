@@ -261,7 +261,7 @@ priv fn new_part(name: str, language: str) needs { Machine } fails { std.sys.IoE
 }
 
 /// Waits for a yes, and for nothing like it.
-priv fn agreed(question: str) needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
+fn agreed(question: str) needs { std.sys.Stdio } fails { std.sys.IoError, Oops } {
     say("\n$question Type yes: ")
     let typed = std.bytes.Bytes.new()
     loop {
