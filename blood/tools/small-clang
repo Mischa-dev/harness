@@ -29,6 +29,7 @@ function shorter(l) {
     if (l ~ /^define /) return described(l)
     if (l ~ /^attributes /) return attributes(l)
     if (l ~ /section "\.blood_blame"/) return unhashed(l)
+    if (l ~ /^  br i1 %sp_pos_/) return push(number(l, "%sp_pos_"))
     if (l ~ /^  %bpovf_/) return grow(number(l, "%bpovf_"))
     return 0
 }
@@ -60,6 +61,18 @@ function unhashed(l,    less) {
     match(l, /\[[0-9]+ x i8\]/)
     print substr(l, 1, RSTART) (substr(l, RSTART + 1) - less) substr(l, RSTART + RLENGTH - 6)
     return 1
+}
+
+# Adds a text that is in the program to a string.
+function push(n,    to, text, size, site) {
+    to = find("sp_done_" n ":", "  %sp_cur_" n " = load " STR ", ptr ", ",")
+    text = find("sp_done_" n ":", "  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %sp_tail_" n ", ptr align 1 ", ",")
+    size = find("sp_done_" n ":", "ptr align 1 " text ", i64 ", ",")
+    site = find("sp_done_" n ":", " = ptrtoint ptr @.lsite_", " ")
+    if (!long("sp_done_" n ":", 22) && !long("sp_done_" n ":", 21) || !learn("sp_done_" n ":", "blood$std.rt.str_push_slow_place$") || to == "" || text !~ /^@/ || size !~ /^[0-9]+$/ || site == "") return 0
+    print "  call fastcc void @small.push(ptr " to ", ptr " text ", i64 " size ", i64 ptrtoint (ptr @.lsite_" site " to i64))" place()
+    print "  br label %sp_done_" n place()
+    return skip("sp_done_" n ":")
 }
 
 # Makes room for one more in a list that is full.
@@ -110,6 +123,31 @@ function skip(last) { while (line[at + 1] != last) at++; return 1 }
 
 function helpers(    push_slow, grow_slow) {
     push_slow = name["blood$std.rt.str_push_slow_place$"]; grow_slow = name["blood$std.rt.buf_grow_val$"]
+    if (push_slow != "") print "define linkonce_odr hidden fastcc void @small.push(ptr nocapture %to, ptr nocapture readonly %from, i64 %n, i64 %site) noinline #0 {\n" \
+        "  %copy = alloca " STR ", align 8\n" \
+        "  %had.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 1\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 2\n" \
+        "  %had = load i64, ptr %had.at, align 8\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %own = icmp sgt i64 %room, 0\n" \
+        "  %sum = add i64 %had, %n\n" \
+        "  %fits = icmp ule i64 %sum, %room\n" \
+        "  %go = and i1 %own, %fits\n" \
+        "  br i1 %go, label %fast, label %slow\n" \
+        "fast:\n" \
+        "  %text = load ptr, ptr %to, align 8\n" \
+        "  %tail = getelementptr inbounds i8, ptr %text, i64 %had\n" \
+        "  store i64 %sum, ptr %had.at, align 8\n" \
+        "  tail call void @llvm.memcpy.p0.p0.i64(ptr align 1 %tail, ptr align 1 %from, i64 %n, i1 false)\n" \
+        "  ret void\n" \
+        "slow:\n" \
+        "  %old = load " STR ", ptr %to, align 8\n" \
+        "  store " STR " %old, ptr %copy, align 8\n" \
+        "  %a = ptrtoint ptr %copy to i64\n" \
+        "  %b = ptrtoint ptr %from to i64\n" \
+        "  %new = call fastcc " STR " " push_slow "(i64 %a, i64 %b, i64 %n, i64 %site)\n" \
+        "  store " STR " %new, ptr %to, align 8\n" \
+        "  ret void\n}"
     if (grow_slow != "") print "define linkonce_odr hidden fastcc ptr @small.grow(ptr nocapture %to, i64 %each, ptr %site) cold noinline #0 {\n" \
         "  %had.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 1\n" \
         "  %room.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 2\n" \
