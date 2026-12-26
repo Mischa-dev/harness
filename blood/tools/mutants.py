@@ -4,7 +4,7 @@
 Works on copies in a temporary folder. Usage: tools/mutants.py [WORDS]
 With WORDS, only the breakages whose description has them.
 """
-import concurrent.futures, os, pathlib, shutil, subprocess, sys, tempfile
+import concurrent.futures, os, pathlib, resource, shutil, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 # (what breaks, file, old, new). `old` must appear exactly once. A file without a folder is in core.
@@ -230,7 +230,7 @@ MUTANTS = [
     ("a part's yes counts whatever it looked at", "prover/seen.blood", "if holds && tests < r.least {", "if false {"),
     ("what a check finds is lost", "prover/prove.blood", "    .{ subject, ..found }", "    .{ subject, outcome: .Passed, ..found }"),
     ("a file that stays the same may change", "prover/prove.blood", "told_if(w.mark.ends_with(\" ${now.kept(r)}\"),", "told_if(true,"),
-    ("the owner's own tests are the agent's", "prover/prove.blood", "l.lay(r.name, l.place)?)? != mark", "l.lay(r.name, \"\")?)? != mark"),
+    ("the owner's own tests are the agent's", "prover/prove.blood", "let (files, grown) = l.lay(r.name, l.place)?", "let (files, grown) = l.lay(r.name, \"\")?"),
     ("a worker says what its agent's programs may do", "prover/prove.blood", "let no = hired && match", "let no = false && match"),
     ("a test that passed before proves a repair", "checks/coding/.coding.py", "elif was == 0:", "elif False:"),
     ("the agent may change the old tests", "checks/coding/.coding.py", "elif touched:", "elif False:"),
@@ -401,6 +401,12 @@ ATTACKS = {"files of a definition judge by a rule of the owner": ("dont judge by
            "whoever asked waits for ever": ("ask ends", "chat"), "a backup of one leaves out what its checks go by": ("goes on keeps", "harness-keep")}
 
 
+# A broken core can have states without end, and then a search takes all the memory of the machine from everybody. Unbroken, the largest
+# takes 2.7 GB on 4 cores. This is for tests only: Node and a browser reserve far more than they use.
+MOST_MEMORY = 3584 << 20
+def bounded(): resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY))
+
+
 def run(mutant):
     what, name, old, new = mutant
     tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
@@ -416,7 +422,7 @@ def run(mutant):
         if what in ATTACKS or name.startswith(("prover/", "checks/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
             return what, run_real(root, name, ATTACKS.get(what))
         try:
-            done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900)
+            done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900, preexec_fn=bounded)
         except subprocess.TimeoutExpired:
             return what, "NO ANSWER in 900 s, which says nothing"
         out = done.stdout + done.stderr
@@ -425,8 +431,11 @@ def run(mutant):
         if done.returncode == 0:
             return what, "NOT CAUGHT"
         why = [line for line in out.splitlines() if "custom:" in line]
-        failed = [line for line in out.splitlines() if "blood failure:" in line]
+        # An assertion in what a test calls ends as a trap. Any other trap is no word of a test.
+        failed = [line.replace("blood trap: assertion_failed", "blood failure: assert failed") for line in out.splitlines() if "blood failure:" in line or "blood trap: assertion_failed" in line]
         # A test that was killed or took too long has seen nothing.
+        if not why and not failed and "arena_out_of_memory" in out:
+            return what, f"caught: it used all of {MOST_MEMORY >> 20} MB, which is enough for what isn't broken"
         if not why and not failed:
             return what, "NO ANSWER, only this: " + out[-600:]
         return what, "caught: " + (why[0].split("custom:")[1][:150] if why else failed[0].split("blood failure:")[1].strip()[:150])

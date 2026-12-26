@@ -88,6 +88,8 @@ test "a check passes only when something was checked" {
         assert outcome(root, ["true"], 0)? == "Passed 0"
         assert outcome(root, ["true"], 1)? == "Unclear 0"
         assert outcome(root, ["false"], 0)? == "Failed 0"
+        // It says itself that it can't tell.
+        assert outcome(root, ["sh", "-c", "exit 77"], 0)? == "Unclear 0"
         assert outcome(root, ["no-such-checker"], 0)? == "Unclear 0"
         assert outcome(root, ["./no-such-checker"], 0)? == "Unclear 0"
     }

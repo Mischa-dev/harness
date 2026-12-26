@@ -84,24 +84,28 @@ theorem extra_step {c : Code} (k : c.clock) {w w' : World} {d : Do} {B : Int} (m
   case crash => simp only [step] at h; cases h; exact ⟨Int.le_trans (extra_recover k _) disk, disk⟩
   all_goals (simp only [step] at h; cases h; exact ⟨still _ _ _ m rfl, disk⟩)
 
-theorem extra_run {c : Code} (k : c.clock) (g : Given) (M : Nat) : ∀ (life : List Do) {w w' : World} {B : Int}, w.mem.extra ≤ B → w.disk.extra ≤ B →
-    run c g M w life = some w' → w'.mem.extra ≤ B + sum (life.map Do.fresh)
-  | [], w, w', B, m, _, h => by simp [run] at h; subst h; simpa [sum] using m
-  | d :: ds, w, w', B, m, disk, h => by
-    simp only [run] at h
-    split at h
-    · cases e : step c w d with
-      | none => simp [e] at h
-      | some v =>
-        simp only [e, Option.bind_some] at h
-        have ⟨a, b⟩ := extra_step k m disk e
-        have := extra_run k g M ds a b h
-        simp only [List.map_cons, sum, Int.natCast_add]; omega
-    · cases h
+/-- Any life at all: each of these is something the program can do then. Unlike `run` it assumes nothing: things may cost more
+than was set aside, clocks may show anything, and limits may be as large as they like. -/
+def does (c : Code) (w : World) : List Do → Option World
+  | [] => some w
+  | d :: ds => (step c w d).bind (does c · ds)
 
-/-- From any moment to any later one there are no more new allowances than the day number has gone up, and yeses of the owner
-to go on. Nothing is assumed: not about prices, nor about clocks. -/
-theorem one_a_day (g : Given) (M : Nat) (life : List Do) {w w' : World} {B : Int} (m : w.mem.extra ≤ B) (d : w.disk.extra ≤ B)
-    (h : run {} g M w life = some w') : w'.mem.extra ≤ B + sum (life.map Do.fresh) := extra_run rfl g M life m d h
+theorem extra_does {c : Code} (k : c.clock) : ∀ (life : List Do) {w w' : World} {B : Int}, w.mem.extra ≤ B → w.disk.extra ≤ B →
+    does c w life = some w' → w'.mem.extra ≤ B + sum (life.map Do.fresh)
+  | [], w, w', B, m, _, h => by simp [does] at h; subst h; simpa [sum] using m
+  | d :: ds, w, w', B, m, disk, h => by
+    simp only [does] at h
+    cases e : step c w d with
+    | none => simp [e] at h
+    | some v =>
+      simp only [e, Option.bind_some] at h
+      have ⟨a, b⟩ := extra_step k m disk e
+      have := extra_does k ds a b h
+      simp only [List.map_cons, sum, Int.natCast_add]; omega
+
+/-- **B-ALLOWANCE.** From any moment to any later one there are no more new allowances than the day number has gone up, and
+yeses of the owner to go on. This is so of every life there is, whatever things cost and clocks show. -/
+theorem one_a_day (life : List Do) {w w' : World} {B : Int} (m : w.mem.extra ≤ B) (d : w.disk.extra ≤ B)
+    (h : does {} w life = some w') : w'.mem.extra ≤ B + sum (life.map Do.fresh) := extra_does rfl life m d h
 
 end Harness.Budget

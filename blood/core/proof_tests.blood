@@ -244,6 +244,25 @@ test "a failure isn't taken back when the owner asks for more in the middle of t
     assert s.parts.goal is .Some(g) && g.wants[0].failed.is_empty()
 }
 
+test "work that goes on is looked at from where it began, and what was asked for in it even if nothing changed" {
+    let s = at_the_end(TESTS, "done")
+    s.on(.Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 5 } })
+    s.on(.Required { lines: ["looks you nice?"] })
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(ends("they are at it"))
+    s.on(.Returned { worker: 1, text: "nothing to do", cost: 0 })
+    s.on(.Wants { wants: TESTS, policy: "p", subject: "b", asked: false })
+    if s.parts.goal is .Some(g) { assert g.era == 2 && g.first == 1 && g.asked } else { assert false }
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(ends("done"))
+    s.on(.Checked { era: 2, found: .{ name: "tests", mark: "m", subject: "b", outcome: .Passed } })
+    s.on(.Looked { subject: "b", policy: "p" })
+    assert last(s) is .Verified
+    // The next piece of work begins where it begins.
+    s.on(.Wants { wants: TESTS, policy: "p", subject: "b", asked: false })
+    if s.parts.goal is .Some(g) { assert g.era == 3 && g.first == 3 && !g.asked } else { assert false }
+}
+
 test "a turn that was set aside and is let go leaves nothing for the next one to end with" {
     let s = State {}
     s.on(.Required { lines: ["must tests ./test"] })

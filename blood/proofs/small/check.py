@@ -168,7 +168,7 @@ def otherwise(l):
     if m := re.match(r"(  store .*, ptr )(%\S+?|@\S+?)(, align 8.*)$", l): yield m[1] + "@anywhere" + m[3]
 
 
-def changed(files, compiler, to, workers, quiet=False):
+def changed(files, compiler, to, workers, quiet=False, most=2):
     """docs/size.md promises that what isn't written exactly as expected stays as it is. So Blood's code is changed in one line at a
     time, wherever the script does something, and what it makes of that has to do what the changed code does."""
     lent = to / "changed.json"; lent.write_text(json.dumps(shared(files)))
@@ -179,7 +179,7 @@ def changed(files, compiler, to, workers, quiet=False):
             for text in re.findall(r"^define .*?^}", f.read_text(errors="surrogateescape"), re.S | re.M):
                 lines = text.split("\n")
                 at = next((i for i, l in enumerate(lines) if (m := re.match(begins, l)) and i > before and (kind != "show" or "Show_for_str" in lines[i - 1])), None)
-                if at is None or found == 2 or len(lines) > 500 or kind in ("grow", "own") and "%slot_" in lines[at + (12 if kind == "grow" else 7)]: continue
+                if at is None or found == most or len(lines) > 500 or kind in ("grow", "own") and "%slot_" in lines[at + (12 if kind == "grow" else 7)]: continue
                 last = next(i for i in range(at, len(lines)) if lines[i].startswith(ends % re.match(begins, lines[at])[1] if "%s" in ends else ends))
                 plain = to / f"{kind}-{found}.ll"; plain.write_text(text, errors="surrogateescape")
                 _, wrong, seen, _ = one(plain, compiler, str(lent))
@@ -240,7 +240,8 @@ def broken(name, files, to, workers):
         found = [w for _, wrong, _, _ in workers.map(one, some, [compiler] * len(some), [str(lent)] * len(some)) for w in wrong]
         print(f"{'ok ' if found else 'NO '} broken: {what}" + ("" if found else ", and nobody noticed")); missed += not found
     for what, old, new in LOOSE:
-        found = changed(files, script(False, to, (old, new)), to, workers, quiet=True)
+        # Which two functions come first depends on the machine, and not every function would show it.
+        found = any(changed(by_size, script(False, to, (old, new)), to, workers, quiet=True, most=n) for n in (2, 8))
         print(f"{'ok ' if found else 'NO '} broken: {what}" + ("" if found else ", and nobody noticed")); missed += not found
     return missed
 

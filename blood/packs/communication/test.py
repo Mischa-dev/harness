@@ -476,7 +476,11 @@ def test_no_key_gets_out(K):
         k.home.start(); k.start().up(); k.writes(OWNER, "hi"); k.hears("fine")
         # What a process was started with is there for everybody on the machine.
         for p in [k.p.pid, *children(k.p.pid)]:
-            for what in ("cmdline", "environ"): assert not any(s.encode() in open(f"/proc/{p}/{what}", "rb").read() for s in k.secrets), what
+            for what in ("cmdline", "environ"):
+                # A broker hides its own from everybody but root, which is as good.
+                try: has = open(f"/proc/{p}/{what}", "rb").read()
+                except PermissionError: assert what == "environ"; continue
+                assert not any(s.encode() in has for s in k.secrets), what
         k.break_everything(); k.writes(OWNER, "again"); time.sleep(3); k.kill()
         if not k.key_files: return
         k.change_key(); k.start(); time.sleep(3); assert k.p.poll() is None and "doesn't take" in k.log(), k.log()
