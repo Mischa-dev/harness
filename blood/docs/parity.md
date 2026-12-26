@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 54 | 7 | 14 | 24 | 3 |  | 5 |  |  |
+| **Blood** | 54 | 7 | 14 | 25 | 3 |  | 4 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 70 | 8 | 21 | 29 | 9 |  | 8 |  |  |
+| **Blood** | 70 | 8 | 21 | 30 | 9 |  | 7 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -140,6 +140,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It answers with a voice note (media-speech-out) | 4 | a speech engine, or a key |  |  |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | 4 | a key from the host; git |  | an account at GitHub |
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
+| I run it in a container (ops-docker) | 4 | Docker with compose |  |  |
 | I get it running with one command, without building anything (start-install) | 3 | Linux with glibc 2.34; an archive that somebody built | 2 | internet; bash |
 | It comes back by itself after the machine restarts (start-service) | 3 | systemd | 1 |  |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | 3 |  |  |  |
@@ -218,7 +219,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | an hour | ◔ | 2 | 2 | 2 | 1 | 5 | It works by the format. People still have to find out which model is good enough. | Try Ollama, llama.cpp and LM Studio by name, with one tool call each, and write the results into docs/building.md. |
 | It runs on the computer I have, also a Mac or Windows (start-mac-windows) | an hour | – | 5 | 3 | 2 | 5 | 5 | Most people who try Hermes on a laptop have a Mac. It needs another sandbox and another way to wait, so first the ways around. | Try WSL2 and a Linux container on a Mac, write down what works, and only then decide about a port. |
 | I use it inside my editor (code-editor) | a week | ◐ | 3 | 3 | 1 | 2 | 5 | One bridge opens several editors, and the same words are needed for workers from outside. | Try it in Zed and in JetBrains, on a machine that has them. |
-| I run it in a container (ops-docker) | a week | – | 3 | 2 | 2 | 2 | 5 | How many people put things on a server. It is also a way for a Mac. | An image from the release, one test in it, and a clear word where the sandbox can't work. |
+| I run it in a container (ops-docker) | a week | ◔ | 3 | 2 | 2 | 2 | 5 | How many people put things on a server. It is also a way for a Mac. | An image from the release, one test in it, and a clear word where the sandbox can't work. |
 | I say where an answer goes: "send the summary to my phone, not here" (reach-deliver) | a week | ◔ | 2 | 2 | 2 | 1 | 5 | With one channel nobody notices. | Show in the list of routines where each one goes, and let it be changed there. |
 | My family or team uses one agent, and each only gets what is meant for them (team-many-people) | a week | ◔ | 3 | 2 | 4 | 4 | 5 | A present that is given away once can't be taken back. A wall here changes how memory works. | Mark each note and message with who it is from, and let the first view hold only what the one who asks may see. |
 | Each morning I get what matters today (time-briefing) | a week | ◔ | 4 | 2 | 2 | 3 | 5 | It is worth as much as what it can read, so mail and calendar come first. | After reading mail works, play the whole morning as one test with pretend services. |
@@ -597,7 +598,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I play back what happened, and try a change against months of life in seconds | **●** | ? | ◔ | ◔ | ? | ◔ | ◔ | ? | ? | ? | ◔ | – |
 | One machine carries thousands of agents | **○** | ◔ | ◔ | ◇ | ◔ | · | · | ? | ◔ | ◔ | ◔ | · |
 | I build it into a program of my own | **●** | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ◔ | ◔ | ◔ | ◇ |
-| I run it in a container | **–** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ? | ○ | ○ | ◇ |
+| I run it in a container | **◔** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ? | ○ | ○ | ◇ |
 | It works without the internet | **◔** | ○ | ○ | ○ | ○ | ? | ○ | ○ | ◔ | ○ | ○ | ◔ |
 
 - `ops-traces` verified end-to-end. Use: harness trace NAME [N]; --otel FILE; --send. 2 tests. A file in OpenTelemetry's JSON, or sent to the one address that the owner wrote into broker.settings. Not by itself while it happens: something has to call it now and then. The lines were read by OpenTelemetry's own protobuf package, and never by a real collector.
@@ -605,5 +606,5 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `ops-replay` verified end-to-end. Use: harness replay NAME [--trail FILE] [--against FILE]; bin/exam replay; bin/exam SCENARIOS. 4 tests. `harness replay` repeats the state and every decision of the harness, and names the first that a changed version or setting would make another way. What models, tools and people said is taken as it was, so a changed prompt can't be tried like that. The settings are those of now, as the log has none. The scenarios run through the program `exam`, which isn't installed.
 - `ops-many` implemented but unverified. Use: harness new NAME, again and again. 3 tests. In the installed program the tests have a dozen agents at once. A million at rest was measured in the test host. Real agents with real models at that number were not.
 - `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 5 tests. The small agent only: no programs, no MCP, no helpers. A message can't come in between, only a stop. Tried from C, Rust and Python on Linux x86-64.
-- `ops-docker` missing. No test. No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it.
+- `ops-docker` partial. Use: docker compose -f container/compose.yaml up -d. 3 tests. You build the image yourself, as none is offered. Programs of an agent need three exceptions from Docker's rules, and without them they are refused. Podman and Kubernetes weren't tried.
 - `ops-offline` partial. Use: a model at http://127.0.0.1. 2 tests. Nothing calls home. With a model on this machine nothing else is needed. The tests run with pretend models on this machine, which isn't the same as a real one without a line.

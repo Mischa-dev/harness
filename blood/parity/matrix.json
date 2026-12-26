@@ -20932,14 +20932,27 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "partial",
     "path": [
-     "flake.nix",
-     "docs/limits.md"
+     "container/",
+     "docs/install.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "No image. The sandbox makes namespaces of its own, which many containers forbid, and nobody tried it."
+    "interface": "docker compose -f container/compose.yaml up -d",
+    "test": [
+     "container/test.py::test_it_talks_and_its_programs_have_a_sandbox_in_there",
+     "container/test.py::test_it_remembers_after_the_box_is_killed_and_made_anew",
+     "container/test.py::test_without_the_exceptions_a_program_is_refused_and_not_run_anyway"
+    ],
+    "limits": "You build the image yourself, as none is offered. Programs of an agent need three exceptions from Docker's rules, and without them they are refused. Podman and Kubernetes weren't tried.",
+    "setup": [
+     "make archives PROFILES=server",
+     "docker build -f container/Dockerfile -t harness dist",
+     "docker compose -f container/compose.yaml run --rm harness harness",
+     "docker compose -f container/compose.yaml up -d"
+    ],
+    "needs": [
+     "Docker with compose"
+    ]
    },
    "competitors": {
     "hermes": {

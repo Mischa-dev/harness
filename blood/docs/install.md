@@ -4,6 +4,7 @@ An archive is one folder with programs and packs. It needs no compiler and no ro
 
 - [Put it on a machine](#put-it-on-a-machine), [update it](#update), [take it away](#take-it-away)
 - [Profiles](#profiles): which programs and packs, and what each costs
+- [In a container](#in-a-container)
 - [Build the archives](#build-the-archives), [Nix](#nix), [ARM64](#arm64)
 - [Mac and Windows](#mac-and-windows)
 
@@ -116,6 +117,30 @@ What an agent with it costs, on 2026-12-26, with a pretend model. The bytes are 
 ### Your own
 
 A file in `profiles/`, with a word at the start of each line. `with NAME` takes over all of another one. `program` and `take` say which programs and files. `wants THING PACKAGE why` is what it can use of the machine. `ask KEY words` is a question to you. `do SETUP …` and `set LINE` are the steps, and `later …` is what you do by yourself. Below a step stand `gives`, `adds`, `needs`, `after` and `undo`. [profiles/developer](../profiles/developer) has all of them. A test compares `adds` with the lines that really come into the settings.
+
+## In a container
+
+```sh
+make archives PROFILES=server
+docker build -f container/Dockerfile -t harness dist
+docker compose -f container/compose.yaml run --rm harness harness      # the first time, it asks what it needs
+docker compose -f container/compose.yaml up -d
+docker compose -f container/compose.yaml exec harness harness          # to talk
+```
+
+Your agents are in the volume, and everything else can be thrown away. `docker stop` ends it as `harness stop` does, and Docker sees by `harness health` how it is. It runs as a user without any rights, on a system that can't be written.
+
+**It needs three exceptions from Docker's own rules, and they stand in `compose.yaml`.** A program that an agent runs gets a sandbox of its own, and Docker forbids to make one:
+
+| | What it opens |
+| --- | --- |
+| `container/seccomp.json` | Docker's own list, and five calls more: `clone`, `mount`, `pivot_root`, `umount2`, `unshare`. A mistake in the kernel's code for namespaces could then be used from inside |
+| `systempaths=unconfined` | Docker covers up parts of `/proc`, and the kernel then allows no new one. The user there still can't write any of it |
+| `apparmor=unconfined` | Docker's profile forbids every `mount`. Ubuntu 24.04 also needs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` on the machine |
+
+Without them everything works but programs: these are refused, and never run without a sandbox. If your agents run none, take the last three lines of `security_opt` out.
+
+`container/test.py` plays all of it with a pretend model: a talk, a program that sees no keys and no network, a box that is killed and made anew, and one without the exceptions. It was tried on 2026-12-26 with Docker 29.10 on x86-64, on a machine without AppArmor. Podman and Kubernetes weren't tried.
 
 ## Build the archives
 

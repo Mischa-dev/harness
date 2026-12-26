@@ -171,6 +171,7 @@ jobs:
       - run: python3 examples/embedded/test.py
       # Profiles, archives, and the way of somebody with nothing: a plain Ubuntu, from the archive to a first answer, updates and out again.
       - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test.py
+      - run: HARNESS_BIN=$PWD/bin/small CONTAINER_REAL=1 python3 container/test.py
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:
