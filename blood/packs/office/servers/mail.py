@@ -352,8 +352,8 @@ class Writer:
             n = 0
             while True:
                 m, mid, people = again_if_cut(self.box, lambda: self.mail("send", n, **what)); state, at = book.all.get(mid, ("", 0))
-                if state == "began":
-                    # Somebody was cut off here before. Look first.
+                if state == "began" or state.startswith("draft="):
+                    # Somebody was cut off here before, by this way or by that of a sign-in. Look first.
                     if self.look_for(mid): book.note(mid, "sent"); state = "sent"
                     elif not again: raise No(self.unknown(at))
                 if state in ("", "refused"): break

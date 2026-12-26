@@ -43,7 +43,7 @@ def test_searches_and_reads(d):
     d.box.arrive("Bo <bo@example.com>", "Lunch", "Shall we?"); d.box.arrive("Li <li@example.com>", "Über alles", "Grüße, 100% \"so\" {3}\r\nx", files=[("a.pdf", "application/pdf", b"%PDF-1")], date="Tue, 02 Jun 2026 22:30:00 +0000", labels=["INBOX", "Label_7"]); d.box.arrive("eve@example.net", "Lunch", "buy", labels=["SPAM"])
     all_ = d.read("search"); assert "2 fit" in all_ and all_.index("Über") < all_.index("Lunch") and "2026-06-03 00:30, from" in all_ and "2026-06-01 11:00, unread" in all_, all_
     assert "1 fit" in d.read("search", words="grüße"); assert "1 fit" in d.read("search", words='"so" {3}'); assert "1 fit" in d.read("search", unread=True); assert "1 fit" in d.read("search", folder="spam")
-    assert "1 fit" in d.read("search", **{"from": "bo@example.com", "words": "shall we"}); assert "No mail" in d.read("search", words='x" in:trash OR "'); assert "No mail" in d.read("search", **{"from": 'eve" OR to:"me'})
+    assert "1 fit" in d.read("search", **{"from": "bo@example.com", "words": "shall we"}); assert "No mail" in d.read("search", words='x" in:trash OR "'); assert "No mail" in d.read("search", **{"from": 'bo" OR to:"me'})
     # By the owner's clock: half past midnight on the third.
     assert "1 fit" in d.read("search", since="2026-06-03"); assert "1 fit" in d.read("search", before="2026-06-03"); assert "NO: a day looks" in d.read("search", since="tomorrow")
     n = d.number("grüße"); one = d.read("read", mail=n); assert 'Grüße, 100% "so" {3}' in one and "File 1: a.pdf" in one, one; f = d.read("read", mail=n, file=1); assert f["resource"]["blob"] == "JVBERi0x", f
@@ -88,6 +88,15 @@ def test_where_nobody_can_know_it_says_so_and_never_tries_again(d):
     got = d.write("send", **MAIL); assert got.startswith("NO: Nobody knows if this went out"), got
     for _ in range(2): d.again("write"); assert "Nobody knows" in d.write("send", **MAIL)
     assert len(d.box.went) == 1; assert d.write("send", **MAIL, again=True) == "Sent." and len(d.box.went) == 2
+
+def test_another_way_into_the_mailbox_doesnt_make_it_forget(d):
+    """What nobody knew with a password isn't taken for sent after a sign-in, and not the other way round."""
+    d.box.into = set(); d.box.lose.append("answer send"); real = d.box.keep
+    if d.kind == "google": d.box.keep = lambda raw, labels, *a, **k: real(raw, {"TRASH"} if "SENT" in labels else labels, *a, **k)
+    d.write("send", **MAIL); d.again("write"); book = open(d.settings + ".sent").read(); open(d.settings + ".sent", "w").write(re.sub(r"draft=\S+", "began", book)); assert "Nobody knows" in d.write("send", **MAIL) and len(d.box.went) == 1
+    o = __import__("test_mail").Desk()
+    try: open(o.settings + ".sent", "w").write(book); assert "Nobody knows" in o.write("send", **MAIL) and not o.smtp.went
+    finally: o.close()
 
 def test_a_kill_never_sends_twice(d):
     d.kill("send"); assert len(d.box.went) == 1; assert "went out already" in d.write("send", **MAIL) and len(d.box.went) == 1

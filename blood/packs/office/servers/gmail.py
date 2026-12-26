@@ -184,6 +184,8 @@ class Writer(mail.Writer):
                     if self.went(state, mid): book.note(mid, "sent"); state = "sent"
                     elif self.SURE and again_if_cut(self.box, lambda: self.withdrawn(state)): book.note(mid, "refused"); state = "refused"
                     elif not again: raise No(self.unknown(at))
+                # From a time when this mailbox was used with a password.
+                if state == "began" and not again: raise No(self.unknown(at))
                 if state in ("", "refused"): break
                 if not again: return f"Not sent, because exactly this went out already on {self.day(at)}. If it is meant to go out once more, say `again`."
                 n += 1
