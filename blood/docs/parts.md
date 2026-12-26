@@ -547,7 +547,7 @@ You put things on it with `publish`. It runs the tests, lets the part say what i
 
 ```console
 $ harness part publish dice --to shelf
-dice 1.0.0 is on the shelf in shelf, 19 KB:
+dice 1.0.0 is on the shelf in shelf, 20 KB:
   dice.says
   dice/harness_part.py
   dice/main.py
@@ -582,7 +582,7 @@ It adds
 
 It has no use of anything else: no other tools, no network, no model.
 
-part 1.0.0 of the shelf mine, 19 KB
+part 1.0.0 of the shelf mine, 20 KB
 Nothing of it has run. To have it: harness part add mine/dice
 ```
 
@@ -614,7 +614,7 @@ What a part needs from the same shelf comes with it, each with its own question.
 ```console
 $ sed -i 's/about="Rolls dice"/about="Rolls dice", needs={"model": True}/' dice/main.py
 $ harness part publish dice --to shelf
-dice 1.0.1 is on the shelf in shelf, 19 KB:
+dice 1.0.1 is on the shelf in shelf, 20 KB:
   dice.says
   dice/harness_part.py
   dice/main.py
