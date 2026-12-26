@@ -1,0 +1,18 @@
+/// The program `harness-agent`, which `harness agent` starts. It reads definitions of agents from folders, repositories and
+/// archives, says what they ask for, and writes down what the owner gives them.
+///
+/// It has no network. `git` and `harness-part` fetch for it, and nothing that it reads is ever started by it.
+Package {
+    name: "defs-cli"
+    version: "0.1.0"
+    entry: "harness.defs_cli.main"
+    deps: [
+        Dep { name: "small" },
+        Dep { name: "settings" },
+        Dep { name: "defs" },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "core" },
+    ]
+    caps: [.Env, .Fs, .Process, .Random, .Stdio]
+    test_caps: [.Env, .Fs, .Process, .Random, .Stdio]
+}

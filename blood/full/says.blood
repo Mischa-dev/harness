@@ -1,0 +1,60 @@
+/// What a part is, written down beside it by its author. Someone who thinks about installing an agent from elsewhere can read
+/// it there, and nothing of a stranger's has to run for that. Whether it is true shows when it runs, after their yes.
+///
+/// ```text
+/// says 1
+/// agreed 1ec5…
+/// api 1
+/// about Finds things on the web
+/// tool search
+/// write api.example.org
+/// secret calendar
+/// adds the tool `search`: Look something up
+/// may read from any public address
+/// ```
+namespace harness.full
+
+priv const SAYS: str = "# `harness part check --write` writes this. It belongs beside the part."
+
+/// `search.says` for `search.js` as well as for the folder `search`.
+priv fn says_file(place: str) -> str {
+    let short = if place.ends_with(".js") { 3 } else if place.ends_with("/") { 1 } else { 0 }
+    "${place[..place.len() - short]}.says"
+}
+
+/// The first lines are for programs. Below them is what whoever decides gets to read, in the words of `harness part add`.
+priv fn says_of(p: harness.parts.Part) -> str {
+    let out: Vec<str> = [SAYS.clone(), "says 1", "agreed ${p.agreed}", "api ${harness.parts.API}"]
+    if p.shape.about != "" { out.push("about ${brief(p.shape.about)}") }
+    if p.program is .Some(_) { out.push("program yes") }
+    for t in p.shape.tools { out.push("tool ${t.spec.name}") }
+    for h in p.shape.needs.write { out.push("write ${whole(h)}") }
+    for k in p.shape.needs.secrets { out.push("secret ${whole(k)}") }
+    for l in lines_of(p) {
+        let tab = l.find("\t") ?? 0
+        out.push("${match l[..tab] { "It runs" => "runs", "It adds" => "adds", "It sees" => "sees", "It may" => "may", _ => "mind" }} ${l[tab + 1..]}")
+    }
+    "${std.text.join(out, "\n")}\n"
+}
+
+/// `harness-part would NAME FROM`: whether the agent can wake if FROM is what it has from its definition. Its parts say here
+/// for the first time what they are, each in its sandbox and with nothing, and that has to be what their authors wrote.
+priv fn would(root: str, name: str, from: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let home = harness.home.Home.read(root)?
+    home.trial = from.clone()
+    let me = home.agent(name, now())?
+    let _ = harness.home.rules_of(me)?
+    let known = no_parts_yet()
+    defer Shared.release_mutex(move known)
+    provide { harness.parts.Programs.Sandbox(root.clone()) } {
+        let all = parts_of(home, me, known)?
+        for p in all {
+            if !me.parts.any({ l => l.name == p.name && l.at.file == from }) { continue }
+            let file = "${me.came}/parts/${p.name}.says"
+            let written = text_in(file).split("\n")
+            let more = [l.clone() for l in says_of(p).trim_end().split("\n") if !written.contains(l)]
+            if !more.is_empty() { fail oops("${p.name} says something else about itself than its author wrote down:\n  ${std.text.join(more, "\n  ")}") }
+        }
+        for c in harness.parts.clashes(all, tool_names(me)) { say("$c\n") }
+    }
+}

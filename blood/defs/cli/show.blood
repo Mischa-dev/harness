@@ -1,0 +1,106 @@
+/// What people read. All that a stranger wrote goes through `shown`, so it can't do anything to a terminal.
+namespace harness.defs_cli
+
+fn plain(text: str) -> str { harness.defs.shown(text) }
+
+const SIGNS: [(str, str); 8] = [
+    ("new", "New, and given"),
+    ("asks", "Asked for, and not given"),
+    ("gone", "Taken away"),
+    ("differs", "Different"),
+    ("counts", "Counts at once, since it only takes away"),
+    ("yours", "Yours, which wins"),
+    ("missing", "Missing here"),
+    ("mind", "Mind"),
+]
+
+/// The plan in words.
+fn show_plan(m: harness.defs.Made, w: Option<harness.defs.Whole>) needs { std.sys.Stdio } {
+    let p = m.plan
+    say("${p.agent}, from ${plain(p.source)}\n")
+    if p.commit != "" { say("  ${p.commit}\n") }
+    if w is .Some(w) {
+        if w.value("about") != "" { say("  ${plain(w.value("about"))}\n") }
+        if !w.bases.is_empty() { say("  based on ${plain(std.text.join(w.bases, ", "))}\n") }
+        for x in w.pins { say("  takes ${plain(x.source)}${if x.commit == "" { "" } else { ", which is ${x.commit}" }}\n") }
+    }
+    for (sign, heading) in SIGNS {
+        let some = [c.clone() for c in m.changes if c.sign == sign]
+        if some.is_empty() { continue }
+        say("\n$heading\n")
+        for c in some {
+            say("  ${plain(c.what)}\n")
+            for l in c.why { if l != "" { say("      ${plain(l)}\n") } }
+        }
+    }
+    if p.was == "" { if w is .Some(w) { show_first(p, w) } }
+    if p.definition != p.was && p.was != "" { say("\n`harness agent diff ${p.agent}` shows what is different, after it is done.\n") }
+    if p.from != "" && p.given.is_empty() && p.not_given.is_empty() && p.gone.is_empty() && p.definition == p.was { say("\nNothing is new.\n") }
+}
+
+/// What someone wants to know the first time, even if nothing is asked for.
+priv fn show_first(p: harness.defs.Plan, w: harness.defs.Whole) needs { std.sys.Stdio } {
+    let limit = "15"
+    let wakes: Vec<str> = []
+    for l in harness.settings.read("", p.from) {
+        if l.name == "daily_limit" { limit = l.value.clone() }
+        if l.name == "look_every" { wakes.push("every ${l.value} minutes") }
+        if l.name == "came" && l.value.starts_with("every ") { if harness.defs.times_of(harness.settings.read("", l.value)[0]) is .Some(e) { wakes.push(if e.when.contains(":") { "at ${e.when}" } else { "every ${e.when} minutes" }) } }
+    }
+    say("\nIt costs at most $$$limit a day${if limit == "15" { ", which is what every agent may spend" } else { "" }}. ${if wakes.is_empty() { "By itself it does nothing before someone talks to it" } else { "It wakes by itself ${std.text.join(wakes, ", ")}" }}.\n")
+    let words = [x.clone() for x in harness.small.swap(w.prose, "\n", " ").split(" ") if x != ""]
+    say("What it is told to be has ${words.len()} words, and no plan can say what they lead to. `harness agent show` prints them.\n")
+}
+
+/// Everything there is to know about a definition, as if there were no other files.
+fn show_whole(name: str, w: harness.defs.Whole) needs { std.sys.Stdio } {
+    say("$name${if w.value("version") == "" { "" } else { " ${plain(w.value("version"))}" }}\n")
+    if w.value("about") != "" { say("  ${plain(w.value("about"))}\n") }
+    if !w.bases.is_empty() { say("  based on ${plain(std.text.join(w.bases, ", "))}\n") }
+    let wishes = w.wishes()
+    let counts = [l.clone() for l in w.lines if !harness.defs.asks(l) && !["format", "id", "name", "about", "version"].any({ n => n == l.name })]
+    if !counts.is_empty() { say("\nCounts at once\n"); for l in counts { say("  ${plain("${l.name} ${l.value}")}   ${plain(l.file)}:${l.line}\n") } }
+    if !wishes.is_empty() { say("\nAsks for\n"); for a in wishes { say("  ${plain(if a.name.starts_with("part ") { a.name } else { a.line })}\n"); for y in a.why { say("      ${plain(y)}\n") } } }
+    let more = [f.clone() for f in w.files if harness.defs.part_named(f.path) == ""]
+    if !more.is_empty() { say("\nHas\n"); for f in more { say("  ${plain(f.path)}\n") } }
+    if !w.pins.is_empty() { say("\nFrom elsewhere\n"); for x in w.pins { say("  ${plain(x.source)}  ${x.commit}\n") } }
+    say("\n")
+    for l in w.prose.lines() { say("| ${plain(l)}\n") }
+}
+
+/// Lines of `new` with a `+` and of `old` with a `-`, and a few around them.
+fn show_diff(path: str, old: str, new: str) needs { std.sys.Stdio } {
+    let (a, b) = ([l.clone() for l in old.lines()], [l.clone() for l in new.lines()])
+    say("${plain(path)}\n")
+    // For texts of people. Of anything larger only the sizes are told.
+    if a.len() > 3_000 || b.len() > 3_000 { say("  ${a.len()} lines then and ${b.len()} now\n"); return }
+    let wide = b.len() + 1
+    let same = [0u32 for _ in 0..(a.len() + 1) * wide]
+    for x in 0..a.len() { for y in 0..b.len() {
+        let (i, j) = (a.len() - 1 - x, b.len() - 1 - y)
+        same[i * wide + j] = if a[i] == b[j] { same[(i + 1) * wide + j + 1] + 1 } else { std.num.max<u32>(same[(i + 1) * wide + j], same[i * wide + j + 1]) }
+    } }
+    let (i, j) = (0u64, 0u64)
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] { i += 1; j += 1; continue }
+        if i < a.len() && (j == b.len() || same[(i + 1) * wide + j] >= same[i * wide + j + 1]) { say("  - ${plain(a[i])}\n"); i += 1 } else { say("  + ${plain(b[j])}\n"); j += 1 }
+    }
+}
+
+/// How two versions differ, and whether they do.
+fn show_files(old: Vec<harness.defs.File>, new: Vec<harness.defs.File>) -> bool needs { std.sys.Stdio } {
+    let paths: Vec<str> = [f.path.clone() for f in new]
+    for f in old { if !paths.contains(f.path) { paths.push(f.path.clone()) } }
+    paths.sort()
+    let differs = false
+    for p in paths {
+        let (o, n) = (old.find_index({ f => f.path == p }), new.find_index({ f => f.path == p }))
+        let (a, b) = (if o is .Some(i) { old[i].bytes.clone() } else { [] }, if n is .Some(i) { new[i].bytes.clone() } else { [] })
+        if a == b && o is .Some(i) && n is .Some(k) { if old[i].runs == new[k].runs { continue }; say("${plain(p)} ${if new[k].runs { "is a program now" } else { "isn't a program any more" }}\n"); differs = true; continue }
+        differs = true
+        let is_text = (try std.text.from_utf8(a)) is .Ok(_) && (try std.text.from_utf8(b)) is .Ok(_)
+        if !is_text { say("${plain(p)}: ${a.len()} bytes then and ${b.len()} now\n"); continue }
+        show_diff("$p${if o is .None { " is new" } else if n is .None { " is gone" } else { "" }}", std.text.from_utf8_lossy(a), std.text.from_utf8_lossy(b))
+    }
+    differs
+}

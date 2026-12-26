@@ -96,7 +96,7 @@ pub fn Found.mark(f: Found) -> str needs { std.sys.Fs } fails { Broken } {
         h.update(std.bytes.of_str("${if x.runs { "program" } else { "file" }} ${x.path.len()} ${bytes.len()}\n${x.path}\n"))
         h.update(bytes)
     }
-    std.enc.hex_str(h.finish())[..24].clone()
+    std.enc.hex_str(h.finish())
 }
 
 priv fn Found.read(f: Found, x: Piece) -> Vec<u8> needs { std.sys.Fs } fails { Broken } {

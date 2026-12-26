@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "The head of an agent.md, format 1, as `harness agent show --json` gives it and `harness agent init --json` takes it",
+  "title": "The head of an agent.md, format 1, as `harness agent show --json` gives it under `head` and `harness agent init --json` takes it",
   "description": "One key for each name in the head. A name that may be there more than once is a list, in any order. What the schema can't say, such as a part that is named twice, `harness agent validate` does.",
   "type": "object",
   "required": ["format"],
@@ -20,6 +20,8 @@
     "channel": {"$ref": "#/$defs/lines", "description": "A way to people that it is made for. Only shown"},
     "quiet": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"},
     "ask": {"$ref": "#/$defs/lines"}, "forbid": {"$ref": "#/$defs/lines"}, "protect": {"$ref": "#/$defs/lines"}, "secret": {"$ref": "#/$defs/lines"},
+    "must": {"$ref": "#/$defs/lines", "description": "What has to hold when its work is done, such as `tests run python3 -m unittest`. docs/proof.md"}, "should": {"$ref": "#/$defs/lines"},
+    "aside": {"$ref": "#/$defs/lines", "description": "Asks for a yes, since no check looks at what is named here"},
     "set": {"type": "object", "propertyNames": {"$ref": "#/$defs/own"}, "additionalProperties": {"type": "object"}, "description": "Settings of its parts: {\"goals\": {\"hour\": 9}}"},
     "gather": {"$ref": "#/$defs/count"}, "bring": {"$ref": "#/$defs/count"}, "keep": {"$ref": "#/$defs/count"}, "notes": {"$ref": "#/$defs/count"}, "fold": {"$ref": "#/$defs/count"},
     "daily_limit": {"$ref": "#/$defs/dollars", "description": "Asks for a yes above 15"},
@@ -46,6 +48,6 @@
     "count": {"type": "integer", "minimum": 0, "maximum": 1000000},
     "dollars": {"type": "number", "minimum": 0, "maximum": 1000000},
     "yes": {"enum": ["yes", "no"]},
-    "source": {"type": "string", "description": "`./path`, `../path`, `https://HOST/REPOSITORY//FOLDER at REV`, `ssh://…`, or `https://…/NAME.tar`", "pattern": "^(\\.\\.?/\\S*|(https|ssh)://\\S+ at \\S+|https://\\S+\\.tar(//\\S+)?)$"}
+    "source": {"type": "string", "description": "`./path`, `../path`, `https://HOST/REPOSITORY//FOLDER at REV`, `ssh://…`, or `https://…/NAME.tar`", "pattern": "^(\\.\\.?(/.*)?|(https|ssh|file)://\\S+ at \\S+|(https|file)://\\S+\\.tar(//\\S+)?)$"}
   }
 }

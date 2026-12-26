@@ -22,6 +22,7 @@ harness export [NAME]         a whole life as Markdown, or --json
 harness model                 the models: offers, add, use, price, try
 harness set [NAME] KEY VALUE  one of its settings: quiet 22:00-08:00, daily_limit 5, run git. Alone it shows them
 harness key                   give the provider another key
+harness agent                 agents from a folder or a Git repository: look, install, update, go back
 harness part                  parts: what others or you add to an agent
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
@@ -62,6 +63,8 @@ pub fn main() -> u8 {
             if command == "hook" { become("webhook", args.clone())? }
             if command == "--version" || command == "-V" || command == "version" { say("harness $VERSION\n"); return 0 }
             if command == "page" { become("harness-part", args.clone())? }
+            // Neither does whoever writes a definition, and that program asks for a home where it needs one.
+            if command == "agent" { become("harness-agent", args[1..].to_vec())? }
             let made = std.sys.Fs.exists("$root/settings")?
             if command == "" { command = if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { "chat" } else { "status" } }
             if command == "completion" || command == "init" || command == "help" && given == 2 { become("chat", args.clone())? }

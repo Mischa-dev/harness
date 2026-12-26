@@ -1,0 +1,206 @@
+/// Makes plans, and does what they say.
+///
+/// Everything that is new is written beside what counts, and then one file, `agents/NAME/from`, gets another one's place in one
+/// step. Whatever stops this program before that, the agent is what it was. Afterwards it is wholly the new one.
+namespace harness.defs_cli
+
+bundle Hands = { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio }
+
+/// Where the cache is. Whoever only checks a definition needs no home.
+fn cache_of(root: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    if is_there("$root/settings") { "$root/cache" } else { "${std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.cache"}/harness" }
+}
+
+fn platform() -> str needs { std.sys.Fs } {
+    // It is this program's own, and the machine can run others too.
+    if !is_there("/proc") { return "macos-arm64" }
+    let head: Vec<u8> = std.sys.Fs.read("/proc/sys/kernel/arch") catch { _ => [] }
+    if std.text.from_utf8_lossy(head).trim() == "aarch64" { "linux-arm64" } else { "linux-x86_64" }
+}
+
+/// A source as someone types it: like in a definition, or any path here.
+struct Start {
+    /// What stands in `came source`, and is typed to get it again.
+    text: str
+    place: harness.defs.Place
+    /// Of a repository or an archive.
+    commit: str = ""
+    kind: str = ""
+}
+
+/// `commit` is the one to take, if that was decided before.
+fn start_of(text: str, commit: str) -> Start needs { harness.defs.Trees, std.sys.Fs, std.sys.Env } fails { harness.settings.Problem } {
+    if text.contains("://") {
+        let s = match harness.defs.Source.read(text) { .Ok(s) => s, .Err(why) => fail oops(why) }
+        let tree = harness.small.swap(s.tree, "{platform}", platform())
+        let tip = if commit == "" { harness.defs.Trees.find(tree, s.rev)? } else { harness.defs.Tip { kind: "commit", commit: commit.clone() } }
+        return Start { text: s.text(), place: .{ tree, commit: tip.commit.clone(), path: s.path.clone() }, commit: tip.commit, kind: tip.kind }
+    }
+    let real = std.sys.Fs.resolve(text) catch { _ => fail oops("There is nothing at ${harness.defs.shown(text)}.") }
+    if real.ends_with(".tar") { return start_of("file://$real", commit)? }
+    let top = top_of(if real.ends_with(".md") { real[..real.rfind("/") ?? 0].clone() } else { real.clone() })?
+    if real != top && !real.starts_with("$top/") { fail oops("$real is outside of $top") }
+    Start { text: real.clone(), place: .{ tree: top.clone(), path: if real == top { "" } else { real[top.len() + 1..].clone() } } }
+}
+
+/// The repository that a folder is in, or else the folder someone is in right now, or else only this one. A source in a definition can't
+/// lead out of it. Git isn't asked, because it would do what the settings in there say.
+priv fn top_of(folder: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let at = folder.clone()
+    while at != "" {
+        if is_there("$at/.git") { return at }
+        at = at[..at.rfind("/") ?? 0].clone()
+    }
+    let here = std.sys.Fs.resolve(".") catch { _ => folder.clone() }
+    if here != "/" && folder.starts_with("$here/") { here } else { folder.clone() }
+}
+
+/// With the versions of its lock, or without one with those of today.
+fn whole_at(s: Start) -> harness.defs.Whole needs { harness.defs.Trees, std.sys.Fs } fails { harness.settings.Problem } {
+    let lock = harness.defs.lock_at(s.place)?
+    let how = harness.defs.How { platform: platform(), looks: lock is .None }
+    if lock is .Some(pins) { how.pins = pins.clone() }
+    harness.defs.gather(s.place, how)?
+}
+
+/// Makes the same plan again from what is here, without a network.
+fn again(root: str, p: harness.defs.Plan) -> harness.defs.Plan needs { Hands } fails { harness.settings.Problem } {
+    provide { harness.defs.Trees.Real(cache_of(root), false) } {
+        match p.does {
+            "rollback" => {
+                let then = stored(root, p.definition) ?? { fail oops("What it was made of then isn't here any more.") }
+                harness.defs.plan_back(p.agent, p.from, then, here_of(root, p.agent, [])?).plan
+            }
+            "give" | "take" => {
+                let from = text_at("${agent_folder(root, p.agent)}/from")?
+                planned(root, p.does, p.agent, p.source, p.commit, whole_of(root, from)?, p.give, p.take)?.plan
+            }
+            _ => {
+                let s = start_of(p.source, p.commit)?
+                let lock = harness.defs.lock_at(s.place)?
+                let pins = harness.defs.pins_in(p.from)
+                if lock is .Some(l) { pins = l.clone() }
+                planned(root, p.does, p.agent, p.source, p.commit, harness.defs.gather(s.place, .{ platform: platform(), pins })?, p.give, p.take)?.plan
+            }
+        }
+    }
+}
+
+fn planned(root: str, does: str, agent: str, source: str, commit: str, w: harness.defs.Whole, give: Vec<str>, take: Vec<str>) -> harness.defs.Made
+    needs { std.sys.Fs, std.sys.Env } fails { harness.settings.Problem } {
+    harness.defs.plan(does, agent, source, commit, w, give, take, here_of(root, agent, [l.value.clone() for l in w.lines if l.name == "run"])?)?
+}
+
+/// What will be in `definitions/`.
+fn content_of(root: str, p: harness.defs.Plan) -> Vec<harness.defs.File> needs { Hands } fails { harness.settings.Problem } {
+    if stored(root, p.definition) is .Some(files) { return files }
+    provide { harness.defs.Trees.Real(cache_of(root), false) } {
+        let s = start_of(p.source, p.commit)?
+        let lock = harness.defs.lock_at(s.place)?
+        let pins = harness.defs.pins_in(p.from)
+        if lock is .Some(l) { pins = l.clone() }
+        harness.defs.gather(s.place, .{ platform: platform(), pins })?.content()
+    }
+}
+
+/// Lets one of these programs change definitions at a time.
+fn take_turn(root: str) -> std.os.Fd needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let fd = std.sys.Fs.open("$root/agents.lock", .ReadWriteCreateNoFollow) catch { e => fail unread(e) }
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch { _ => fail oops("Another `harness agent` is changing something right now. Try again when it is done.") }
+    fd
+}
+
+/// Does what a plan says. `agreed` is whether the owner said yes to what is new in it.
+fn apply(root: str, p: harness.defs.Plan) needs { Hands } fails { harness.settings.Problem } {
+    let turn = take_turn(root)?
+    defer std.sys.Fs.close_quiet(move turn)
+    let folder = agent_folder(root, p.agent)
+    let from = text_at("$folder/from")?
+    if from == p.from { say("Nothing to do: ${p.agent} is just that.\n"); return }
+    if !harness.defs.is_name(p.agent, 64) { fail oops("A name has letters, digits, - and _.") }
+    let now = again(root, p)?
+    let why = harness.defs.stale(p, now)
+    if why != "" { fail oops("This plan is old: $why. Make a new one.") }
+
+    keep(root, p.definition, content_of(root, p)?)?
+    // Here something of it runs for the first time: each part says in its sandbox what it is, and that has to be what the plan said.
+    let room = "$root/.agent-${p.agent}"
+    let _ = try std.sys.Fs.remove_tree(room)
+    make_folder(room)?
+    defer { let _ = try std.sys.Fs.remove_tree(room) }
+    put("$room/from", p.from)?
+    let new = !is_there(folder)
+    let c = std.sys.command(beside("harness-part")?)
+    c.args = ["would", p.agent.clone(), "$room/from"]
+    c.stderr = .MergeStdout
+    let out = std.sys.Process.run(c) catch {
+        std.sys.Nonzero { output } => fail oops("${p.agent} couldn't wake with this, so nothing was changed.\n${harness.small.swap(output.stdout.trim_end(), "$room/from", "from")}")
+        _ => fail oops("harness-part can't be started, so nothing was changed.")
+    }
+    for l in out.stdout.lines() { say("But $l.\n") }
+
+    if new {
+        make_folder("$room/files")?
+        put("$room/settings", "# What you set yourself. It wins over what came with ${p.agent}, which is in `from`.\nformat 2\n")?
+        put("$room/life", "new life")?
+        make_folder("$root/agents")?
+        std.sys.Fs.rename(room, folder) catch { e => fail unread(e) }
+    } else {
+        if from != "" {
+            let old = earlier(root, p.agent)
+            if old.is_empty() || old[0].1 != from {
+                make_folder("$folder/earlier")?
+                put("$folder/earlier/${if old.is_empty() { 1 } else { old[0].0 + 1 }}", from)?
+            }
+        }
+        std.sys.Fs.rename("$room/from", "$folder/from") catch { e => fail unread(e) }
+    }
+    let _ = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(if new { "$root/agents" } else { folder.clone() }))
+    tell(p.agent, new)
+}
+
+/// Whoever is awake goes on with what they began, and has the new one from the next turn on.
+fn tell(agent: str, new: bool) needs { Hands } {
+    let me = beside("harness-part") catch { _ => return }
+    let c = std.sys.command(me)
+    c.args = ["tell", agent.clone(), if new { "new" } else { "changed" }]
+    c.stdout = .Null
+    c.stderr = .Null
+    let _: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+fn make_folder(path: str) needs { std.sys.Fs } fails { harness.settings.Problem } { std.sys.Fs.make_dir_all(path) catch { e => fail unread(e) } }
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(if text.ends_with("\n") { text.clone() } else { "$text\n" })) catch { e => fail unread(e) }
+}
+
+/// Puts these files into the folder that is named by their digest. Whatever is in that folder is never changed again.
+fn keep(root: str, definition: str, files: Vec<harness.defs.File>) needs { std.sys.Fs, std.sys.Process } fails { harness.settings.Problem } {
+    let place = "$root/definitions/$definition"
+    if stored(root, definition) is .Some(_) { return }
+    let new = "$root/definitions/.new-${std.sys.Process.pid()}"
+    let _ = try std.sys.Fs.remove_tree(new)
+    defer { let _ = try std.sys.Fs.remove_tree(new) }
+    write_files(new, files)?
+    // Of what lies there now, and not of what was meant to.
+    if harness.defs.digest(local(new, [""])?) != definition { fail oops("What was written to $new isn't what was read. Is something wrong with this disk?") }
+    let _ = try std.sys.Fs.remove_tree(place)
+    std.sys.Fs.rename(new, place) catch { e => fail unread(e) }
+    let _ = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("$root/definitions"))
+}
+
+fn write_files(to: str, files: Vec<harness.defs.File>) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    make_folder(to)?
+    for f in files {
+        let path = "$to/${f.path}"
+        make_folder(path[..path.rfind("/") ?? 0])?
+        try {
+            let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, if f.runs { 493 } else { 420 })?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, f.bytes)?
+            std.sys.Fs.sync(fd, .Stable)?
+        } catch { e => fail unread(e) }
+    }
+}

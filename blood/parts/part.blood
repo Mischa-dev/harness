@@ -107,7 +107,7 @@ priv fn Part.said(p: Part) -> str {
     for (heading, lines) in p.consent() { for l in lines { all.push("$heading $l") } }
     for t in p.shape.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
     harness.small.sort_names(mut all)
-    mark_of(std.text.join(all, "\0"))[..12].clone()
+    mark_of(std.text.join(all, "\0"))
 }
 
 priv const BAD_NAME: str = "a part's name has small letters, digits, - and _"
@@ -128,7 +128,16 @@ pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
 /// Whether what was found now is still this.
 pub fn Part.is_still(p: Part, seen: str) -> bool { if p.program is .Some(g) { g.stamp == seen } else { p.source == seen } }
 
-pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source)))[..24].clone() }
+pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source))) }
+
+/// Whether an owner who agreed to `old` agreed to this. Marks were shorter once, 24 letters for the files and 12 for what it says,
+/// and those still count.
+pub fn agrees(old: str, now: str) -> bool {
+    let (a, b) = (old.split("-"), now.split("-"))
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] && !(a[i].len() == (if i == 0 { 24 } else { 12 }) && b[i].starts_with(a[i])) { return false } }
+    true
+}
 
 /// Nothing may be asked for while it only says what it is.
 const EARLY: str = "`host` works only inside the functions of a part, not while its file is read"
