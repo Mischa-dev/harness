@@ -1,0 +1,15 @@
+[
+  { "name": "shows what would be sent and asks", "on": "call", "input": { "name": "browser__send", "args": { "what": "0123456789ab" } },
+    "host": [{ "call": "browser__look", "args": { "for": "what it is about", "of": "0123456789ab" }, "gives": "It goes to https://shop.example\nPOST /order" }],
+    "gives": { "ask": "The browser wants to send something, once, with the sign-ins that you gave it.", "shows": "It goes to https://shop.example\nPOST /order" } },
+  { "name": "also when it is called in the long way, and for the browser of this agent", "on": "call", "input": { "name": "tools_use", "args": { "tool": "browser-bea__send", "arguments": "{\"what\":\"0123456789ab\"}" } },
+    "host": [{ "call": "browser-bea__look", "args": { "for": "what it is about", "of": "0123456789ab" }, "gives": "EXACTLY THIS WENT OUT ALREADY\nx" }],
+    "gives": { "ask": "The browser wants to send something, once, with the sign-ins that you gave it.", "shows": "EXACTLY THIS WENT OUT ALREADY\nx" } },
+  { "name": "what isn't waiting any more isn't asked about", "on": "call", "input": { "name": "browser__send", "args": { "what": "0123456789ab" } },
+    "host": [{ "call": "browser__look", "args": { "for": "what it is about", "of": "0123456789ab" }, "gives": "nothing with that mark is waiting to be sent." }], "gives": { "refuse": "Nothing with that mark is waiting to be sent." } },
+  { "name": "a mark that is none isn't asked about", "on": "call", "input": { "name": "browser__send", "args": { "what": "tabs" } }, "gives": { "refuse": "`what` is the mark of 12 letters and digits that `do` gave you." } },
+  { "name": "a file is asked about with its name and the page", "on": "call", "input": { "name": "browser__attach", "args": { "to": "4", "path": "me.jpg" } },
+    "host": [{ "call": "browser__look", "args": { "for": "what it is about", "of": "tabs" }, "gives": "tab 1 (this one): Club, https://club.example/" }],
+    "gives": { "ask": "A file of the work area goes into a form in the browser. The page can take it as soon as it is there.", "shows": "The file: me.jpg\nThe page:\ntab 1 (this one): Club, https://club.example/" } },
+  { "name": "the rest goes by", "on": "call", "input": { "name": "browser__do", "args": { "steps": ["click 3"] } }, "gives": null }
+]

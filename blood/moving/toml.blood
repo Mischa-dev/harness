@@ -1,0 +1,186 @@
+/// TOML, in which Codex has its settings.
+namespace harness.moving
+
+@derive(Copy, Eq)
+priv enum Grows { Leaf, Table, List }
+
+/// A place in what was read so far. What is in it is said by numbers of places. One that is written in one piece is closed.
+priv struct Tree { kind: Grows, json: str = "", keys: Vec<str> = [], at: Vec<u64> = [], closed: bool = false }
+
+pub fn toml_in(text: str) -> std.json.Value fails { Bad } {
+    let c = Chars.of(harness.small.swap(text, "\r\n", "\n"))?
+    let all: Vec<Tree> = [Tree { kind: .Table }]
+    let (here, made): (u64, Vec<u64>) = (0, [0])
+    loop {
+        c.over_lines()
+        if c.now() == 0 { break }
+        if c.now() == '[' {
+            let many = c.then(1) == '['
+            c.at += if many { 2 } else { 1 }
+            let path = c.toml_key()?
+            if !c.sees(if many { "]]" } else { "]" }) { fail c.bad("the name of a table has no end") }
+            here = 0
+            for i in 0..path.len() - 1 { here = c.step(mut all, here, path[i])? }
+            let last = path[path.len() - 1]
+            if many {
+                let list = child(all, here, last) ?? { let at = all.len(); all.push(Tree { kind: .List }); c.hang(mut all, here, last, at)?; at }
+                let new = all.len()
+                if all[list].kind != .List || all[list].closed { fail c.bad("`$last` is there already, and isn't a list of tables") }
+                all.push(Tree { kind: .Table })
+                all[list].at.push(new)
+                here = new
+            } else {
+                here = c.step(mut all, here, last)?
+                if made.contains(here) { fail c.bad("the table `$last` is there twice") }
+            }
+            made.push(here)
+            c.at += if many { 2 } else { 1 }
+        } else { c.pair(mut all, here)? }
+        c.over_spaces()
+        if c.now() == '#' { c.over_line() }
+        if c.now() != 0 && c.now() != '\n' { fail c.bad("something comes after the end of a value") }
+    }
+    let out = ""
+    write_tree(all, 0, mut out)
+    parsed(c, out)?
+}
+
+/// Over what is empty, and what is a comment.
+priv fn Chars.over_lines(mut c: Chars) {
+    loop {
+        match c.now() { ' ' | '\t' | '\n' => { c.at += 1 }, '#' => c.over_line(), _ => return }
+    }
+}
+
+priv fn child(all: Vec<Tree>, of: u64, key: str) -> Option<u64> {
+    if all[of].kind == .Table { for i in 0..all[of].keys.len() { if all[of].keys[i] == key { return .Some(all[of].at[i]) } } }
+    .None
+}
+
+priv fn Chars.hang(c: Chars, mut all: Vec<Tree>, of: u64, key: str, what: u64) fails { Bad } {
+    if child(all, of, key) is .Some(_) { fail c.bad("`$key` is there twice") }
+    if all[of].kind != .Table || all[of].closed { fail c.bad("`$key` is in something that isn't a table") }
+    if all[of].keys.len() >= 5_000 { fail c.bad("there are too many settings in one place") }
+    all[of].keys.push(key.clone())
+    all[of].at.push(what)
+}
+
+/// The table `key` in this one, which is made if it isn't there. Of a list of tables it is the last.
+priv fn Chars.step(c: Chars, mut all: Vec<Tree>, of: u64, key: str) -> u64 fails { Bad } {
+    let at = child(all, of, key) ?? { let new = all.len(); all.push(Tree { kind: .Table }); c.hang(mut all, of, key, new)?; new }
+    if all[at].kind == .Leaf || all[at].closed { fail c.bad("`$key` is there already, and isn't a table that goes on") }
+    if all[at].kind == .Table { at } else { all[at].at[all[at].at.len() - 1] }
+}
+
+priv fn Chars.pair(mut c: Chars, mut all: Vec<Tree>, table: u64) fails { Bad } {
+    let path = c.toml_key()?
+    if c.now() != '=' { fail c.bad("there is no `=` after `${path[path.len() - 1]}`") }
+    c.at += 1
+    c.over_spaces()
+    let here = table
+    for i in 0..path.len() - 1 { here = c.step(mut all, here, path[i])? }
+    let value = c.toml_value(mut all)?
+    c.hang(mut all, here, path[path.len() - 1], value)?
+}
+
+/// `a.b."c d"`, and over the spaces after it.
+priv fn Chars.toml_key(mut c: Chars) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    loop {
+        c.over_spaces()
+        let from = c.at
+        if c.now() == '"' || c.now() == '\'' { out.push(c.toml_text(false)?) } else {
+            loop { let b = c.now(); if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' { c.at += 1 } else { break } }
+            if c.at == from { fail c.bad("a name is missing") }
+            out.push(c.text(from, c.at))
+        }
+        c.over_spaces()
+        if out.len() > DEEPEST { fail c.bad("this is nested too deep") }
+        if c.now() != '.' { return out }
+        c.at += 1
+    }
+}
+
+priv fn Chars.toml_value(mut c: Chars, mut all: Vec<Tree>) -> u64 fails { Bad } {
+    let tree: Tree = match c.now() {
+        '"' | '\'' => Tree { kind: .Leaf, json: std.json.encode(c.toml_text(true)?) }
+        '[' => {
+            c.into()?
+            c.at += 1
+            let items: Vec<u64> = []
+            loop {
+                c.over_lines()
+                if c.now() == ']' { break }
+                items.push(c.toml_value(mut all)?)
+                c.over_lines()
+                if c.now() == ',' { c.at += 1 } else if c.now() != ']' { fail c.bad("a list has no end") }
+            }
+            c.at += 1
+            c.deep -= 1
+            Tree { kind: .List, at: items, closed: true }
+        }
+        '{' => {
+            c.into()?
+            c.at += 1
+            let new = all.len()
+            all.push(Tree { kind: .Table })
+            loop {
+                c.over_lines()
+                if c.now() == '}' { break }
+                c.pair(mut all, new)?
+                c.over_lines()
+                if c.now() == ',' { c.at += 1 } else if c.now() != '}' { fail c.bad("a table in one line has no end") }
+            }
+            c.at += 1
+            c.deep -= 1
+            all[new].closed = true
+            return new
+        }
+        _ => {
+            let from = c.at
+            loop { let b = c.now(); if b == 0 || b == '\n' || b == ',' || b == ']' || b == '}' || b == '#' { break }; c.at += 1 }
+            let word = c.text(from, c.at).trim().clone()
+            let first = if word == "" { 'x' } else { std.bytes.of_str(word)[0] }
+            if word != "true" && word != "false" && word != "inf" && word != "nan" && !(first >= '0' && first <= '9' || first == '+' || first == '-') { fail c.bad("this isn't a value. A text needs quotes") }
+            Tree { kind: .Leaf, json: plain_word(harness.small.swap(word, "_", "")) }
+        }
+    }
+    all.push(tree)
+    all.len() - 1
+}
+
+/// All four ways to write a text. One with three quotes may go over several lines.
+priv fn Chars.toml_text(mut c: Chars, long: bool) -> str fails { Bad } {
+    let quote = c.now()
+    let ends = std.text.from_scalar(quote.to_u32())
+    let three = "$ends$ends$ends"
+    let many = long && c.sees(three)
+    c.at += if many { 3 } else { 1 }
+    if many && c.now() == '\n' { c.at += 1 }
+    let out = std.bytes.Bytes.new()
+    loop {
+        let b = c.now()
+        if b == 0 || !many && b == '\n' { fail c.bad("a text in quotes has no end") }
+        if many && c.sees(three) { c.at += 3; while c.now() == quote { out.push_byte(quote); c.at += 1 }; break }
+        if !many && b == quote { c.at += 1; break }
+        c.at += 1
+        if b != '\\' || quote == '\'' { out.push_byte(b); continue }
+        // A `\` at the end of a line takes away all that is empty until the next word.
+        let back = c.at
+        c.over_spaces()
+        if many && c.now() == '\n' { while c.now() == ' ' || c.now() == '\t' || c.now() == '\n' { c.at += 1 } } else { c.at = back; c.escape(mut out)? }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn write_tree(all: Vec<Tree>, at: u64, mut out: str) {
+    let one = all[at]
+    if one.kind == .Leaf { out.push(one.json); return }
+    out.push(if one.kind == .Table { "{" } else { "[" })
+    for i in 0..one.at.len() {
+        if i > 0 { out.push(",") }
+        if one.kind == .Table { out.push(std.json.encode(one.keys[i])); out.push(":") }
+        write_tree(all, one.at[i], mut out)
+    }
+    out.push(if one.kind == .Table { "}" } else { "]" })
+}

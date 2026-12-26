@@ -37,7 +37,7 @@ harness                                 # asks whose model and which, tries it, 
 | it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
 | no questions at the start | `harness init anthropic MODEL < key` |
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
-| what you had in Hermes or OpenClaw | `harness import ~/.hermes` |
+| what you had in Hermes, OpenClaw, Codex or Claude Code | `harness import ~/.hermes --preview`, then without `--preview` |
 | to try something out | `harness copy ada try`: another agent that knows and remembers the same |
 | it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
 | to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |
@@ -111,6 +111,7 @@ agents/ada/settings      what differs from the defaults
 agents/ada/skills/       how to do particular things
 agents/ada/files/        her work area
 parts/                   what was added to agents, and what each part complained about
+agents/ada/life          which life in store/ is hers, so that her folder can get another name
 agents/ada/kept/         files she was given in a message
 agents/ada/back/         her last changes to files, for `/undo`
 people                   whose accounts are whose, if anyone writes from elsewhere
@@ -118,7 +119,7 @@ channels/                a folder for each way that they do
 store/                   everything that ever happened to anyone
 ```
 
-`harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
+`harness rename ada bea` calls her something else, and she remembers everything. `harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
 
 ## Read on
 
@@ -129,6 +130,7 @@ store/                   everything that ever happened to anyone
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
+- [docs/messengers.md](docs/messengers.md): Discord, Slack, Matrix and Signal, so far only tried with stand-ins
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that

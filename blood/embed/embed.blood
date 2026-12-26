@@ -112,6 +112,9 @@ priv fn live(folder: str, name: str, line: str, talk: Shared<Mutex<Talk>>) -> Op
 }
 
 priv fn known_to_the_harness(folder: str, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, harness.store.Corrupt } {
+    // The harness writes this once somebody lives there, maybe under another name.
+    let life = std.sys.Fs.read("$folder/agents/$name/life") catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
+    if !life.is_empty() && !std.text.from_utf8_lossy(life).starts_with("new life") { return true }
     if !std.sys.Fs.exists("$folder/store/table")? { return false }
     let store = harness.store.look_at("$folder/store")?
     defer harness.store.put_away(move store)

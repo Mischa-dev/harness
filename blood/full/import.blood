@@ -1,0 +1,472 @@
+/// `harness import ~/.hermes`: an agent that begins with what one of another program was, had learned and knew.
+///
+/// It shows all of it first, and what becomes of each file and each setting. It only reads there, starts nothing, and leaves
+/// keys where they are, and all that was said, because nobody has looked at that. What it brought is written down beside the
+/// agent, so that it can come again for what is new, and take back what nobody has changed since.
+namespace harness.full
+
+const IMPORT: str = """
+harness import FOLDER [NAME]            an agent from Hermes, OpenClaw, Codex or Claude Code. It asks first
+harness import FOLDER [NAME] --preview  only look, and change nothing
+harness import FOLDER [NAME] --all      each file and each setting on a line of its own
+harness import --undo NAME              take back what it brought, as far as nobody changed it since
+The program is found by what is in the folder. If it is wrong: --as hermes, openclaw, codex or claude
+"""
+
+const BLANK: str = "You are a helpful assistant.\n"
+
+/// Something that was brought here. `there` stands for what it was in the source, and `here` for what it became.
+struct Brought { id: str, sort: str, key: str, there: str, here: str }
+
+/// What is written down beside the agent.
+struct Ledger { from: str = "", kind: str = "", things: Vec<Brought> = [], seen: Vec<str> = [] }
+
+priv fn Ledger.read(home: str) -> Option<Ledger> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$home/import") catch { _ => return .None }
+    let l = Ledger {}
+    for line in std.text.from_utf8_lossy(bytes).lines() {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(line)
+        let .Some(v) = parsed else { continue }
+        if harness.own.text(v, "from") != "" { l.from = harness.own.text(v, "from"); l.kind = harness.own.text(v, "kind") }
+        else if harness.own.text(v, "id") != "" { l.things.push(Brought { id: harness.own.text(v, "id"), sort: harness.own.text(v, "sort"), key: harness.own.text(v, "key"), there: harness.own.text(v, "there"), here: harness.own.text(v, "here") }) }
+        else { l.seen.push(harness.own.text(v, "seen")) }
+    }
+    if l.from == "" { .None } else { .Some(l) }
+}
+
+priv fn Ledger.write(l: Ledger, home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = "{\"from\":${quoted(l.from)},\"kind\":${quoted(l.kind)}}\n"
+    for t in l.things { out.push("{\"id\":${quoted(t.id)},\"sort\":${quoted(t.sort)},\"key\":${quoted(t.key)},\"there\":\"${t.there}\",\"here\":\"${t.here}\"}\n") }
+    for s in l.seen { out.push("{\"seen\":${quoted(s)}}\n") }
+    harness.line.put("$home/import", out)?
+}
+
+priv fn Ledger.put(mut l: Ledger, t: Brought) { if l.things.find_index({ o => o.id == t.id && o.sort == t.sort }) is .Some(i) { l.things[i] = t.clone() } else { l.things.push(t.clone()) } }
+
+priv fn digest(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text)))[..32].clone() }
+priv fn digest_of(bytes: Vec<u8>) -> str { std.enc.hex_str(std.crypto.sha256(bytes))[..32].clone() }
+
+priv fn sort_name(s: harness.moving.Sort) -> str { match s { .File => "file", .Note => "note", .Routine => "routine", .Server => "server", .Line => "line" } }
+priv fn bytes_of(t: harness.moving.Thing) -> Vec<u8> { if t.bytes.is_empty() { std.bytes.of_str(t.text) } else { t.bytes.clone() } }
+
+/// How things are at the agent now.
+priv struct Now { notes: Vec<(str, str)> = [], due: Vec<(str, str)> = [], servers: Vec<(str, str)> = [], lines: Vec<str> = [] }
+
+priv fn now_of(root: str, name: str) -> Now needs { Plain } fails { std.sys.IoError, Oops } {
+    let of = "\"of\":${quoted(name)}"
+    let notes = [(harness.own.text(n, "key"), harness.own.text(n, "text")) for n in harness.parts.items(tell_harness(root, "{\"show\":\"agent\",$of}")?, "notes")]
+    let due = [(harness.own.text(d, "key"), due_now(harness.own.text(d, "text"), harness.own.text(d, "again"), harness.agent.is_true(d, "paused"))) for d in harness.parts.items(tell_harness(root, "{\"show\":\"reminders\",$of}")?, "due")]
+    let servers = [(s.name.clone(), harness.mcp.write_servers([s.clone()])) for s in servers_of(root)]
+    Now { notes, due, servers, lines: [l.trim_end().clone() for l in text_in("$root/agents/$name/settings").lines()] }
+}
+
+priv fn due_now(text: str, again: str, paused: bool) -> str { "$text\n$again\n$paused" }
+
+/// Stands for a thing as it is here, or is empty if it isn't there.
+priv fn Now.of(n: Now, home: str, sort: str, key: str) -> str needs { std.sys.Fs } {
+    let found: Option<str> = match sort {
+        "file" => {
+            let bytes = std.sys.Fs.read("$home/$key") catch { _ => return "" }
+            // This is what everybody has who has nothing yet.
+            return if key == "agent.md" && std.text.from_utf8_lossy(bytes) == BLANK { "" } else { digest_of(bytes) }
+        }
+        "note" => first_of(n.notes, key)
+        "routine" => first_of(n.due, key)
+        "server" => first_of(n.servers, key)
+        _ => if n.lines.contains(key) { .Some(key.clone()) } else { .None }
+    }
+    if found is .Some(t) { digest(t) } else { "" }
+}
+
+priv fn first_of(all: Vec<(str, str)>, key: str) -> Option<str> { if all.find_index({ a => a.0 == key }) is .Some(i) { .Some(all[i].1.clone()) } else { .None } }
+
+fn move_in(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let (free, told): (Vec<str>, str) = ([], "")
+    let (preview, all, undo, as) = (false, false, false, false)
+    for a in args[1..] {
+        if as { told = a.clone(); as = false; continue }
+        match a { "--preview" => { preview = true }, "--all" => { all = true }, "--undo" => { undo = true }, "--as" => { as = true }, _ => if a.starts_with("-") { fail oops(IMPORT.trim()) } else { free.push(a.clone()) } }
+    }
+    if as || told != "" && !["hermes", "openclaw", "codex", "claude"].any({ k => k == told }) || free.is_empty() || free.len() > 2 || undo && (free.len() != 1 || told != "") { fail oops(IMPORT.trim()) }
+    if undo { return take_back(root, free[0], preview)? }
+    let from = std.sys.Fs.resolve(free[0]) catch { _ => fail oops("There is no folder ${plain(free[0])}.") }
+    let name = if free.len() > 1 { free[1].clone() } else { "ada" }
+    if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
+    let home = "$root/agents/$name"
+    let before = Ledger.read(home)
+    if before is .None { let _ = new_home(root, name)? }
+    if before is .Some(l) && l.from != from { fail oops("$name came from ${plain(l.from)}. An agent comes from one place, so give this one another name.") }
+    if from == root || from.starts_with("$root/") || root.starts_with("$from/") { fail oops("$from is where the harness lives, so there is nothing of Hermes or OpenClaw in it to import.") }
+
+    let here = harness.moving.Here { path: std.sys.Env.var("PATH") ?? "", agent: name.clone(), models: models_of(root), servers: servers_like(root, before) }
+    let plan = harness.moving.look(from, told, here) catch { harness.moving.Nothing { why } => fail oops(why) }
+    if plan.before > 0 { plan.things.push(harness.moving.Thing { id: "", sort: .Note, key: "", text: "What you wrote before you came here: It is in the folder before/. Look there when something from that time comes up." }) }
+    // The clock they went by. If nothing said so but the jobs, it is as good.
+    if plan.zone != "" { plan.things.push(harness.moving.Thing { id: "zone", sort: .Line, key: "zone ${plan.zone}" }) }
+    if before is .Some(l) { return again(root, name, from, plan, l, preview, all)? }
+
+    say("$name would get this from $from, which is of ${plan.kind}:\n\n")
+    summary(plan)
+    report(plan.rows, all)
+    say("\nNothing there is changed, and nothing from it was started. No permission, key or conversation is taken along. Skills, notes and\nroutines are words that it will follow, so look at them if others had a hand in them.\n")
+    if preview { say("\nThis was only a look. Without --preview it asks, and then makes $name.\n"); return 0 }
+    if !std.sys.Fs.exists("$root/settings")? { fail oops("\nThere is no harness here yet, so there is no place for $name. Make one first: harness init PROVIDER MODEL") }
+    agreed("Make $name?")?
+    settle(root, name, from, plan)?
+    say("\n$name is ready. Talk with it: harness chat $name\n")
+    let planned = plan.things.count({ t => t.sort == .Routine })
+    if planned > 0 { say("\nWhat went by the clock is planned and paused. To see it, and to let one of them come:\n  harness reminders $name\n  harness reminders $name resume \"routine 1\"\nThe times are by the clock of `zone` in its settings.\n") }
+    if !plan.no_line.is_empty() {
+        say("\nThese went by the clock too, in a way that has no line here. Tell $name which of them you still want, in your own words:\n")
+        for l in plan.no_line { say("  ${harness.line.brief_in(l, 110)}\n") }
+    }
+    say("\nTo take back what it brought: harness import --undo $name\n")
+    0
+}
+
+priv fn models_of(root: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let home = harness.home.Home.read(root) catch { _ => return [] }
+    [(m.name.clone(), m.profile.model.clone()) for m in home.models]
+}
+
+/// The servers here that didn't come with an import into this agent, and how each is started.
+priv fn servers_like(root: str, before: Option<Ledger>) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let ours: Vec<str> = if before is .Some(l) { [t.key.clone() for t in l.things if t.sort == "server"] } else { [] }
+    let out: Vec<(str, str)> = []
+    for s in servers_of(root) {
+        if ours.contains(s.name) { continue }
+        let line: Vec<str> = []
+        if s.reach is .Program { path, args, .. } { line.push(path.clone()); line.append_move(args.clone()) }
+        out.push((s.name.clone(), std.text.join(line, " ")))
+    }
+    out
+}
+
+/// The short of it, for a person.
+priv fn summary(plan: harness.moving.Plan) needs { std.sys.Stdio } {
+    let who = plan.things.find({ t => t.key == "agent.md" })
+    say(if who is .Some(w) { "  who it is      ${harness.line.brief_in(w.text, 60)}\n" } else { "  nothing about who it is\n" })
+    say("  ${count_of(plan.skills.len(), "skill")}${if plan.skills.is_empty() { "" } else { ": ${harness.line.brief_in(std.text.join([last_word(s) for s in plan.skills], ", "), 60)}" }}\n")
+    let notes = [t.text.clone() for t in plan.things if t.sort == .Note]
+    say("  ${count_of(notes.len(), "note")}, which it always has in mind\n")
+    for n in notes { say("    ${harness.line.brief_in(n, 72)}\n") }
+    if plan.before > 0 { say("  ${count_of(plan.before, "file")} to look things up in: files/before\n") }
+    let servers = plan.things.count({ t => t.sort == .Server })
+    if servers > 0 { say("  ${count_of(servers, "MCP server")}, switched off and with no tools\n") }
+    if !plan.by_clock.is_empty() { say("  ${count_of(plan.by_clock.len(), "thing")} by the clock. ${if plan.no_line.is_empty() { "None of them" } else { "${plan.no_line.len()} of them can't come along. No other" }} comes until you say so\n") }
+    if plan.zone != "" { say("    They go by the clock of ${plan.zone}\n") }
+    if plan.off > 0 { say("  ${if plan.off == 1 { "1 routine stays" } else { "${plan.off} routines stay" }} behind: switched off there, or a script without words\n") }
+    for r in plan.by_clock { say("    ${harness.line.brief_in(r, 72)}${if plan.no_line.contains(r) { " (stays behind)" } else { "" }}\n") }
+}
+
+priv fn last_word(path: str) -> str { let at: Option<u64> = try path.rfind("/"); if at is .Some(i) { path[i + 1..].clone() } else { path.clone() } }
+
+/// Names and words from there, made fit to be shown: on one line, with nothing hidden and no key.
+priv fn fit(text: str) -> str { harness.moving.without_keys(plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " "))).0 }
+
+/// What becomes of each file and each setting. Each is named once.
+priv fn report(rows: Vec<harness.moving.Row>, all: bool) needs { std.sys.Stdio } {
+    let fates: [(harness.moving.Fate, str, str); 4] = [(.Taken, "taken", "Taken as it is"), (.Changed, "changed", "Taken, and not the same here"), (.Left, "left", "Left behind"), (.Unknown, "unknown", "Not known here")]
+    let sums: Vec<(str, str)> = []
+    for (fate, word, title) in fates {
+        let files = rows.count({ r => r.fate == fate && r.setting == "" })
+        let settings = rows.count({ r => r.fate == fate && r.setting != "" })
+        sums.push(("$files $word", "$settings $word"))
+        if files + settings == 0 { continue }
+        if !all { say("\n$title:\n") }
+        let done: Vec<bool> = [false for _ in rows]
+        for i in 0..rows.len() {
+            let r = rows[i]
+            if r.fate != fate || done[i] { continue }
+            if all { say("$word  ${fit(r.file)}  ${if r.setting == "" { "-" } else { fit(r.setting) }}  ${fit(r.note)}\n"); continue }
+            // Those that belong together and have the same words are told together.
+            let with: Vec<u64> = [i]
+            if r.fold != "" || r.together { for j in i + 1..rows.len() { let o = rows[j]; if !done[j] && o.fate == fate && o.fold == r.fold && o.note == r.note && o.together == r.together && (r.fold != "" || o.file == r.file) { with.push(j); done[j] = true } } }
+            let what = if r.fold != "" && with.len() > 3 { "${if r.fold == "./" { "all else" } else { fit(r.fold) }} (${with.len()} files)" } else if r.setting == "" { std.text.join([fit(rows[w].file) for w in with], ", ") } else { "${fit(r.file)}: ${std.text.join([fit(rows[w].setting) for w in with], ", ")}" }
+            say("  $what\n      ${fit(r.note)}\n")
+        }
+    }
+    let (files, settings) = (rows.count({ r => r.setting == "" }), rows.count({ r => r.setting != "" }))
+    say("\n${count_of(files, "file")}: ${std.text.join([s.0.clone() for s in sums], ", ")}.\n${count_of(settings, "setting")}: ${std.text.join([s.1.clone() for s in sums], ", ")}.\n")
+}
+
+priv fn seen_of(r: harness.moving.Row) -> str { "${r.file} ${r.setting} ${r.mark}" }
+
+/// Each note with a name of its own. Several can begin alike, such as "Rule: ...", and none may take the place of another.
+priv fn name_notes(mut things: Vec<harness.moving.Thing>, taken: Vec<str>) {
+    let had = taken.clone()
+    for t in mut things {
+        if t.sort != .Note || t.key != "" { continue }
+        let (key, text) = harness.line.name_and_text(t.text)
+        let (free, i) = (key.clone(), 1u64)
+        while had.contains(free) { i += 1; free = "$key $i" }
+        had.push(free.clone())
+        t.key = free.clone()
+        if t.id == "" { t.id = free }
+        t.text = text
+    }
+}
+
+priv fn there_of(t: harness.moving.Thing) -> str { if t.sort == .Note { digest(t.text) } else if t.sort == .Routine { digest("${t.repeat}\n${t.text}") } else if t.sort == .Line { digest(t.key) } else { digest_of(bytes_of(t)) } }
+
+/// A new agent. What is in its folder and its notes come at once or not at all. Then come its routines and servers, one by one,
+/// and each is written down when it is there. If that is cut off, the next import brings the rest.
+priv fn settle(root: str, name: str, from: str, plan: harness.moving.Plan) needs { Plain } fails { std.sys.IoError, Oops } {
+    let things = once(plan.things)
+    name_notes(mut things, [])
+    let room = empty_room(root, name)?
+    defer leave_room(room)
+    std.sys.Fs.make_dir_all("$room/files")?
+    std.sys.Fs.write("$room/agent.md", std.bytes.of_str(BLANK))?
+    harness.line.put("$room/settings", harness.line.AGENT_SETTINGS)?
+    let l = Ledger { from: from.clone(), kind: plan.kind.clone(), seen: [seen_of(r) for r in plan.rows] }
+    for t in things {
+        match t.sort {
+            .File => { put_file(room, t)?; l.put(Brought { id: t.id.clone(), sort: "file", key: t.key.clone(), there: there_of(t), here: digest_of(bytes_of(t)) }) }
+            .Line => { add_line(room, plan.kind, t.key)?; l.put(Brought { id: t.id.clone(), sort: "line", key: t.key.clone(), there: there_of(t), here: digest(t.key) }) }
+            .Note => l.put(Brought { id: t.id.clone(), sort: "note", key: t.key.clone(), there: there_of(t), here: digest(t.text) })
+            _ => {}
+        }
+    }
+    l.write(room)?
+    ensure_running(root)?
+    let notes = std.text.join(["{\"key\":${quoted(t.key)},\"text\":${quoted(t.text)}}" for t in things if t.sort == .Note], ",")
+    let _ = tell_harness(root, "{\"change\":\"begin\",\"of\":${quoted(name)},\"notes\":[$notes]}")?
+    let home = "$root/agents/$name"
+    let now = now_of(root, name)?
+    for t in things {
+        if t.sort != .Routine && t.sort != .Server { continue }
+        let is = now.of(home, sort_name(t.sort), t.key)
+        let trouble = if is != "" && is != as_it_comes(t) { "there is one of your own with this name" } else { bring(root, name, home, plan.kind, t, mut l)? }
+        if trouble != "" { say("`${t.key}` didn't come: ${plain(trouble)}\n") }
+    }
+}
+
+/// The same note twice is one.
+priv fn once(things: Vec<harness.moving.Thing>) -> Vec<harness.moving.Thing> {
+    let out: Vec<harness.moving.Thing> = []
+    for t in things { if t.sort != .Note || !out.any({ o => o.sort == .Note && o.text == t.text }) { out.push(t.clone()) } }
+    out
+}
+
+priv fn put_file(home: str, t: harness.moving.Thing) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$home/${t.key}"
+    std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0].clone())?
+    std.sys.Fs.write_atomic(path, bytes_of(t))?
+}
+
+priv fn add_line(home: str, kind: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (text, title) = (text_in("$home/settings"), title_of(kind))
+    harness.line.put("$home/settings", "$text\n${if text.lines().any({ l => l == title }) { "" } else { "\n$title\n" }}$line\n")?
+}
+
+priv fn title_of(kind: str) -> str { "# From $kind, with `harness import`:" }
+
+/// Puts one thing in its place, in place of what was there of it, and writes it down. Answers why not, or nothing.
+priv fn bring(root: str, name: str, home: str, kind: str, t: harness.moving.Thing, mut l: Ledger) -> str needs { Plain } fails { std.sys.IoError, Oops } {
+    let of = "\"of\":${quoted(name)}"
+    match t.sort {
+        .File => put_file(home, t)?
+        .Line => {
+            if l.things.find({ o => o.id == t.id && o.sort == "line" }) is .Some(old) { drop_line(home, old.key, kind)? }
+            add_line(home, kind, t.key)?
+        }
+        .Note => {
+            let _ = tell_harness(root, "{\"change\":\"note\",$of,\"key\":${quoted(t.key)},\"text\":${quoted(t.text)}}")?
+            // The old one last, so that there is always one.
+            if l.things.find({ o => o.id == t.id && o.sort == "note" }) is .Some(old) && old.key != t.key { let _ = tell_harness(root, "{\"change\":\"forget\",$of,\"key\":${quoted(old.key)}}")? }
+        }
+        .Routine => { let _ = tell_harness(root, "{\"change\":\"plan\",$of,\"key\":${quoted(t.key)},\"text\":${quoted(t.text)},\"repeat\":${quoted(t.repeat)},\"paused\":true}") catch { Oops { what } => return what, e => fail e } }
+        .Server => { let trouble = put_server(root, t.key, t.text)?; if trouble != "" { return trouble } }
+    }
+    let sort = sort_name(t.sort)
+    l.put(Brought { id: t.id.clone(), sort, key: t.key.clone(), there: there_of(t), here: now_of(root, name)?.of(home, sort, t.key) })
+    l.write(home)?
+    ""
+}
+
+/// The file `servers` with this one in it, or without it if `entry` is empty. All others stay as they are written.
+priv fn put_server(root: str, name: str, entry: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$root/servers"
+    let rest: Vec<str> = []
+    if std.sys.Fs.exists(path)? {
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read(path)?)
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+        let .Some(v) = parsed else { return "$path isn't valid JSON, so nothing can be added to it" }
+        if v is .Object { keys, .. } { for i in 0..keys.len() { if keys.get(i) != "servers" { return "$path has something else in it than `servers`, so it stays as it is" } } }
+        for s in harness.parts.items(v, "servers") { if harness.own.text(s, "name") != name { rest.push(s.encode()) } }
+    }
+    if entry != "" { rest.push(entry.clone()) }
+    harness.line.put(path, "{\"servers\":[\n${std.text.join(rest, ",\n")}\n]}")?
+    ""
+}
+
+/// Takes this line away, and what stands above it if it was the last.
+priv fn drop_line(home: str, line: str, kind: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lines = [l.clone() for l in text_in("$home/settings").lines()]
+    let .Some(i) = lines.find_index({ l => l.trim_end() == line }) else { return }
+    let _ = lines.remove(i) ?? ""
+    let title = title_of(kind)
+    if lines.find_index({ l => l == title }) is .Some(t) && !lines[t + 1..].any({ l => l.trim() != "" }) { let _ = lines.remove(t) ?? "" }
+    harness.line.put("$home/settings", std.text.join(lines, "\n"))?
+}
+
+/// What has to be done with something that was there before, or is new.
+@derive(Copy, Eq)
+enum Step { Same, New, Newer, Both, Gone, Taken }
+
+/// `there` is what it is in the source, `had` what it was when it came, `came` what it became here, and `now` what it is.
+fn step(there: str, had: str, came: str, now: str) -> Step {
+    // Nobody has brought it yet. What is in its place is somebody's own.
+    if had == "" { return if now == "" { .New } else { .Taken } }
+    if there == had { return .Same }
+    if now == "" { return .Gone }
+    if now == came { .Newer } else { .Both }
+}
+
+/// The same source once more: what is new or was changed there since. What was changed here stays.
+priv fn again(root: str, name: str, from: str, plan: harness.moving.Plan, before: Ledger, preview: bool, all: bool) -> u8 needs { Plain } fails { std.sys.IoError, Oops } {
+    ensure_running(root)?
+    let (l, home) = (before.clone(), "$root/agents/$name")
+    let now = now_of(root, name)?
+    let things = once(plan.things)
+    // Notes have no name of their own there. One with the same words is the same. Of those that are left, one that has a name in
+    // front that is known is the one that was changed, and so is one that says mostly the same as one that isn't there any more.
+    let same: Vec<str> = []
+    for t in mut things {
+        if t.sort != .Note { continue }
+        let (_, text) = harness.line.name_and_text(t.text)
+        if l.things.find({ o => o.sort == "note" && o.there == digest(text) }) is .Some(o) { t.key = o.key.clone(); t.id = o.id.clone(); t.text = text; same.push(o.id.clone()) }
+    }
+    for t in mut things {
+        if t.sort != .Note || t.id != "" { continue }
+        let (key, text) = harness.line.name_and_text(t.text)
+        let (best, most) = ("", 0u64)
+        for o in l.things {
+            if o.sort != "note" || same.contains(o.id) { continue }
+            let alike = if o.key == key { 1_000 } else { alike(first_of(now.notes, o.key) ?? "", text) }
+            if alike >= 50 && alike > most { best = o.id.clone(); most = alike }
+        }
+        if best != "" { t.id = best.clone(); same.push(best) }
+    }
+    let taken = [n.0.clone() for n in now.notes]
+    for o in l.things { if o.sort == "note" { taken.push(o.key.clone()) } }
+    // One that is changed may keep its name.
+    taken.retain({ k => !things.any({ t => t.sort == .Note && t.key == "" && l.things.any({ o => o.id == t.id && o.key == k }) }) })
+    name_notes(mut things, taken)
+
+    // With each: under which name it was looked for here, and what was there.
+    let (todo, told, quiet): (Vec<(harness.moving.Thing, str, str)>, Vec<str>, Vec<harness.moving.Thing>) = ([], [], [])
+    for t in mut things {
+        let sort = sort_name(t.sort)
+        let old = l.things.find({ o => o.id == t.id && o.sort == sort })
+        if old is .Some(o) { if t.sort != .Line && t.sort != .Note { t.key = o.key.clone() } }
+        else if t.sort == .Routine && now.of(home, sort, t.key) != as_it_comes(t) { let n: u64 = 1; while now.due.any({ d => d.0 == t.key }) || todo.any({ o => o.0.key == t.key }) { t.key = "routine $n"; n += 1 } }
+        let at = if old is .Some(o) { o.key.clone() } else { t.key.clone() }
+        let is = now.of(home, sort, at)
+        let what = "${match t.sort { .File => "", .Note => "the note ", .Routine => "the routine ", .Server => "the server ", .Line => "the line " }}`${t.key}`"
+        match step(there_of(t), if old is .Some(o) { o.there.clone() } else { "" }, if old is .Some(o) { o.here.clone() } else { "" }, is) {
+            .Same => {}
+            .New => { told.push("new         $what${if t.sort == .Note || t.sort == .Routine { ": ${harness.line.brief_in(t.text, 60)}" } else { "" }}"); todo.push((t.clone(), at.clone(), is.clone())) }
+            .Newer => { told.push("changed     $what${if t.sort == .Note || t.sort == .Routine { ": ${harness.line.brief_in(t.text, 60)}" } else { "" }}"); todo.push((t.clone(), at.clone(), is.clone())) }
+            .Both => { told.push("both        $what was changed there and here. It stays as it is here"); quiet.push(t.clone()) }
+            .Gone => { told.push("taken away  $what was changed there, and somebody took it away here. It stays away"); quiet.push(t.clone()) }
+            // If it was cut off right after it came, it is there and wasn't written down.
+            .Taken => { if is == as_it_comes(t) { todo.push((t.clone(), at.clone(), is.clone())); told.push("new         $what, which is there already") } else { told.push("in the way  there is $what of your own already. It stays as it is") } }
+        }
+    }
+    for o in l.things { if !things.any({ t => t.id == o.id && sort_name(t.sort) == o.sort }) && o.id != "zone" { told.push("gone        `${o.key}` isn't there any more. Here it stays") } }
+    let news = [r.clone() for r in plan.rows if !l.seen.contains(seen_of(r))]
+    if told.is_empty() && news.is_empty() { say("Nothing in $from is new or was changed since $name came from there.\n"); return 0 }
+    say("$name came from $from. This is new or was changed since:\n\n")
+    for t in told { say("  ${fit(t)}\n") }
+    if !news.is_empty() { report(news, all) }
+    if preview { say("\nThis was only a look, and nothing was changed.\n"); return 0 }
+    if !todo.is_empty() { agreed("Give this to $name?")? }
+    // The question may have stood there for an hour.
+    let later = if todo.is_empty() { now } else { now_of(root, name)? }
+    for (t, at, was) in todo {
+        if later.of(home, sort_name(t.sort), at) != was { say("`${plain(at)}` was changed here while this asked. It stays as it is.\n"); continue }
+        let trouble = bring(root, name, home, plan.kind, t, mut l)?; if trouble != "" { say("`${t.key}` didn't come: ${plain(trouble)}\n") }
+    }
+    // It is told once that both changed it.
+    for t in quiet { let sort = sort_name(t.sort); for o in mut l.things { if o.id == t.id && o.sort == sort { o.there = there_of(t) } } }
+    let there = [seen_of(r) for r in plan.rows]
+    l.things.retain({ o => things.any({ t => t.id == o.id && sort_name(t.sort) == o.sort }) || later.of(home, o.sort, o.key) != "" })
+    l.seen = there
+    l.write(home)?
+    say(if todo.is_empty() { "\nThere was nothing to take over.\n" } else { "\n$name has it. What comes by the clock is paused: harness reminders $name\n" })
+    0
+}
+
+/// How many of a hundred words two texts have in common.
+fn alike(a: str, b: str) -> u64 {
+    let words = [w.trim_matches(".,;:!?").clone() for w in a.split(" ") if w != ""]
+    let others = [w.trim_matches(".,;:!?").clone() for w in b.split(" ") if w != ""]
+    if words.is_empty() || others.is_empty() { return 0 }
+    words.count({ w => others.contains(w) }) * 100 / std.num.max<u64>(words.len(), others.len())
+}
+
+/// What it will be here, to know it again.
+priv fn as_it_comes(t: harness.moving.Thing) -> str {
+    match t.sort {
+        .File => digest_of(bytes_of(t))
+        .Note => digest(t.text)
+        .Line => digest(t.key)
+        .Routine => digest(due_now(t.text, harness.small.swap((harness.core.Repeat.read(t.repeat) ?? .Once).words(), ", ", ""), true))
+        .Server => { let odd: Vec<str> = []; digest(harness.mcp.write_servers(harness.mcp.read_servers("{\"servers\":[${t.text}]}", mut odd))) }
+    }
+}
+
+/// `harness import --undo NAME`. What somebody changed since is theirs, and stays.
+priv fn take_back(root: str, name: str, preview: bool) -> u8 needs { Plain } fails { std.sys.IoError, Oops } {
+    let home = "$root/agents/$name"
+    let .Some(l) = Ledger.read(if harness.core.is_name(name) { home.clone() } else { "/" }) else { fail oops("${plain(name)} didn't come from another program, so there is nothing to take back.") }
+    if l.things.is_empty() { say("Nothing is left at $name of what came from ${plain(l.from)}.\n"); return 0 }
+    ensure_running(root)?
+    let now = now_of(root, name)?
+    let (goes, stays, gone): (Vec<Brought>, Vec<(Brought, str)>, Vec<Brought>) = ([], [], [])
+    for t in l.things {
+        let is = now.of(home, t.sort, t.key)
+        let used = t.sort == "server" && harness.host.agents_in(root)?.any({ a => text_in("$root/agents/$a/settings").lines().any({ s => s.trim() == "server ${t.key}" }) })
+        if is == "" { gone.push(t.clone()) } else if used { stays.push((t.clone(), "an agent has it: `server ${t.key}` is in its settings")) } else if is == t.here { goes.push(t.clone()) } else {
+            stays.push((t.clone(), match t.sort { "routine" => "it goes on, or you changed it. To drop it: harness reminders $name drop \"${t.key}\"", "server" => "somebody looked at its tools or changed it. It is in $root/servers", "note" => "it was changed since. To take it away: harness memory $name", _ => "it was changed since" }))
+        }
+    }
+    say("$name came from ${plain(l.from)}.\n")
+    if !goes.is_empty() { say("\nThis goes, as nobody changed it since:\n"); for t in goes { say("  ${t.sort}${" ".repeat(8 - t.sort.len())} ${fit(t.key)}\n") } }
+    if !stays.is_empty() { say("\nThis stays:\n"); for (t, why) in stays { say("  ${t.sort}${" ".repeat(8 - t.sort.len())} ${fit(t.key)}\n      ${fit(why)}\n") } }
+    if !gone.is_empty() { say("\nThis is gone already: ${fit(std.text.join([t.key.clone() for t in gone], ", "))}\n") }
+    say("\n$name itself stays, with all that was said since. To take it away too: harness remove $name\n")
+    if preview { say("This was only a look, and nothing was changed.\n"); return 0 }
+    if !goes.is_empty() { agreed("Take it back?")? }
+    let later = now_of(root, name)?
+    let left = l.clone()
+    left.seen = []
+    left.things.retain({ t => !gone.any({ g => g.id == t.id && g.sort == t.sort }) })
+    let n = 0u64
+    for t in goes {
+        if later.of(home, t.sort, t.key) != t.here { say("${fit(t.key)} was changed while this asked, and stays.\n"); continue }
+        match t.sort {
+            "file" => if t.key == "agent.md" { std.sys.Fs.write_atomic("$home/agent.md", std.bytes.of_str(BLANK))? } else {
+                std.sys.Fs.remove("$home/${t.key}")?
+                // Folders that are empty now go too, up to the two that every agent has.
+                let at = t.key.clone()
+                loop {
+                    at = at[..at.rfind("/") ?? 0].clone()
+                    if at == "" || at == "files" || at == "skills" || !std.sys.Fs.list("$home/$at")?.is_empty() { break }
+                    std.sys.Fs.remove_tree("$home/$at")?
+                }
+            }
+            "line" => drop_line(home, t.key, l.kind)?
+            "server" => { let trouble = put_server(root, t.key, "")?; if trouble != "" { say("${plain(trouble)}.\n"); continue } }
+            _ => { let _ = tell_harness(root, "{\"change\":\"forget\",\"of\":${quoted(name)},\"key\":${quoted(t.key)}}")? }
+        }
+        left.things.retain({ o => !(o.id == t.id && o.sort == t.sort) })
+        left.write(home)?
+        n += 1
+    }
+    left.write(home)?
+    say("\n${count_of(n, "thing")} taken back${if stays.len() + goes.len() == n { "" } else { ", and ${stays.len() + goes.len() - n} stayed" }}. `harness import ${typed(l.from)} $name` brings it again.\n")
+    0
+}

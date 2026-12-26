@@ -128,7 +128,7 @@ const describe = () => ({
 const play = async (what, name, input) => {
   if (what === "describe") return describe();
   if (what === "tool") return me.tools[name].run(input, host);
-  if (what === "asks") { const a = me.tools[name].more.ask; return text(typeof a === "function" ? await a(input, host) : a) }
+  if (what === "asks") { const a = me.tools[name].more.ask; const why = typeof a === "function" ? await a(input, host) : a; return Array.isArray(why) ? why : text(why) }
   if (what === "command" && !me.commands[name] || what === "every" && !me.routines[name]) throw new Failed(`\`${name}\` isn't on any more`);
   if (what === "command") return me.commands[name].run(input, host);
   if (what === "every") return me.routines[name].run(host);

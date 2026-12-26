@@ -182,7 +182,8 @@ def _play(what, name, input):
     if what == "tool": return _call(_me["tools"][name]["run"], input, host)
     if what == "asks":
         ask = _me["tools"][name]["ask"]
-        return _text(_call(ask, input, host) if callable(ask) else ask)
+        why = _call(ask, input, host) if callable(ask) else ask
+        return why if isinstance(why, list) else _text(why)
     if what in ("command", "every") and name not in _me["commands" if what == "command" else "routines"]: raise Failed(f"`{name}` isn't on any more")
     if what == "command": return _call(_me["commands"][name][1], input, host)
     if what == "every": return _call(_me["routines"][name][1], host)

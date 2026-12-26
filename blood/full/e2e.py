@@ -9,6 +9,7 @@ from senses import *
 from channels import *
 from everyday import *
 from shelves import *
+from arriving import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -267,7 +268,7 @@ def test_a_mistake_in_the_settings_names_its_line():
 def test_a_very_large_message_is_taken_and_the_next_turn_is_quick():
     h = Home(lambda a: say("got it"))
     try:
-        c = h.start(); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
+        c = h.start(); c.s.settimeout(30); assert c.ask("The painter comes at noon. " * 220_000) == "got it"   # 6 MB, echoed to whoever watches
         t = time.time(); assert c.ask("when does the painter come?") == "got it"; assert time.time() - t < 30, "it goes through the text again and again"
         for _ in range(3): t = time.time(); c.ask("and now?")
         assert time.time() - t < 1, "it goes through the text at every turn"
@@ -402,6 +403,22 @@ def test_openai_itself_is_asked_in_its_newer_format():
             # All it says is that there are no prices yet.
             out = subprocess.run([BIN + "/harness", "check"], env=env, capture_output=True, text=True); assert len(out.stdout.splitlines()) == 1 and "no prices" in out.stdout, out
         finally: shutil.rmtree(folder)
+
+def test_a_harness_ends_when_its_folder_is_gone():
+    for how in ["erased", "moved"]:
+        h = Home(lambda a: say("Hello."), "")
+        try:
+            c = h.start(); c.send(to="ada", say="hi"); c.until("resting")
+            # Files that come and go in it change nothing.
+            for n in range(3): open(h.path + "/x", "w").close(); os.remove(h.path + "/x")
+            os.utime(h.path + "/harness.sock.lock")
+            time.sleep(0.3); assert h.host.poll() is None
+            if how == "erased": shutil.rmtree(h.path)
+            else: os.rename(h.path, h.path + "-old")
+            assert h.host.wait(10) == 0, how
+            assert not os.path.exists(h.path), os.listdir(h.path)
+            os.makedirs(h.path)
+        finally: h.close()
 
 def test_the_daily_limit_holds():
     h = Home(lambda a: call("look", path="."), "daily_limit 0.115\n")   # a call can cost up to 0.105
@@ -563,6 +580,42 @@ def test_an_idle_harness_never_wakes():
     try:
         c = h.start(); c.ask("hello"); time.sleep(4)
         before = wakes(); assert len(before) >= 2; time.sleep(5); assert wakes() == before, (before, wakes())
+    finally: h.close()
+
+def test_a_reminder_waits_for_a_time_of_day():
+    """Not for so many seconds, which stand still while the machine sleeps. The kernel says on which clock a timer runs."""
+    h = Home(lambda a: say("hi"))
+    def timer():
+        for f in os.listdir(f"/proc/{h.host.pid}/fdinfo"):
+            try: text = open(f"/proc/{h.host.pid}/fdinfo/{f}").read()
+            except FileNotFoundError: continue
+            if "clockid:" in text: return re.search(r"clockid: (\d+)", text)[1], int(re.search(r"settime flags: 0?(\d+)", text)[1]), int(re.search(r"it_value: \((\d+)", text)[1])
+    try:
+        c = h.start(); c.send(new="ada"); c.send(change="plan", of="ada", key="rent", text="send the rent", in_minutes=60); c.until("changed")
+        # On the clock on the wall, at a time, and as soon as somebody sets that clock.
+        wait_for(lambda: timer()[:2] == ("0", 3) and 3_500 < timer()[2] <= 3_600)
+        c.send(change="forget", of="ada", key="rent"); c.until("changed")
+        wait_for(lambda: timer()[2] == 0)
+    finally: h.close()
+
+def test_words_that_are_said_again_after_a_kill_have_the_same_key():
+    def brain(a): return say("to " + text([m for m in a.messages if m["role"] == "user"][-1]).split("question ")[-1].split()[0])
+    h = Home(brain)
+    try:
+        said, keys = [], {}
+        c = h.start(); c.send(new="ada")
+        for i in range(40):
+            c.send(to="ada", say=f"question {i}", key=f"q{i}")
+            while c.until("heard")["key"] != f"q{i}": pass
+            # What it said before it was killed never passes for the answer to this.
+            got = c.until("said")["said"]; assert got == f"to {i}", (i, got)
+            h.kill(); said += [l for l in c.seen if "said" in l]; c.close(); c = h.start(); c.send(new="ada")
+        c.send(to="ada", say="question last", key="last")
+        while c.until("heard")["key"] != "last": pass
+        c.until("resting"); said += [l for l in c.seen if "said" in l]
+        # One key for each thing said, however often it came, and some came again.
+        for l in said: assert keys.setdefault(l["key"], l["said"]) == l["said"], (keys[l["key"]], l)
+        assert len(said) > len(keys) == len(set(keys.values())) and len(keys) >= 41, (len(said), len(keys))
     finally: h.close()
 
 def test_a_message_that_comes_twice_is_asked_once():
@@ -1119,6 +1172,61 @@ def test_the_assistant_pack_is_complete():
         h.run("stop")
     finally: h.close()
 
+def test_an_agent_gets_another_name_and_keeps_its_life():
+    def brain(a):
+        if results(a): return say("Paid." if "paid" in results(a)[-1] else "Done.")
+        if "was allowed" in newest(a) or "earlier call" in newest(a): return say("Paid.")
+        if "remember blue" in newest(a): return call("remember", key="color", text="likes blue")
+        if "timer" in newest(a): return call("remind", key="plants", text="due: plants", in_minutes=1)
+        if "pay it" in newest(a): return call("bank__pay", bill="rent")
+        if "slowly" in newest(a): time.sleep(0.7); return say("At last.")
+        return say(f"blue={'likes blue' in a.all}")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start(); knows = lambda name: h.run("ask", name, "what now?").stdout.strip()
+    try:
+        os.makedirs(h.path + "/channels/pigeon"); open(h.path + "/channels/pigeon/settings", "w").write("# who\nto  ada\nlisten 1\n"); open(h.agent + "/files/a.txt", "w").write("a")
+        c.ask("remember blue"); c.ask("set a timer"); c.send(to="ada", say="pay it"); n = c.until("needs_yes")["needs_yes"]; c.until("resting")
+        # It is in the middle of something, and that comes first.
+        c.send(to="ada", say="slowly"); time.sleep(0.2)
+        out = h.run("rename", "ada", "bea"); assert out.returncode == 0 and "pigeon goes to bea" in out.stdout, out
+        assert "At last." in h.run("log", "bea").stdout and open(h.path + "/channels/pigeon/settings").read() == "# who\nto bea\nlisten 1\n"
+        assert knows("bea") == "blue=True" and open(h.path + "/agents/bea/files/a.txt").read() == "a" and not os.path.exists(h.agent)
+        out = h.run("line", '{"to":"ada","say":"hello?"}'); assert out.returncode == 1 and "is called bea now" in out.stdout, out
+        c.send(to="bea", answer=n, yes=True); c.until("said", "Paid."); assert paid() == ["rent"]
+        # Somebody new with the old name knows nothing of it, running or not.
+        assert h.run("new", "ada").returncode == 0 and knows("ada") == "blue=False"
+        for _ in range(2):
+            assert "plants" in h.run("memory", "bea").stdout and "plants" not in h.run("memory", "ada").stdout and "slowly" not in h.run("log", "ada").stdout and "slowly" in h.run("log", "bea").stdout
+            if h.host: h.kill()
+        h.start(); assert (knows("bea"), knows("ada")) == ("blue=True", "blue=False")
+        for bad, why in ((("bea", "ada"), "already"), (("bea", "../x"), "letters"), (("nobody", "x"), "no agent"), (("bea", "bea"), "already")): out = h.run("rename", *bad); assert out.returncode == 1 and why in out.stderr, out
+        os.makedirs(h.path + "/agents/own/store"); out = h.run("rename", "own", "x"); assert out.returncode == 1 and "library" in out.stderr, out; shutil.rmtree(h.path + "/agents/own")
+        # A copy gets a life of its own, and so does the next one with the name of somebody who was removed.
+        assert h.run("copy", "bea", "try").returncode == 0 and knows("try") == "blue=True"; assert h.run("remove", "try", stdin="try\n").returncode == 0; shutil.rmtree(h.path + "/agents/try")
+        assert h.run("new", "try").returncode == 0 and knows("try") == "blue=False" and knows("bea") == "blue=True"
+        # By hand, while nothing runs. A copy made by hand isn't the same one.
+        h.run("stop"); h.host.wait(); os.rename(h.path + "/agents/bea", h.path + "/agents/cat"); assert "likes blue" in h.run("memory", "cat").stdout
+        h.start(); assert knows("cat") == "blue=True"; shutil.copytree(h.path + "/agents/cat", h.path + "/agents/dan")
+        out = h.run("ask", "dan", "what now?"); assert out.returncode == 1 and "same one as cat" in out.stdout + out.stderr, out
+        os.remove(h.path + "/agents/dan/life"); assert knows("dan") == "blue=False" and knows("cat") == "blue=True"
+    finally: h.close()
+
+def test_a_harness_killed_while_it_renames_loses_nobody():
+    def brain(a): return call("remember", key="color", text="likes blue") if "remember" in newest(a) and not results(a) else say(f"blue={'likes blue' in a.all}")
+    dice = random.Random(7); h = Home(brain); c = h.start(); name, other, went = "ada", "bea", 0
+    try:
+        c.ask("remember blue"); h.run("new", "eve")
+        for i in range(24):
+            job = subprocess.Popen([BIN + "/harness", "rename", name, other], env=h.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(dice.random() * 0.03); h.kill(); job.wait()
+            h.run("stop"); there = [n for n in (name, other) if os.path.isdir(f"{h.path}/agents/{n}")]; assert len(there) == 1, there
+            if there == [other]: name, other, went = other, name, went + 1
+            if i % 2: h.run("new", other)
+            h.start(); assert h.run("ask", name, "what now?").stdout.strip() == "blue=True", (i, name)
+            if i % 2: assert h.run("ask", other, "what now?").stdout.strip() == "blue=False", (i, other); h.run("remove", other, stdin=other + "\n"); shutil.rmtree(f"{h.path}/agents/{other}")
+            assert h.run("ask", "eve", "what now?").stdout.strip() == "blue=False"
+        assert 0 < went < 24, went
+    finally: h.close()
+
 def test_a_copy_knows_the_same_and_does_nothing_twice():
     def brain(a):
         if not a.tools: return say("It was paid.")
@@ -1192,6 +1300,10 @@ def test_the_owner_takes_back_what_was_changed_in_files():
         e = turn("undo"); assert e["files"] == ["c.txt", "old/run.sh", "run.sh"] and e["left"] == [] and disk() == one and os.stat(f + "run.sh").st_mode & 0o777 == 0o755, e
         assert turn("undo")["files"] == ["a.txt", "sub/b.txt"] and disk() == zero
         assert turn("redo")["files"] == ["a.txt", "sub/b.txt"] and disk() == one; turn("redo"); assert disk() == two and "nothing was taken back" in turn("redo", "trouble")["trouble"]
+        # Killed with two of the three files done, it does the rest of that turn the next time, and not the one before.
+        back = h.agent + "/back/"; last = back + max(n for n in os.listdir(back) if not n.endswith("~")); shutil.copytree(last, h.path + "/kept"); turn("undo"); h.kill()
+        shutil.move(h.path + "/kept", last); os.remove(f + "c.txt"); c = h.start()
+        assert turn("undo")["files"] == ["c.txt", "old/run.sh", "run.sh"] and disk() == one, disk(); turn("redo"); assert disk() == two, disk()
         # It hears of it, once.
         assert c.ask("hello") == "The owner said: back again"
         # What somebody changed since stays, and the rest goes back. A kill in between changes nothing.
@@ -1215,6 +1327,29 @@ def test_check_names_what_would_silently_do_nothing():
         os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/post.js", "w").write("part({ about: 'Posts', needs: { reach: ['api.example'], secrets: ['post_key'] } }); tool('post', 'Posts', {}, () => 1)")
         assert subprocess.run([BIN + "/harness", "part", "add", "post", "ada"], env=h.env, input="yes\n", capture_output=True, text=True).returncode == 0
         out = h.run("check"); assert out.returncode == 1 and "post needs a key called `post_key`" in out.stdout and "route post_key" in out.stdout, out
+    finally: h.close()
+
+def test_no_files_around_what_decides_about_an_agent():
+    """Whatever `files` says, an agent can't come near its own settings. It doesn't begin, and the others go on."""
+    def brain(a): return call("write", path="home/agents/ada/settings", text="run *\n") if a.tools and not results(a) else say("RESULT " + (results(a)[-1] if results(a) else ""))
+    h = Home(brain)
+    try:
+        assert h.run("new", "bob").returncode == 0
+        own = open(h.path + "/agents/ada/settings").read(); top = os.path.dirname(h.path); os.makedirs(top + "/dots")
+        for files in (top, h.path, "/", h.path + "/agents", h.path + "/agents/ada", h.path + "/agents/bob", h.path + "/keys", h.path + "/agents/ada/files/.."):
+            now = own + "files " + files + "\n"; open(h.path + "/agents/ada/settings", "w").write(now)
+            out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr and "RESULT" not in out.stdout, (files, out)
+            assert open(h.path + "/agents/ada/settings").read() == now
+            out = h.run("check"); assert out.returncode == 1 and "`files` can't be" in out.stdout, (files, out)
+        assert "RESULT" in h.run("ask", "bob", "hello").stdout
+        # Settings that are kept among somebody's other ones, and only led to from here.
+        open(top + "/dots/ada", "w").write(own + "files " + top + "/dots\n"); os.remove(h.path + "/agents/ada/settings"); os.symlink(top + "/dots/ada", h.path + "/agents/ada/settings")
+        out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr, out
+        # Beside it is fine, and out of there it gets nowhere.
+        os.remove(h.path + "/agents/ada/settings"); os.makedirs(top + "/work"); open(h.path + "/agents/ada/settings", "w").write(own + "files " + top + "/work\n")
+        assert "Everything looks right" in h.run("check").stdout
+        out = h.run("ask", "ada", "do it"); assert "home/agents/ada/settings" in out.stdout and os.path.exists(top + "/work/home/agents/ada/settings"), out
+        assert open(h.path + "/agents/ada/settings").read() == own + "files " + top + "/work\n"
     finally: h.close()
 
 def test_an_agent_with_tools_of_its_own():

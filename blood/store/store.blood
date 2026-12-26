@@ -70,6 +70,7 @@ pub linear struct Store {
     pub broken: bool
     /// It was opened only to look.
     looks: bool
+    lives: Lives
     /// Makes keys out of names. It is secret, or someone who may choose a name could choose one with the
     /// key of somebody else, and get their life.
     seed: std.crypto.SipKey
@@ -182,7 +183,7 @@ priv fn with_table(folder: str, move lock: std.os.Fd, looks: bool) -> Store need
     errdefer std.sys.Fs.close_quiet(move lock)
     let (table, shape, live) = open_table(folder, looks)?
     Store {
-        folder: folder.clone(), lock, logs: Vec.new_linear<File>(), states: Vec.new_linear<File>(), pen: .None, table, shape, counted: shape.agents, live,
+        lives: Lives.none(), folder: folder.clone(), lock, logs: Vec.new_linear<File>(), states: Vec.new_linear<File>(), pen: .None, table, shape, counted: shape.agents, live,
         fresh: Map.new<u64, Small>(), older: Shared.new<Map<u64, Small>>(Map.new<u64, Small>()), frame: std.bytes.Bytes.new(),
         end: 0, room: 0, number: shape.number, aloft: Shared.new<std.bytes.Bytes>(std.bytes.Bytes.new()), aloft_at: 0, safe: Shared.new_atomic<u64>(0), round: Shared.new<std.sync.WaitFlag>(std.sync.WaitFlag.new()), state_end: 0, squeezed: (0, 0), leaving: 0, agenda: Agenda.new(8_192), long: LONG_FILE, broken: looks, looks, seed: std.crypto.SipKey.from_bytes([0; 16]), seed_bytes: [0; 16], parked: Map.new<u64, bool>(), lost: [],
     }

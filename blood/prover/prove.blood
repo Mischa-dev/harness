@@ -74,7 +74,7 @@ priv fn unpacked<T: bind.Pack>(line: [u8]) -> T fails { Cannot } {
     bind.Pack.unpack(bytes, mut r) catch { _ => fail wrong }
 }
 
-priv fn write_down(e: harness.core.Event) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${std.enc.base64_str(harness.agent.letter(e).view_of(), .Standard)}\n") ?? () }
+priv fn write_down(e: harness.core.Event) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${std.enc.base64_str(harness.agent.letter([e.clone()]).view_of(), .Standard)}\n") ?? () }
 
 /// What is never part of the work: the history, and what tools make for themselves. It isn't in the copies either, so
 /// nothing can hide in there and change what a check finds.
@@ -106,7 +106,7 @@ priv fn digest_at(l: Look, path: str) -> str needs { Eyes } fails { harness.hand
     let .Some(st) = at else { return "nothing" }
     if st.kind is .File { let b = std.sys.Fs.read(path) catch { _ => fail harness.hands.Unseen { why: "$path can't be read" } }; return std.enc.hex_str(std.crypto.sha256(b)).clone() }
     if !(st.kind is .Dir) { fail harness.hands.Unseen { why: "$path is neither a file nor a folder" } }
-    let h = harness.hands.Hands.new(harness.policy.Policy { root: path.clone(), ..l.walls.clone() }, l.hands.bwrap) catch { _ => fail harness.hands.Unseen { why: "$path can't be read" } }
+    let h = harness.hands.Hands.new(harness.policy.Policy { root: path.clone(), apart: [], ..l.walls.clone() }, l.hands.bwrap) catch { _ => fail harness.hands.Unseen { why: "$path can't be read" } }
     let t = harness.hands.Tally {}
     h.digest([], "", mut t)?
 }

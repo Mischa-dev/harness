@@ -17,7 +17,7 @@ fn Life.hears(mut l: Life, at: i64) {
 fn Life.turn(mut l: Life, at: i64, cost: u64) -> bool {
     l.hears(at)
     if !(harness.core.next(l.s, l.rules, at) is .Ask) { return false }
-    l.note(at, .Asked { reserve: l.rules.reserve, offset: 0 })
+    l.note(at, .Asked { reserve: l.rules.reserve, offset: l.rules.offset })
     l.note(at, .Replied { reply: .{ parts: [.Text("ok")], usage: .{}, stop: .Done }, cost })
     for c in l.s.aside.clone() { l.note(at, .Finished { call: c.n, text: "", failed: false }) }
     true
@@ -51,6 +51,18 @@ test "PB-1: a clock that was a day ahead for one event gives nobody more to spen
     assert l.turns(NOON, 50) == 6 && l.s.budget.spent == 60
     // The day that it was on is used up already, and the one after it is new.
     assert l.turns(NOON + DAY, 50) == 0 && l.turns(NOON + 2 * DAY, 50) == 6
+}
+
+test "a journey to the west, back into yesterday, gives nobody more to spend" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60, offset: 13 * 60 } }
+    assert l.turns(NOON, 50) == 6 && l.s.budget.day == 20_001
+    l.rules.offset = 0
+    assert l.turns(NOON + 1, 50) == 0 && l.s.budget.day == 20_001
+    // What was left of the later day is all that is left.
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60, offset: 13 * 60 } }
+    assert l.turn(NOON, 50)
+    l.rules.offset = 0
+    assert l.turns(NOON + 1, 50) == 1 && l.s.budget.spent == 60
 }
 
 test "PB-2: workers hired after midnight, in a turn from before it, are paid by the new day" {

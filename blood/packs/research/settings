@@ -1,0 +1,2 @@
+# `setup.py research` and `setup.py browser` add the rest: server library, server browser, and a check for reports.
+# A worker reads long sources more cheaply than the agent itself, and gives back only what it found.

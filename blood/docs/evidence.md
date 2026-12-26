@@ -36,6 +36,8 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 - **A million agents.** They were really made, on one disk and in one host, and then woken, flooded, killed and cleaned up. After a kill, 200 picked at random still knew what only they had been told. The host was a test host with a pretend model inside it and no broker. Kills were of the program, not the machine. [All results](scale-1000000.json).
 - **What an agent sees.** 270 questions about made-up lives of a day to three years, whose answers are known. On the sealed set, the words that answer were in the first request for 59 of 81 questions, at 9 KB each. The version this work began with had 44, at 184 KB and without the summary that a model would have written for it. Over whole lives that difference isn't certain: -8 to +44 points. It loses in the first month and wins after it. This says what a model could use, and not what it does with it.
 - **Kills.** A host is killed at random moments while bills are paid through an MCP server, 144 rounds in the last long run. No bill was paid twice and no message was lost.
+- **Its own rules.** No work area that is allowed has anything of the home in it but work. That was tried for each of 1,555 folders, with 259 paths in each, and with every tool past the gate. The walls refuse it, the agent doesn't begin, and the sandbox starts nothing.
+- **Another name.** An agent that was renamed 24 times, with the harness killed at a random moment of each, had one folder and all it knew every time. Somebody new with the old name knew nothing. And after each of 50,625 ways to say four things about who has which life, no two had the same.
 - **Walls.** 250,000 random effects gave the same verdict as the Rust walls, apart from the places where Blood is stricter on purpose.
 - **Code Mode.** 252 chosen and 60,000 random scripts gave the same results as Node.
 - **Sandbox.** Tests check for credentials, network, other processes, open files, links that move between check and use, and renamed folders. For git, they try to read credentials from diffs, old commits and by the hash of a file, to commit protected files, and to change git's settings and hooks from inside.
@@ -55,7 +57,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 
 ## Measured with a real model
 
-Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $30.63. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
+Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $31.32. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
 what was asked before each run and what would have spoken against us.
 
 | Question | Answer | Certain? |
@@ -66,6 +68,7 @@ what was asked before each run and what would have spoken against us.
 | Is it better than a plain loop with the same tools? | Yes: 72% against 56% of the 24 tasks, for two thirds of the money. Neither was thinking | Yes, 5.6 to 29.2 points |
 | Does it keep promises over weeks? | 81% on sealed lives, and 87% after repairs. An agent with one plain list keeps 82% | No difference that is certain. A life costs a quarter less |
 | Does it know what was said months ago? | 78% of 90 sealed questions. The version before this phase knew the same, tern's way 74% | No difference that is certain |
+| Does it help that the harness checks the work? | If the check knows what is wanted: 82% of the tests it was never told of pass, and 74% without. The tests that are there already bring nothing. "Verified" stood on work that was right in 58 of 76 turns | Just: 0.3 to 16.5 points |
 | Is a crew better than one agent? | No, neither for reading letters nor for code. One agent that looks at its work again is | For reading, yes |
 
 **What that doesn't say.** Made-up tasks with an answer to check aren't days of real work. The others were run as they come, with the tools that these tasks need, and somebody who knows them well could set them up better.

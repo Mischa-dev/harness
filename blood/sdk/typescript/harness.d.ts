@@ -40,7 +40,7 @@ interface ToolMore {
   /** It takes the place of the agent's tool with this name. */
   replaces?: boolean;
   /** Why the owner has to say yes first, or a function that says so for one call. */
-  ask?: string | ((input: any, host: Host) => Gives<string | null | undefined | false | void>);
+  ask?: string | ((input: any, host: Host) => Gives<string | (string | number)[] | null | undefined | false | void>);
 }
 
 interface Call { id?: string; name: string; args?: any }
@@ -117,7 +117,7 @@ interface Moments {
   /** A request goes to the model. Give back what should change of it. */
   ask: (request: { system: string; tools: string[]; messages: Message[] }, host: Host) => Gives<{ system?: string; tools?: string[]; messages?: Message[] } | null | undefined | void>;
   /** A tool is about to be used. */
-  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string } | null | undefined | void>;
+  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string | (string | number)[]; shows?: string } | null | undefined | void>;
   /** A tool has answered. Give back another text for the agent. */
   result: (result: { name: string; args: any; text: string; outside: boolean }, host: Host) => Gives<string | object | null | undefined | void>;
   /** A turn is about to end with these words. A text you give back sends the agent on. */
