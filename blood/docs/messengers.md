@@ -33,7 +33,7 @@ Four adapters in `packs/communication/`, in Python without anything to install. 
 
 ## Set one up
 
-You need Python 3.9 or newer, a harness that is set up, and this repository. The names on the pages of a service change, so look for what is meant. If `harness` isn't in your `PATH`, say where its programs are with `HARNESS_BIN=/the/folder`.
+You need Python 3.11 or newer, a harness that is set up, and this repository. The names on the pages of a service change, so look for what is meant. If `harness` isn't in your `PATH`, say where its programs are with `HARNESS_BIN=/the/folder`.
 
 It is the same for each:
 
