@@ -294,6 +294,17 @@ def test_a_check_can_see_how_the_work_was_before():
             w.ask(); assert new.replace("a + b", "return a + b") in shown_by(w)["before"], (new, shown_by(w))
             w.h.provider.brain = in_turn(call("write", path="sums.py", text="def add(a, b): return sum((a, b))\n"), say(DONE))
 
+def test_a_copy_of_the_work_from_before_that_is_another_says_nothing():
+    """The check would hold, whatever it compares with. But it would compare with something that never was."""
+    compare = "import pathlib; assert pathlib.Path('.before/sums.py').read_text() != pathlib.Path('sums.py').read_text()"
+    for meddle in (False, True):
+        with World(good, "must differs with before run python3 compare.py\n", compare__py=compare) as w:
+            def brain(a):
+                if meddle: (pathlib.Path(w.h.path) / "proof/before/ada/sums.py").write_text("def add(a, b): return 7\n")
+                return good(a)
+            w.h.provider.brain = brain; r = w.ask()
+            assert told(r) != meddle and w.verdicts()[-1] == ("unclear" if meddle else "verified"), (meddle, r, w.verdicts())
+
 def test_a_check_sees_what_was_done_and_not_what_is_told():
     """It has every call of this turn and none of the one before, and the harness's file is there whatever the agent puts in its place."""
     with World(good, "must see with did run python3 see.py\n", see__py=CHECK) as w:
