@@ -2,7 +2,7 @@
 
     python3 packs/communication/test.py [words of a test's name]
 """
-import base64, hashlib, hmac, html, json, os, pathlib, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import base64, hashlib, hmac, html, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 HERE = pathlib.Path(__file__).resolve().parent
 PACK = pathlib.Path(os.environ.get("COMMUNICATION_PACK") or HERE)       # `controls.py` has the adapters in a copy that is broken in one place
@@ -198,7 +198,12 @@ class OnSignal(Kit):
     def break_everything(self): self.world.refuse += [("", 502, {}, b"x")]; self.world.lose.append(""); self.world.drop()
 
 def free_port():
-    with socket.socket() as s: s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
+    """One that no program gets by asking for just any, as connections and other tests do all the time: another channel starts there again later."""
+    while True:
+        port = random.SystemRandom().randrange(20000, 32000)
+        with socket.socket() as s:
+            try: s.bind(("127.0.0.1", port)); return port
+            except OSError: pass
 
 class OnWhatsApp(Kit):
     day = 2
