@@ -519,7 +519,7 @@ def test_the_service_has_a_bad_day(K):
         k.world.lose.append(k.sending); round_("answer lost"); k.world.refuse += [(k.sending, *k.slow_down), (k.sending, 502, {}, b"bad gateway")]; round_("refused")
         k.world.drop(); k.writes(OWNER, "while away"); k.hears("while away")
         k.up(); k.kill(); k.writes(OWNER, "while dead"); k.start(); k.hears("while dead"); k.up(); k.kill(); k.new_session(); k.writes(OWNER, "with the session gone"); k.writes(OWNER, "and gone twice"); k.start(); k.hears("with the session gone", seconds=40)
-        time.sleep(1); said = [k.text(m) for m in k.said()]
+        k.hears("gone twice"); time.sleep(1); said = [k.text(m) for m in k.said()]
         for w in ("first", "dropped", "reconnected", *extra, "answer lost", "refused", "while away", "while dead", "session gone", "gone twice"): assert sum(w in t for t in said) == 1, (w, said)
     finally: k.close()
 
