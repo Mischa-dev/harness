@@ -159,9 +159,12 @@ def compared(old, new, since):
 def tested(ledger, seen, packages=None):
     """The outcome of `blood test --json` against what is named. A search has to have gone as far as it is said to."""
     wrong = [f"refused: {str(r)[:300]}" for r in seen.get("refusals", [])]
-    by = {}
-    for x in seen["choices"]:
-        by[x["name"]] = x
+    by = {x["name"]: x for x in seen["choices"]}
+    # Also those that nobody names: where one fails already, every way to break the program would count as noticed.
+    for name, x in by.items():
+        o = x.get("observation") or {}
+        if x.get("refusal") or o.get("stop") != "Complete":
+            wrong.append(f"{name.split('.', 1)[1]} {'ended with ' + str(o.get('stop')) if o else 'was refused'}\n    {str(o.get('detail', ''))[:300]}")
     for id, x in all_checks(ledger):
         kind, _, rest = x.partition(":")
         if kind not in ("test", "search"):
@@ -351,7 +354,8 @@ def behind(part, ledger):
         more = sorted({x for _, x in all_checks(ledger) if x.split(":")[0] in ("test", "search") and x.split(":")[1] == rest})
         checks = more
     if kind == "core":
-        checks = [f"test:{p}:" for p in sorted({str(Path(m[1]).parent) if "/" in m[1] else "core" for m in mutants.MUTANTS} | {"proofs/traces"})]
+        inside = any("/" not in m[1] or m[1].startswith("core/") for m in mutants.MUTANTS if m[0] == rest)
+        checks = [f"test:{p}:" for p in ["core", "proofs/traces"] + ([] if inside else sorted({str(Path(m[1]).parent) for m in mutants.MUTANTS if "/" in m[1]}))]
     files = about({"sources": [m[1] if "/" in m[1] else f"core/{m[1]}" for m in mutants.MUTANTS if part == f"core:{m[0]}"], "checks": checks, "controls": [part]})
     return hashlib.sha256(json.dumps([[f"{f.relative_to(ROOT)} {digest(f)}" for f in files], more, ledger["blood"], ledger["lean"]]).encode()).hexdigest()[:16]
 
@@ -372,10 +376,11 @@ class Done:
 def heavy(ledger, tool, only, done):
     chosen = [c for c in ledger["claims"] if c["id"] in only]
     print(f"heavy: {len(chosen)} claims{f', of which {len(done.parts)} parts are done from before' if done.parts else ''}", flush=True)
-    for package in [p for p in packages_in(ledger, only) if p not in ("core", "proofs/traces")]:
+    broken = {str(Path(m[1]).parent) for m in mutants.MUTANTS if "/" in m[1] and any(f"core:{m[0]}" in c["controls"] for c in chosen)}
+    for package in sorted({*packages_in(ledger, only), *(p for p in broken if files_of(p))} - {"core", "proofs/traces"}):
         if f"test:{package}" not in done.parts:
             fail(tested(ledger, run_tests([package]), {package}), "tests")
-            print(f"tests: all that are named in {package} passed", flush=True)
+            print(f"tests: all of {package} passed", flush=True)
             done.add(f"test:{package}")
     if any("code" in c["checks"] for c in chosen) and "code" not in done.parts:
         check.code()
@@ -427,7 +432,7 @@ def main():
     kinds = check.traces(tool)
     fail(proven(ledger, rests, says, kinds), "proofs")
     fail(tested(ledger, run_tests(["core", "proofs/traces"]), {"core", "proofs/traces"}), "tests")
-    print("tests: all that are named in core and proofs/traces passed, and every search went as far as it is said to")
+    print("tests: all of core and proofs/traces passed, and every search went as far as it is said to")
     if asked:
         heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]}, Done(ledger))
         fail([] if held(ledger) == at_first else ["do it again when nobody works on them"], "files changed while this was running, so nobody knows what it was about")

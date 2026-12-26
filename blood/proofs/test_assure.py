@@ -102,6 +102,8 @@ def test_a_search_that_was_cut_off_or_saw_less_is_noticed():
 def test_a_test_that_didnt_run_is_noticed():
     seen = outcome(LEDGER)
     noticed(assure.tested(LEDGER, {**seen, "choices": seen["choices"][1:]}), "didn't run")
+    seen["choices"].append({"name": "harness.x.y_tests.one that nobody names", "refusal": None, "observation": {"stop": "Failure", "ran": 1}})
+    noticed(assure.tested(LEDGER, seen), "one that nobody names ended with Failure")
     seen["choices"][0].update(refusal={"why": "doesn't compile"}, observation=None)
     noticed(assure.tested(LEDGER, seen), "was refused")
     noticed(assure.tested(LEDGER, {**seen, "refusals": ["core"]}), "refused: core")

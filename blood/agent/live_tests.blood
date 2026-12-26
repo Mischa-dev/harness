@@ -43,7 +43,8 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
 layer harness.policy.Toolbox.Lab: harness.policy.Toolbox needs { harness.own.Outlet, harness.store.Shelf } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = harness.own.specs()
-        for name in ["merge", "fetch"] { all.push(.{ name: name.clone(), description: "", parameters: r#"{"type":"object","properties":{}}"# }) }
+        all.push(.{ name: "fetch", description: "", parameters: r#"{"type":"object","properties":{"say":{"type":"string"}}}"# })
+        for name in ["merge"] { all.push(.{ name: name.clone(), description: "", parameters: r#"{"type":"object","properties":{}}"# }) }
         all.push(.{ name: "look", description: "", parameters: r#"{"type":"object","properties":{"path":{"type":"string"},"ask":{"type":"string"}}}"# })
         all.push(.{ name: "order", description: "", parameters: r#"{"type":"object","properties":{"item":{"type":"string"},"count":{"type":"integer"}}}"# })
         for name in ["peek", "peep"] { all.push(.{ name: name.clone(), description: "", parameters: r#"{"type":"object","properties":{}}"#, waits: true }) }
