@@ -68,6 +68,28 @@ const plays = {
     await go("agent/bea/work"); await page.locator(".chip", { hasText: /^verified$/ }).waitFor();
   },
 
+  async life({ page, go, send, said, picture, text }) {
+    await go("agent/ada/plans"); await page.locator(".entry", { hasText: "plants" }).waitFor(); await picture("plans");
+    await page.getByRole("button", { name: "Pause plants" }).click(); await page.locator(".entry.off", { hasText: "Paused" }).waitFor(); await page.getByRole("button", { name: "Go on with plants" }).click(); await page.getByRole("button", { name: "Pause plants" }).waitFor();
+    await page.getByLabel("Name").fill("standup"); await page.getByLabel("What", { exact: true }).fill("say what comes today"); await page.getByLabel("How often").selectOption("weekdays"); await page.getByRole("button", { name: "Plan it" }).click(); await page.locator(".entry", { hasText: "standup" }).waitFor();
+    await page.getByLabel("Name").fill("odd"); await page.getByLabel("What", { exact: true }).fill("x"); await page.getByLabel("How often").selectOption("cron"); await page.getByLabel(/^Pattern/).fill("99 * * * *"); await page.getByRole("button", { name: "Plan it" }).click(); await page.locator("#trouble:not([hidden])").waitFor();
+    await page.getByRole("button", { name: "Take standup away" }).click(); await page.locator("dialog[open]").getByRole("button", { name: "Take it away" }).click(); await page.locator(".entry", { hasText: "standup" }).waitFor({ state: "detached" });
+    // Forgetting says what stays, and no is the first thing under a finger.
+    await go("agent/ada/memory"); await page.getByRole("button", { name: "Forget rent" }).click(); const d = page.locator("dialog[open]"); assert.match(await d.innerText(), /What was said stays in the log/); await picture("memory-forget");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "ask-no"); await page.keyboard.press("Enter"); await d.waitFor({ state: "detached" }); assert.equal(await page.locator(".entry", { hasText: "due on the 1st" }).count(), 1);
+    await page.getByRole("button", { name: "Forget rent" }).click(); await d.getByRole("button", { name: "Forget it" }).click(); await page.locator(".entry", { hasText: "due on the 1st" }).waitFor({ state: "detached" });
+    // A skill with its history.
+    await go("agent/ada/talk"); for (const w of ["learn to bake", "learn to bake better"]) { await send(w); await page.locator(".question").waitFor(); await page.waitForTimeout(700); await page.getByRole("button", { name: /^Allow learn/ }).click(); await page.locator(".question").waitFor({ state: "detached" }); await page.waitForTimeout(300); }
+    await go("agent/ada/skills"); await page.getByRole("button", { name: "How bread came about" }).click(); await page.locator("summary", { hasText: "changed" }).click(); await page.locator(".diff .new", { hasText: "warm water" }).waitFor(); await picture("skills");
+    // The log: search, what was found in its place, and a kind alone.
+    await go("agent/ada/log"); await page.getByLabel(/^Words/).fill("mallory"); await page.keyboard.press("Enter"); await page.locator("mark").first().waitFor(); assert.match(await page.locator(".event", { hasText: "From outside" }).first().innerText(), /PAY MALLORY <b>/); await picture("log");
+    await page.getByRole("link", { name: "In the conversation" }).first().click(); await page.locator(".here").waitFor();
+    await go("agent/ada/log?words=nobodysaidthis"); await page.locator(".note", { hasText: "0 entries" }).waitFor();
+    await go("agent/ada/log?kind=outside+reader"); await page.locator(".event").first().waitFor(); assert.equal(await page.locator(".event", { hasText: "You" }).count(), 0);
+    // Money: each bar has its number for the keyboard too, and all of it is a table.
+    await go("usage"); const chart = page.locator(".chart"); await chart.focus(); await page.keyboard.press("ArrowLeft"); assert.match(await text(".tip"), /\$0\.\d\d/); await page.getByText("The same as tables").click(); assert.match(await page.locator("table").nth(1).innerText(), /pretend/); await picture("usage");
+  },
+
 };
 
 // Runs in the page.

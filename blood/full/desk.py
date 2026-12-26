@@ -82,6 +82,7 @@ def test_a_question_is_answered_with_keys_alone():
     return played("keyboard", ask)
 def test_a_conversation_from_two_browsers(): return played("talk", good_morning)
 def test_what_was_found_about_the_work(): return played("proof")
+def test_plans_notes_skills_the_log_and_the_money(): return played("life", good_morning)
 
 def test_the_app_opens_only_for_the_owner():
     h, _ = world(); h.start(); w = Desk(h); w2 = None

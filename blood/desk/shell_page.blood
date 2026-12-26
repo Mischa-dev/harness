@@ -4,7 +4,7 @@ namespace harness.desk
 const SHELL: str = r##"
 // ---- Pages and their addresses ----
 
-const PAGES = {}, PLACES = ["inbox"], OF = ["talk", "work", "files"];
+const PAGES = {}, PLACES = ["inbox", "usage"], OF = ["talk", "work", "plans", "memory", "skills", "files", "log", "usage"];
 let page = {}, at = {page: "", agent: "", q: new URLSearchParams()}, turn = 0;
 const to = (name, who, q) => "#/" + (who ? `agent/${encodeURIComponent(who)}/` : "") + name + (q ? "?" + new URLSearchParams(q) : "");
 function where() {

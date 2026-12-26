@@ -1,0 +1,123 @@
+/// What an agent plans, knows, has learned, and lived through.
+namespace harness.desk
+
+const LIFE: str = r##"
+// ---- Plans ----
+
+const local = at => here(at).toISOString().slice(0, 16);
+PAGES["agent plans"] = {
+  title: "Plans",
+  async draw(box, {agent: me}) {
+    const v = await want("reminders", me); offset = v.offset;
+    const tells = d => d.tell ? d.tell.startsWith("part:") ? `runs a routine of the part ${clean(d.tell.slice(5))}` : `is sent to ${clean(d.tell)} as it is` : "";
+    const last = d => d.ran ? `Last time ${when(d.ran)}: ${d.ended ? clean(d.how || "done") : "still at it"}` : "It hasn't come yet";
+    box.append(section("What is planned", ...v.due.length ? v.due.map(d => make("article", {className: "entry" + (d.paused ? " off" : "")}, make("h3", {textContent: clean(d.key)}), make("p", {textContent: clean(d.text)}),
+      make("p", {className: "note", textContent: [d.paused ? "Paused" : d.at ? `Next ${when(d.at)}` : "When it happens", clean(d.again), tells(d), last(d)].filter(Boolean).join("  \u00b7  ")}),
+      row(button(d.paused ? "Go on" : "Pause", async () => { await change(d.paused ? "resume" : "pause", me, {key: d.key}); told(d.paused ? "It comes again." : "It doesn't come until you say so."); draw(true); }, {line: true, label: `${d.paused ? "Go on with" : "Pause"} ${d.key}`, at: "pause " + d.key}),
+        button("Take away", async () => { if (await sure(`Take ${brief(d.key, 40)} away?`, [make("p", {textContent: "It doesn't come again. What was said about it stays in the log."})], "Take it away")) { await change("forget", me, {key: d.key}); told("Gone."); draw(true); } }, {line: true, label: `Take ${d.key} away`})))) : [none("Nothing is planned. Say it in the conversation, or add it below.")]));
+    const key = make("input", {required: true, autocomplete: "off", maxLength: 60}), text = make("textarea", {required: true, rows: 2}), kind = make("select", {}, new Option("once, at a time", "once"), new Option("every day", "daily"), new Option("on weekdays", "weekdays"), new Option("every week", "weekly"), new Option("in a pattern of cron", "cron"));
+    const time = make("input", {type: "datetime-local", value: local(Date.now() + 3600000), required: true}), cron = make("input", {placeholder: "0 9 1 * *", autocomplete: "off"}), tf = field("When, in your own time", time), cf = field("Pattern: minute, hour, day, month, weekday", cron, "0 9 1 * * is at nine on the first of each month."), how = make("select", {}, new Option("the agent wakes and does it", ""), new Option("send me this text as it is, without a model", "owner"));
+    cf.hidden = true; kind.onchange = () => { cf.hidden = kind.value !== "cron"; tf.hidden = !cf.hidden; time.required = cf.hidden; cron.required = !cf.hidden; };
+    const form = make("form", {}, field("Name", key), field("What", text), field("How often", kind), tf, cf, field("Then", how), row(make("button", {className: "yes", textContent: "Plan it"}))); form.lastChild.lastChild.dataset.line = "";
+    form.onsubmit = async e => { e.preventDefault(); trouble(""); try {
+      const r = await change("plan", me, {key: key.value.trim(), text: text.value.trim(), ...kind.value === "cron" ? {repeat: cron.value.trim()} : {at: time.value.replace("T", " "), repeat: kind.value}, ...how.value ? {tell: how.value} : {}});
+      document.activeElement.blur(); told(clean(r.told ?? "Planned.")); draw(true); } catch (x) { trouble(x.message); } };
+    box.append(section("Plan something", form));
+    if (v.gone.length) box.append(section("What won't come again", make("ul", {className: "plain"}, ...v.gone.map(d => make("li", {className: "entry"}, make("p", {textContent: clean(d.key)}), small(last(d)))))));
+  },
+  hear(v, name) { if (name === at.agent && "resting" in v) fresh(); },
+};
+
+// ---- Memory ----
+
+PAGES["agent memory"] = {
+  title: "Memory",
+  async draw(box, {agent: me}) {
+    const v = await want("agent", me); offset = v.offset;
+    const list = make("div"), find = make("input", {type: "search", autocomplete: "off", value: this.words ?? ""}); find.dataset.at = "find";
+    const show = () => { this.words = find.value; const w = find.value.toLowerCase().split(/\s+/).filter(Boolean), all = v.notes.filter(n => w.every(x => (n.key + " " + n.text).toLowerCase().includes(x))); list.replaceChildren(...all.map(one), ...all.length ? [] : [none(v.notes.length ? "No note has all of these words." : "It has noted nothing yet. It does that by itself when something is worth it.")]); able(); };
+    const one = n => {
+      const e = make("article", {className: "entry"}, make("h3", {textContent: clean(n.key)}), make("p", {textContent: clean(n.text)}), small(ago(n.at)));
+      e.append(row(button("Change", () => { const f = form(n.key, n.text); e.replaceChildren(f); f.querySelector("textarea").focus(); }, {line: true, label: `Change ${n.key}`}),
+        button("Forget", async () => { if (await sure(`Forget ${brief(n.key, 40)}?`, forgets(me), "Forget it")) { await change("forget", me, {key: n.key}); told("Forgotten."); draw(true); } }, {line: true, label: `Forget ${n.key}`}))); return e;
+    };
+    const form = (key = "", text = "") => {
+      const name = make("input", {value: key, required: true, readOnly: !!key, autocomplete: "off", maxLength: 60}), words = make("textarea", {value: text, required: true, rows: 3, maxLength: 4000}), f = make("form", {}, field("Name", name), field("What it should know", words), row(make("button", {className: "yes", textContent: "Save"}), ...key ? [button("Leave it", () => show())] : []));
+      f.onsubmit = async e => { e.preventDefault(); trouble(""); try { await change("note", me, {key: name.value.trim(), text: words.value}); document.activeElement.blur(); told("Noted."); draw(true); } catch (x) { trouble(x.message); } }; return f;
+    };
+    find.oninput = show; show();
+    box.append(section("", ...v.notes.length > 5 || this.words ? [field("Find a note", find)] : [], list), section("Something it should know", form()));
+    const words = make("input", {required: true, autocomplete: "off"}), wipe = make("form", {}, field("Words", words, "Everything with all of these words in it goes out of what it can look up, notes too."), row(make("button", {textContent: "Forget all about this\u2026"})));
+    wipe.onsubmit = async e => { e.preventDefault(); trouble(""); const w = words.value.trim(); if (!w) return; try {
+      const f = await want("found", me, {words: w, last: 1});
+      if (await sure(`Forget everything with \u201c${brief(w, 60)}\u201d?`, [make("p", {textContent: `${f.count} ${f.count === 1 ? "entry" : "entries"} of the log ${f.count === 1 ? "has" : "have"} these words.`}), ...forgets(me, true)], "Forget all of it")) { await change("forget", me, {words: w}); words.value = ""; words.blur(); told("Forgotten."); draw(true); }
+    } catch (x) { trouble(x.message); } };
+    box.append(section("Forget everything about something", wipe));
+  },
+  hear(v, name) { if (name === at.agent && ("resting" in v || "heard" in v)) fresh(); },
+};
+const forgets = (me, all) => [make("p", {textContent: `${me} can't find ${all ? "these words" : "this"} any more. It can't be brought back.`}), make("p", {className: "warn-box", textContent: `It isn't erased everywhere. What was said stays in the log, which you can read here, and in backups that were made before. Files stay too, and so does what a model's provider keeps. Only harness remove ${me} in a terminal erases a whole life.`})];
+
+// ---- Skills ----
+
+PAGES["agent skills"] = {
+  title: "Skills", alone: true,
+  async draw(box, {agent: me}) {
+    const v = await ours({do: "skills", of: me});
+    if (!v.skills.length) return box.append(make("div", {className: "empty"}, make("p", {textContent: "It has no skills yet."}), small(`A skill is a folder with a SKILL.md in agents/${me}/skills. With learns yes in its settings it may write some itself, each with your yes.`)));
+    box.append(make("div", {}, ...v.skills.map(s => { const past = make("div"); return make("article", {className: "entry"}, make("h3", {}, clean(s.name), ...s.own ? [" ", chip("It wrote this itself")] : []), make("p", {textContent: clean(s.about) || "It doesn't say what it is for, so nobody knows when to read it."}),
+      row(leads(to("settings", me, {file: `skills/${s.path}/SKILL.md`}), "Read or change it"), ...s.own ? [button("How it came about", async b => { past.replaceChildren(...await this.past(me, s)); b.hidden = true; }, {line: true, label: `How ${s.name} came about`})] : []), past); })));
+  },
+  // Each time it wrote this skill is a call in its life, with the whole text.
+  async past(me, s) {
+    const v = await want("found", me, {words: s.name, last: 200}), all = [];
+    for (const t of v.things.filter(t => t.kind === "call" && t.tool === "learn").reverse()) {
+      const whole = t.cut ? (await want("entry", me, {n: t.n})).things.find(x => x.kind === "call" && x.tool === "learn") ?? t : t;
+      try { const a = JSON.parse(whole.text); if (a.name === s.name) all.push({n: t.n, at: t.at, about: a.about ?? "", text: a.text ?? ""}); } catch {}
+    }
+    if (!all.length) return [none("Its life doesn't say.")];
+    return [small("Each time that it asked to write this. Those that you refused are among them."), ...all.map((x, i) => make("details", {}, make("summary", {textContent: `${when(x.at)}: ${i ? "changed" : "first written"}`}), diffed(i ? all[i - 1].text : "", x.text), leads(to("log", me, {at: x.n}), "In the log")))];
+  },
+};
+
+// ---- The log ----
+
+const KINDS = [["", "everything"], ["said", "what was said"], ["call result", "calls and results"], ["asks answer", "questions and answers"], ["outside reader", "from outside"], ["note goal", "the rest"]];
+PAGES["agent log"] = {
+  title: "Log",
+  async draw(box, r) {
+    const me = r.agent, words = make("input", {type: "search", value: r.q.get("words") ?? "", autocomplete: "off"}), kind = make("select", {}, ...KINDS.map(([v, w]) => new Option(w, v, false, v === (r.q.get("kind") ?? "")))); words.dataset.at = "words"; kind.dataset.at = "kind";
+    const form = make("form", {className: "asks"}, field("Words that were said or done", words), field("Show", kind), row(make("button", {textContent: "Search"}))); form.setAttribute("role", "search");
+    const ask = () => go(to("log", me, {...words.value.trim() ? {words: words.value.trim()} : {}, ...kind.value ? {kind: kind.value} : {}})); form.onsubmit = e => { e.preventDefault(); ask(); }; kind.onchange = ask;
+    const list = make("ol", {className: "plain", id: "life"}), look_ = (r.q.get("words") ?? "").trim(), only = (r.q.get("kind") ?? "").split(" ").filter(Boolean), spot = Number(r.q.get("at") ?? 0);
+    const fits = t => !only.length || only.includes(t.kind), line = t => this.line(me, t, look_.toLowerCase().split(/\s+/).filter(Boolean), t.n === spot);
+    box.append(form);
+    if (look_) {
+      const v = await want("found", me, {words: look_, last: 200}); offset = v.offset; const all = v.things.filter(fits);
+      list.append(...all.map(line)); box.append(make("p", {className: "note", textContent: `${v.count === 1 ? "1 entry has" : `${v.count} entries have`} all of these words.${v.count > v.things.length ? ` These are the newest ${v.things.length}.` : ""}${all.length < v.things.length ? ` ${all.length} of them ${all.length === 1 ? "is" : "are"} shown.` : ""}`}), list, ...r.q.has("words") ? [leads(to("log", me), "All of the log")] : []);
+      return;
+    }
+    let v = await want("life", me, spot ? {before: spot + 40, last: 100} : {last: 100}); offset = v.offset; list.append(...v.things.filter(fits).reverse().map(line));
+    if (!v.things.length) list.append(none("Nothing has happened yet."));
+    const more = button("Show what was before", async () => { v = await want("life", me, {before: v.first, last: 200}); list.append(...v.things.filter(fits).reverse().map(line)); more.hidden = v.first <= 0; }, {line: true}); more.hidden = v.first <= 0;
+    box.append(...spot ? [leads(to("log", me), "The newest of the log")] : [small("The newest is first.")], list, more);
+  },
+  shown() { const q = at.q; if (q.has("words") && !q.get("words")) $("view").querySelector("input[type=search]").focus(); $("view").querySelector(".here")?.scrollIntoView({block: "center"}); },
+  line(me, t, words, here_) {
+    const [name, warn] = {said: [t.who === "you" ? "You" : brief(t.who, 40)], outside: ["From outside", 1], reader: ["The reader"], call: [`Used ${brief(t.tool ?? "", 40)}`], result: [t.failed ? "It failed" : "It gave", t.outside], asks: ["Asked you"], answer: ["You answered"], goal: ["Checked from here"], note: ["Note"]}[t.kind] ?? [t.kind];
+    const text = t.kind === "answer" ? (t.yes ? "yes" : "no") : t.kind === "call" ? pretty(t.text) : t.text, long = text.length > 600, p = make("div", {className: "text" + (t.kind === "call" || t.kind === "result" ? " mono" : "")}, ...marked(clean(words.length ? near(text, words) : long ? text.slice(0, 600) + "\u2026" : text), words));
+    const e = make("li", {className: "event" + (here_ ? " here" : "")}, make("div", {className: "by"}, warn ? chip(t.kind === "result" ? "From outside" : name, "warn") : make("b", {textContent: name}), ...t.kind === "outside" ? [make("b", {textContent: brief(t.who, 60)})] : t.kind === "result" && t.outside ? [name] : [], make("time", {textContent: when(t.at), dateTime: new Date(t.at).toISOString()})), p);
+    const all = long || t.cut || words.length && clean(text).length > p.textContent.length ? [button("All of it", async b => { const v = t.cut ? await want("entry", me, {n: t.n}) : null, w = v?.things.find(x => x.kind === t.kind && x.call === t.call) ?? v?.things.find(x => x.kind === t.kind) ?? t; p.replaceChildren(clean(t.kind === "call" ? pretty(w.text) : w.text)); b.remove(); }, {kind: "quiet", line: true, label: `All of what ${name.toLowerCase()} at ${clock(t.at)}`})] : [];
+    if (all.length || words.length) e.append(row(...all, ...words.length ? [leads(to("talk", me, {at: t.n}), "In the conversation")] : [])); return e;
+  },
+};
+function near(text, words) { const i = Math.max(0, text.toLowerCase().indexOf(words[0] ?? "") - 150); return (i ? "\u2026" : "") + text.slice(i, i + 500) + (text.length > i + 500 ? "\u2026" : ""); }
+function marked(text, words) {
+  const out = [], low = text.toLowerCase(); let i = 0; if (low.length !== text.length) return [text];
+  while (words.length && i < text.length) {
+    const hits = words.map(w => [low.indexOf(w, i), w.length]).filter(h => h[0] >= 0).sort((a, b) => a[0] - b[0] || b[1] - a[1]); if (!hits.length) break;
+    out.push(text.slice(i, hits[0][0]), make("mark", {textContent: text.substr(...hits[0])})); i = hits[0][0] + hits[0][1];
+  }
+  return [...out, text.slice(i)];
+}
+"##
