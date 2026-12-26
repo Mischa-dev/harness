@@ -58,25 +58,28 @@ priv fn account(root: str, name: str) -> Account needs { Plain } fails { std.sys
         a.limit = me.rules.daily_limit
         a.today = harness.core.day_of(now(), me.rules)
     } catch { harness.settings.Problem { file, line, what } => a.trouble = "$file:$line: $what" }
+    let theirs: Vec<harness.ops.Bill> = []
+    go_through(root, name) { worker, _, e =>
+        if worker == 0 { a.bill.step(e) } else {
+            while theirs.len() < worker { theirs.push(harness.ops.Bill.new()) }
+            theirs[worker - 1].step(e)
+        }
+    }?
+    for i in 0..theirs.len() { if !theirs[i].paid.is_empty() { a.bill.take_worker(i + 1, theirs[i]) } }
+    a
+}
+
+/// Everything that ever happened to `name`, and then to each worker it had, by its number. The store is only read.
+fn go_through(root: str, name: str, each: (u64, u32, harness.core.Entry) -> ()) needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
     let folder = harness.host.store_with(root, name)?
-    if !std.sys.Fs.exists("$folder/table")? { return a }
+    if !std.sys.Fs.exists("$folder/table")? { return }
     let store = harness.store.look_at(folder)?
     defer harness.store.put_away(move store)
     provide { harness.store.Shelf.Open(store) } {
         let _ = harness.host.learn(root, [name.clone()], true)
-        a.bill = bill_of(name)?
-        for n in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired {
-            let theirs = bill_of("$name/$n")?
-            if !theirs.paid.is_empty() { a.bill.take_worker(n, theirs) }
-        }
+        harness.agent.each_of(name, 0) { n, e => each(0, n, e) }?
+        for w in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired { harness.agent.each_of("$name/$w", 0) { n, e => each(w, n, e) }? }
     }
-    a
-}
-
-priv fn bill_of(name: str) -> harness.ops.Bill needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
-    let b = harness.ops.Bill.new()
-    harness.agent.each_of(name, 0) { _, e => b.step(e) }?
-    b
 }
 
 /// What a row says about one of [[WAYS]].
@@ -146,7 +149,7 @@ fn signed_dollars(cost: i64) -> str {
 
 priv fn letters(text: str) -> u64 { let n: u64 = 0; for _ in text.chars() { n += 1 }; n }
 
-/// The first `left` of them begin at the left, and the others are numbers.
+/// The first `left` of them begin at the left, and so do those that begin with two spaces. The others are numbers.
 fn columns(lines: Vec<Vec<str>>, left: u64) -> str {
     let wide: Vec<u64> = []
     for l in lines { for i in 0..l.len() { let n = letters(l[i]); if i >= wide.len() { wide.push(n) } else if n > wide[i] { wide[i] = n } } }
@@ -156,7 +159,7 @@ fn columns(lines: Vec<Vec<str>>, left: u64) -> str {
         for i in 0..l.len() {
             let room = " ".repeat(wide[i] - letters(l[i]))
             if i > 0 { line.push("  ") }
-            line.push(if i < left { "${l[i]}$room" } else { "$room${l[i]}" })
+            line.push(if i < left || l[i].starts_with("  ") { "${l[i]}$room" } else { "$room${l[i]}" })
         }
         out.push("${line.trim_end()}\n")
     }

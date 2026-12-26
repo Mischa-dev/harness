@@ -1,0 +1,126 @@
+namespace harness.ops
+
+struct Told { t: Tracer = Tracer.new("ada"), bill: Bill = Bill.new(), n: u32 = 0, at: i64 = NOON }
+
+fn Told.note(mut l: Told, after: i64, move event: harness.core.Event) {
+    l.at += after
+    let e = harness.core.Entry { at: l.at, event }
+    l.t.step(l.n, e)
+    l.bill.step(e)
+    l.n += 1
+    assert l.t.sum() == l.bill.total.to_i64()
+}
+
+fn Told.asks(mut l: Told, calls: Vec<str>, cost: u64) {
+    l.note(5, .Asked { reserve: 100, offset: 0 })
+    let parts: Vec<harness.core.Part> = [.Text("ok")]
+    for c in calls { parts.push(.Call { id: "c${parts.len()}", name: c.clone(), arguments: "{}" }) }
+    l.note(1_000, .Replied { reply: .{ parts, usage: .{ input: 10, output: 2 }, stop: if calls.is_empty() { .Done } else { .Calls } }, cost })
+}
+
+fn Told.hears(mut l: Told) { l.note(1, .Heard { key: "k${l.n}", from: "Sam", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" }) }
+
+fn Tracer.one(t: Tracer, kind: str, name: str) -> Span { for s in t.spans { if s.kind == kind && s.name == name { return s.clone() } }; Span { kind: "nothing" } }
+
+test "a turn is a tree of what was in it" {
+    let l = Told {}
+    l.hears()
+    l.asks(["fetch", "sums"], 7)
+    l.note(50, .Started { call: 1, messages: 0 })
+    l.note(200, .Fetched { call: 1, text: "words" })
+    l.note(10, .Finished { call: 2, text: "4", failed: true })
+    l.note(5, .Spent { cost: 100, offset: 0 })
+    l.note(700, .Spent { cost: 0 - 80, offset: 0 })
+    l.note(1, .Finished { call: 1, text: "a page", failed: false })
+    l.asks([], 3)
+    let t = l.t
+    let turn = t.one("turn", "")
+    assert turn.woke == "you" && turn.channel == "here" && turn.how == "done" && turn.end == l.at && turn.given == "hi"
+    let fetch = t.one("tool", "fetch")
+    assert fetch.end - fetch.start == 916 && !fetch.at_most && fetch.outside && fetch.how == "done" && t.spans[fetch.parent].kind == "turn"
+    // This one runs in the program itself, and nobody notes that it began.
+    let sums = t.one("tool", "sums")
+    assert sums.at_most && sums.failed && sums.end - sums.start == 260
+    let reader = t.one("reader", "fetch")
+    assert reader.cost == 20 && reader.end - reader.start == 700 && t.spans[reader.parent].name == "fetch"
+    let models = [s.clone() for s in t.spans if s.kind == "model"]
+    assert models.len() == 2 && models[0].cost == 7 && models[0].how == "wants tools" && models[1].cost == 3 && models[1].how == "done" && models[0].end - models[0].start == 1_000
+}
+
+test "whatever ends a turn, nothing in it stays open" {
+    let l = Told {}
+    l.hears()
+    l.asks(["run"], 7)
+    l.note(50, .Started { call: 1, messages: 0 })
+    l.note(50, .Halted)
+    assert l.t.spans.all({ s => s.end != 0 }) && l.t.one("turn", "").how == "you stopped it" && l.t.one("tool", "run").how == "stopped" && l.t.one("tool", "run").failed
+    // Something it may not do by itself goes on after the turn.
+    l.hears()
+    l.asks(["pay"], 7)
+    l.note(1, .Held { call: 2, why: "money", until: l.at + 1_000_000 })
+    l.asks([], 1)
+    assert l.t.one("tool", "pay").end == 0 && l.t.one("tool", "pay").yes == "asked"
+    l.note(60_000, .Answered { call: 2, yes: true })
+    l.note(5, .Started { call: 2, messages: 0 })
+    l.note(100, .Finished { call: 2, text: "paid", failed: false })
+    let pay = l.t.one("tool", "pay")
+    assert pay.yes == "yes" && pay.end - pay.start == 100
+}
+
+test "a call that was lost, and the provider being down" {
+    let l = Told {}
+    l.hears()
+    l.note(1, .Asked { reserve: 100, offset: 0 })
+    l.note(1, .Cut { cost: 30 })
+    l.note(1, .Failed { why: .Lost, retry_after_ms: 0 })
+    l.note(1, .Asked { reserve: 100, offset: 0 })
+    l.note(1, .Failed { why: .Busy, retry_after_ms: 0 })
+    let models = [s.clone() for s in l.t.spans if s.kind == "model"]
+    assert models.len() == 2 && models[0].cost == 30 && models[0].failed && models[0].how == "lost in a restart" && models[1].cost == 0 && models[1].how == "busy or down"
+}
+
+test "a worker's life is below what its boss knows of it, and costs what it cost" {
+    let l = Told {}
+    l.hears()
+    l.asks(["delegate"], 5)
+    l.note(1, .Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 500 } })
+    l.note(1, .Finished { call: 1, text: "ok", failed: false })
+    l.asks([], 2)
+    let w = Told { t: Tracer.new("ada/1") }
+    w.hears()
+    w.asks([], 40)
+    l.note(3_000, .Returned { worker: 1, text: "done", cost: 40 })
+    l.t.graft(1, w.t)
+    assert l.t.sum() == 47 && l.t.one("worker", "").cost == 0 && l.t.one("worker", "").how == "done"
+    let theirs = l.t.spans[l.t.spans.len() - 1]
+    assert theirs.life == "ada/1" && l.t.spans[l.t.root_of(l.t.spans.len() - 1)].life == "ada"
+}
+
+test "every bit of money has a place in lives that make no sense" {
+    let seed: u64 = 11
+    for _ in 0..60 {
+        let l = Told {}
+        for _ in 0..80 {
+            let n = some(mut seed, 6) + 1
+            let c = some(mut seed, 200)
+            match some(mut seed, 19) {
+                0 | 1 => l.hears()
+                2 => l.note(1, .Closing)
+                3 | 4 => l.asks(if n < 3 { ["fetch", "read"] } else { [] }, c)
+                5 => l.note(1, .Asked { reserve: c, offset: 0 })
+                6 => l.note(1, .Failed { why: if n < 3 { .Lost } else { .Busy }, retry_after_ms: 0 })
+                7 | 8 => l.note(1, .Spent { cost: c.to_i64(), offset: 0 })
+                9 | 10 => l.note(1, .Spent { cost: 0 - c.to_i64(), offset: 0 })
+                11 => l.note(1, .Hired { worker: .{ n, task: "", changes: [], limit: c } })
+                12 => l.note(1, .Returned { worker: n, text: "", cost: c })
+                13 => l.note(1, .Fetched { call: n, text: "x" })
+                14 => l.note(1, .Started { call: n, messages: 0 })
+                15 => l.note(1, .Finished { call: n, text: "", failed: false })
+                16 => l.note(1, .Cut { cost: c })
+                17 => l.note(1, .Halted)
+                _ => { l.note(1, .Dismissed { worker: n }); l.note(1, .Began { part: "p", entry: "e", input: "null", to: "" }) }
+            }
+            for s in l.t.spans { assert s.end == 0 || s.end >= s.start }
+        }
+    }
+}

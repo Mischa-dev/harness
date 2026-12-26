@@ -42,6 +42,8 @@ pub struct Paid {
     pub woke: str = ""
     /// The worker that it was for, or 0.
     pub worker: u64 = 0
+    /// Which of the helpers that were at work, counted from the oldest.
+    pub nth: u64 = 0
     pub calls: u64 = 0
     pub use: harness.core.Usage = .{}
     /// Millionths of a dollar.
@@ -62,7 +64,7 @@ pub fn channel_of(address: str) -> str {
 pub fn came_from(a: harness.core.Arrival) -> str {
     if a.from == harness.core.SCHEDULE { return "reminder ${a.key}" }
     if a.from.starts_with("worker:") { return "a worker" }
-    match a.trust { .Owner => "you", .Team => a.from.clone(), .Outside => "outside" }
+    match a.trust { .Owner => "you", .Team => if a.from.starts_with("agent:") { a.from[6..].clone() } else { a.from.clone() }, .Outside => "outside" }
 }
 
 /// What the turn that begins now is about: what it answers, or else the first that is there.
@@ -114,7 +116,7 @@ pub fn Walk.step(mut w: Walk, e: harness.core.Entry) -> Vec<Paid> {
                 let share = paid / readers.len().to_i64() + if i == 0 { paid % readers.len().to_i64() } else { 0 }
                 left -= share
                 readers[i].most = share
-                out.push(w.helped(readers[i], day, 1, share))
+                out.push(Paid { nth: i, ..w.helped(readers[i], day, 1, share) })
             }
             w.helpers = readers
             out
@@ -125,7 +127,7 @@ pub fn Walk.step(mut w: Walk, e: harness.core.Entry) -> Vec<Paid> {
             for h in w.helpers { all += h.most }
             // None of them could be asked at once, so each is asked by itself after this.
             if w.helpers.len() > 1 && 0 - cost == all {
-                let out = [w.helped(h, day, 0, 0 - h.most) for h in w.helpers]
+                let out = [Paid { nth: i, ..w.helped(w.helpers[i], day, 0, 0 - w.helpers[i].most) } for i in 0..w.helpers.len()]
                 w.helpers = []
                 return out
             }

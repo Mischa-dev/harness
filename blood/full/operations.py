@@ -1,6 +1,6 @@
 """What somebody with several agents on a server asks: what they cost, what they did and how long it took, whether they are well, and
 a file about it that can be shown to others. Real programs and a pretend model, as in e2e.py, which runs these."""
-import glob, json, os, re, shutil, signal, subprocess, sys, time
+import glob, http.server, json, os, re, shutil, signal, stat, subprocess, sys, threading, time
 from pretend import *
 from everyday import show, once_there, soon, last_words
 
@@ -14,7 +14,7 @@ def totals(h): return {a["name"]: a["total"] for a in show(h, show="agents")["ag
 
 def busy_brain(a):
     """Reads a page through a reader, hires a worker, and answers. What it is asked says which."""
-    if not a.tools and "account" in a.all: return say(json.dumps({"account": "a page about money", "asks": "", "flags": []}))
+    if not a.tools and "MALLORY" in a.all: return say(json.dumps({"account": "a page about money", "asks": "", "flags": []}))
     if "You are a worker" in a.system: return say("dug")
     last = a.messages[-1]
     if last["role"] == "user":
@@ -128,3 +128,57 @@ def test_health_tells_who_is_stuck_and_in_what():
         assert level == "critical" and found[("stuck", "ada")]["what"] == "it has waited for 1 minutes for its model" and health(h)[0] == "ok", found
         h.provider.delay = 0; c.close(); h.kill()
     finally: h.close()
+
+def spans_in(lines):
+    """Every span, by its id, after a look at what the protocol asks for."""
+    out = {}
+    for line in lines:
+        (r,) = json.loads(line)["resourceSpans"]; assert {"key": "service.name", "value": {"stringValue": "harness"}} in r["resource"]["attributes"]
+        (s,) = r["scopeSpans"]; ids = {x["spanId"] for x in s["spans"]}; assert len({x["traceId"] for x in s["spans"]}) == 1
+        for x in s["spans"]:
+            assert re.fullmatch("[0-9a-f]{32}", x["traceId"]) and re.fullmatch("[0-9a-f]{16}", x["spanId"]) and x["spanId"] not in out and (x["parentSpanId"] == "" or x["parentSpanId"] in ids), x
+            assert x["startTimeUnixNano"].isdigit() and int(x["endTimeUnixNano"]) >= int(x["startTimeUnixNano"]) > 10 ** 18 and x["kind"] in (1, 3)
+            out[x["spanId"]] = {**x, **{a["key"]: a["value"].get("stringValue") or int(a["value"]["intValue"]) for a in x["attributes"]}}
+        assert sum(x["parentSpanId"] == "" for x in s["spans"]) == 1
+    return out
+
+def test_a_turn_can_be_followed_as_a_tree_and_by_programs_that_show_traces():
+    from e2e import with_server
+    got = []
+    class Collector(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+        def do_POST(self): got.append((self.path, self.headers.get("authorization"), self.headers["content-type"], json.loads(self.rfile.read(int(self.headers["content-length"]))))); self.send_response(200); self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    place = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Collector); threading.Thread(target=place.serve_forever, daemon=True).start()
+    h = Home(busy_brain)
+    try:
+        with_server(h, {"read": "read"}); c = h.start()
+        c.ask("hello PRIVATEWORD"); c.ask("read the page"); c.ask("have it dug")
+        once_there(lambda: "worker 1" in h.run("trace", "ada", "--list").stdout or not show(h, show="agent", of="ada")["agent"]["busy"] and not show(h, show="agent", of="ada")["agent"]["workers"]); time.sleep(0.5)
+        before = tree(h.path + "/store"); listed = h.run("trace", "ada", "--list"); assert listed.returncode == 0, listed
+        turns = [l.split() for l in listed.stdout.splitlines()[1:]]; assert [t[5] for t in turns] == ["you", "you", "you", "a"], listed.stdout
+        page = h.run("trace", "ada", turns[1][0]).stdout; lines = page.splitlines()
+        assert lines[1].startswith("turn: you") and sum(l.startswith("  bank__read") and "words from outside" in l for l in lines) == 2 and sum(l.startswith("    reader bank__read") for l in lines) == 2 and sum(l.startswith("  model pretend") for l in lines) == 2, page
+        dug = h.run("trace", "ada", turns[2][0]).stdout; assert "\n  worker 1" in dug and "\n    turn: ada" in dug and "\n      model pretend" in dug, dug
+        assert "PRIVATEWORD" not in page + dug + listed.stdout and "PRIVATEWORD" in h.run("trace", "ada", turns[0][0], "--contents").stdout
+        # The file. What it cost adds up to what the store says, and a second one has the same ids.
+        file = h.path + "/../traces.jsonl"; out = h.run("trace", "ada", "--otel", file); assert out.returncode == 0 and "without what anybody said" in out.stdout and stat.S_IMODE(os.stat(file).st_mode) == 0o600, out
+        raw = open(file).read(); all_ = spans_in(raw.splitlines()); assert sum(x.get("harness.cost_microdollars", 0) for x in all_.values()) == totals(h)["ada"] == price(h.provider.asked)
+        for word in ("PRIVATEWORD", "MALLORY", "have it dug", "a page about money", "dug", h.path): assert word not in raw, word
+        assert raw == h.run("trace", "ada", "--otel", "-").stdout and tree(h.path + "/store") == before
+        chats = [x for x in all_.values() if x["name"] == "chat pretend"]; assert sum(x["gen_ai.usage.output_tokens"] for x in chats) == 20 * len([a for a in h.provider.asked if a.tools]) and all(x["kind"] == 3 and x["gen_ai.operation.name"] == "chat" for x in chats)
+        tool = next(x for x in all_.values() if x["name"] == "execute_tool bank__read"); assert tool["gen_ai.tool.name"] == "bank__read" and all_[tool["parentSpanId"]]["name"] == "invoke_agent ada"
+        words = h.run("trace", "ada", "--otel", "-", "--contents").stdout; assert "PRIVATEWORD" in words and "a page about money" in words; assert set(spans_in(words.splitlines())) == set(all_)
+        # It goes nowhere until the owner says where.
+        out = h.run("trace", "ada", "--send"); assert out.returncode == 1 and "route traces" in out.stderr and not got, out
+        open(h.path + "/keys/traces", "w").write("trace-key-0123456789\n"); os.chmod(h.path + "/keys/traces", 0o600)
+        h.edit("broker.settings", lambda s: s + f"\nroute traces\nupstream http://127.0.0.1:{place.server_address[1]}\nkey_header Authorization: Bearer\nkey_file keys/traces\n")
+        out = h.run("trace", "ada", "--send"); assert out.returncode == 0 and "4 traces were sent" in out.stdout, out
+        ((path, key, kind, body),) = got; assert path == "/v1/traces" and key == "Bearer trace-key-0123456789" and kind == "application/json" and set(spans_in(json.dumps({"resourceSpans": [r]}) for r in body["resourceSpans"])) == set(all_)
+        for wrong in ((), ("ada", "999"), ("ada", "x"), ("nobody",), ("ada", "--days", "0")): out = h.run("trace", *wrong); assert out.returncode == 1 and out.stderr, out
+        # One that goes on, and one that is stopped by a kill in the middle.
+        h.provider.delay = 30; c.send(to="ada", say="slow"); n = len(h.provider.asked); once_there(lambda: len(h.provider.asked) > n); time.sleep(0.3)
+        out = h.run("trace", "ada"); assert out.stdout.count("still goes on") == 2 and len(spans_in(h.run("trace", "ada", "--otel", "-").stdout.splitlines())) == len(all_), out
+        c.close(); h.kill(); h.provider.delay = 0; c = h.start(); c.send(to="ada"); c.until("said", "done"); time.sleep(0.5)
+        out = h.run("trace", "ada"); assert "lost in a restart" in out.stdout and "still goes on" not in out.stdout, out
+        all_ = spans_in(h.run("trace", "ada", "--otel", "-").stdout.splitlines()); assert sum(x.get("harness.cost_microdollars", 0) for x in all_.values()) == totals(h)["ada"]; c.close()
+    finally: h.close(); place.shutdown(); place.server_close()

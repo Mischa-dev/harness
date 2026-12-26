@@ -67,3 +67,45 @@ written, and the harness itself knows nothing of it, so there is no new wakeup w
 What it can't see: a clock that jumped ahead and stayed there, as nothing says what the right time is. Damage far back in a life:
 `harness replay` and `harness backup` read all of it. A channel's program that brings nothing in, as nobody knows that there was
 something. A provider that went down while nobody asked it anything: `harness doctor` asks, and that costs a call.
+
+## What a turn did, and how long it took
+
+```
+harness trace ada --list       the latest turns, each with its number
+harness trace ada 1432         that one as a tree. Without a number the latest
+harness trace ada 1432 --contents    also what was said, asked for and answered
+```
+
+```
+1432  Sat 2026-12-26 10:35 UTC
+turn: you               3.1 s                   $0.0047  done
+  model small-1         1.9 s  2046 in, 20 out  $0.0020  wants tools
+  bank__read         < 480 ms                   $0.0002  done, words from outside
+    reader bank__read  310 ms                   $0.0002  done
+  model small-1         0.9 s  2167 in, 20 out  $0.0022  done
+```
+
+In it are the calls to models, tools with your yes or no, readers and sorters, workers with all that they did, checks with what they
+found, and jobs of parts. All costs of a life together are what the store says. The log notes when something that must not run twice
+began, and for other tools only when they were done. Then there is a `<`: it took that long at most, since that is when the model
+asked for it.
+
+**For programs that show traces.** `--otel FILE` writes a line for each finished turn, in the [file format of
+OpenTelemetry](https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/protocol/file-exporter.md) (read
+on 2026-12-26). A collector takes it with its `otlpjsonfile` receiver. Models and tools have the names of the GenAI conventions 1.38.0
+(`gen_ai.operation.name`, `gen_ai.usage.input_tokens`, `gen_ai.tool.name`), which are called unfinished there. What has no name yet
+begins with `harness.`, such as `harness.cost_microdollars` and `harness.start`. A second export has the same ids. It can't be
+appended to while it goes on: run it now and then with `--days 1`.
+
+Without `--contents` nothing that anybody said is in there, no argument, no result, and no name of a person or a reminder. Names of
+agents, models, tools, parts and checks are.
+
+**To an address.** Nothing goes anywhere until you say where. `--send` gives it to the broker, which only knows the routes in
+`broker.settings`, and only the one called `traces` is asked:
+
+```
+route traces
+upstream https://collector.example
+key_header Authorization: Bearer
+key_file keys/traces
+```
