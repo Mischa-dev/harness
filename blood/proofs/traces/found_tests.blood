@@ -17,7 +17,7 @@ fn Life.hears(mut l: Life, at: i64) {
 fn Life.turn(mut l: Life, at: i64, cost: u64) -> bool {
     l.hears(at)
     if !(harness.core.next(l.s, l.rules, at) is .Ask) { return false }
-    l.note(at, .Asked { reserve: l.rules.reserve, offset: 0 })
+    l.note(at, .Asked { reserve: l.rules.reserve, offset: l.rules.offset })
     l.note(at, .Replied { reply: .{ parts: [.Text("ok")], usage: .{}, stop: .Done }, cost })
     for c in l.s.aside.clone() { l.note(at, .Finished { call: c.n, text: "", failed: false }) }
     true
@@ -51,6 +51,15 @@ test "PB-1: a clock that was a day ahead for one event gives nobody more to spen
     assert l.turns(NOON, 50) == 6 && l.s.budget.spent == 60
     // The day that it was on is used up already, and the one after it is new.
     assert l.turns(NOON + DAY, 50) == 0 && l.turns(NOON + 2 * DAY, 50) == 6
+}
+
+test "a journey to the west, into the day before, gives nobody a second allowance" {
+    let l = Life { rules: .{ reserve: 10, daily_limit: 60 } }
+    let at = NOON + DAY / 2 + 3_600_000
+    assert l.turns(at, 5) == 5
+    // Ten hours to the west it is still yesterday. What is left is one call.
+    l.rules.offset = -600
+    assert l.turns(at, 50) == 1 && l.s.budget.spent == 60
 }
 
 test "PB-2: workers hired after midnight, in a turn from before it, are paid by the new day" {

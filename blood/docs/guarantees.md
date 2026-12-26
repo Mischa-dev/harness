@@ -239,7 +239,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **A-WALLS** | test in `walls`: walled actions need approval<br>test in `walls`: a yes opens an approval and no other wall<br>test in `walls`: links cannot launder a protected or outside path<br>test in `walls`: a standing yes counts for what the owner said it for, and for nothing else<br>test in `hands`: every tool stops at the walls | 0 |
 | **A-LESS** | test in `hands`: a worker can change only what it was given<br>test in `parts`: a part uses the agent's tools only as far as it was granted, and never past the walls<br>`python3 proof/test.py` | 1 |
 | **B-DAY** | theorem `Harness.Budget.kept`<br>traces of `money`<br>traces of `money restarts`<br>traces of `room`<br>traces of `hiring`<br>theorem `Harness.Budget.good_day`<br>theorem `Harness.Budget.no_more`<br>theorem `Harness.Budget.no_worker`<br>theorem `Harness.Budget.next_day`<br>theorem `Harness.Budget.goes_on`<br>theorem `Harness.Budget.crash_in_a_call` | 11 |
-| **B-ALLOWANCE** | theorem `Harness.Budget.one_a_day`<br>traces of `money` | 2 |
+| **B-ALLOWANCE** | theorem `Harness.Budget.one_a_day`<br>traces of `money`<br>test in `proofs/traces`: a journey to the west, into the day before, gives nobody a second allowance | 2 |
 | **B-TOTAL** | theorem `Harness.Budget.kept_total`<br>traces of `money`<br>traces of `hiring`<br>theorem `Harness.Budget.hire_past_total_mended` | 1 |
 | **B-PRICES** | theorem `Harness.Budget.reserve_covers`<br>traces of `prices` | 0 |
 | **C-CHANGED** | theorem `Harness.Compiled.changed_is`<br>`check.py --code` | 0 |

@@ -223,7 +223,8 @@ def about(claim, root=ROOT):
         if kind in ("test", "search"):
             out |= {*files_of(rest.split(":")[0], root), *files_of("core", root)}
         elif kind in ("lean", "code", "traces"):
-            out |= {*(root / "proofs/lean").glob("*.lean"), *files_of("core", root), *files_of("proofs/traces", root), root / "proofs/check.py", root / "proofs/ir2lean.py"}
+            code = {f for p in ("core", "proofs/traces") for f in files_of(p, root) if not f.name.endswith("_tests.blood")}
+            out |= {*(root / "proofs/lean").glob("*.lean"), *code, root / "proofs/check.py", root / "proofs/ir2lean.py"}
     if any(x.startswith("core:") for x in claim["controls"]):
         out.add(root / "tools/mutants.py")
     return sorted(out)
@@ -342,16 +343,30 @@ def base():
     return json.loads(git("show", f"{commit}:blood/proofs/ledger.json").stdout), f"at {commit[:7]}"
 
 
+def behind(part, ledger):
+    """A number for all that the outcome of one part of the long run depends on: files, tools, and which tests are looked at."""
+    kind, _, rest = part.partition(":")
+    checks, more = ["code"], []
+    if kind == "test":
+        more = sorted({x for _, x in all_checks(ledger) if x.split(":")[0] in ("test", "search") and x.split(":")[1] == rest})
+        checks = more
+    if kind == "core":
+        checks = [f"test:{p}:" for p in sorted({str(Path(m[1]).parent) if "/" in m[1] else "core" for m in mutants.MUTANTS} | {"proofs/traces"})]
+    files = about({"sources": [m[1] if "/" in m[1] else f"core/{m[1]}" for m in mutants.MUTANTS if part == f"core:{m[0]}"], "checks": checks, "controls": [part]})
+    return hashlib.sha256(json.dumps([[f"{f.relative_to(ROOT)} {digest(f)}" for f in files], more, ledger["blood"], ledger["lean"]]).encode()).hexdigest()[:16]
+
+
 class Done:
-    """Which parts of the long run went well with exactly these files and claims, so one that was cut off can go on. It is in
+    """Which parts of the long run went well with exactly what is there now, so one that was cut off can go on. It is in
     `.build`, which nobody commits, and CI starts without it."""
-    def __init__(self, of):
-        self.file, self.key = check.BUILD / "heavy.json", hashlib.sha256(json.dumps(of, sort_keys=True).encode()).hexdigest()
-        self.parts = json.loads(self.file.read_text()).get(self.key, []) if self.file.exists() else []
+    def __init__(self, ledger):
+        self.file, self.ledger = check.BUILD / "heavy.json", ledger
+        self.all = json.loads(self.file.read_text()) if self.file.exists() else {}
+        self.parts = {p for p, k in self.all.items() if k == behind(p, ledger)}
 
     def add(self, part):
-        self.parts.append(part)
-        self.file.write_text(json.dumps({self.key: self.parts}))
+        self.all[part] = behind(part, self.ledger)
+        self.file.write_text(json.dumps(self.all))
 
 
 def heavy(ledger, tool, only, done):
@@ -365,7 +380,7 @@ def heavy(ledger, tool, only, done):
     if any("code" in c["checks"] for c in chosen) and "code" not in done.parts:
         check.code()
         done.add("code")
-    controls = {x for c in chosen for x in c["controls"]} - set(done.parts)
+    controls = {x for c in chosen for x in c["controls"]} - done.parts
     # In pieces, so that not all is lost if this is cut off.
     models = [b[0] for b in check.BROKEN if f"model:{b[0]}" in controls]
     for some in [models[i:i + 4] for i in range(0, len(models), 4)]:
@@ -414,7 +429,7 @@ def main():
     fail(tested(ledger, run_tests(["core", "proofs/traces"]), {"core", "proofs/traces"}), "tests")
     print("tests: all that are named in core and proofs/traces passed, and every search went as far as it is said to")
     if asked:
-        heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]}, Done(at_first))
+        heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]}, Done(ledger))
         fail([] if held(ledger) == at_first else ["do it again when nobody works on them"], "files changed while this was running, so nobody knows what it was about")
         EVIDENCE.write_text(json.dumps(at_first, indent=1, ensure_ascii=False) + "\n")
     print(f"assured: {len(ledger['claims'])} claims, {sum(c['method'] == 'not covered' for c in ledger['claims'])} of them only say what isn't covered")

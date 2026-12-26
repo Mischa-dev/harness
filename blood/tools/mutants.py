@@ -279,7 +279,7 @@ def run(mutant):
         if name.startswith(("prover/", "checks/")):
             return what, run_real(root, name)
         try:
-            done = subprocess.run(["blood", "test", *tests.split(), "--release"], cwd=root, capture_output=True, text=True, timeout=900)
+            done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900)
         except subprocess.TimeoutExpired:
             return what, "NO ANSWER in 900 s, which says nothing"
         out = done.stdout + done.stderr
@@ -288,7 +288,11 @@ def run(mutant):
         if done.returncode == 0:
             return what, "NOT CAUGHT"
         why = [line for line in out.splitlines() if "custom:" in line]
-        return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
+        failed = [line for line in out.splitlines() if "blood failure:" in line]
+        # A test that was killed or took too long has seen nothing.
+        if not why and not failed:
+            return what, "NO ANSWER, only this: " + out[-600:]
+        return what, "caught: " + (why[0].split("custom:")[1][:150] if why else failed[0].split("blood failure:")[1].strip()[:150])
 
 
 def run_real(root, name):

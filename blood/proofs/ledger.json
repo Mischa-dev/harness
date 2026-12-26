@@ -796,7 +796,8 @@
    "about": "the model",
    "checks": [
     "lean:Harness.Budget.one_a_day",
-    "traces:money"
+    "traces:money",
+    "test:proofs/traces:a journey to the west, into the day before, gives nobody a second allowance"
    ],
    "assumes": [],
    "limits": "Nothing is assumed.",
