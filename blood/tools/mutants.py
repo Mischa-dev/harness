@@ -254,6 +254,12 @@ MUTANTS = [
     ("a path can put a line of its own into a unit", "full/service.blood", "b < ' ' || b == 127 || ", ""),
     ("a unit takes a percent sign as systemd's own", "full/service.blood", "    harness.small.swap(path, \"%\", \"%%\")\n", "    path.clone()\n"),
     ("a backup can write anywhere", "full/archive.blood", " || !is_inside(name)", ""),
+    ("an import writes over what the owner changed", "full/import.blood", "if now == came { .Newer } else { .Both }", ".Newer"),
+    ("an import takes what is the owner's own for its own", "full/import.blood", "return if now == \"\" { .New } else { .Taken }", "return .New"),
+    ("an import brings back what was taken away here", "full/import.blood", "    if now == \"\" { return .Gone }\n", ""),
+    ("an import says a line about forbidding that isn't one", "moving/config.blood", "return if fine && !what.starts_with(\"-\") {", "return if !what.starts_with(\"-\") {"),
+    ("an import takes a password in an address along", "moving/secret.blood", "b[i] == '@' && colon > 0 &&", "b[i] == '@' && false &&"),
+    ("an import gives a rule for a folder to another one", "moving/source.blood", "if !fits(name[i], words[i]) { yes = false; break }", "if i > 0 && !fits(name[i], words[i]) { yes = false; break }"),
 ]
 
 
