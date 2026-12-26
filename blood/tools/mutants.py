@@ -270,7 +270,7 @@ def run(mutant):
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
-        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", "bin", "target"))
+        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", ".build", "bin", "target"))
         path = root / (name if "/" in name else "core/" + name)
         text = path.read_text()
         if text.count(old) != 1:

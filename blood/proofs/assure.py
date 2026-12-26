@@ -438,10 +438,16 @@ def main():
     rests, says = check.proofs(tool)
     kinds = check.traces(tool)
     fail(proven(ledger, rests, says, kinds), "proofs")
-    fail(tested(ledger, run_tests(["core", "proofs/traces"]), {"core", "proofs/traces"}), "tests")
+    done = Done(ledger) if asked else None
+    # One after the other, since the searches of both together take twice the memory.
+    for package in ("core", "proofs/traces"):
+        if not done or f"test:{package}" not in done.parts:
+            fail(tested(ledger, run_tests([package]), {package}), "tests")
+            if done:
+                done.add(f"test:{package}")
     print("tests: all of core and proofs/traces passed, and every search went as far as it is said to")
     if asked:
-        heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]}, Done(ledger))
+        heavy(ledger, tool, set(old) if asked == ["--stale"] else {c["id"] for c in ledger["claims"]}, done)
         fail([] if held(ledger) == at_first else ["do it again when nobody works on them"], "files changed while this was running, so nobody knows what it was about")
         EVIDENCE.write_text(json.dumps(at_first, indent=1, ensure_ascii=False) + "\n")
     print(f"assured: {len(ledger['claims'])} claims, {sum(c['method'] == 'not covered' for c in ledger['claims'])} of them only say what isn't covered")
