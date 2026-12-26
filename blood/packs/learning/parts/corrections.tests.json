@@ -1,0 +1,5 @@
+[
+  { "name": "the last word on tea is no correction", "on": "arrive", "input": { "from": "", "text": "Order nobody's tea", "trust": "owner", "urgent": false, "to": "owner" }, "keeps": {} },
+  { "name": "this is one", "on": "arrive", "input": { "from": "", "text": "No, green tea.", "trust": "owner", "urgent": false, "to": "owner" }, "keeps": { "corrected": true } },
+  { "name": "someone else can't correct", "on": "arrive", "input": { "from": "Bo", "text": "No, green tea.", "trust": "team", "urgent": false, "to": "Bo" }, "keeps": {} }
+]

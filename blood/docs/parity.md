@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 29 | 2 | 2 | 13 | 4 |  | 7 |  |  |
+| **Blood** | 31 |  | 2 | 13 | 4 |  | 7 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 44 | 9 | 11 | 26 | 8 |  | 9 |  |  |
+| **Blood** | 46 | 7 | 11 | 27 | 8 |  | 8 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 54 | 11 | 17 | 32 | 16 |  | 15 |  |  |
+| **Blood** | 57 | 8 | 17 | 33 | 16 |  | 14 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -141,6 +141,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
 | It comes back by itself after the machine restarts (start-service) | 3 | systemd | 1 |  |
+| It writes down how it did something, and does it better the next time (mem-learn-skill) | 3 |  |  |  |
 | Another service wakes it when something happens there (reach-webhook) | 3 | a way in from outside |  |  |
 | It looks things up on the web and says where it found them (web-search) | 3 | Python |  |  |
 | It uses pages where I am signed in, without knowing my password (web-login) | 3 | a Chromium with a window; Python; bubblewrap |  |  |
@@ -152,7 +153,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
 | I build it into a program of my own (ops-embed) | 2 | a C compiler, or a language that can load a library |  |  |
-| It writes down how it did something, and does it better the next time (mem-learn-skill) | 1 |  |  |  |
 | I send a PDF or another file, and it works with it (media-documents-in) | 1 | pdftotext for PDFs; bubblewrap |  |  |
 | It keeps its work in Git, with sensible steps (code-commit) | 1 | git |  |  |
 | Several work on the same project at once without getting in each other's way (code-worktrees) | 1 | git |  |  |
@@ -196,8 +196,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I look for something ready-made, and take it (ext-catalogue) | an hour | – | 4 | 3 | 3 | 4 | 6 | Hermes lists 3,335 plugins at a fixed commit. A list of ours would be empty, so use theirs for skills. | `harness skill find` over sources that others already read: folders on GitHub and /.well-known/skills. Each at a commit, shown before it is taken. |
 | I send a voice note, and it understands (media-voice-in) | an hour | ◇ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | A part with whisper.cpp as a program in the sandbox, which downloads nothing by itself, and one for a service with a key. |
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | – | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | A worker that is a program, over ACP because most of them speak it, in a copy of its own, tested with a pretend one. |
-| I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Keep each no with the call it was for, and show it when the same kind of call comes up. |
-| It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The tools are there. What is missing is the moment to use them, and a measure. | A look back when a long task ends, by the helper model, that suggests one skill. Measured on tasks that come again. |
+| I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Try it with a real model over a week, and count what is corrected twice. |
+| It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The way from work to a tried proposal is there. What is missing is a measurement with a real model. | Measure it with a real model on tasks that come again: with the pack, without it, and with `learns yes`. |
 | It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | ◐ | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | One real calendar from each of two providers. |
 | It reads and writes my notes in Obsidian, Notion or the like (office-notes) | a week | ◇ | 3 | 2 | 2 | 1 | 6 | Much used by those who like such agents, and nearly free for us. | Try both once and write the recipe. A test with a small vault of our own. |
 | It has a mail address, and I write to it there (reach-mail) | a week | ◐ | 3 | 2 | 3 | 2 | 6 | Close to done. It is its own mailbox and not yours, which people will confuse. | Try it with a real mailbox made for it, and bring it along with a unit of its own. |
@@ -206,7 +206,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It works with a model on my own machine, and nothing leaves the house (start-local-model) | an hour | ◔ | 2 | 2 | 2 | 1 | 5 | It works by the format. People still have to find out which model is good enough. | Try Ollama, llama.cpp and LM Studio by name, with one tool call each, and write the results into docs/building.md. |
 | It runs on the computer I have, also a Mac or Windows (start-mac-windows) | an hour | – | 5 | 3 | 2 | 5 | 5 | Most people who try Hermes on a laptop have a Mac. It needs another sandbox and another way to wait, so first the ways around. | Try WSL2 and a Linux container on a Mac, write down what works, and only then decide about a port. |
 
-51 more are in the tables below.
+48 more are in the tables below.
 
 ## Getting started
 
@@ -276,9 +276,9 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I ask about something from months ago, and it finds it | **○** | ○ | ○ | ◔ | ? | ◔ | ◔ | ○ | ○ | ○ | ◔ | – |
 | A very long conversation goes on without losing what matters | **○** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | I see what it knows about me, correct it, and have something wiped for good | **●** | ○ | ○ | · | ? | ○ | ? | ? | ○ | ○ | ○ | · |
-| I use another kind of memory than the one that comes with it | **○** | ○ | ○ | ◇ | ◇ | ◇ | ◇ | ◇ | – | ○ | ○ | – |
+| I use another kind of memory than the one that comes with it | **●** | ○ | ○ | ◇ | ◇ | ◇ | ◇ | ◇ | – | ○ | ○ | – |
 | It writes down how it did something, and does it better the next time | **◔** | ○ | ○ | ? | ? | ◔ | ◔ | ◔ | ○ | ? | ? | – |
-| Skills that are old, double or useless are found and cleaned up | **–** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ? | ? | · |
+| Skills that are old, double or useless are found and cleaned up | **◔** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ? | ? | · |
 | It follows the rules that lie in my project, such as AGENTS.md | **◔** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ◇ |
 | I correct it once, and it doesn't make that mistake again | **◔** | ○ | ○ | ? | ? | ○ | ? | ? | ○ | ? | ? | – |
 | I give it a folder of documents and ask about them | **◔** | ○ | ○ | ◇ | ○ | ◔ | ? | ? | ◔ | ◔ | ? | ◔ |
@@ -287,11 +287,11 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `mem-search-past` implemented but unverified. Use: recall; harness log --search. 2 tests. The search that you type is tested in the installed program. The one that the agent makes, and what comes up by itself, only in the test host and in measurements. It goes by words and not by meaning. On questions nobody had seen the answer was in sight for about three in four (docs/journal.md).
 - `mem-long-talk` implemented but unverified. Use: fold, keep, bring in settings. 3 tests. Putting a conversation away was tested in the test host and in simulated months. In the installed program only one very long message. In the first month sending everything shows more than looking things up: 38 of 42 answers in sight, and 29 (docs/limits.md).
 - `mem-edit-forget` verified end-to-end. Use: harness memory note; harness memory forget; "forget that". 3 tests. Wiped words leave its sight and not the disk. Only removing the whole agent does that.
-- `mem-provider` implemented but unverified. Use: recall(), settle() in a part. 2 tests. Tested where parts are, and not through the installed program. No part for a known memory service comes with it. You write it.
-- `mem-learn-skill` partial. Use: learns yes; harness set learns yes. 2 tests. Only if you switch it on, and each with your yes. It doesn't look back by itself after a hard task, and nothing tells if a skill helped.
-- `mem-skill-care` missing. No test. Nothing counts how often a skill is used.
+- `mem-provider` verified end-to-end. Use: packs/learning/setup.py memory ada; recall(), settle() in a part. 5 tests. The example keeps everything in an SQLite file on this machine. Whatever stands there has to be an MCP server that the owner calls trusted. A service on the web that others write to can't be used for what comes up by itself. No known memory service was tried, and nobody compared the example with what is built in.
+- `mem-learn-skill` partial. Use: packs/learning/setup.py add ada; /learned. Or learns yes. 5 tests. With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. All of it with a pretend model only: nobody knows yet whether real proposals are any good, or whether they help. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them.
+- `mem-skill-care` partial. Use: /learned; /learned off, back, forget. 4 tests. Only for what the learning pack learned: it counts uses and how they went, switches off what goes badly or isn't used for 120 days, and keeps two versions. It goes by failed calls and by corrections it recognises. Skills in files are counted by nobody, and two that say nearly the same under two names aren't found.
 - `mem-project-rules` partial. Use: AGENTS.md in the folder it works in. 1 test. It is told that the file is there and to read it before it changes anything. The test sees that it is told, not that it reads. CLAUDE.md, rules in folders below and rules of your own for all projects aren't looked for.
-- `mem-corrections` partial. Use: say it. 3 tests. What you say as a rule is found again when it fits. A no to one of its questions teaches it nothing.
+- `mem-corrections` partial. Use: say it; /notes with the learning pack. 6 tests. With the learning pack a correction is asked for as a note, and a no to a question becomes one. It recognises corrections by how they begin, in English, Dutch and German. That the note is in sight was tested, and not that a real model then does it right. Without the pack a no teaches it nothing.
 - `mem-documents` partial. Use: files FOLDER; find; look with ask. 3 tests. It looks for words in text files, and has a file read. PDFs only one by one. No index of a large folder.
 
 ## By the clock
@@ -301,24 +301,24 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It reminds me at the right time, also if it was off in between | **●** | ○ | ○ | ◇ | ○ | ◔ | ? | ○ | ○ | ○ | ○ | – |
 | I say "every first Monday at nine" and it understands | **○** | ○ | ○ | ? | ○ | ○ | ? | ◔ | ○ | ○ | ○ | – |
 | I see all that is planned, and change, pause or delete it | **●** | ● | ● | ? | ○ | ○ | ? | ○ | ○ | ○ | ○ | · |
-| A script runs by the clock and costs nothing, unless there is something to say | **○** | ● | ● | ? | ○ | ◔ | ? | ? | ○ | ○ | ○ | ◇ |
+| A script runs by the clock and costs nothing, unless there is something to say | **●** | ● | ● | ? | ○ | ◔ | ? | ? | ○ | ○ | ○ | ◇ |
 | It tells me when something on a page changes | **◇** | ○ | ◔ | ? | ? | ◔ | ? | ? | ◔ | ? | ? | – |
 | Each morning I get what matters today | **◔** | ○ | ○ | ? | ◔ | ◔ | ? | ◔ | ◔ | ◔ | ◔ | – |
 | It leaves me alone at night, and doesn't write too often | **●** | ? | ○ | · | ? | ? | ? | ? | ? | ? | ? | · |
 | What came due while it was off is made up for, once, and it says so | **●** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
-| I give it a goal for weeks, and it keeps going until it is reached | **○** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ? | ? | ◔ | – |
+| I give it a goal for weeks, and it keeps going until it is reached | **●** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ? | ? | ◔ | – |
 | It repeats something until it is really done, and then stops by itself | **●** | ○ | ○ | ◇ | ? | ○ | ○ | ◔ | ◔ | ? | ? | – |
 | It looks around now and then by itself, and writes only if there is a reason | **○** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ○ | ◔ | – |
 
-- `time-remind` verified end-to-end. Use: "remind me at five". 4 tests. The machine has to be on, and the harness has to run: see `harness service install`. Whether a real model writes down the right time for your words is in `exam/`, not here.
+- `time-remind` verified end-to-end. Use: "remind me at five". 5 tests. The machine has to be on, and the harness has to run: see `harness service install`. In one test the clock is moved while the harness is stopped. Whether a real model writes down the right time for your words is in `exam/`, not here.
 - `time-words` implemented but unverified. Use: "every weekday at eight"; "on the first of the month". 5 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused.
 - `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
-- `time-no-model` implemented but unverified. Use: every() in a part. 2 tests. Its clock was only tested in the test host. No test lets one come due in the installed program. You write a part. A shell script that you already have can't simply be named.
+- `time-no-model` verified end-to-end. Use: every() in a part. 3 tests. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
-- `time-briefing` partial. Use: harness new bea packs/assistant. 2 tests. It knows your calendar from an address and its own reminders. No mail, no weather, no news unless you add them. The calendar was only tried with a pretend one.
-- `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5. 4 tests. What you ask is answered at night too, and what the agent calls urgent comes.
-- `time-missed` verified end-to-end. Use: nothing to do, it is always so. 5 tests. You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for.
-- `time-goal` implemented but unverified. Use: harness part add goals.js; /goals. 3 tests. The part and its command are tested. No test in the installed program has it come back to a goal on another day. A plan over days with notes. Whether a real model reaches more with it was not measured.
+- `time-briefing` partial. Use: harness new bea packs/assistant. 3 tests. It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.
+- `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5; the part urgent. 7 tests. What you ask is answered at night too, and what the agent calls urgent comes, up to three a day, unless you add the part `urgent`. That one goes by words that you name.
+- `time-missed` verified end-to-end. Use: nothing to do, it is always so. 6 tests. You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for.
+- `time-goal` verified end-to-end. Use: harness part add goals.js; /goals. 4 tests. A plan over days with notes. Whether a real model reaches more with it was not measured.
 - `time-loop-done` verified end-to-end. Use: loop() in a part; settle(). 3 tests. For code, by the coder. For anything else you write a part. There is no plain "until this is so".
 - `time-heartbeat` implemented but unverified. Use: look_every 1440. No test. No test plays a life in which it looks around by itself.
 

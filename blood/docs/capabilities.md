@@ -23,7 +23,7 @@ This comes from reading their code and documents, not from trying every feature.
 | Skills | yes | no | yes | yes | partly | yes |
 | A copy that knows the same, also as of an earlier moment | yes | no | no | no | no | no |
 | Goals over days with a plan | yes, a part of the assistant | partly, Workspace tasks | no | partly, a board in Hearth | partly | yes |
-| Learns from your yes and no | partly, a yes can be for good, and it writes skills if you let it | only + memory | no | no | yes | yes |
+| Learns from your yes and no | partly, a yes can be for good, it writes skills if you let it, and with [the learning pack](../packs/learning/README.md) a no becomes a note | only + memory | no | no | yes | yes |
 
 ## Working
 
@@ -76,7 +76,7 @@ This comes from reading their code and documents, not from trying every feature.
 1. A browser that has been used on real sites. [The one there is](../packs/research/README.md) fills in forms and stays signed in, and was only tried on sites of our own.
 2. Google's calendar and Microsoft's mail, which want you to sign in with OAuth. [The office](../packs/office/README.md) takes only passwords, and hasn't met a real provider yet.
 3. Voice, unless you add a part with a speech engine. [Channels](channels.md#voice) shows one.
-4. Learning by itself from what you said no to.
+4. Learning that is known to help. [The learning pack](../packs/learning/README.md) looks back at finished work and tries what it proposes, and no real model has done that yet.
 5. For coding: coding CLIs as workers, and `git push` to other places than GitHub.
 6. Changing settings in the browser.
 7. Services that keep running. Undoing what programs changed: `/undo` only takes back changes by its own tools for files.

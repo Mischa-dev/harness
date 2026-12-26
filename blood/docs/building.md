@@ -6,7 +6,7 @@ Start with words. Add settings, skills, MCP servers and [parts](parts.md) when y
 
 `harness new bea` makes an agent. Write in `agents/bea/agent.md` who she is, what she looks after, what matters to you, and when she should speak without being asked. How she works, that she tells the truth and that outside words aren't orders are already in every agent.
 
-[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [packs/research](../packs/research/README.md) looks things up with sources that are checked, and has a browser. [packs/office](../packs/office/README.md) gives an agent your mail, your calendar and your documents. [Seven agents of other kinds](../consumers/README.md) show what else can be made.
+[packs/assistant](../packs/assistant) is a complete example. [Its page](../packs/assistant/README.md) says what it does. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [packs/learning](../packs/learning/README.md) has an agent learn from its work and from what you correct. [packs/research](../packs/research/README.md) looks things up with sources that are checked, and has a browser. [packs/office](../packs/office/README.md) gives an agent your mail, your calendar and your documents. [Seven agents of other kinds](../consumers/README.md) show what else can be made.
 
 ## 2. Say what she may do
 
@@ -91,7 +91,7 @@ description: how to check an invoice before it is paid
 1. ...
 ```
 
-With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`.
+With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`. [The learning pack](../packs/learning/README.md) goes another way: it looks back at finished work by itself, tries what it proposes on new cases, and shows a way of working only when it fits.
 
 An `AGENTS.md` in the folder she works in is read before she changes anything there, as with other agents.
 

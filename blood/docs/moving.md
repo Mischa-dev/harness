@@ -51,7 +51,7 @@ These are the versions whose names of files and settings are known. What a later
 | --- | --- |
 | `/branch`, `/fork`, `/rewind` | `harness copy ada try` makes another agent that knows and remembers the same. `harness copy ada try --before "what you said"` goes back to before you said it. Reminders and open questions stay with ada |
 | `/compress`, `/new` | Not needed. What was said is put away and found again by itself |
-| Learning skills by itself | `learns yes`, each with your yes |
+| Learning skills by itself | [The learning pack](../packs/learning/README.md), which tries each first, or `learns yes`. Each with your yes |
 | Plugins | [Parts](parts.md), each in a sandbox and with what it may do agreed to by you |
 | Plugins that are reloaded | A part that is a file counts from the next turn on, after your yes to the change |
 | `cron` | Say it: "every weekday at eight, …", or `harness reminders ada add rent "0 9 1 * *" "send the rent"` |

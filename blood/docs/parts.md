@@ -194,7 +194,7 @@ If your loop fails, the agent answers that turn in its usual way.
 | Moment | When | It gets | It may give back |
 | --- | --- | --- | --- |
 | `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }` |
-| `turn` | a turn starts | `text`: all that is new in this turn, with a line above each message that says when it came and from whom | a text that is added to it |
+| `turn` | a turn starts | `text`: the words of all that is new in this turn, without who said them or when. `host.look("messages")` has that at `settle` | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
 | `call` | a tool is about to be used | `name, args` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
 | `result` | it has answered, `say` and `remember` too | `name, args, text, outside` | another text for the agent |
