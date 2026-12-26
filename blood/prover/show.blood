@@ -30,7 +30,8 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
     let orders: Vec<str> = [o.as_str() ?? "" for o in items(v, "orders")]
     let l = look_of(root, name, "", orders)?
     // The turn it was found in, by how often it began.
-    let now = l.subject(l.did(.{ era: std.num.max<i64>(number(v, "began"), 1).to_u64(), first: 1, wants: [], policy: "", base: "" })?.calls)?
+    let shy = ""
+    let now = l.now("", l.did(.{ era: std.num.max<i64>(number(v, "began"), 1).to_u64(), first: 1, wants: [], policy: "", base: "" })?.calls, mut shy)?.subject()
     let same = now == text(v, "work") && l.policy()? == text(v, "policy")
     let stage = text(v, "stage")
     say("${if !same && stage == "done" { "was $verdict, and has changed since" } else { verdict.clone() }}${if stage == "done" { "" } else { ". $name is ${stage}" }}\n\n")

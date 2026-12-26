@@ -130,11 +130,41 @@ test "the owner's files win over what is there, also over links" {
         put(to, "b", "a file where a folder belongs")?
         std.sys.Fs.symlink("../outside", "$to/tests")?
         std.sys.Fs.symlink("../outside/a", "$from/kept")?
-        harness.hands.lay_over(from, to)?
+        let (only, laid) = (std.crypto.Sha256.new(), std.crypto.Sha256.new())
+        harness.hands.lay_over(from, "", mut only)?
+        harness.hands.lay_over(from, to, mut laid)?
+        let was = only.finish()
+        assert std.enc.hex_str(was) == std.enc.hex_str(laid.finish())
         assert std.sys.Fs.read_text("$to/kept")? == "untouched" && std.sys.Fs.stat("$to/kept")?.kind is .File
         assert std.sys.Fs.read_text("$to/tests/a")? == "mine"
         assert std.sys.Fs.read_text("$to/b/c")? == "mine"
         assert std.sys.Fs.read_text("${t.path()}/outside/a")? == "untouched"
+        // Behind the link is something else now, and that it is.
+        put(t.path(), "outside/a", "touched")?
+        let again = std.crypto.Sha256.new()
+        harness.hands.lay_over(from, "", mut again)?
+        assert std.enc.hex_str(was) != std.enc.hex_str(again.finish())
+    }
+}
+
+test "what a check starts is known by where it is and when it was changed" {
+    provide { Live } {
+        // Not below /tmp, which is another one in the sandbox.
+        let top = "${std.sys.Fs.resolve(".")?}/.named-${std.sys.Process.pid()}"
+        defer { let _ = try std.sys.Fs.remove_tree(top) }
+        let h = hands_at("$top/work")?
+        put(top, "tools/check", "exit 0")?
+        put(top, "tools/deep/rules", "all")?
+        std.sys.Fs.symlink("..", "$top/tools/round")?
+        let (check, all) = ("$top/tools/check", "--with=$top/tools")
+        let was = [h.identity([check.clone()])?, h.identity(["sh", check.clone()])?, h.identity(["sh", all.clone()])?]
+        for w in was { assert w == h.identity([check.clone()])? || w.contains(" ") }
+        put(top, "tools/check", "exit 1")?
+        assert was[0] != h.identity([check.clone()])? && was[1] != h.identity(["sh", check.clone()])? && was[2] != h.identity(["sh", all.clone()])?
+        let now = h.identity(["sh", all.clone()])?
+        put(top, "tools/deep/rules", "none")?
+        assert now != h.identity(["sh", all])?
+        assert h.identity(["sh", "/tmp/x", "$top/work/a", "a/b"])? == h.identity(["sh"])? && h.identity(["sh"])? != ""
     }
 }
 
@@ -144,6 +174,13 @@ test "a good end isn't enough when nothing was tested" {
     for (command, raw, wants) in [
         (node.clone(), "[exit 0]\n# tests 0\n# pass 0", "Unclear"), (node, "[exit 0]\n# tests 2\n# pass 2", "Passed"),
         (make.clone(), "[exit 0]\nRan 0 tests in 0.000s\n\nOK", "Unclear"), (make.clone(), "[exit 0]\nRan 3 tests in 0.000s\n\nOK", "Passed"),
-        (make.clone(), "[exit 0]\nall is well", "Passed"), (make, "[stopped after 3 seconds]\nRan 3 tests in 0.000s\n\nOK", "Unclear"),
+        (make.clone(), "[exit 0]\nall is well", "Passed"), (make.clone(), "[exit 0]\n  0 passing (1ms)\n  2 pending", "Unclear"), (make.clone(), "[exit 0]\n3 tests, 3 skipped, 0 passed", "Unclear"), (make, "[stopped after 3 seconds]\nRan 3 tests in 0.000s\n\nOK", "Unclear"),
     ] { assert "${harness.hands.judged(command, raw, 0).outcome}" == "Outcome.$wants" }
+}
+
+test "every runner's words for nothing are understood, and no others are taken for them" {
+    for none in ["  0 passing (1ms)", "0 examples, 0 failures", "\u{2139} tests 0\n\u{2139} pass 0", "No tests found, exiting with code 0", "Test run: 0 passed", "Tests run: 0, Failures: 0, Errors: 0", "Tests: 0 total",
+        "No specs found", "1..0 # SKIP", "no tests were found", "\u{1b}[32m0 passing\u{1b}[39m", "0 scenarios", "[no test files]", "Tests  no tests", "0 tests, 0 assertions", "Executed 0 tests, with 0 failures"] { assert harness.hands.says_none(none) }
+    for some in ["", "all is well", "5 passing (2ms)\n1 pending", "3 examples, 0 failures", "10 passed", "Tests run: 12, Failures: 0", "unit: 0 tests\nwhole: 4 tests", "0 tests failed", "no test failed", "no tests failed", "0 errors", "tests 0 failed",
+        "1..7\nok 1", "100 tests", "test result: ok. 0 passed\ntest result: ok. 2 passed", "passed: 20"] { assert !harness.hands.says_none(some) }
 }

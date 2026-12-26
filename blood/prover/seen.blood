@@ -9,11 +9,26 @@ const PAGE: u64 = 500
 const PAGES: u64 = 40
 
 /// Keeps the work as it is now, and says what it is.
-fn Look.keep_now(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
+fn Look.keep_now(l: Look) -> Now needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
     std.sys.Fs.remove_tree(l.before)?
     std.sys.Fs.make_dir_all(l.before)?
-    let t = harness.hands.Tally {}
-    l.and_done(l.hands.digest(l.aside, l.before, mut t)?, "")
+    let shy = ""
+    l.now(l.before, "", mut shy)?
+}
+
+/// Notes how all was that a rule names, for a turn that goes on later.
+fn Look.write_seen(l: Look, n: Now) needs { Eyes } fails { std.sys.IoError } {
+    if n.named.is_empty() && !l.rules.any({ r => r.before }) { return }
+    std.sys.Fs.make_dir_all(l.before[..l.before.rfind("/") ?? 0])?
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(n, mut out)
+    std.sys.Fs.write("${l.before}.seen", std.bytes.of_str(std.enc.base64_str(out.view_of(), .Standard)))?
+}
+
+/// How it was when the turn began, if that is what `base` says it was. Somebody's own loop asks `now`, and only gets told.
+fn Look.seen_at(l: Look, base: str) -> Now needs { Eyes } {
+    let n: Now = unpacked(std.sys.Fs.read("${l.before}.seen") catch { _ => return Now {} }) catch { _ => return Now {} }
+    if base == "now" || n.subject() == base { n } else { Now {} }
 }
 
 /// Puts it beside the work, unless it is something else than what was there when the turn began.
@@ -25,7 +40,8 @@ fn Look.lay_before(l: Look, base: str) -> bool needs { Eyes } fails { harness.ha
     if !std.sys.Fs.exists(l.before)? { return false }
     std.sys.Fs.create_dir_mode(to, 0o755)?
     let t = harness.hands.Tally {}
-    l.and_done(from.digest([], to, mut t)?, "") == base
+    let tree = from.digest([], to, mut t)?
+    Now { tree, ..l.seen_at(base) }.subject() == base
 }
 
 /// Whatever it is, and a link itself instead of what it leads to.
@@ -74,7 +90,8 @@ fn Look.ask_part(l: Look, r: harness.home.Rule, did: Did) -> harness.hands.Check
     let tests = if v is .Some(v) { std.num.max<i64>(number(v, "tests"), 0).to_u64() } else { 0 }
     let .Some(holds) = holds else { return .{ outcome: .Unclear, tests, said: if why != "" { why } else { "The part `${r.words[0]}` can't tell: ${gave[..gave.floor_char_boundary(500)]}" } } }
     if holds && tests < r.least { return .{ outcome: .Unclear, tests, said: "Only $tests things were looked at, and it takes ${r.least}." } }
-    .{ outcome: if holds { .Passed } else { .Failed }, tests, said: if holds { "" } else { why[..why.floor_char_boundary(2_000)].clone() } }
+    // What it saw is somewhere else, so it is no part of what the work is called.
+    .{ outcome: if holds { .Passed } else { .Failed }, tests, said: if holds { "The part `${r.words[0]}` said so then. What it looked at isn't here, so nobody sees it if that changes." } else { why[..why.floor_char_boundary(2_000)].clone() } }
 }
 
 /// What happened in this turn, as the harness has it in its log and not as anybody tells it. Nothing, if no check wants to know, and
