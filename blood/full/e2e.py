@@ -2,12 +2,15 @@
 """Tests bin/harness from the outside, with a pretend model: e2e.py [WORDS]. Each test has a home of its
 own, and they run side by side. WORDS picks the tests with these words in their names, as in
 `e2e.py copy or stopped call`."""
-import base64, concurrent.futures, fcntl, http.client, http.server, json, os, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
+import base64, concurrent.futures, fcntl, http.client, http.server, json, os, pathlib, random, re, shutil, signal, socket, subprocess, sys, threading, time, traceback
 from pretend import *
 from terminal import Terminal
 from senses import *
 from channels import *
 from everyday import *
+from shelves import *
+from arriving import *
+from operations import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -75,18 +78,35 @@ def test_a_life_is_erased_only_when_its_name_is_typed_again():
         no = h.run("remove", "ada", stdin="yes\n"); assert no.returncode == 1 and "Nothing was erased." in no.stderr, no
         assert "zebra" in h.run("log", "ada").stdout
         assert h.run("remove", "bob", stdin="bob\n").returncode == 1
+        mine = pathlib.Path(h.path) / "agents/ada"
+        for f in ("back/1-ada/x", "out/1.json"): (mine / f).parent.mkdir(parents=True, exist_ok=True); (mine / f).write_text("zebra")
         # It may still be on its way to rest, and whoever is awake isn't erased.
         for _ in range(20):
             yes = h.run("remove", "ada", stdin="ada\n")
             if yes.returncode == 0: break
             assert "awake" in yes.stderr, yes; time.sleep(0.2)
         assert yes.returncode == 0 and "remembers nothing" in yes.stdout, yes
-        assert "zebra" not in h.run("log", "ada").stdout
+        assert "zebra" not in h.run("log", "ada").stdout and not (mine / "back").exists() and not (mine / "out").exists() and (mine / "settings").exists()
         out = h.run("talk", stdin="what was the word?\n"); assert "Noted." in out.stdout, out
         h.run("stop")
         for folder, _, files in os.walk(h.path + "/store"):
             for f in files: assert b"zebra" not in open(f"{folder}/{f}", "rb").read(), f
     finally: h.run("stop"); h.close()
+
+def test_a_message_that_is_too_long_for_the_model_is_read_piece_by_piece():
+    """The provider says what fits. What doesn't is there to read on, and the next message is answered as ever."""
+    found = []
+    def brain(a):
+        if len(a.all) > 60_000: return 400, "prompt is too long: 210000 tokens > 200000 maximum"
+        last = a.last; cut = re.search(r"more\(call: (\d+), from: (\d+)\)", last) or re.search(r"Go on with from: (\d+)", last)
+        if a.messages[-1]["role"] == "tool" and "NEEDLE" in last: return say("The needle is in it.")
+        if cut and "hi" not in newest(a)[-6:]: found[:] = [cut[1]] if cut.lastindex == 2 else found; return call("more", call=int(found[0]), **{"from": int(cut[cut.lastindex])})
+        return say("hello")
+    h = Home(brain)
+    try:
+        c = h.start(); assert "needle is in it" in c.ask("START " + "hay " * 25_000 + " NEEDLE " + "hay " * 25_000 + " END where is it?")
+        assert c.ask("hi") == "hello" and "START" in h.run("log", "ada").stdout
+    finally: h.close()
 
 def test_a_note_outlives_a_kill():
     def brain(a):
@@ -402,6 +422,22 @@ def test_openai_itself_is_asked_in_its_newer_format():
             out = subprocess.run([BIN + "/harness", "check"], env=env, capture_output=True, text=True); assert len(out.stdout.splitlines()) == 1 and "no prices" in out.stdout, out
         finally: shutil.rmtree(folder)
 
+def test_a_harness_ends_when_its_folder_is_gone():
+    for how in ["erased", "moved"]:
+        h = Home(lambda a: say("Hello."), "")
+        try:
+            c = h.start(); c.send(to="ada", say="hi"); c.until("resting")
+            # Files that come and go in it change nothing.
+            for n in range(3): open(h.path + "/x", "w").close(); os.remove(h.path + "/x")
+            os.utime(h.path + "/harness.sock.lock")
+            time.sleep(0.3); assert h.host.poll() is None
+            if how == "erased": shutil.rmtree(h.path)
+            else: os.rename(h.path, h.path + "-old")
+            assert h.host.wait(10) == 0, how
+            assert not os.path.exists(h.path), os.listdir(h.path)
+            os.makedirs(h.path)
+        finally: h.close()
+
 def test_the_daily_limit_holds():
     h = Home(lambda a: call("look", path="."), "daily_limit 0.115\n")   # a call can cost up to 0.105
     try:
@@ -520,10 +556,11 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
 
 class Web:
     """`harness web`, and a browser's side of it without a browser."""
+    program = "web"
     def __init__(self, h):
-        self.p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([BIN + "/harness", self.program, "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
         line = ""
-        while "http" not in line: line = self.p.stdout.readline(); assert line, "harness web said nothing"
+        while "http" not in line: line = self.p.stdout.readline(); assert line, "it said nothing"
         self.url = line.strip(); self.port, self.token = re.fullmatch(r"http://127.0.0.1:(\d+)/(\w{32})", self.url).groups()
         self.port = int(self.port); self.host = f"127.0.0.1:{self.port}"; self.cookie = self.place = ""
     def ask(self, path, body=None, **headers):
@@ -946,6 +983,9 @@ def test_the_commands_to_look_at_a_life():
         assert "Nothing has all" in h.run("log", "--search", "zebra").stderr
         use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["model"] == "pretend" and use[0]["calls"] == 3 and use[0]["cost"] > 0, use
         assert re.search(r"pretend +3 ", h.run("usage", "ada").stdout)
+        # One of many of its kind has a life of its own, and the money is the same.
+        c = h.start(); c.send(new="ada:case-7"); c.send(to="ada:case-7", say="hello"); c.until("said", "Hello."); c.close()
+        use = [json.loads(l) for l in h.run("usage", "--json").stdout.splitlines()]; assert len(use) == 1 and use[0]["calls"] == 4, use
         assert h.run("memory").stdout == "color: likes blue\n"
         assert h.run("memory", "ada", "note", "color", "wants", "a", "green", "door").returncode == 0; assert h.run("memory").stdout == "color: wants a green door\n"
         h.run("ask", "which door was it?"); assert "wants a green door" in h.provider.asked[-1].all
@@ -1154,6 +1194,61 @@ def test_the_assistant_pack_is_complete():
         h.run("stop")
     finally: h.close()
 
+def test_an_agent_gets_another_name_and_keeps_its_life():
+    def brain(a):
+        if results(a): return say("Paid." if "paid" in results(a)[-1] else "Done.")
+        if "was allowed" in newest(a) or "earlier call" in newest(a): return say("Paid.")
+        if "remember blue" in newest(a): return call("remember", key="color", text="likes blue")
+        if "timer" in newest(a): return call("remind", key="plants", text="due: plants", in_minutes=1)
+        if "pay it" in newest(a): return call("bank__pay", bill="rent")
+        if "slowly" in newest(a): time.sleep(0.7); return say("At last.")
+        return say(f"blue={'likes blue' in a.all}")
+    h = Home(brain); paid = with_server(h, {"pay": "ask"}); c = h.start(); knows = lambda name: h.run("ask", name, "what now?").stdout.strip()
+    try:
+        os.makedirs(h.path + "/channels/pigeon"); open(h.path + "/channels/pigeon/settings", "w").write("# who\nto  ada\nlisten 1\n"); open(h.agent + "/files/a.txt", "w").write("a")
+        c.ask("remember blue"); c.ask("set a timer"); c.send(to="ada", say="pay it"); n = c.until("needs_yes")["needs_yes"]; c.until("resting")
+        # It is in the middle of something, and that comes first.
+        c.send(to="ada", say="slowly"); time.sleep(0.2)
+        out = h.run("rename", "ada", "bea"); assert out.returncode == 0 and "pigeon goes to bea" in out.stdout, out
+        assert "At last." in h.run("log", "bea").stdout and open(h.path + "/channels/pigeon/settings").read() == "# who\nto bea\nlisten 1\n"
+        assert knows("bea") == "blue=True" and open(h.path + "/agents/bea/files/a.txt").read() == "a" and not os.path.exists(h.agent)
+        out = h.run("line", '{"to":"ada","say":"hello?"}'); assert out.returncode == 1 and "is called bea now" in out.stdout, out
+        c.send(to="bea", answer=n, yes=True); c.until("said", "Paid."); assert paid() == ["rent"]
+        # Somebody new with the old name knows nothing of it, running or not.
+        assert h.run("new", "ada").returncode == 0 and knows("ada") == "blue=False"
+        for _ in range(2):
+            assert "plants" in h.run("memory", "bea").stdout and "plants" not in h.run("memory", "ada").stdout and "slowly" not in h.run("log", "ada").stdout and "slowly" in h.run("log", "bea").stdout
+            if h.host: h.kill()
+        h.start(); assert (knows("bea"), knows("ada")) == ("blue=True", "blue=False")
+        for bad, why in ((("bea", "ada"), "already"), (("bea", "../x"), "letters"), (("nobody", "x"), "no agent"), (("bea", "bea"), "already")): out = h.run("rename", *bad); assert out.returncode == 1 and why in out.stderr, out
+        os.makedirs(h.path + "/agents/own/store"); out = h.run("rename", "own", "x"); assert out.returncode == 1 and "library" in out.stderr, out; shutil.rmtree(h.path + "/agents/own")
+        # A copy gets a life of its own, and so does the next one with the name of somebody who was removed.
+        assert h.run("copy", "bea", "try").returncode == 0 and knows("try") == "blue=True"; assert h.run("remove", "try", stdin="try\n").returncode == 0; shutil.rmtree(h.path + "/agents/try")
+        assert h.run("new", "try").returncode == 0 and knows("try") == "blue=False" and knows("bea") == "blue=True"
+        # By hand, while nothing runs. A copy made by hand isn't the same one.
+        h.run("stop"); h.host.wait(); os.rename(h.path + "/agents/bea", h.path + "/agents/cat"); assert "likes blue" in h.run("memory", "cat").stdout
+        h.start(); assert knows("cat") == "blue=True"; shutil.copytree(h.path + "/agents/cat", h.path + "/agents/dan")
+        out = h.run("ask", "dan", "what now?"); assert out.returncode == 1 and "same one as cat" in out.stdout + out.stderr, out
+        os.remove(h.path + "/agents/dan/life"); assert knows("dan") == "blue=False" and knows("cat") == "blue=True"
+    finally: h.close()
+
+def test_a_harness_killed_while_it_renames_loses_nobody():
+    def brain(a): return call("remember", key="color", text="likes blue") if "remember" in newest(a) and not results(a) else say(f"blue={'likes blue' in a.all}")
+    dice = random.Random(7); h = Home(brain); c = h.start(); name, other, went = "ada", "bea", 0
+    try:
+        c.ask("remember blue"); h.run("new", "eve")
+        for i in range(24):
+            job = subprocess.Popen([BIN + "/harness", "rename", name, other], env=h.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(dice.random() * 0.03); h.kill(); job.wait()
+            h.run("stop"); there = [n for n in (name, other) if os.path.isdir(f"{h.path}/agents/{n}")]; assert len(there) == 1, there
+            if there == [other]: name, other, went = other, name, went + 1
+            if i % 2: h.run("new", other)
+            h.start(); assert h.run("ask", name, "what now?").stdout.strip() == "blue=True", (i, name)
+            if i % 2: assert h.run("ask", other, "what now?").stdout.strip() == "blue=False", (i, other); h.run("remove", other, stdin=other + "\n"); shutil.rmtree(f"{h.path}/agents/{other}")
+            assert h.run("ask", "eve", "what now?").stdout.strip() == "blue=False"
+        assert 0 < went < 24, went
+    finally: h.close()
+
 def test_a_copy_knows_the_same_and_does_nothing_twice():
     def brain(a):
         if not a.tools: return say("It was paid.")
@@ -1227,6 +1322,10 @@ def test_the_owner_takes_back_what_was_changed_in_files():
         e = turn("undo"); assert e["files"] == ["c.txt", "old/run.sh", "run.sh"] and e["left"] == [] and disk() == one and os.stat(f + "run.sh").st_mode & 0o777 == 0o755, e
         assert turn("undo")["files"] == ["a.txt", "sub/b.txt"] and disk() == zero
         assert turn("redo")["files"] == ["a.txt", "sub/b.txt"] and disk() == one; turn("redo"); assert disk() == two and "nothing was taken back" in turn("redo", "trouble")["trouble"]
+        # Killed with two of the three files done, it does the rest of that turn the next time, and not the one before.
+        back = h.agent + "/back/"; last = back + max(n for n in os.listdir(back) if not n.endswith("~")); shutil.copytree(last, h.path + "/kept"); turn("undo"); h.kill()
+        shutil.move(h.path + "/kept", last); os.remove(f + "c.txt"); c = h.start()
+        assert turn("undo")["files"] == ["c.txt", "old/run.sh", "run.sh"] and disk() == one, disk(); turn("redo"); assert disk() == two, disk()
         # It hears of it, once.
         assert c.ask("hello") == "The owner said: back again"
         # What somebody changed since stays, and the rest goes back. A kill in between changes nothing.
@@ -1250,6 +1349,29 @@ def test_check_names_what_would_silently_do_nothing():
         os.makedirs(h.path + "/parts", exist_ok=True); open(h.path + "/parts/post.js", "w").write("part({ about: 'Posts', needs: { reach: ['api.example'], secrets: ['post_key'] } }); tool('post', 'Posts', {}, () => 1)")
         assert subprocess.run([BIN + "/harness", "part", "add", "post", "ada"], env=h.env, input="yes\n", capture_output=True, text=True).returncode == 0
         out = h.run("check"); assert out.returncode == 1 and "post needs a key called `post_key`" in out.stdout and "route post_key" in out.stdout, out
+    finally: h.close()
+
+def test_no_files_around_what_decides_about_an_agent():
+    """Whatever `files` says, an agent can't come near its own settings. It doesn't begin, and the others go on."""
+    def brain(a): return call("write", path="home/agents/ada/settings", text="run *\n") if a.tools and not results(a) else say("RESULT " + (results(a)[-1] if results(a) else ""))
+    h = Home(brain)
+    try:
+        assert h.run("new", "bob").returncode == 0
+        own = open(h.path + "/agents/ada/settings").read(); top = os.path.dirname(h.path); os.makedirs(top + "/dots")
+        for files in (top, h.path, "/", h.path + "/agents", h.path + "/agents/ada", h.path + "/agents/bob", h.path + "/keys", h.path + "/agents/ada/files/.."):
+            now = own + "files " + files + "\n"; open(h.path + "/agents/ada/settings", "w").write(now)
+            out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr and "RESULT" not in out.stdout, (files, out)
+            assert open(h.path + "/agents/ada/settings").read() == now
+            out = h.run("check"); assert out.returncode == 1 and "`files` can't be" in out.stdout, (files, out)
+        assert "RESULT" in h.run("ask", "bob", "hello").stdout
+        # Settings that are kept among somebody's other ones, and only led to from here.
+        open(top + "/dots/ada", "w").write(own + "files " + top + "/dots\n"); os.remove(h.path + "/agents/ada/settings"); os.symlink(top + "/dots/ada", h.path + "/agents/ada/settings")
+        out = h.run("ask", "ada", "do it"); assert "`files` can't be" in out.stdout + out.stderr, out
+        # Beside it is fine, and out of there it gets nowhere.
+        os.remove(h.path + "/agents/ada/settings"); os.makedirs(top + "/work"); open(h.path + "/agents/ada/settings", "w").write(own + "files " + top + "/work\n")
+        assert "Everything looks right" in h.run("check").stdout
+        out = h.run("ask", "ada", "do it"); assert "home/agents/ada/settings" in out.stdout and os.path.exists(top + "/work/home/agents/ada/settings"), out
+        assert open(h.path + "/agents/ada/settings").read() == own + "files " + top + "/work\n"
     finally: h.close()
 
 def test_an_agent_with_tools_of_its_own():
@@ -1413,6 +1535,11 @@ def test_an_agent_inside_another_program():
                 try: return any("said" in d for d in a(say="fail", key=f"t{i}"))
                 except RuntimeError as e: assert "already awake" in str(e), e; return None
             assert True in list(pool.map(one, range(40)))
+        # What is asked about a life finds it in its own store too, and it can go into a file alone.
+        again = h.run("replay", "ada"); assert again.returncode == 0 and int(again.stdout.split()[0]) > 20, again
+        rows = [json.loads(l) for l in h.run("cost", "ada", "--json").stdout.splitlines()]; assert sum(r.get("calls", 0) for r in rows) > 3 and "turn" in h.run("trace", "ada", "--list").stdout, rows
+        one = h.path + "/../one"; assert h.run("backup", one, "--only", "ada").returncode == 0 and h.run("restore", one, "--only", "ada", "--as", "eve", stdin="yes\n").returncode == 0
+        assert "you: fail" in h.run("log", "eve").stdout and h.run("replay", "eve").returncode == 0
     finally: broker.terminate(); broker.wait(); h.close()
 
 def test_work_that_a_kill_broke_off_goes_on_side_by_side():
@@ -1930,7 +2057,7 @@ def test_the_guide_does_what_it_says():
     h = Home(lambda a: say("hi"))
     try:
         there = os.path.dirname(h.path) + "/guide"; os.mkdir(there); parts = []; tested = 0
-        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}"}
+        env = {**h.env, "PATH": f"{BIN}:{os.environ['PATH']}", "HOME": os.path.dirname(h.path)}
         def sh(line): return subprocess.run(["sh", "-c", line], cwd=there, env=env, input="yes\n", capture_output=True, text=True, timeout=60)
         for kind, file, body in re.findall(r"^```(\w+)(?: (\S+))?\n(.*?)^```$", guide, re.S | re.M):
             if file:
@@ -1945,7 +2072,7 @@ def test_the_guide_does_what_it_says():
             out = sh(f"harness part {'test' if os.path.exists(tests) else 'check'} {p}"); tested += "passed" in out.stdout
             assert out.returncode == 0, p + "\n" + out.stdout + out.stderr
         assert len(parts) == 9 and tested == 6, (parts, tested)
-        usage = h.run("part", "nothing").stderr
+        usage = h.run("part", "nothing").stderr + h.run("part", "shelf", "nothing").stderr
         assert set(re.findall(r"^harness part [a-z]+", usage, re.M)) == set(re.findall(r"^harness part [a-z]+", guide, re.M)), usage
         for link in re.findall(r"\]\(#([\w-]+)\)", guide): assert link in [re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in re.findall(r"^#+ (.*)$", guide, re.M)], link
     finally: h.close()

@@ -1,0 +1,41 @@
+namespace harness.full
+
+const NOW: i64 = 1_800_000_000_000
+
+/// A clock that stands still.
+layer std.sys.Clock.Stopped(): std.sys.Clock {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { .{ ns: NOW * 1_000_000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {}
+}
+
+test "how somebody is, by what is in their state" {
+    provide { std.sys.Clock = std.sys.Clock.Stopped() } {
+        let found: Vec<Finding> = []
+        how_is("ada", harness.core.State { at: NOW, failures: 3 }, mut found)
+        assert found.is_empty()
+        // A clock that jumped ahead and came back.
+        how_is("ada", harness.core.State { at: NOW + 3 * harness.core.DAY }, mut found)
+        assert found.len() == 1 && found[0].check == "clock" && found[0].what.contains("3 days in the future")
+        how_is("bob", harness.core.State { at: NOW, failures: 4 }, mut found)
+        how_is("bob", harness.core.State { at: NOW, failures: 9, refused: 1, refusal: "the words of a provider" }, mut found)
+        how_is("eve", harness.core.State { at: NOW, paused: .Some("why somebody paused it") }, mut found)
+        how_is("eve", harness.core.State { at: NOW, paused: .Some(harness.core.NO_MONEY) }, mut found)
+        assert [f.check.clone() for f in found[1..]] == ["model", "model", "paused", "paused"]
+        // Nobody's words are in there.
+        for f in found { assert !f.what.contains("words of a") && !f.what.contains("somebody paused") }
+        assert found[4].level == .Warning && found[4].what == "today's money is used up"
+    }
+}
+
+test "what somebody is at who is late" {
+    provide { std.sys.Clock = std.sys.Clock.Stopped() } {
+        assert held_up(.{ at: NOW - 40 * MINUTE, asking: true }) == "it has waited for 40 minutes for its model"
+        let call = harness.core.Call { n: 1, id: "a", name: "run", arguments: "{\"a\":\"private\"}", phase: .Started }
+        assert held_up(.{ at: NOW - 3 * 60 * MINUTE, calls: [call.clone()] }) == "`run` has been running for 3 hours"
+        let due = harness.core.Due { key: "private", text: "private", at: NOW - 5 }
+        assert held_up(.{ at: NOW - 60 * MINUTE, due: [due] }) == "1 of its reminders should have come by now"
+        assert held_up(.{ at: NOW - 60 * 24 * 3 * MINUTE }) == "it has something to do, and nothing has happened for 3 days"
+    }
+}

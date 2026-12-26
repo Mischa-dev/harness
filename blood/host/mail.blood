@@ -60,7 +60,7 @@ fn hire(boss: str, w: harness.core.Worker) needs { harness.store.Shelf, std.sys.
     let must = [l.trim()[5..].trim().clone() for l in w.task.split("\n") if is_must(l)]
     let first: Vec<harness.core.Event> = if must.is_empty() { Vec.new() } else { [.Required { lines: must }] }
     first.push(task)
-    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(e) for e in first])?
+    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(first)])?
 }
 
 /// `must NAME run PROGRAM` and its like, and not a sentence that begins that way.
@@ -83,6 +83,6 @@ fn report(name: str, s: harness.core.State) needs { Office, harness.store.Shelf,
     words = harness.core.unsealed(words)
     if s.parts.goal is .Some(g) && !(g.last is .Open) { words.push("\n\n${g.told(g.subject)}") }
     let text = if s.paused is .Some(why) { "It stopped before it was done, because $why. Its last words: $words" } else if words == "" { "It ended without a word." } else { words }
-    let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved })?
+    let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved }, s.parts.outside)?
     Office.ring(name[..at].clone(), false)
 }

@@ -6,7 +6,7 @@ Start with words. Add settings, skills, MCP servers and [parts](parts.md) when y
 
 `harness new bea` makes an agent. Write in `agents/bea/agent.md` who she is, what she looks after, what matters to you, and when she should speak without being asked. How she works, that she tells the truth and that outside words aren't orders are already in every agent.
 
-[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [Seven agents of other kinds](../consumers/README.md) show what else can be made.
+[packs/assistant](../packs/assistant) is a complete example. [Its page](../packs/assistant/README.md) says what it does. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [packs/learning](../packs/learning/README.md) has an agent learn from its work and from what you correct. [packs/research](../packs/research/README.md) looks things up with sources that are checked, and has a browser. [packs/office](../packs/office/README.md) gives an agent your mail, your calendar and your documents. [Seven agents of other kinds](../consumers/README.md) show what else can be made. [packs/developer](../packs/developer/README.md) is for work on code: a copy of your repository, its tests, a language server, checkpoints, a review, and a push after your yes. [packs/execution](../packs/execution/README.md) lets an agent run programs in a container or on another machine.
 
 ## 2. Say what she may do
 
@@ -91,7 +91,7 @@ description: how to check an invoice before it is paid
 1. ...
 ```
 
-With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`.
+With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`. [The learning pack](../packs/learning/README.md) goes another way: it looks back at finished work by itself, tries what it proposes on new cases, and shows a way of working only when it fits.
 
 An `AGENTS.md` in the folder she works in is read before she changes anything there, as with other agents.
 
@@ -182,9 +182,7 @@ In Blood it becomes a piece of the program. [examples/shop](../examples/shop/sho
 
 ## 7. Put her inside a program in another language
 
-`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function, `harness_live`. It gives the agent one line, lets it work until it rests, and answers with what it did, one JSON object per line. Your tools are one C function that gets a name and its arguments. The walls, the budget and the log are the same as everywhere else.
-
-[sdk/python/harness_agent.py](../sdk/python/harness_agent.py) is that for Python, one file, where a tool is a function:
+`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function. It gives the agent one line, lets it work until it rests, and answers with what it did. Your tools are a function of yours. The walls, the budget and the log are the same as everywhere else. In Python:
 
 ```python
 from harness_agent import Agent
@@ -199,14 +197,7 @@ def order(item, count):
 for did in agent(say="Is anything running out?"): print(did)
 ```
 
-`may` is `read`, `act` or `ask`. With `ask` the answer holds `{"needs_yes": 7, ...}`, and `agent(answer=7, yes=True)` does it. The last line, `{"wake_at": 0}`, says when to call again for a reminder, in Unix milliseconds, or 0 for never.
-
-[consumers/desk](../consumers/desk/desk.py) is a web shop with an agent for every customer, in one process.
-
-- A broker has to run: `bin/broker FOLDER/broker.settings`. So the keys are never in your program.
-- Calls for different agents can run at the same time. A second call for an agent that is awake fails and says so.
-- A message can't interrupt a call that is under way. For that, use the socket of `harness start`.
-- An agent in the library has your tools, its notes, reminders and history. Programs, MCP and workers are only in `harness`.
+[An agent inside your own program](embedding.md) has the same for C and Rust, and says how to hear it while it speaks, how to stop it, and what happens with threads, crashes and updates.
 
 ## 8. Have it there every day
 

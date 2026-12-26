@@ -1,0 +1,141 @@
+namespace harness.ops
+
+const NOON: i64 = 20_000 * harness.core.DAY + harness.core.DAY / 2
+
+struct Life { bill: Bill = Bill.new(), at: i64 = NOON }
+
+fn Life.note(mut l: Life, move event: harness.core.Event) { l.at += 1; l.bill.step(.{ at: l.at, event }); assert l.bill.sum() == l.bill.total.to_i64() }
+
+fn Life.hears(mut l: Life, from: str, trust: harness.core.Trust, to: str) {
+    l.note(.Heard { key: "k${l.at}", from: from.clone(), text: "hi", trust, urgent: true, reply_to: to.clone() })
+}
+
+fn Life.replies(mut l: Life, calls: Vec<str>, cost: u64) {
+    l.note(.Asked { reserve: 100, offset: 0 })
+    let parts: Vec<harness.core.Part> = [.Text("ok")]
+    for c in calls { parts.push(.Call { id: "c${parts.len()}", name: c.clone(), arguments: "{}" }) }
+    l.note(.Replied { reply: .{ parts, usage: .{ input: 10, output: 2 }, stop: if calls.is_empty() { .Done } else { .Calls } }, cost })
+}
+
+/// What was paid for these: everything that isn't "" has to be the same.
+fn Life.of(l: Life, kind: str, about: str, woke: str, channel: str) -> i64 {
+    let n: i64 = 0
+    for p in l.bill.paid { if p.kind == kind && (about == "" || p.about == about) && (woke == "" || p.woke == woke) && (channel == "" || p.channel == channel) { n += p.cost } }
+    n
+}
+
+test "a turn is paid by what woke it, and by the channel it answers" {
+    let l = Life {}
+    l.note(.Model { id: "small-1" })
+    l.hears("Sam", .Owner, "owner")
+    l.replies([], 7)
+    l.hears("Sam", .Owner, "owner#telegram:5")
+    l.replies([], 11)
+    l.hears("bo", .Team, "bo")
+    l.replies([], 13)
+    l.note(.Planned { due: .{ key: "rent", text: "pay", at: l.at } })
+    l.note(.Fired { key: "rent", next: .None })
+    l.replies([], 17)
+    assert l.of("turn", "", "you", "here") == 7 && l.of("turn", "", "you", "telegram") == 11 && l.of("turn", "", "bo", "agent") == 13
+    assert l.of("turn", "", "reminder rent", "") == 17 && l.bill.total == 48
+    assert l.bill.paid.all({ p => p.model == "small-1" && p.use.input == 10 && p.calls == 1 })
+}
+
+test "a reader is paid under the tool whose words it read, and what it didn't need is given back there" {
+    let l = Life {}
+    l.hears("Sam", .Owner, "owner")
+    l.replies(["fetch", "mail"], 5)
+    for n in 1..3u64 { l.note(.Started { call: n, messages: 0 }); l.note(.Fetched { call: n, text: "words" }) }
+    // Both are asked at once, and each is set right when it answers.
+    l.note(.Spent { cost: 200, offset: 0 })
+    assert l.of("reader", "fetch", "", "") == 100 && l.of("reader", "mail", "", "") == 100
+    l.note(.Spent { cost: 0 - 90, offset: 0 })
+    l.note(.Finished { call: 1, text: "a", failed: false })
+    l.note(.Spent { cost: 0 - 80, offset: 0 })
+    l.note(.Finished { call: 2, text: "b", failed: false })
+    assert l.of("reader", "fetch", "you", "here") == 10 && l.of("reader", "mail", "you", "here") == 20
+    // One asked alone.
+    l.replies([], 1)
+    l.hears("telegram:9", .Outside, "telegram:9")
+    l.note(.Spent { cost: 100, offset: 0 })
+    l.note(.Spent { cost: 0 - 60, offset: 0 })
+    assert l.of("reader", "telegram:9", "", "telegram") == 40 && l.of("turn", "", "", "") == 6
+}
+
+test "a call that failed or was cut short costs what it can have cost" {
+    let l = Life {}
+    l.hears("Sam", .Owner, "owner")
+    l.note(.Asked { reserve: 100, offset: 0 })
+    l.note(.Failed { why: .Busy, retry_after_ms: 0 })
+    assert l.bill.total == 0
+    l.note(.Asked { reserve: 100, offset: 0 })
+    l.note(.Cut { cost: 30 })
+    l.note(.Failed { why: .Lost, retry_after_ms: 0 })
+    assert l.of("turn", "", "you", "here") == 30
+}
+
+test "a worker's own calls take the place of what was set aside for it" {
+    let l = Life {}
+    l.hears("Sam", .Owner, "owner")
+    l.replies(["hire"], 5)
+    l.note(.Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 500 } })
+    assert l.of("worker", "", "you", "here") == 500
+    let w = Life {}
+    w.hears("ada", .Team, "ada")
+    w.replies([], 40)
+    let now = l.bill.clone()
+    now.take_worker(1, w.bill)
+    // It is still at work, so what is left stays set aside.
+    assert now.sum() == 505 && now.paid.any({ p => p.about == "set aside" && p.cost == 460 })
+    l.note(.Returned { worker: 1, text: "done", cost: 40 })
+    l.bill.take_worker(1, w.bill)
+    assert l.bill.sum() == 45 && l.bill.total == 45 && l.bill.paid.all({ p => p.about != "set aside" })
+    assert l.bill.paid.any({ p => p.worker == 1 && p.kind == "turn" && p.cost == 40 && p.woke == "you" && p.channel == "here" })
+}
+
+test "the days are those of the allowance, with how often it ran out" {
+    let l = Life {}
+    l.hears("Sam", .Owner, "owner")
+    l.replies([], 60)
+    l.note(.Paused { why: harness.core.NO_MONEY })
+    l.note(.Resumed)
+    l.hears("Sam", .Owner, "owner")
+    l.replies([], 20)
+    l.at += harness.core.DAY
+    l.hears("Sam", .Owner, "owner")
+    l.replies([], 3)
+    let d = l.bill.days
+    assert d.len() == 2 && d[0].day == 20_000 && d[0].spent == 20 && d[0].stopped == 1 && d[0].raised == 1 && d[1].spent == 3 && d[1].stopped == 0
+}
+
+fn some(mut seed: u64, below: u64) -> u64 { seed = (seed * 48_271 + 11) % 2_147_483_647; seed / 7 % below }
+
+/// Whatever happens in whatever order, nothing is lost and nothing is counted twice. `Life.note` looks after each.
+test "it adds up after every event of lives that make no sense" {
+    let seed: u64 = 7
+    for _ in 0..60 {
+        let l = Life {}
+        for _ in 0..80 {
+            let n = some(mut seed, 6) + 1
+            let c = some(mut seed, 200)
+            match some(mut seed, 20) {
+                0 | 1 => l.hears("Sam", .Owner, "owner")
+                2 => l.hears("mail", .Outside, "")
+                3 | 4 => l.replies(if n < 3 { ["fetch", "read"] } else { [] }, c)
+                5 => l.note(.Asked { reserve: c, offset: 0 })
+                6 => l.note(.Failed { why: if n < 3 { .Lost } else { .Busy }, retry_after_ms: 0 })
+                7 | 8 => l.note(.Spent { cost: c.to_i64(), offset: (n * 60).to_i32() })
+                9 | 10 => l.note(.Spent { cost: 0 - c.to_i64(), offset: 0 })
+                11 => l.note(.Hired { worker: .{ n, task: "", changes: [], limit: c } })
+                12 => l.note(.Returned { worker: n, text: "", cost: c })
+                13 => l.note(.Fetched { call: n, text: "x" })
+                14 => l.note(.Started { call: n, messages: 0 })
+                15 => l.note(.Finished { call: n, text: "", failed: false })
+                16 => l.note(.Cut { cost: c })
+                17 => l.note(.Halted)
+                18 => { l.at += harness.core.DAY / 3; l.note(.Resumed) }
+                _ => { l.note(.Parted { from: "bo" }); l.note(.Dismissed { worker: n }) }
+            }
+        }
+    }
+}

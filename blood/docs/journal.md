@@ -895,3 +895,47 @@ without tools that sees what comes from outside first. Often all there was to re
 
 Now what a tool from outside says goes past the reader if the whole of it is one of 18 short answers such as `ok`, `sent` or `{"ok":true}`. The agent gets the word as it stands in our list, so no byte from outside comes in, only which one it was. "Sent to Eve" still goes to the reader.
 There is a second gain: a short result is noted together with what it was about, and that wasn't done for what a reader told.
+
+## Learning, and what it may not do (26 December 2026)
+
+An agent that writes itself skills gets better or worse, and nobody notices which. So [the learning pack](../packs/learning/README.md) was built around the second case. A way of working is a proposal until the owner says yes. Before that, workers that can change nothing do new cases with and without it, and code compares the answers. What
+made one worse, or changed nothing, isn't even asked about. In a request there is a line only if a way fits, and never more than three.
+
+**None of this says that it helps.** The model was pretended: it knew the trick exactly when the text was in front of it. What was shown is that the machinery notices a text that harms, keeps to its limit, goes on after a kill, and doesn't let a page or a mail in unseen.
+
+Three things came up that tests found and reading hadn't:
+
+- `/notes yes` said "Noted." and nothing was noted. A command's call goes through the tool that the same part has put in the place of `remember`, and that one held it back again.
+- A follow-up whose time had come could never be ended, because there was no reminder left to cancel.
+- A trial that was killed looked dear: what is on its way at a kill counts with all it could have cost. So "cheaper" is only said if each case was cheaper.
+
+`full/days.py` came out of this. It lets the real harness live through a week in seconds, by moving the clock while it is stopped. Reminders, quiet hours and goals had only been tested in the test host before.
+
+## Eleven files without a name (26 December 2026)
+
+After the pilot we let gpt-6-luna do open tasks of [the benchmark](../../agent-bench/README.md) again, and read what it saw. Three ideas came out of that. The rule for keeping each was written down before the first call. All of it cost $0.29.
+
+**Which file is this? Kept.** In `sources` ten papers contradict each other, and `withdrawn.txt` names those that don't count. The model reads all of them at once and gets eleven texts back. A program that calls the model knows which result belongs to which call, but to the model
+one of them just said "pine.md", and it went on to cite pine.md. Now the first line says which file it is.
+
+| gpt-6-luna, open tasks | without the line | with it |
+| --- | --- | --- |
+| `sources`, right in everything asked, of 40 | 16 | 32 |
+| of these with a wrong source or value | 13 | 4 |
+| `lookup`, of 16 | 15 | 14 |
+| cost of a `sources` task | 0.077 cents | 0.069 cents |
+
+The difference in `sources` is unlikely to be chance (p = 0.001). It is one kind of task and one model, and the tasks were open to us. Other harnesses give no name either, so this may help them just as much.
+
+**"Do what you can in one step." Dropped.** A mail task took this harness 17 requests and others 6, so we thought it did one thing after another. With a sentence against that in every request it took 18, and 21 of 32 tasks were done instead of 26. The count was right and the reason wrong: most runs
+already fetch everything at once. What remains is one reader for each text from outside. That is the price of never showing the agent what a stranger wrote, and for mail with this model it doubles the bill, from about 0.08 to 0.16 cents a task.
+
+**"Booked as number 7." Kept.** Twelve bookings had twelve readers, each to say that something was booked. What a tool says now goes past the reader if it consists of words on a list of ours, says that something was done, and has one number at most. So that number is the only thing that somebody else can choose. Words that
+could be an order, such as "order", "file" or "send", aren't on the list. The gain in requests wasn't measured with a real model.
+
+## Old words of an agent that was removed (26 December 2026)
+
+Why does a long life take so much room? Of 7.8 KB for a turn with long texts, 3.1 were states: how things stood after that turn, so that an agent wakes up fast. Only the newest is of use, and a file of them went when it had 64 MB. With many agents that is little. With one it is 20,000 turns of nothing. Now a file ends at 2 MB if seven eighths of it are of no use.
+
+Looking for what this could break, we found something that was broken already. `harness remove` overwrites every state of the agent, and finds them by going from each to the one before. When a file in the middle had been dropped, the way ended there. If an older file was still needed by somebody else, the words of the agent that was removed
+stayed in it. The same code is in the version of phase one, where it takes files of 64 MB. Now a file is only dropped after everything it leads to is overwritten. An empty file used to be dropped without a look inside.

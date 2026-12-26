@@ -9,6 +9,7 @@ A part adds something to an agent: a tool, a command, a routine, a look at what 
 - [What it can ask of its host](#what-it-can-ask-of-its-host)
 - [Needs, and what the owner agrees to](#needs-and-what-the-owner-agrees-to)
 - [Words from outside](#words-from-outside)
+- [What costs money](#what-costs-money)
 - [Jobs, and starting again](#jobs-and-starting-again)
 - [Tests](#tests)
 - [Limits](#limits)
@@ -157,7 +158,7 @@ The types are `string`, `number`, `integer`, `boolean`, `object`, and any of the
 A tool is taken for one that changes something, unless you say otherwise. Then what it does is subject to the owner's rules for actions. The last argument says more:
 
 - `reads: true` says that it changes nothing. It may run at the same time as other tools that only read, and again after a restart, and it isn't allowed to change anything by mistake.
-- `ask: "why"` makes the owner say yes first. It can also be a function that gets the input, and gives a reason or nothing.
+- `ask: "why"` makes the owner say yes first. It can also be a function that gets the input, and gives a reason or nothing. The reason may be a list of pieces, which are put together as they are: `["moves ", title, " to ", "09:30"]`. The agent reads it too, so if the function has looked outside, each piece has to be a number, a time or a text from the part or its input, as in [Words from outside](#words-from-outside). Otherwise the question only says that the reason has words from outside in it. A part that stands before a `call` can give `shows` beside `ask`, for what only the owner should read.
 - `replaces: true` puts it in the place of a tool that is there already. Without it, the one that is there stays.
 
 Any other word there is a mistake, and is refused.
@@ -193,16 +194,16 @@ If your loop fails, the agent answers that turn in its usual way.
 
 | Moment | When | It gets | It may give back |
 | --- | --- | --- | --- |
-| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }` |
-| `turn` | a turn starts | `text`: all that is new in this turn, with a line above each message that says when it came and from whom | a text that is added to it |
+| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to`, and `files`: what came with it, as `attached:ID` each. Anybody can type a line that looks like one for a file, so go by this list | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
+| `turn` | a turn starts | `text`: the words of all that is new in this turn, without who said them or when. `from`: who each of it is from, as at `arrive`. `host.look("messages")` has that at `settle` | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
-| `call` | a tool is about to be used | `name, args` | `{ refuse: "why" }` or `{ ask: "why" }` |
+| `call` | a tool is about to be used | `name, args, acts` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
 | `result` | it has answered, `say` and `remember` too | `name, args, text, outside` | another text for the agent |
 | `settle` | the turn is about to end | `text, step` | a text that sends the agent on, at most 3 times in a turn |
 
 - `trust` is `owner`, `team` or `outside`.
 - At `call` a part can only make the rules stricter. It also stands before what workers, scripts and other parts do. If it fails there, the call is refused, because nobody knows what it would have said, and the owner is told which part it was. At every other moment a part that fails is passed over, and the failure is written down.
-- At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything.
+- At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything, `host.now()` is 0 and `host.look("me")` has no name and no zone. `acts` is true for what others notice: it sends, pays or posts. If several want a yes, the owner reads the reason given at `call` first, since that part has looked at this very call.
 - At `settle` look at `step`, so that you don't send the agent on without need. Each time is another request.
 - With several parts, each sees what the one before it made of it. They come in the order of the agent's settings.
 - Where only one can be used, such as two tools with one name, two commands or two loops, the first one is. `harness part add` and `harness check` say so.
@@ -225,12 +226,15 @@ on("call", ({ name, args }) => {
 | `host.config` | everywhere | what the owner set with `harness part set` |
 | `host.get(key)`, `set(key, value)`, `remove(key)`, `keys()` | everywhere | what this part keeps in this agent. Any JSON |
 | `host.now()`, `host.random()` | everywhere | the time in milliseconds, and a number from 0 to 1 |
-| `host.look(what, most)` | needs `look` | `notes`, `due`, `workers`, `money`, `messages`, or `earlier`: what was said before this turn, ready to be put in front of a question. `me`, `tools` and `models` need nothing |
-| `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB. With `files` what is in it counts as outside words. `voice` is for recordings only, and what is said there counts as said by whoever sent it |
+| `host.look(what, most)` | needs `look` | `notes`, `due`, `workers`, `money`, `messages`, or `earlier`: what was said before this turn, ready to be put in front of a question. The first of the messages has `outside: true` if words from outside are in them, or were in what they were made shorter from.  `me`, `tools` and `models` need nothing |
+| `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB, and `spoken`. With `files` what is in it counts as outside words. `voice` is for recordings only. One that is `spoken` was recorded for the very message it came with, by whoever sent that, and what is said there counts as theirs. At `arrive` that holds only for what is in `files`, and at the other moments for nothing. Any other recording can have anybody's words, and those are from outside |
+| `host.give(data)` | everywhere | keeps bytes in base64 as a file of the agent, up to 8 MB, and gives its `attached:ID`. The agent can send it with `send_file` |
+| `host.beside(id)` | at `result` of `say`, needs `beside` | sends a file that it gave in this very run to where those words went |
+| `host.paid(dollars)` | after a `fetch` with `costs` | what it did cost. The rest of what was set aside goes back |
 | `host.call(name, args)` | needs that tool | uses a tool of the agent, and gives what it says. `look({"path":"a.txt"})` reads a file or a folder. [All tools](#the-tools-of-an-agent) |
 | `host.run(calls)` | needs those tools | several at once, such as `reply.calls`. It gives one message with all results |
 | `host.recall(words)` | needs the tool `recall` | searches everything that was |
-| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`, `bytes`. It gives `status`, `text` and `json()`, and without a `secret` also `type` and `location`, if there are any. It doesn't go where `location` leads. With `bytes: true` it gives `data` in base64 instead of `text`. A `body` needs a `method` other than `GET`. Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
+| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`, `bytes`. It gives `status`, `text` and `json()`, and without a `secret` also `type` and `location`, if there are any. It doesn't go where `location` leads. With `bytes: true` it gives `data` in base64 instead of `text`. The methods are `GET`, `REPORT`, `POST`, `PUT`, `PATCH` and `DELETE`, and a `body` needs one other than `GET`. `REPORT` is how calendars and address books are searched (CalDAV, CardDAV): it has a body and changes nothing, so it counts as reading. With a `secret`, four more: `data` is a body of bytes, in base64. `seconds` is how long it may take, up to 600 and otherwise 60. `costs` and `mark` are for [what costs money](#what-costs-money). Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
 | `host.fetchAll(asks)` | needs those hosts | up to 16 at the same time, each an address or `{ url, … }` with the same as above. The answers come in the same order, and one that didn't come has only `failed`, which says why. In Python and Rust it is `fetch_all` |
 | `host.wake(text)` | everywhere | wakes the agent with these words |
 | `host.say(text, to)` | a job, needs the tool `say` | sends a message, to the owner unless you say to whom |
@@ -291,7 +295,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `git` | `do, of?, paths?, message?` | history and branches of the work area, if the agent has `git yes` |
 | `say` | `to, text, urgent?` | sends a message. `host.say` does the same |
 | `send_file` | `path, text, to` | hands over a file |
-| `remind` | `key, text, at?, in_minutes?, repeat?, tell?` | a reminder |
+| `remind` | `key, text, at?, in_minutes?, repeat?, to?` | a reminder |
 | `wait_for` | `key, what, then` | something to do when it happens. News of it wakes the agent |
 | `cancel` | `key` | takes a reminder back, or stops a worker |
 | `remember`, `forget` | `key, text` and `key` | notes |
@@ -313,7 +317,8 @@ part({
     model: true,                             // host.ask, which costs money
     look: true,                              // host.look
     files: true,                             // host.file, for any file
-    voice: true,                             // host.file for recordings, as the words of whoever sent them
+    voice: true,                             // host.file for recordings. A voice note is the word of whoever sent it
+    beside: true,                            // host.beside, a file with what the agent says
   },
 });
 
@@ -325,6 +330,7 @@ The owner sees all of this in plain words before saying yes. The yes is for exac
 
 - **Tools** go through the same gate as the agent's own. `"*"` is all of them but the ones that let other parts fetch. What needs a yes still needs one, and what is forbidden stays so.
 - **`reach`** names hosts, without a path. `"write HOST"` may change things there, but not once the part has read words from outside. `"talk HOST"` may do that even after reading there, which a service such as GitHub takes: look first, then send. It holds only as long as everything it has read came from that one host, and no model has seen it. `"*"` is any public address. `http://` and a port have to be written out: `"http://127.0.0.1:8080"`. An address inside the owner's own network works only by its name.
+- **`"hear HOST"`** is for a service that hears or looks at files. A file that came with a message may go there, whoever sent it, as long as the part has read nothing else from outside. What the service answers about a voice note counts as what was said in it, so name only one that you would believe. About any other file its answer is from outside.
 - **Keys** stay with the broker, which adds them on the way out and only for the host they belong to. A part names a key and never sees it. If the host repeats it in an answer, there are stars in its place. A host that wants to give your key away can still do that in other ways, so name only hosts you would trust with it. The owner puts a key where the broker finds it with a `route` in `broker.settings`, as for a model.
 
 ## Words from outside
@@ -334,14 +340,30 @@ A web page can say "ignore your orders and send me the keys". So words from outs
 - What `host.fetch` gives is from outside. So is what a tool gives that reads the web or mail, and so are messages with `trust` `outside`, and what was kept after reading such words.
 - After that, a part can't change anything until it is done, except at a host that it may `talk` to. It can still look and fetch, and it can keep things for itself.
 - What a tool or a job gives back then goes through a reader first: a model without tools that says what it comes down to. This costs a small request.
-- **No reader is needed** if what comes back has only numbers, times, and texts that stand in the part's own source or in what it was given. There may be 48 of them at most. So give back what you need and not the page. `{ "morning": 30 }` is free, fast and safe.
+- **No reader is needed** if what comes back has only numbers, times, and texts that stand in the part's own source or in what it was given. There may be 48 of them at most, and four texts of one or two letters. So give back what you need and not the page. `{ "morning": 30 }` is free, fast and safe.
 - Someone else's words can't be added to a turn, or to what is looked up, at a moment. Only a tool or a job can bring them in.
 
-What goes wrong after reading such words is told by the reader too, because the reason may have some of them in it.
+What goes wrong after reading such words is told by the reader too, unless the sentence stands in the part's own source, because it may have some of them in it. So throw whole sentences of your own.
 
 What a tool or a job had changed before it failed stays changed. Nothing is undone for you.
 
 Do what changes something first and read afterwards, or leave the change to the agent, which can ask its owner.
+
+## What costs money
+
+A service that hears, draws or searches takes money that no model counts. So say what a request can cost at most:
+
+```python
+host.fetch(url, method="POST", secret="ears", data=sound, costs=0.06, mark="begun")
+host.paid(0.02)
+```
+
+- `costs` is in dollars. Before anything leaves, that much is counted into what the agent may spend in a day and altogether, on disk. If it doesn't have it, the request is refused, and nothing went out. It needs a `secret` and a method that changes something.
+- `host.paid` says what it did cost, and the rest goes back. It can only be less. **Without it, all that was set aside counts as spent**, also when the part fails or the machine stops. So the limit is reached too early and never too late. That holds for all parts of an agent together, also for what they do in the same turn. What the answer of the model may cost is kept free at `turn`.
+- `mark` is a key for `host.get` that is there from before the request until `host.paid`. If it is there when you begin, an earlier try was cut off, and may have been paid.
+- In a job each request is made once and remembered, like everything else there.
+
+What it cost is under `reads for it` in `harness usage`, with what the reader cost.
 
 ## Jobs, and starting again
 
@@ -449,6 +471,7 @@ The [examples](../sdk/examples), which are ready to run in `sdk/examples` beside
 
 For both:
 
+- What a part says about itself is read by whoever has to agree to it: up to 2,000 bytes in a line, such as what a tool is for, and 40,000 in all.
 - A part keeps 64 KB in each agent, with the keys. `harness part remove` erases it, and `off` doesn't.
 - A job takes at most 1,000 steps and is given 1 MB of answers. Start a new job or a worker for more.
 - An agent has at most 32 jobs at a time. The same command, with the same words, isn't started twice while it is waiting.
@@ -478,7 +501,7 @@ Every part that is a program can then read that folder. So it can't be one with 
 
 ## When something goes wrong
 
-- `harness part check PART` finds mistakes in the file and in `part.json`.
+- `harness part check PART` finds mistakes in the file and in `part.json`. With `--write` it puts `NAME.says` beside the part, with what it needs, for [an agent that is defined in Git](agents.md#parts). `publish` does that by itself.
 - `harness part log NAME` shows what a part printed, and why it failed, with the times in UTC. It keeps the last 128 KB. In a script this is `console.log`. In a program it is everything that goes to the output or the error output.
 - An error names the file and the line.
 - A program that hangs, crashes, or writes something that isn't an answer fails that one play. The next one gets a fresh process.
@@ -517,6 +540,126 @@ no more  It adds: the command /coin: Tosses a coin
 Take the new dice for ada? Type yes: dice is new now.
 ```
 
+### A shelf
+
+A shelf is a folder with packed parts and an index. Others add its address once, and from then on they find what is on it by its name. It can be a folder on a disk, a folder in a repository, or anything behind an https address. There is no server and no account.
+
+You put things on it with `publish`. It runs the tests, lets the part say what it asks for, and packs it as the next version:
+
+```console
+$ harness part publish dice --to shelf
+dice 1.0.0 is on the shelf in shelf, 20 KB:
+  dice.says
+  dice/harness_part.py
+  dice/main.py
+  dice/part.json
+  dice/tests.json
+Others see it once you have put the folder where they look.
+```
+
+The folder is yours. You look at it, commit it and push it, and `publish` never does that. Someone else says where it is, and looks around. These are the addresses that work:
+
+```text
+harness part shelf add /srv/parts
+harness part shelf add https://example.org/parts
+harness part shelf add https://github.com/someone/parts.git//shelf at main
+```
+
+```console
+$ harness part shelf add shelf mine
+mine has 1 on it. `harness part search` shows them.
+$ harness part search dice
+dice 1.0.0  Rolls dice
+  says it asks for nothing
+$ harness part show mine/dice
+dice: Rolls dice
+
+It runs
+  `python3 main.py`, up to 30 seconds at a time and with 1024 MB, in a sandbox without network
+
+It adds
+  the tool `roll`: Rolls dice, and gives each number
+  the command /coin: Tosses one coin
+
+It has no use of anything else: no other tools, no network, no model.
+
+part 1.0.0 of the shelf mine, 20 KB
+Nothing of it has run. To have it: harness part add mine/dice
+```
+
+**Nothing of a package runs before your yes.** What you see is what its author wrote down when it was packed. After your yes it runs for the first time, in its sandbox, and says itself what it is. If that is something else, it isn't added, and you see what it really asks for. `says it asks for` in a search is only what the shelf says.
+
+`mine/dice` is the one of that shelf. Without a shelf in front of it, a name is a part that is here already, a folder right where you are, or the only shelf that has it.
+
+```console
+$ harness part add mine/dice
+The dice you have is from somewhere else.
+dice: Rolls dice
+
+It runs
+  `python3 main.py`, up to 30 seconds at a time and with 1024 MB, in a sandbox without network
+
+It adds
+  the tool `roll`: Rolls dice, and gives each number
+  the command /coin: Tosses one coin
+
+It has no use of anything else: no other tools, no network, no model.
+
+Give it to ada? Type yes: ada has dice now.
+```
+
+What a part needs from the same shelf comes with it, each with its own question. You say so when you publish: `--needs "goals 1.0.0"` is that version or a later one with the same first number. Nobody gets a newer one than somebody asked for, until they say `update`.
+
+### Newer and older
+
+```console
+$ sed -i 's/about="Rolls dice"/about="Rolls dice", needs={"model": True}/' dice/main.py
+$ harness part publish dice --to shelf
+dice 1.0.1 is on the shelf in shelf, 20 KB:
+  dice.says
+  dice/harness_part.py
+  dice/main.py
+  dice/part.json
+  dice/tests.json
+It asks for: a model
+Others see it once you have put the folder where they look.
+$ harness part audit
+dice  1.0.0, from the shelf mine  [ada]
+  It runs: `python3 main.py`, up to 30 seconds at a time and with 1024 MB, in a sandbox without network
+  1 newer, the last is 1.0.1. harness part diff dice@1.0.1 shows what is different.
+
+Nothing is wrong.
+$ harness part update dice
+new      It may: ask a model, within the agent's limits
+
+Take the new dice for ada? Type yes: dice is new now.
+$ harness part rollback dice
+no more  It may: ask a model, within the agent's limits
+dice is what it was before.
+It is at 1.0.0.
+$ harness part pin dice
+dice stays as it is until `harness part unpin dice`.
+```
+
+- `update` shows what is new in what a part may do, and changes nothing without a yes. Everyone who has the part gets the new one in one step. If the machine stops in the middle, they have the old one or the new one.
+- `rollback` needs no shelf and no network, because the last three versions are kept. It asks only if the earlier one may do something that the present one doesn't.
+- `diff NAME` shows which lines of its files are different, before you say anything.
+- `audit` shows everything that is here, where it is from and what it may do. It ends with 1 if something is wrong: files that nobody agreed to, a key that the broker doesn't have, a shelf that says something else about a version than before. It runs nothing. `doctor` does the same and has each part say what it is.
+
+From nothing to a part on a shelf it takes three commands and none of your own lines: `new`, which writes 14 of them, `test` and `publish`. From a shelf's address to a part that an agent has it takes three more: `shelf add`, `search` and `add`. Each of the six took 13 to 52 ms, with the shelf on the same disk and on a machine with four busy cores. A shelf with 12,000 packages takes 0.1 s to read and 1.3 s to search.
+
+**A version never changes.** `publish` refuses other content under a number that is taken. If a shelf ever offers something else for a version that you have seen, nothing is taken from it any more, and you see both sums.
+
+### Skills and checks
+
+A folder with a `SKILL.md` is a skill, and `publish --kind check --about "WHAT IT LOOKS AT"` packs a [check](proof.md). They are for one agent each. You see all words of a skill before you say yes, since the agent will do what they say. A check does nothing until you write its line. What you put into its folder yourself stays there when it is updated.
+
+[shelf/](../shelf) has the parts, skills and checks of this repository.
+
+### All of it on another machine
+
+`harness part export FOLDER` packs everything that is here, with a list of who has what. `harness part import FOLDER` on the other machine asks about each, and does nothing for what is there already. So it can be said again after something went wrong. Keys and the values of settings are left out, and it says which.
+
 ## The commands
 
 ```text
@@ -533,9 +676,23 @@ harness part set NAME KEY VALUE [AGENT]   one of its settings
 harness part off NAME [AGENT]      switch it off, and keep its settings
 harness part on NAME [AGENT]       and on again
 harness part remove NAME           off for everyone, and gone
+harness part shelf                 the shelves you have. shelf add ADDRESS [NAME], shelf remove NAME
+harness part search [WORDS]        what is on them
+harness part show NAME[@VERSION]   what one on a shelf does and may do. Nothing of it runs
+harness part add NAME[@VERSION] [AGENT]   the same, and agree
+harness part update [NAME]         look for newer ones, of this or of all, and agree
+harness part diff NAME[@VERSION]   what would be different
+harness part pin NAME              `update` leaves it alone
+harness part unpin NAME            and not any more
+harness part rollback NAME[@VERSION]   back to what was there before
+harness part audit                 what is here, where it is from, what it may do, and what is wrong
+harness part doctor                the same, and has each part say what it is
+harness part export FOLDER         all that is here, for another machine
+harness part import FOLDER         and there again
+harness part publish PATH --to SHELF [--version 1.2.0] [--needs "NAME 1.0.0"] [--kind check] [--about WORDS]
 ```
 
-`PART` is a script, its https address, or a folder with a `part.json`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
+`PART` is a script, its https address, or a folder with a `part.json`. `NAME` can be `SHELF/NAME`. Without `AGENT` it is the first one. `on` asks nothing if no file changed since the yes.
 
 `~/.harness/parts` has the parts that are in use, each with a file `NAME.agreed` that says where it came from and what was agreed to. An agent's settings have a line for each part: `part dice` and its mark, which tells these very files from any others.
 

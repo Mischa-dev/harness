@@ -1,0 +1,146 @@
+/// The programs that this one starts: the others of the harness, and git. Which ones and with what is written here, and nothing that
+/// comes from the page is more than one argument. Each runs beside everything else and ends by itself or by its time.
+namespace harness.desk
+
+/// What is to be started.
+struct Run {
+    path: str
+    /// Where it starts: a name of a part must never be found as a folder of wherever this program was started.
+    at: str
+    args: Vec<str>
+    seconds: u64 = 60
+    /// The mark of the question that the owner said yes to.
+    agree: str = ""
+}
+
+linear struct Job {
+    id: u64
+    child: std.sys.IoChild
+    out: std.bytes.Bytes
+    err: std.bytes.Bytes
+    until: u64
+    /// How a question ends in this run. Nobody can have written that into a part, as it is made only when the run begins. So all
+    /// that comes before it is the whole question.
+    asks: str
+    agree: str
+    said_yes: bool
+}
+
+/// Where `harness-part` finds what it has to end a question with.
+const ASKS: str = "HARNESS_ASKS"
+const MOST_JOBS: u64 = 8
+/// More than anybody reads.
+const MOST_SAID: u64 = 2_000_000
+
+fn run_of(root: str, what: str, of: str, part: str, agree: str) -> Run needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    if part != "" && !is_word(part) { fail no("there is no part called that") }
+    let (program, words, seconds): (str, Vec<str>, u64) = match what {
+        "start" => ("harness", ["up"], 60)
+        "restart" => ("harness", ["restart"], 90)
+        "check" => ("harness-part", ["check-home"], 60)
+        "doctor" => ("harness", ["doctor"], 180)
+        "service" => ("harness-part", ["service", "status"], 20)
+        "proof" if of != "" => ("harness-prove", ["proof", of.clone()], 60)
+        "part" if part != "" => ("harness-part", ["show", part.clone()], 60)
+        "part-log" if part != "" => ("harness-part", ["log", part.clone()], 20)
+        "part-add" if part != "" && of != "" => ("harness-part", ["add", part.clone(), of.clone()], 90)
+        "part-on" if part != "" && of != "" => ("harness-part", ["on", part.clone(), of.clone()], 90)
+        "part-off" if part != "" && of != "" => ("harness-part", ["off", part.clone(), of.clone()], 60)
+        _ => fail no("the program can't do that")
+    }
+    Run { path: harness.line.beside(program)?, at: root.clone(), args: words, seconds, agree: agree.clone() }
+}
+
+/// The name of a part: it can't look like an option or a path.
+priv fn is_word(name: str) -> bool {
+    if name == "" || name.len() > 64 || name.starts_with("-") { return false }
+    is_only(name, "abcdefghijklmnopqrstuvwxyz0123456789-_")
+}
+
+/// How a file was in git: which commits changed it, or its text at one of them. It only looks, and none of what a repository can have
+/// git start is started.
+fn git_of(root: str, file: str, at: str) -> Run needs { std.sys.Fs } fails { Wrong } {
+    let args: Vec<str> = ["--no-optional-locks", "--no-pager", "-C", root.clone(), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"]
+    if at == "" { for w in ["log", "-n", "40", "--no-ext-diff", "--no-textconv", "--format=%H%x09%ct%x09%s", "--", file.clone()] { args.push(w.clone()) } }
+    else {
+        if at != "HEAD" && !(at.len() >= 40 && at.len() <= 64 && is_only(at, HEX)) { fail no("that isn't a commit") }
+        for w in ["cat-file", "blob", "$at:./$file"] { args.push(w.clone()) }
+    }
+    for folder in ["/usr/bin", "/usr/local/bin", "/bin", "/run/current-system/sw/bin"] {
+        if std.sys.Fs.exists("$folder/git") catch { _ => false } { return Run { path: "$folder/git", at: root.clone(), args, seconds: 20 } }
+    }
+    fail no("there is no git on this machine")
+}
+
+linear struct Jobs {
+    going: Vec<Job>
+    /// Answers that needed no other program.
+    ready: Vec<harness.front.Done>
+}
+
+fn no_jobs() -> Jobs { Jobs { going: Vec.new_linear<Job>(), ready: [] } }
+
+/// Starts it, or says why not.
+fn begin(mut all: Jobs, id: u64, r: Run) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Random } {
+    if all.going.len() >= MOST_JOBS { return "too much is going on at once. Try again in a moment" }
+    let command = std.sys.command(r.path)
+    command.cwd = r.at.clone()
+    for a in r.args { std.sys.arg(mut command, a) }
+    try {
+        let asks = harness.front.secret()?
+        let env: Vec<str> = ["$ASKS=$asks"]
+        for e in std.sys.Env.vars_bytes() { let name = std.text.from_utf8_lossy(e.key); if name != ASKS { env.push("$name=${std.text.from_utf8_lossy(e.value)}") } }
+        command.env = .Some(env)
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+        all.going.push_linear(Job { id, child, out: .new(), err: .new(), until: std.sys.Clock.now() + r.seconds * 1_000_000_000, asks, agree: r.agree.clone(), said_yes: false })
+        ""
+    } catch { harness.front.Oops { what } => what, std.sys.IoError { path, kind } => "$path: ${kind.message()}" }
+}
+
+/// An answer that is there. Reads what they said since the last time, and takes one away that is done.
+fn look_at(mut all: Jobs) -> Option<harness.front.Done> needs { std.sys.Process, std.sys.Clock } {
+    if !all.ready.is_empty() { return all.ready.try_remove(0) }
+    for i in 0..all.going.len() {
+        let said = all.going[i].step()
+        if said == "" { continue }
+        let id = all.going[i].id
+        if all.going.try_remove(i) is .Some(j) { j.close() }
+        return .Some(.{ id, body: said })
+    }
+    .None
+}
+
+fn Job.close(move j: Job) needs { std.sys.Process } { let Job { child, .. } = move j; std.sys.IoChild.abort(move child) }
+
+fn end_jobs(move jobs: Shared<Mutex<Jobs>>) needs { std.sys.Process } {
+    Shared.release_mutex_with<Jobs>(move jobs) { move all => let Jobs { going, .. } = move all; going.drain_with { move j => j.close() } }
+}
+
+/// The answer, once there is one.
+priv fn Job.step(mut j: Job) -> str needs { std.sys.Clock } {
+    let ended = false
+    loop {
+        let got: Result<u64, std.sys.IoError> = try j.child.read_stdout_within(mut j.out, 0)
+        if got is .Ok(n) && n > 0 && j.out.len() < MOST_SAID { continue }
+        ended = got is .Ok(_)
+        break
+    }
+    while (try j.child.read_stderr_within(mut j.err, 0)) is .Ok(n) && n > 0 && j.err.len() < MOST_SAID {}
+    let out = std.text.from_utf8_lossy(j.out.view_of())
+    if !j.said_yes && out.ends_with(j.asks) {
+        out = out[..out.len() - j.asks.len()].clone()
+        let mark = mark_of(out)
+        if j.agree != mark { return "{\"asks\":${std.json.encode(out[..out.rfind("\n") ?? 0])},\"agree\":\"$mark\"}" }
+        // It is word for word what the owner saw.
+        j.said_yes = true
+        let _ = try j.child.write_some(std.bytes.of_str("yes\n"))
+        return ""
+    }
+    if ended {
+        let how: Option<std.sys.Exit> = j.child.wait_within(200_000_000) catch { _ => .None }
+        let code = match how { .Some(.Code(n)) => n.to_u64(), _ => 255 }
+        return "{\"out\":${std.json.encode(out)},\"err\":${std.json.encode(std.text.from_utf8_lossy(j.err.view_of()))},\"code\":$code}"
+    }
+    if j.out.len() >= MOST_SAID || std.sys.Clock.now() > j.until { return "{\"wrong\":\"it took too long, or said too much, and was ended\",\"out\":${std.json.encode(out[..out.floor_char_boundary(20_000)])}}" }
+    ""
+}

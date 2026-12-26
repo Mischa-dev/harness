@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-prove
+PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-prove harness-desk harness-agent
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -9,6 +9,15 @@ export BLOOD_CC := $(CURDIR)/tools/small-clang
 endif
 
 all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/sdk $(OUT)/shop $(OUT)/telegram $(OUT)/webhook $(OUT)/libharness.so
+ifneq ($(findstring --opt z,$(FLAGS)),)
+# No turn of a plain agent waits for these, so they are made smaller still, at the cost of some speed. The setting for that is in a
+# copy of the compiler, because Blood keeps what it compiled for as long as the compiler is the same file.
+RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-desk harness-prove harness-agent telegram webhook)
+$(RARE): export BLOOD_CC := $(abspath $(OUT))/.rare-clang
+$(RARE): $(OUT)/.rare-clang
+$(OUT)/.rare-clang: tools/small-clang
+	@mkdir -p $(OUT) && sed 's/^rare=no$$/rare=yes/' $< > $@ && chmod +x $@
+endif
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
@@ -41,9 +50,24 @@ $(OUT)/telegram $(OUT)/webhook: FORCE
 $(OUT)/harness-prove: FORCE
 	@mkdir -p $(OUT) && cd prover && blood build harness.prover.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
+# What `harness agent` starts.
+$(OUT)/harness-agent: FORCE
+	@mkdir -p $(OUT) && cd defs/cli && blood build harness.defs_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# All of a home in a browser. Whoever has no browser there doesn't need it.
+$(OUT)/harness-desk: FORCE
+	@mkdir -p $(OUT) && cd desk && blood build harness.desk.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
 # What `harness part` starts.
 $(OUT)/harness-part: FORCE
 	@mkdir -p $(OUT) && cd parts/cli && blood build harness.parts_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# What `harness part` starts for shelves.
+$(OUT)/harness-shelf: FORCE
+	@mkdir -p $(OUT) && cd shelves && blood build harness.shelves.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
+$(OUT)/harness-keep: FORCE
+	@mkdir -p $(OUT) && cd keep && blood build harness.keep.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 $(OUT)/shop: FORCE
 	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

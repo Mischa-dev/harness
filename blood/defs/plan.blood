@@ -1,0 +1,361 @@
+/// What installing or updating a definition would change, before anything is.
+///
+/// All of it ends up in one file of the owner's, `agents/NAME/from`. A plan has that file word for word, and says what it was
+/// made from. Made again from the same things it comes out the same, or it is old.
+namespace harness.defs
+
+/// Goes up when the same files would make another plan.
+pub const RULES: u64 = 1
+
+/// A model of this home.
+pub struct Model { pub name: str, pub id: str, pub pictures: bool, pub context: u64, pub output: u64 }
+
+/// What there is in the home already.
+pub struct Here {
+    /// `agents/NAME/from` and `agents/NAME/settings` as they are now.
+    pub from: str = ""
+    pub settings: str = ""
+    /// The files of the definition it has now, and the folder's.
+    pub old: Vec<File> = []
+    pub models: Vec<Model> = []
+    /// Names in `servers`, and the routes in `broker.settings`, which are the names of keys.
+    pub servers: Vec<str> = []
+    pub routes: Vec<str> = []
+    /// Programs that this machine doesn't have, of those that it wants to run.
+    pub lacks: Vec<str> = []
+}
+
+@derive(std.Json, Eq)
+pub struct Seen { pub from: str, pub settings: str, pub models: str }
+
+@derive(std.Json, Eq)
+pub struct Plan {
+    pub plan: u64
+    pub rules: u64
+    /// `install`, `update`, `give`, `take` or `rollback`.
+    pub does: str
+    pub agent: str
+    pub source: str
+    pub commit: str
+    /// What was asked for on the command line, to make it again.
+    pub give: Vec<str>
+    pub take: Vec<str>
+    pub definition: str
+    pub was: str
+    pub seen: Seen
+    /// What it gets now that it didn't have. This is what someone says yes to.
+    pub given: Vec<str>
+    pub not_given: Vec<str>
+    pub gone: Vec<str>
+    /// The whole file as it will be.
+    pub from: str
+}
+
+@derive(std.Json)
+pub struct Change {
+    /// `new`: it gets this. `asks`: it would like to. `gone`: it had this. `differs`, `counts`, `yours`, `missing` and `mind`.
+    pub sign: str
+    pub what: str
+    pub why: Vec<str>
+}
+
+pub struct Made { pub plan: Plan, pub changes: Vec<Change> }
+
+/// Something the owner has to say yes to.
+pub struct Ask {
+    /// What people call it: `part search`, `run python3` or `look_every`.
+    pub name: str
+    pub line: str
+    pub why: Vec<str>
+}
+
+pub fn Whole.wishes(w: Whole) -> Vec<Ask> {
+    let out: Vec<Ask> = []
+    for l in w.lines {
+        if !asks(l) { continue }
+        let many = known()[place_of(l.name) ?? 0].many
+        out.push(.{ name: if l.name == "every" { key_of(l) } else if many { "${l.name} ${l.value}" } else { l.name.clone() }, line: "${l.name} ${l.value}", why: [why(l)] })
+    }
+    for p in w.parts {
+        // Each time in there is asked for by itself.
+        if p.name == TIMES { continue }
+        let says = [("${s.0} ${s.1}") for s in p.says.shows]
+        if p.says.about != "" { says.insert(0, p.says.about.clone()) ?? () }
+        for v in sets_of(w.lines, p.name) { says.push("is set to $v") }
+        out.push(.{ name: "part ${p.name}", line: "part ${p.name} ${p.says.agreed}", why: says })
+    }
+    out
+}
+
+/// How a part is set, such as `deep 3`.
+priv fn sets_of(lines: Vec<harness.settings.Setting>, part: str) -> Vec<str> { [l.value[part.len() + 1..].clone() for l in lines if l.name == "set" && l.value.starts_with("$part ")] }
+
+/// What an earlier version took away, or its owner's money, and the new one doesn't. To let go of it is something new as well.
+priv fn let_go(from: str, now: Vec<harness.settings.Setting>) -> Vec<str> {
+    ["$NO_LONGER${l.name} ${l.value}" for l in harness.settings.read("", from) if (stays(l.name) || l.name == "total_limit") && !now.any({ n => n.name == l.name && n.value == l.value })]
+}
+priv const NO_LONGER: str = "no longer "
+
+priv fn why(l: harness.settings.Setting) -> str {
+    match l.name {
+        "run" => if l.value == "*" { "starts any program but shells, in its sandbox and without a network" } else { "starts ${l.value} in its sandbox, without a network" }
+        "git" => "looks at the history of its folder, commits, and merges branches there"
+        "send_files" => "hands over files from its folder"
+        "learns" => "writes skills of its own, each with your yes"
+        "unprotect" => "may change ${l.value}, which is protected otherwise"
+        "server" => "uses the tools of ${l.value}. That program runs outside of the sandbox, with your rights"
+        "wake_for" => "looks at everything that is said around it, and not only at what is worth it. That costs more"
+        "look_every" => "looks around by itself every ${l.value} minutes"
+        "every" => if times_of(l) is .Some(e) { "wakes by itself ${if e.when.contains(":") { "at ${e.when}" } else { "every ${e.when} minutes" }}, and does this: ${e.words}" } else { "" }
+        "aside" => "says that this isn't part of its work, so no check looks at it"
+        "daily_limit" => "may spend $$${l.value} a day. The usual is 15"
+        "worker_limit" => "may spend $$${l.value} on one piece of work it gives away. The usual is 1"
+        "steps" => "asks a model up to ${l.value} times in one turn. The usual is 100"
+        "turns_per_hour" => if l.value == "0" { "begins as many turns an hour as it likes. The usual is 30" } else { "begins ${l.value} turns an hour. The usual is 30" }
+        "messages_per_hour" => "says ${l.value} things an hour. The usual is 30"
+        "unasked_per_day" => "says ${l.value} things a day that nobody asked for. The usual is 5"
+        _ => ""
+    }
+}
+
+/// What was given by this `from`, in the same words.
+pub fn given_in(from: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in harness.settings.read("", from) {
+        if l.name == "part" { if !l.value.starts_with("$TIMES ") { out.push("part ${l.value}") } }
+        else if l.name == "came" { if l.value.starts_with("every ") { out.push(l.value.clone()) } }
+        else if l.name != "definition" && l.name != "model" && asks(l) { out.push("${l.name} ${l.value}") }
+    }
+    out
+}
+
+/// What it asked for and didn't get, so that nobody is asked twice.
+pub fn refused_in(from: str) -> Vec<str> { [l.value["without ".len()..].clone() for l in harness.settings.read("", from) if l.name == "came" && l.value.starts_with("without ")] }
+
+/// A value of `from`, such as `definition`, or `source` for `came source`.
+pub fn noted(from: str, name: str) -> str {
+    for l in harness.settings.read("", from) {
+        if l.name == name { return l.value.clone() }
+        if l.name == "came" && l.value.starts_with("$name ") { return l.value[name.len()..].trim().clone() }
+    }
+    ""
+}
+
+priv fn matches(a: Ask, words: Vec<str>) -> bool { words.any({ w => w == "all" || w == a.name || w == a.line }) }
+
+/// What is asked about: whether it is in `give`, or was given before and is still the same thing.
+pub fn plan(does: str, agent: str, source: str, commit: str, w: Whole, give: Vec<str>, take: Vec<str>, here: Here) -> Made needs { Trees } fails { harness.settings.Problem } {
+    let content = w.content()
+    let definition = digest(content)
+    let before = given_in(here.from)
+    let all = w.wishes()
+    let was = harness.settings.read("", here.from)
+    for l in let_go(here.from, w.lines) { all.push(.{ name: l.clone(), line: l.clone(), why: ["the version you have says so, and this one doesn't. Without your yes it goes on"] }) }
+    for g in give { if g != "all" && !all.any({ a => matches(a, [g.clone()]) }) { fail odd(agent, "doesn't ask for `${shown(g)}`, so it can't be given") } }
+    for t in take { if !all.any({ a => matches(a, [t.clone()]) }) { fail odd(agent, "doesn't ask for `${shown(t)}`, so there is nothing to take away") } }
+    let changes: Vec<Change> = []
+    let (has, given, not_given, gone): (Vec<str>, Vec<str>, Vec<str>, Vec<str>) = ([], [], [], [])
+    let was_parts = old_parts(here.old)
+    for a in all {
+        let why = a.why.clone()
+        let kept = before.contains(a.line)
+        if !kept && a.name.starts_with("part ") {
+            let name = a.name[5..].clone()
+            let old = before.find_index({ b => b.starts_with("${a.name} ") })
+            let (then, now) = (was_parts.find_index({ p => p.name == name }), w.parts.find_index({ p => p.name == name }))
+            if old is .Some(_) && then is .Some(i) && now is .Some(k) {
+                let (o, n) = (was_parts[i].says.clone(), w.parts[k].says.clone())
+                let same = o.shows == n.shows && !o.is_strong() && !n.is_strong()
+                if same { kept = true; changes.push(.{ sign: "differs", what: a.name.clone(), why: ["its code is another. It asks for the same as before, and that is neither a key nor a place where it can change something"] }) }
+                else if o.shows == n.shows { why.insert(0, "its code is another, and with what it may do it could do something else now") ?? () }
+                else { why = ["also: ${s.0} ${s.1}" for s in n.shows if !o.shows.contains(s)]; if why.is_empty() { why = ["asks for less than before, and its code is another"] } }
+            }
+        }
+        if kept && a.name.starts_with("part ") {
+            let name = a.name[5..].clone()
+            let (then, now) = (sets_of(was, name), sets_of(w.lines, name))
+            if then != now {
+                if w.parts.any({ p => p.name == name && p.says.is_strong() }) { kept = false; why.insert(0, "it is set differently than before") ?? () }
+                else { changes.push(.{ sign: "differs", what: a.name.clone(), why: ["is set to $s" for s in now if !then.contains(s)] }) }
+            }
+        }
+        // Less than what it had is nothing new.
+        if !kept { for b in before { if less(a.line, b) { kept = true } } }
+        if matches(a, take) { not_given.push(a.line.clone()); if kept { gone.push(a.line.clone()); changes.push(.{ sign: "gone", what: a.name.clone(), why: ["you take this away"] }) }; continue }
+        if kept || matches(a, give) {
+            has.push(a.line.clone())
+            if !kept { given.push(a.line.clone()); changes.push(.{ sign: "new", what: named(a), why }) }
+        } else { not_given.push(a.line.clone()); changes.push(.{ sign: "asks", what: named(a), why }) }
+    }
+    for b in before {
+        let same = all.any({ a => b == a.line || a.name.starts_with("part ") && b.starts_with("${a.name} ") || b.starts_with("${a.name} ") && !known_many(a.name) || a.name.starts_with("every ") && b.starts_with("${a.name} ") })
+        if !same { gone.push(b.clone()); changes.push(.{ sign: "gone", what: short(b), why: ["it doesn't ask for this any more"] }) }
+    }
+    compare(here.old, content, mut changes)
+    for o in was {
+        let at = place_of(o.name) ?? continue
+        if o.name == "set" || o.name == "total_limit" || !(known()[at].kind is .Counts | .Upto { .. }) || w.lines.any({ l => l.name == o.name && l.value == o.value }) { continue }
+        changes.push(.{ sign: "differs", what: o.name.clone(), why: ["it was ${o.value}, and ${if w.value(o.name) == "" { "nothing is said about it now" } else { "is ${w.value(o.name)} now" }}"] })
+    }
+    let from = from_file(definition, source, commit, w, has, not_given, model_for(w, here, mut changes))
+    beside(w, here, has, mut changes)
+    let p = Plan {
+        plan: 1, rules: RULES, does: does.clone(), agent: agent.clone(), source: source.clone(), commit: commit.clone(), give: give.clone(), take: take.clone(),
+        definition, was: noted(here.from, "definition"), seen: seen(here), given, not_given, gone, from,
+    }
+    Made { plan: p, changes }
+}
+
+/// Going back to `to`, which is the `from` of an earlier day. `then` is what that definition consists of. What was taken away
+/// since then is something new again.
+pub fn plan_back(agent: str, to: str, then: Vec<File>, here: Here) -> Made {
+    let (before, after) = (given_in(here.from), given_in(to))
+    let given = [a.clone() for a in after if !before.contains(a)]
+    let gone = [b.clone() for b in before if !after.contains(b)]
+    let changes = [Change { sign: "new", what: short(g), why: ["it had this then, and doesn't have it now"] } for g in given]
+    for g in gone { changes.push(.{ sign: "gone", what: short(g), why: ["it didn't have this then"] }) }
+    for l in let_go(here.from, harness.settings.read("", to)) { given.push(l.clone()); changes.push(.{ sign: "new", what: l.clone(), why: ["it wasn't held to this then"] }) }
+    compare(here.old, then, mut changes)
+    let p = Plan {
+        plan: 1, rules: RULES, does: "rollback", agent: agent.clone(), source: noted(to, "source"), commit: noted(to, "commit"), give: [], take: [],
+        definition: noted(to, "definition"), was: noted(here.from, "definition"), seen: seen(here), given, not_given: [], gone, from: to.clone(),
+    }
+    Made { plan: p, changes }
+}
+
+pub fn seen(here: Here) -> Seen {
+    let models = std.text.join(["${m.name} ${m.id} ${m.pictures} ${m.context} ${m.output}" for m in here.models], "\n")
+    Seen { from: hex(here.from), settings: hex(here.settings), models: hex(models) }
+}
+
+pub fn hex(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text))) }
+
+priv fn known_many(name: str) -> bool { name.contains(" ") }
+
+/// Without the digest behind the name of a part, which says nothing to people.
+priv fn named(a: Ask) -> str { if a.name.starts_with("part ") { a.name.clone() } else { a.line.clone() } }
+pub fn short(line: str) -> str { let w = line.split(" "); if w[0] == "part" && w.len() > 1 { "part ${w[1]}" } else { line.clone() } }
+
+/// Whether `new` is a limit that is no higher than the one there was.
+priv fn less(new: str, old: str) -> bool {
+    let (a, b) = (harness.settings.read("", new), harness.settings.read("", old))
+    if a.len() != 1 || b.len() != 1 || a[0].name != b[0].name || !(known()[place_of(a[0].name) ?? 0].kind is .Upto { .. }) { return false }
+    let free = a[0].name == "turns_per_hour"
+    if free && millionths(b[0].value) == 0 { return true }
+    millionths(a[0].value) <= millionths(b[0].value) && !(free && millionths(a[0].value) == 0)
+}
+
+priv fn old_parts(old: Vec<File>) -> Vec<Part> needs { Trees } { parts_in(old, "") catch { _ => [] } }
+
+/// Every line of this counts as if it were in the agent's settings, and nothing else that came with the definition does.
+priv fn from_file(definition: str, source: str, commit: str, w: Whole, has: Vec<str>, not_given: Vec<str>, model: str) -> str {
+    let out = "# `harness agent` writes this. What you set yourself is in `settings`, and wins.\ndefinition $definition\ncame source $source\n"
+    if commit != "" { out.push("came commit $commit\n") }
+    if w.value("id") != "" { out.push("came id ${w.value("id")}\n") }
+    for p in w.pins { out.push("came with ${p.source} ${if p.kind == "" { std.text.join(["${o.0}=${o.1}" for o in p.on], ",") } else { p.commit }}\n") }
+    let times: Vec<str> = []
+    for h in has { if h.starts_with("every ") { out.push("came $h\n"); times.push(h.split(" ")[1].clone()) } }
+    for n in not_given { out.push("came without $n\n") }
+    if model != "" { out.push("model $model\n") }
+    // What goes on although this version doesn't say it any more.
+    let still = [n[NO_LONGER.len()..].clone() for n in not_given if n.starts_with(NO_LONGER)]
+    let held = harness.settings.read("", std.text.join(still, "\n"))
+    let has_part: Vec<str> = []
+    for h in has { if h.starts_with("part ") { has_part.push(h.split(" ")[1].clone()) } }
+    for l in w.lines {
+        let kind = known()[place_of(l.name) ?? 0].kind
+        if kind is .About | .Source || l.name == "set" || l.name == "every" { continue }
+        if held.any({ h => key_of(h) == key_of(l) || h.name == "total_limit" && l.name == h.name }) { continue }
+        if !asks(l) || has.contains("${l.name} ${l.value}") { out.push("${l.name} ${l.value}\n") }
+    }
+    for s in still { out.push("$s\n") }
+    for p in w.parts {
+        if p.name == TIMES && !times.is_empty() || has_part.contains(p.name) { out.push("part ${p.name} ${p.says.agreed}\n") }
+        if has_part.contains(p.name) { for l in w.lines { if l.name == "set" && l.value.starts_with("${p.name} ") { out.push("set ${l.value}\n") } } }
+        if p.name == TIMES { for t in times { out.push("set $TIMES $t true\n") } }
+    }
+    out
+}
+
+/// Which model of the home fits best. Nothing if that is the first one, which it gets anyway.
+priv fn model_for(w: Whole, here: Here, mut changes: Vec<Change>) -> str {
+    let (needs, likes) = (w.value("model_needs"), w.value("model_likes"))
+    if needs == "" && likes == "" || here.models.is_empty() { return "" }
+    let n = needs_of(needs) ?? ModelNeeds {}
+    let fit = [m.clone() for m in here.models if (m.pictures || !n.pictures) && m.context >= n.context && m.output >= n.output]
+    if fit.is_empty() { changes.push(.{ sign: "missing", what: "a model", why: ["It needs one with: $needs. None here says that it has this, so it gets the first one"] }); return "" }
+    for like in likes.split(",") {
+        let like = like.trim().clone()
+        if like == "" { continue }
+        for m in fit { if m.id == like || like.ends_with("*") && m.id.starts_with(like[..like.len() - 1]) || m.name == like { return if m.name == here.models[0].name { "" } else { m.name.clone() } } }
+    }
+    if fit[0].name == here.models[0].name { "" } else { fit[0].name.clone() }
+}
+
+/// How the files differ, in a line for each.
+priv fn compare(old: Vec<File>, new: Vec<File>, mut changes: Vec<Change>) {
+    if old.is_empty() { return }
+    let told: Vec<str> = []
+    for n in new { if !old.any({ o => o.path == n.path && o.runs == n.runs && o.bytes == n.bytes }) { note(mut told, n.path) } }
+    for o in old { if !new.any({ n => n.path == o.path }) { note(mut told, o.path) } }
+    harness.small.sort_names(mut told)
+    for t in told {
+        if t == "head" || t.starts_with("part ") && changes.any({ c => c.what == t }) { continue }
+        changes.push(.{ sign: "differs", what: t.clone(), why: [] })
+    }
+}
+
+priv fn note(mut told: Vec<str>, path: str) {
+    let words = path.split("/")
+    let one = if part_named(path) != "" { "part ${part_named(path)}" } else if words.len() > 2 { "${words[0]}/${words[1]}" } else { path.clone() }
+    if !told.contains(one) { told.push(one) }
+}
+
+/// What the owner's own files have to do with it: where they win, and what is missing in them.
+priv fn beside(w: Whole, here: Here, has: Vec<str>, mut changes: Vec<Change>) {
+    let own = harness.settings.read("", here.settings)
+    let was = "\n${here.from}"
+    for l in w.lines {
+        let at = place_of(l.name) ?? 0
+        let k = known()[at]
+        for o in own {
+            if k.kind is .About | .Source || o.name != l.name && !(stays(l.name) && key_of(o) == key_of(l)) || o.value == l.value { continue }
+            if !k.many || key_of(o) == key_of(l) && l.name != "every" { changes.push(.{ sign: "yours", what: "${o.name} ${o.value}", why: ["it says ${l.value}"] }) }
+        }
+        if was.contains("\n${l.name} ${l.value}\n") {}
+        else if l.name == "must" || l.name == "should" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [if l.value.contains(" run ") { "runs in its sandbox, on a copy, when it means to be done" } else { "is looked at when it means to be done" }] }) }
+        else if k.kind is .Forbids || l.name == "total_limit" || l.name == "quiet" { changes.push(.{ sign: "counts", what: "${l.name} ${l.value}", why: [] }) }
+        if l.name == "server" && !here.servers.contains(l.value) { changes.push(.{ sign: "missing", what: "the server ${l.value}", why: ["`servers` in your home has none with that name. docs/settings.md says how to add one"] }) }
+        if l.name == "run" && here.lacks.contains(l.value) { changes.push(.{ sign: "missing", what: "the program ${l.value}", why: ["it isn't on this machine"] }) }
+        if l.name == "channel" { changes.push(.{ sign: "mind", what: "it is made for ${l.value}", why: ["`harness help` says how to connect that"] }) }
+    }
+    for p in w.parts {
+        for o in own { if o.name == "part" && o.value.starts_with("${p.name} ") { changes.push(.{ sign: "yours", what: "part ${p.name}", why: ["you have one of your own by that name"] }) } }
+        for s in p.says.secrets { if !here.routes.contains(s) { changes.push(.{ sign: "missing", what: "the key $s", why: ["part ${p.name} uses it. It is a `route $s` in broker.settings"] }) } }
+    }
+    for o in own {
+        let words = o.value.split(" ")
+        if o.name == "part" && words.len() > 1 && words[1].split("-")[0].len() == 24 { changes.push(.{ sign: "mind", what: "part ${words[0]}, which you added", why: ["You agreed to it by a mark that is shorter than those of today. It goes on working. `harness part add ${words[0]} AGENT` writes a whole one"] }) }
+    }
+}
+
+/// Why a plan that is made again doesn't come out as this one did.
+pub fn stale(old: Plan, now: Plan) -> str {
+    if old.rules != now.rules { return "it was made by another version of this program" }
+    if old.seen.from != now.seen.from { return "${now.agent} was changed by `harness agent` since" }
+    if old.seen.settings != now.seen.settings { return "the settings of ${now.agent} have changed since" }
+    if old.seen.models != now.seen.models { return "the models in your settings have changed since" }
+    if old.definition != now.definition { return "what is at ${now.source} has changed since" }
+    if old != now { return "it would come out differently now" }
+    ""
+}
+
+/// The file with a plan in it.
+pub fn Plan.text(p: Plan) -> str { "${std.json.format_pretty(std.json.encode(p)) catch { _ => std.json.encode(p) }}\n" }
+
+pub fn read_plan(file: str, text: str) -> Plan fails { harness.settings.Problem } {
+    std.json.decode<Plan>(text) catch { _ => fail harness.settings.Problem { file: file.clone(), line: 0, what: "this isn't a plan, or one that another version of this program made" } }
+}
+
+/// What someone types to say that they read this very plan. It is about all of it, so another one has another number.
+pub fn Plan.code(p: Plan) -> str { code_of(p.text()) }

@@ -34,15 +34,18 @@ harness                                 # asks whose model and which, tries it, 
 | You want | |
 | --- | --- |
 | to talk | `harness`, `harness web` in the browser, `harness phone` on your phone |
+| to see and change everything in a browser | `harness desk`. [More about it](docs/desk.md) |
 | it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
 | no questions at the start | `harness init anthropic MODEL < key` |
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
-| what you had in Hermes or OpenClaw | `harness import ~/.hermes` |
+| what you had in Hermes, OpenClaw, Codex or Claude Code | `harness import ~/.hermes --preview`, then without `--preview` |
 | to try something out | `harness copy ada try`: another agent that knows and remembers the same |
 | it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
 | to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |
 | to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
+| an agent from a folder or from Git | `harness agent install SOURCE`, and [how to write one](docs/agents.md) |
 | to know what is wrong | `harness doctor` |
+| several agents on a server | [`harness cost`, `health`, `trace`, `replay` and `report`](docs/operations.md) |
 
 In a conversation, enter sends, also in the middle of its work. Esc stops it. `y` or `n` answers what it asks, and `/always` is a yes for good. `/` shows the commands, and `/help` the keys.
 
@@ -89,7 +92,7 @@ How it compares with the earlier versions: [size and speed](docs/versus.md), and
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
 - **Is where you are.** In the terminal, in the browser, on your phone through Telegram, behind a service of your own, and inside your own programs as a C library. Each is a program of its own, so a server without anyone at it doesn't carry them.
-- **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Recordings need a [part that listens](docs/channels.md#voice).
+- **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Voice notes need [a pack](packs/voice/README.md).
 - **Can't call its own work verified.** You say what has to hold, and [the harness checks it](docs/proof.md) before the answer goes out.
 - **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
@@ -111,6 +114,7 @@ agents/ada/settings      what differs from the defaults
 agents/ada/skills/       how to do particular things
 agents/ada/files/        her work area
 parts/                   what was added to agents, and what each part complained about
+agents/ada/life          which life in store/ is hers, so that her folder can get another name
 agents/ada/kept/         files she was given in a message
 agents/ada/back/         her last changes to files, for `/undo`
 people                   whose accounts are whose, if anyone writes from elsewhere
@@ -118,20 +122,24 @@ channels/                a folder for each way that they do
 store/                   everything that ever happened to anyone
 ```
 
-`harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
+`harness rename ada bea` calls her something else, and she remembers everything. `harness remove ada` erases her life for good. `harness help` lists the commands. [Every setting](docs/settings.md) is one line. `harness check` finds mistakes in them, and `harness doctor` also tries everything out.
 
 ## Read on
 
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
+- [docs/embedding.md](docs/embedding.md): an agent inside your own program, in C, Rust or Python
 - [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
+- [docs/agents.md](docs/agents.md): agents as files in Git, to share, check and bring up to date
 - [docs/proof.md](docs/proof.md): say what has to hold before work counts as done
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
 - [docs/guarantees.md](docs/guarantees.md): every claim about safety, how it is held, and what isn't covered
+- [docs/messengers.md](docs/messengers.md): Discord, Slack, Matrix and Signal, so far only tried with stand-ins
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that
+- [docs/operations.md](docs/operations.md): what they cost, whether they are well, what a turn did, and a file for a bug report
 - [docs/moving.md](docs/moving.md): coming from Hermes, OpenClaw or an earlier version
 - [PROGRESS.md](PROGRESS.md): where the work stands

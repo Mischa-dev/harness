@@ -87,7 +87,7 @@ fn Owner.find(o: Owner, shown: str) -> Option<Found> {
     for s in o.servers {
         if !shown.starts_with("${s.name}__") { continue }
         for t in s.tools {
-            if shown_name(s.name, t.name) == shown { return .Some(.{ server: s.name.clone(), trusted: s.trusted, tool: t.clone() }) }
+            if shown_name(s.name, t.name) == shown { return .Some(.{ server: s.name.clone(), trusted: s.trusted || t.trusted, tool: t.clone() }) }
         }
     }
     .None

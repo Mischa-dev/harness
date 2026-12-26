@@ -1,0 +1,72 @@
+/// `agent.lock`: what a definition takes from elsewhere, and which version of it that is. What lies in the same repository isn't
+/// in there, because the commit says that already.
+///
+/// ```text
+/// lock 1
+/// source https://example.org/parts//search at v1.2
+///   tag 41d2…
+///   digest c07e…
+///   api 1
+/// source https://example.org/tools/ocr-{platform}.tar
+///   on linux-arm64 77aa…
+///   on linux-x86_64 b31f…
+///   api 1
+/// ```
+namespace harness.defs
+
+const TOP: str = "# `harness agent lock` writes this. It belongs in Git.\nlock 1\n"
+
+@derive(Eq)
+pub struct Pin {
+    /// As the definition says it.
+    pub source: str
+    /// `tag`, `branch` or `commit`. For an archive it is `archive`, or empty if there is one for each platform.
+    pub kind: str = ""
+    /// Which commit it was, or the digest of the archive.
+    pub commit: str = ""
+    /// Of what was taken from there.
+    pub digest: str = ""
+    pub on: Vec<(str, str)> = []
+    /// The version of parts that it is written for, or 0 if it has none.
+    pub api: u64 = 0
+}
+
+/// There is one way to write a lock, so two of them are the same if their bytes are.
+pub fn write_lock(pins: Vec<Pin>) -> str {
+    let all = [p.clone() for p in pins]
+    harness.small.sort(mut all) { a, b => a.source < b.source }
+    let out = TOP.clone()
+    for p in all {
+        out.push("source ${p.source}\n")
+        if p.kind != "" { out.push("  ${p.kind} ${p.commit}\n") }
+        for o in p.on { out.push("  on ${o.0} ${o.1}\n") }
+        if p.digest != "" { out.push("  digest ${p.digest}\n") }
+        if p.api > 0 { out.push("  api ${p.api}\n") }
+    }
+    out
+}
+
+pub fn read_lock(file: str, text: str) -> Vec<Pin> fails { harness.settings.Problem } {
+    let out: Vec<Pin> = []
+    let all = harness.settings.read(file, text)
+    if !all.is_empty() && all[0].name == "lock" && all[0].value != "1" { fail all[0].wrong("this lock is for a newer harness") }
+    for s in all {
+        let n = out.len()
+        if s.name == "source" { out.push(.{ source: s.value.clone() }); continue }
+        if n == 0 { continue }
+        match s.name {
+            "tag" | "branch" | "commit" | "archive" => { out[n - 1].kind = s.name.clone(); out[n - 1].commit = s.value.clone() }
+            "digest" => { out[n - 1].digest = s.value.clone() }
+            "api" => { out[n - 1].api = s.number(1_000)? }
+            "on" => { let gap = s.value.find(" ") ?? s.value.len(); out[n - 1].on.push((s.value[..gap].clone(), s.value[gap..].trim())) }
+            _ => {}
+        }
+    }
+    // Whatever a merge or a hand left in it that doesn't belong there is noticed here.
+    if write_lock(out) != text { fail harness.settings.Problem { file: file.clone(), line: 0, what: "this isn't how `harness agent lock` writes it, so something changed it. `harness agent lock` writes it again" } }
+    for p in out {
+        let whole = p.kind == "" && !p.on.is_empty() && p.on.all({ o => is_commit(o.1) && PLATFORMS.any({ x => x == o.0 }) }) || p.kind != "" && is_commit(p.commit)
+        if !whole || p.digest != "" && !is_commit(p.digest) || !(Source.read(p.source) is .Ok(_)) { fail harness.settings.Problem { file: file.clone(), line: 0, what: "what it says about ${shown(p.source)} isn't whole. `harness agent lock` writes it again" } }
+    }
+    out
+}

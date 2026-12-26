@@ -1,7 +1,7 @@
 /// `harness help TOPIC`, and what the shell completes.
 namespace harness.chat
 
-const TOPICS: str = "chat, setup, agents, keys, models, memory, money, web, phone, scripts, files and parts"
+const TOPICS: str = "chat, setup, agents, keys, models, memory, money, web, phone, scripts, files, parts and server"
 
 fn topic(name: str) -> str {
     match name {
@@ -14,9 +14,10 @@ fn topic(name: str) -> str {
         "scripts" | "ask" => SCRIPTS
         "files" => FILES
         "setup" | "init" => SETUP
-        "agents" | "new" | "import" | "copy" | "set" | "remove" => AGENTS
+        "agents" | "new" | "import" | "copy" | "rename" | "set" | "remove" => AGENTS
         "phone" => PHONE
         "parts" | "part" => PARTS
+        "server" | "health" | "trace" | "replay" | "report" => SERVER
         _ => ""
     }
 }
@@ -42,9 +43,12 @@ More than one agent
 harness new NAME                 another one, with a life, a memory and files of its own
 harness new NAME PACK            from a folder with words, skills and parts, such as packs/assistant.
                                  It asks before it takes a part, and a pack never brings a permission
-harness import FOLDER [NAME]     from Hermes or OpenClaw: who it is, what it noted, its skills and files
+harness import FOLDER [NAME]     from Hermes, OpenClaw, Codex or Claude Code. It says what becomes of each file and setting, and
+                                 asks. --preview only looks. The same line again brings what is new
+harness import --undo NAME       take back what came, as far as nobody changed it since
 harness copy NAME NEW            one that knows and remembers the same, to try something out on. Reminders stay with the first
 harness copy NAME NEW --before WORDS   as it was before you said that
+harness rename NAME NEW          call one something else, while it runs. It remembers everything
 harness remove NAME              erase one for good. It asks first
 
 What it is like is in ~/.harness/agents/NAME: `agent.md` says who it is, and `settings` what it may do.
@@ -127,6 +131,7 @@ Money
 
 harness usage               what was used, by day, model and agent
 harness usage --json        the same for a program: millionths of a dollar
+harness cost                where it went: by day, kind, part, channel, and what it was for
 
 An agent stops for the day when it reaches `daily_limit` in its settings, and says so. That only works if
 the harness knows what the model costs:
@@ -176,8 +181,19 @@ Where things are
 Changes to these files count from the next turn on. `harness check` finds mistakes in them.
 """
 
-const NAMES: str = "chat status ask tell web phone log usage memory proof reminders export model set key part servers new import copy backup restore service remove check doctor up start stop restart init help completion"
-const WITH_AGENT: str = "chat ask tell log usage memory proof reminders export servers remove set"
+const SERVER: str = """
+Several agents on a server
+
+harness health [--json]      is everyone well. Ends with 0, 1 or 2, for a monitor. It wakes nobody
+harness trace NAME [N]       one turn as a tree: how long each thing took, and what it cost
+harness trace NAME --otel FILE    the same for programs that show traces
+harness replay NAME          would this version decide the same all over again
+harness report FILE          for a bug report: numbers and times, and nothing of yours. It asks first
+harness backup FILE [--only NAME]
+"""
+
+const NAMES: str = "chat status ask tell web desk phone log usage cost memory proof reminders export model set key part servers new import copy backup restore service rename remove check doctor health report trace replay up start stop restart init help completion"
+const WITH_AGENT: str = "chat ask tell log usage cost trace replay memory proof reminders export servers remove set"
 
 fn completion(shell: str) -> str {
     let agents = "ls \"$${HARNESS_HOME:-$$HOME/.harness}/agents\" 2>/dev/null"
@@ -189,7 +205,7 @@ _harness() {
     if [ "$$COMP_CWORD" = 1 ]; then words="$NAMES"
     else case "$${COMP_WORDS[1]}" in
         ${harness.small.swap(WITH_AGENT, " ", "|")}) [ "$$COMP_CWORD" = 2 ] && words=$$($agents) ;;
-        help) words="chat setup agents keys models memory money web phone scripts files parts" ;;
+        help) words="chat setup agents keys models memory money web phone scripts files parts server" ;;
         model) [ "$$COMP_CWORD" = 2 ] && words="offers add use remove price try" ;;
         completion) words="bash zsh fish" ;;
     esac; fi
@@ -203,7 +219,7 @@ _harness() {
     if (( CURRENT == 2 )); then compadd $NAMES; return; fi
     case "$${words[2]}" in
         ${harness.small.swap(WITH_AGENT, " ", "|")}) (( CURRENT == 3 )) && compadd $${(f)"$$($agents)"} ;;
-        help) compadd chat setup agents keys models memory money web phone scripts files parts ;;
+        help) compadd chat setup agents keys models memory money web phone scripts files parts server ;;
         model) (( CURRENT == 3 )) && compadd offers add use remove price try ;;
         completion) compadd bash zsh fish ;;
     esac
@@ -215,7 +231,7 @@ compdef _harness harness
 complete -c harness -f
 complete -c harness -n __fish_use_subcommand -a "$NAMES"
 complete -c harness -n "__fish_seen_subcommand_from $WITH_AGENT" -a '(ls (set -q HARNESS_HOME; and echo $$HARNESS_HOME; or echo ~/.harness)/agents 2>/dev/null)'
-complete -c harness -n "__fish_seen_subcommand_from help" -a "chat setup agents keys models memory money web phone scripts files parts"
+complete -c harness -n "__fish_seen_subcommand_from help" -a "chat setup agents keys models memory money web phone scripts files parts server"
 complete -c harness -n "__fish_seen_subcommand_from model" -a "offers add use remove price try"
 complete -c harness -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 """

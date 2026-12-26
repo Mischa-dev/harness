@@ -1,0 +1,219 @@
+/// `harness trace`: one turn as a tree, with how long each thing took and what it cost, and the same for programs that show traces.
+namespace harness.full
+
+const TRACE: str = """
+harness trace NAME [N]     the latest turn as a tree, or the one with this number: how long, how much, what came of it
+  --list                   the latest turns, each with its number
+  --contents               also what was said, asked for and answered
+  --otel FILE              all turns as OpenTelemetry traces, a line of JSON for each. - is the screen
+  --days N                 only those that began in the last N days
+  --send                   to the route `traces` in broker.settings. Without one nothing goes anywhere
+"""
+
+/// How many of them a list has.
+const LATEST: u64 = 20
+
+/// Names as OpenTelemetry has them for models and tools, in version 1.38.0 of its conventions, where they are called unfinished.
+const CONVENTIONS: str = "https://opentelemetry.io/schemas/1.38.0"
+
+fn trace_command(root: str, args: Vec<str>) needs { Plain, harness.net.Usual } fails { std.sys.IoError, Oops, harness.agent.Unreadable, harness.store.Corrupt } {
+    let args = args.clone()
+    let (contents, list, send) = (take_flag(mut args, "--contents"), take_flag(mut args, "--list"), take_flag(mut args, "--send"))
+    let file = take_value(mut args, "--otel")?
+    let days = whole_number(mut args, "--days", 36_500)?.to_i64()
+    if args.is_empty() || args.len() > 2 || args.any({ a => a.starts_with("-") }) || args.len() == 2 && (list || file != "" || send) { fail oops(TRACE.trim()) }
+    is_there(root, args[0])?
+    let t = traced(root, args[0])?
+    let from = now() - days * harness.core.DAY
+    let roots = [i for i in 0..t.spans.len() if t.spans[i].parent == harness.ops.NOBODY && t.spans[i].start >= from]
+    if roots.is_empty() { fail oops("${args[0]} hasn't done anything ${if days == 36_500 { "yet" } else { "in that time" }}.") }
+    if file != "" || send {
+        let below = children(t)
+        let lines: Vec<str> = []
+        for r in roots { if t.spans[r].end != 0 { lines.push(otel(t, below, r, args[0], contents)) } }
+        if file == "-" { for l in lines { say("$l\n") } }
+        else if file != "" {
+            harness.line.put_secret(file, "${std.text.join(lines, "\n")}\n")?
+            say("${lines.len()} traces are in $file, ${if contents { "with what was said" } else { "without what anybody said" }}.\n")
+        }
+        if send { send_off(root, lines)? }
+        return
+    }
+    if list {
+        let rows: Vec<Vec<str>> = [["", "when (UTC)", "what", "took", "cost", ""]]
+        let below = children(t)
+        for i in roots[roots.len() - std.num.min<u64>(roots.len(), LATEST)..] {
+            let s = t.spans[i]
+            rows.push(["${s.n}", harness.core.clock_text(s.start), titled(s), took(s), signed_dollars(whole_cost(t, below, i)), "  ${s.how}"])
+        }
+        say(columns(rows, 3))
+        return
+    }
+    let pick = roots[roots.len() - 1]
+    // What a reader made of news beside any turn is seldom what somebody means.
+    for r in roots { if t.spans[r].kind != "reader" && t.spans[r].kind != "sorter" { pick = r } }
+    if args.len() == 2 {
+        let n: Option<u64> = try args[1].parse_u64()
+        let there: Option<u64> = .None
+        for r in roots { if n == .Some(t.spans[r].n.to_u64()) { there = .Some(r) } }
+        let .Some(r) = there else { fail oops("Nothing began with number ${brief(args[1])}. `harness trace ${args[0]} --list` shows the latest.") }
+        pick = r
+    }
+    let rows: Vec<Vec<str>> = []
+    let below = children(t)
+    branch(t, below, pick, "", contents, mut rows)
+    say("${t.spans[pick].n}  ${harness.core.clock_text(t.spans[pick].start)} UTC\n${columns(rows, 1)}")
+}
+
+/// A life and those of its workers, as pieces of work.
+fn traced(root: str, name: str) -> harness.ops.Tracer needs { std.sys.Fs } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    let t = harness.ops.Tracer.new(name)
+    let theirs: Vec<harness.ops.Tracer> = []
+    go_through(root, name) { worker, n, e =>
+        if worker == 0 { t.step(n, e) } else {
+            while theirs.len() < worker { theirs.push(harness.ops.Tracer.new("$name/${theirs.len() + 1}")) }
+            theirs[worker - 1].step(n, e)
+        }
+    }?
+    for i in 0..theirs.len() { t.graft(i + 1, theirs[i]) }
+    t
+}
+
+/// What is right below each of them.
+fn children(t: harness.ops.Tracer) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = [Vec.new<u64>() for _ in 0..t.spans.len()]
+    for i in 0..t.spans.len() { let p = t.spans[i].parent; if p != harness.ops.NOBODY { out[p].push(i) } }
+    out
+}
+
+fn whole_cost(t: harness.ops.Tracer, below: Vec<Vec<u64>>, i: u64) -> i64 {
+    let n = t.spans[i].cost
+    for c in below[i] { n += whole_cost(t, below, c) }
+    n
+}
+
+priv fn titled(s: harness.ops.Span) -> str {
+    match s.kind {
+        "turn" | "handoff" => "${s.kind}: ${plain(s.woke)}"
+        "model" => if s.model == "" { "model" } else { "model ${plain(s.model)}" }
+        "tool" => plain(s.name)
+        "worker" => "worker ${s.number}"
+        _ => "${s.kind} ${brief(s.name)}"
+    }
+}
+
+priv fn took(s: harness.ops.Span) -> str needs { std.sys.Clock } {
+    let ms = std.num.max<i64>((if s.end == 0 { now() } else { s.end }) - s.start, 0)
+    let words = if ms < 1_000 { "$ms ms" } else if ms < 60_000 { "${ms / 1_000}.${ms % 1_000 / 100} s" } else if ms < 7_200_000 { "${ms / 60_000} min ${ms % 60_000 / 1_000} s" } else { how_long(ms) }
+    if s.at_most && ms > 0 { "< $words" } else { words }
+}
+
+priv fn branch(t: harness.ops.Tracer, below: Vec<Vec<u64>>, i: u64, indent: str, contents: bool, mut out: Vec<Vec<str>>) needs { std.sys.Clock } {
+    let s = t.spans[i]
+    let tokens = if s.use.output == 0 { "" } else { "${s.use.input + s.use.cache_read + s.use.cache_write} in, ${s.use.output} out" }
+    let sum = whole_cost(t, below, i)
+    let how = if s.end == 0 { "still goes on" } else { s.how.clone() }
+    if s.outside { how.push(", words from outside") }
+    if s.yes != "" { how.push(match s.yes { "asked" => ", waits for your yes", "yes" => ", after your yes", _ => "" }) }
+    out.push(["$indent${titled(s)}", took(s), tokens, if sum == 0 { "" } else { signed_dollars(sum) }, "  $how"])
+    if contents { for (mark, text) in [(">", s.given), ("<", s.said)] { if text != "" { out.push(["$indent  $mark ${harness.line.brief_in(text, 200)}"]) } } }
+    for c in below[i] { branch(t, below, c, "$indent  ", contents, mut out) }
+}
+
+/// One tree as a request of OTLP in JSON, which is also what a line of its file format is.
+priv fn otel(t: harness.ops.Tracer, below: Vec<Vec<u64>>, i: u64, agent: str, contents: bool) -> str {
+    let spans: Vec<str> = []
+    let first = t.spans[i]
+    let id = "${hex(std.hash.xxh64("${first.life}\n${first.n}\n${first.twin}", 1))}${hex(std.hash.xxh64("${first.life}\n${first.n}\n${first.start}", 2))}"
+    otel_spans(t, below, i, id, "", agent, contents, mut spans)
+    let about: Vec<str> = []
+    attribute(mut about, "service.name", "harness")
+    attribute(mut about, "service.version", VERSION)
+    "$ENVELOPE{\"resource\":{\"attributes\":[${std.text.join(about, ",")}]},\"scopeSpans\":[{\"scope\":{\"name\":\"harness\",\"version\":\"$VERSION\"},\"spans\":[${std.text.join(spans, ",")}],\"schemaUrl\":\"$CONVENTIONS\"}]}]}"
+}
+
+fn hex(n: u64) -> str { let b = std.bytes.Bytes.new(); b.push_u64_be(if n == 0 { 1 } else { n }); std.enc.hex_str(b.view_of()) }
+
+priv fn attribute(mut out: Vec<str>, key: str, value: str) { if value != "" { out.push("{\"key\":\"$key\",\"value\":{\"stringValue\":${quoted(value)}}}") } }
+/// Whole numbers are strings there, as JavaScript would round them.
+priv fn amount(mut out: Vec<str>, key: str, value: i64) { if value != 0 { out.push("{\"key\":\"$key\",\"value\":{\"intValue\":\"$value\"}}") } }
+
+priv fn otel_spans(t: harness.ops.Tracer, below: Vec<Vec<u64>>, i: u64, trace: str, parent: str, agent: str, contents: bool, mut out: Vec<str>) {
+    let s = t.spans[i]
+    // It comes with the next export, and by the same number.
+    if s.end == 0 { return }
+    let id = hex(std.hash.xxh64("${s.life}\n${s.kind}\n${s.n}\n${s.twin}", 3))
+    let of: Vec<str> = []
+    let asks = s.kind == "model" || s.kind == "reader" || s.kind == "sorter"
+    let name = match s.kind {
+        "model" => if s.model == "" { "chat" } else { "chat ${s.model}" }
+        "tool" => "execute_tool ${s.name}"
+        "turn" => "invoke_agent $agent"
+        "check" | "job" => "${s.kind} ${s.name}"
+        k => k.clone()
+    }
+    attribute(mut of, "gen_ai.operation.name", if asks { "chat" } else if s.kind == "tool" { "execute_tool" } else if s.kind == "turn" || s.kind == "worker" { "invoke_agent" } else { "" })
+    attribute(mut of, "gen_ai.agent.name", s.life)
+    attribute(mut of, "harness.kind", s.kind)
+    attribute(mut of, "harness.outcome", s.how)
+    attribute(mut of, "harness.channel", s.channel)
+    attribute(mut of, "harness.woken_by", if contents { s.woke.clone() } else { without_names(s.woke) })
+    attribute(mut of, "harness.approval", s.yes)
+    if s.at_most { attribute(mut of, "harness.start", "at the earliest") }
+    if s.outside { attribute(mut of, "harness.outside_words", "yes") }
+    amount(mut of, "harness.event", s.n.to_i64())
+    amount(mut of, "harness.cost_microdollars", s.cost)
+    attribute(mut of, "gen_ai.response.model", s.model)
+    amount(mut of, "gen_ai.usage.input_tokens", (s.use.input + s.use.cache_read + s.use.cache_write).to_i64())
+    amount(mut of, "gen_ai.usage.output_tokens", s.use.output.to_i64())
+    amount(mut of, "harness.cache_read_tokens", s.use.cache_read.to_i64())
+    amount(mut of, "harness.cache_write_tokens", s.use.cache_write.to_i64())
+    if s.kind == "tool" { attribute(mut of, "gen_ai.tool.name", s.name); attribute(mut of, "gen_ai.tool.call.id", "${s.number}") }
+    if s.failed { attribute(mut of, "error.type", if s.kind == "tool" { "tool_failed" } else { s.how.clone() }) }
+    if contents {
+        attribute(mut of, if s.kind == "tool" { "gen_ai.tool.call.arguments" } else { "harness.given" }, s.given)
+        attribute(mut of, if s.kind == "tool" { "gen_ai.tool.call.result" } else { "harness.said" }, s.said)
+        if s.kind == "reader" { attribute(mut of, "harness.about", s.name) }
+    }
+    out.push("{\"traceId\":\"$trace\",\"spanId\":\"$id\",\"parentSpanId\":\"$parent\",\"name\":${quoted(name)},\"kind\":${if asks { "3" } else { "1" }},\"startTimeUnixNano\":\"${s.start}000000\",\"endTimeUnixNano\":\"${s.end}000000\",\"attributes\":[${std.text.join(of, ",")}],\"status\":{${if s.failed { "\"code\":2" } else { "" }}}}")
+    for c in below[i] { otel_spans(t, below, c, trace, id, agent, contents, mut out) }
+}
+
+/// What woke it, without the names of people and of reminders.
+fn without_names(woke: str) -> str {
+    if woke.starts_with("reminder ") { return "a reminder" }
+    if "||you|outside|a worker|looking around|a long conversation|".contains("|$woke|") || woke.starts_with("part ") { woke.clone() } else { "a teammate" }
+}
+
+/// The only way out: a route that the owner wrote into the broker's settings, and that has this name.
+const TRACES: str = "traces"
+
+/// What every request begins with. It ends with the brackets of these.
+const ENVELOPE: str = "{\"resourceSpans\":["
+
+/// So many bytes go at once.
+const BATCH: u64 = 1_000_000
+
+priv fn send_off(root: str, lines: Vec<str>) needs { Plain, harness.net.Usual } fails { std.sys.IoError, Oops } {
+    let home = harness.home.Home.read(root) catch { harness.settings.Problem { file, line, what } => fail oops("$file:$line: $what") }
+    if !answers(socket_of(root)) { fail oops("The broker sends it, and runs while the harness does: harness up") }
+    let wait = std.time.seconds(30)
+    let c = harness.net.Client.new(.{ address: address_of(home), idle: wait, total: wait })?
+    defer harness.net.Client.close(move c)
+    let (at, sent) = (0u64, 0u64)
+    while at < lines.len() {
+        let all: Vec<str> = []
+        let size: u64 = 0
+        // A request has a list of these, and a line is a request with one.
+        while at < lines.len() && (size == 0 || size + lines[at].len() < BATCH) { let l = lines[at]; all.push(l[ENVELOPE.len()..l.len() - 2].clone()); size += l.len(); at += 1 }
+        let body = "$ENVELOPE${std.text.join(all, ",")}]}"
+        let said = std.bytes.Bytes.new()
+        let r = c.exchange(std.bytes.of_str("POST /$TRACES/v1/traces HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\ncontent-length: ${body.len()}\r\n\r\n"), std.bytes.of_str(body)) { _, _, piece => if said.len() < 1_000 { said.push_bytes(piece) } } catch {
+            _ => fail oops("Nobody answers there. $sent of ${lines.len()} traces were sent.")
+        }
+        if r.status == 404 && std.text.from_utf8_lossy(said.view_of()).contains("no such route") { fail oops("Nothing was sent. If it should go somewhere, say where in $root/broker.settings:\n\n  route $TRACES\n  upstream https://ADDRESS\n") }
+        if r.status / 100 != 2 { fail oops("It wasn't taken (${r.status}). $sent of ${lines.len()} traces were sent.") }
+        sent = at
+    }
+    say("${lines.len()} traces were sent.\n")
+}

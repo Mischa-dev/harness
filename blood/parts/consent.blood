@@ -2,9 +2,24 @@
 /// part gets, and never from what it says about itself, except for its own descriptions.
 namespace harness.parts
 
+/// How it runs and all of the below, each under its heading.
+pub fn Part.lines(p: Part) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if p.program is .Some(g) { out.push(("It runs", "`${std.text.join(g.run, " ")}`, up to ${g.seconds} seconds at a time and with ${g.megabytes} MB, in a sandbox without network")) }
+    for (heading, lines) in p.shape.consent() { for l in lines { out.push((heading.clone(), l.clone())) } }
+    out
+}
+
+/// The key that such a line is about, for whoever has only the lines.
+pub fn key_in(line: str) -> Option<str> {
+    if !line.starts_with(KEY) { return .None }
+    let rest = line[KEY.len()..].clone()
+    .Some(rest[..rest.find("`") ?? return .None].clone())
+}
+priv const KEY: str = "use your key `"
+
 /// Lines under headings. The caller takes out anything that could move the cursor.
-pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
-    let s = p.shape
+pub fn Shape.consent(s: Shape) -> Vec<(str, Vec<str>)> {
     let adds: Vec<str> = []
     for t in s.tools { adds.push("the tool `${t.spec.name}`${if t.replaces { ", in place of the one there is" } else { "" }}: ${t.spec.description}") }
     for c in s.commands { adds.push("the command /${c.0}: ${c.1}") }
@@ -32,14 +47,16 @@ pub fn Part.consent(p: Part) -> Vec<(str, Vec<str>)> {
     if s.needs.look { sees.push("the conversation, notes, reminders and what is left to spend") }
 
     if s.needs.files { sees.push("the files that come with messages") }
-    if s.needs.voice { sees.push("the recordings that come with messages, and what it says you said there counts as your words, even where someone else speaks") }
+    if s.needs.voice { sees.push("the recordings that come with messages. What it says was said in a voice note of yours counts as your words, even where someone else speaks in it") }
 
     let may: Vec<str> = []
     let n = s.needs
     if n.tools.contains("*") { may.push("use every tool the agent has. What needs your yes still does") } else if !n.tools.is_empty() { may.push("use these tools: ${std.text.join(n.tools, ", ")}") }
     for h in n.read { if !n.write.contains(h) { may.push("read from ${place(h)}") } }
     for h in n.write { may.push("read from ${place(h)} and change things there${if n.talk.contains(h) { ", also after it has read what others wrote there" } else { "" }}") }
-    for k in n.secrets { may.push("use your key `$k`, without seeing it") }
+    for h in n.hear { may.push("send files that came with messages to ${place(h)}, whoever they are from${if n.voice { ". What it says was said in a voice note of yours counts as your words" } else { "" }}") }
+    if n.beside { may.push("send a file it made to whoever the agent has just said something to") }
+    for k in n.secrets { may.push("$KEY$k`, without seeing it") }
     if n.model { may.push("ask a model, within the agent's limits") }
     let warns: Vec<str> = []
     if !n.read.is_empty() && (!sees.is_empty() || !s.tools.is_empty()) { warns.push("It could send what it sees to ${std.text.join([place(h) for h in n.read], " and ")}.") }

@@ -20,6 +20,8 @@ const SECOND: u64 = 1_000_000_000
 /// How long it has to take a line, and to end a play it was told to.
 const TAKES: u64 = 5_000_000_000
 const ENDS: u64 = 250_000_000
+/// What one that works with files may say: the largest fits in a line, as base64 and with some words around it.
+const MOST_WITH_FILES: u64 = MOST_FILE * 4 / 3 + 1_048_576
 /// The most that is kept of what a part complained about. Half of it goes when it is more.
 const MOST_NOTED: u64 = 131_072
 
@@ -107,6 +109,7 @@ priv fn harness.child.Talk.do_play(mut t: harness.child.Talk, p: Part, first: st
     let lost = ""
     if !t.runs() { lost = start(mut t, g) catch { Broken { why, .. } => why.clone() } }
     if lost != "" { return Played { lost } }
+    t.most = if p.shape.needs.files || p.shape.needs.voice || !p.shape.needs.secrets.is_empty() || p.shape.needs.beside { MOST_WITH_FILES } else { harness.child.MOST }
     let keep: Result<bool, harness.child.Lost> = try t.run_play(g, first, hear)
     // What it wrote last may still be on its way when it has ended.
     let ended = keep is .Err(.Ended | .Gone)

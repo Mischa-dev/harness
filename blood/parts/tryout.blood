@@ -76,6 +76,11 @@ layer harness.policy.Toolbox.Told(told: Shared<Mutex<Told>>, tools: Vec<str>): h
 layer Web.Told(told: Shared<Mutex<Told>>, live: bool): Web needs { Web } {
     fn fetch(asks: Vec<Fetch>) -> Vec<Result<Fetched, str>> { if live { Web.fetch(asks) } else { [fetch_told(told, ask.url) for ask in asks] } }
     fn file(_home: str, _agent: str, id: str) -> Given fails { harness.policy.ToolFailed } { file_told(told, id)? }
+    fn give(_home: str, _agent: str, _call: u64, bytes: Vec<u8>, _outside: bool) -> (str, harness.core.Event) fails { harness.policy.ToolFailed } {
+        ("${harness.core.ATTACHED}${mark_of(std.text.from_utf8_lossy(bytes))[..16]}", .Trouble { part: "", what: "" })
+    }
+    fn beside(_home: str, _agent: str, _key: str, _to: str, _id: str) fails { harness.policy.ToolFailed } {}
+    fn note(_agent: str, _events: Vec<harness.core.Event>) fails { harness.policy.ToolFailed } {}
 }
 
 priv fn fetch_told(told: Shared<Mutex<Told>>, url: str) -> Result<Fetched, str> {
@@ -86,11 +91,11 @@ priv fn fetch_told(told: Shared<Mutex<Told>>, url: str) -> Result<Fetched, str> 
     }
 }
 
-/// `{ "file": "ab12", "type": "audio/ogg", "gives": "what is in it" }`
+/// `{ "file": "ab12", "type": "audio/ogg", "gives": "what is in it", "spoken": true }`
 priv fn file_told(told: Shared<Mutex<Told>>, id: str) -> Given fails { harness.policy.ToolFailed } {
     let got: Result<std.json.Value, harness.policy.ToolFailed> = told.with_mutex { mut t => try t.take("file", id, .Null) }
     let a = (move got)?
-    .{ media: harness.own.text(a, "type"), bytes: std.bytes.of_str(text_given(a)), outside: truth(a, "outside") }
+    .{ media: harness.own.text(a, "type"), bytes: std.bytes.of_str(text_given(a)), outside: truth(a, "outside"), spoken: truth(a, "spoken") }
 }
 
 layer harness.agent.Door.Nobody: harness.agent.Door {
@@ -109,7 +114,7 @@ pub fn Part.trial(part: Part, case: std.json.Value, now: i64) -> str needs { Web
     let (what, name) = piece_of(case)?
     // A word that is spelled wrong would make a test that never fails.
     only_knows(case, "a test", ["name", "tool", "command", "every", "on", "recall", "loop", "input", "config", "kept", "keeps", "messages", "models", "now", "gives", "fails", "host"])?
-    for a in items(case, "host") { only_knows(a, "an answer in `host`", ["call", "fetch", "file", "type", "ask", "start", "news", "args", "gives", "fails", "status", "outside", "changes"])? }
+    for a in items(case, "host") { only_knows(a, "an answer in `host`", ["call", "fetch", "file", "type", "ask", "start", "news", "args", "gives", "fails", "status", "outside", "spoken", "changes"])? }
     let given: std.json.Value = if case.get_view(if what == "loop" { "loop" } else { "input" }) is .Some(i) { i.to_owned() } else { .Null }
     // A command gets text, and a tool an object.
     if given is .Null { given = if what == "command" { .Str("") } else { json("{}") } }

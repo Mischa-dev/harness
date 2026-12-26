@@ -83,7 +83,7 @@ harness reminders [NAME] add KEY WHEN WORDS    WHEN is "2027-03-01 09:00", a lin
 """
 
 /// `harness reminders`. All of it goes through the harness, as from any other client.
-fn reminders_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+fn reminders_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.IoError, Oops } {
     let args = given.clone()
     ensure_running(root)?
     let names = harness.host.agents_in(root)?

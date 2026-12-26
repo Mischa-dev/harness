@@ -1,0 +1,53 @@
+namespace harness.moving
+
+/// What was read, as one line, or the line it stopped at.
+fn said(v: std.json.Value) -> str { std.json.encode(v) }
+fn yaml(text: str) -> str { said(yaml_in(text) catch { e => return "${e.line}: ${e.why}" }) }
+fn toml(text: str) -> str { said(toml_in(text) catch { e => return "${e.line}: ${e.why}" }) }
+fn json(text: str) -> str { said(json_in(text) catch { e => return "${e.line}: ${e.why}" }) }
+
+test "yaml as people write it" {
+    assert yaml("# c\n---\na: 1\nb:\n  c: yes # so\n  d: 'it''s'\n  e: \"x\\ty\"\n\nl:\n- one\n- k: v\n  m: [1, two, {z: ~}]\n-\n  - deep\n") == "{\"a\":1,\"b\":{\"c\":true,\"d\":\"it's\",\"e\":\"x\\ty\"},\"l\":[\"one\",{\"k\":\"v\",\"m\":[1,\"two\",{\"z\":null}]},[\"deep\"]]}"
+    assert yaml("a: |\n  one\n   two\n\n  three\nb: >-\n  one\n  two\n\n  three\nc: long\n  text here\nd: http://x.y/#z\ne:\n") == "{\"a\":\"one\\n two\\n\\nthree\\n\",\"b\":\"one two\\nthree\",\"c\":\"long text here\",\"d\":\"http://x.y/#z\",\"e\":null}"
+    assert yaml("") == "{}"
+    assert yaml("\"a b\": 0.5\n'c': 007\nd: 1.2.3\ne: 12:30\n") == "{\"a b\":0.5,\"c\":\"007\",\"d\":\"1.2.3\",\"e\":\"12:30\"}"
+}
+
+test "yaml that can't be read says where" {
+    assert yaml("a: 1\na: 2\n") == "2: `a` is there twice"
+    assert yaml("a: 1\nb: &x 2\n") == "2: `&` in front of a value isn't read here"
+    assert yaml("a: 1\nb: *x\n") == "2: `*` in front of a value isn't read here"
+    assert yaml("a:\n  <<: b\n") == "2: `<<` takes something from elsewhere, and that isn't followed"
+    assert yaml("a: 1\n  b: 2\n") == "2: there is a second `:` in this line. The text needs quotes"
+    assert yaml("a: 1\n\tb: 2\n") == "2: there is a tab in front, where only spaces count"
+    assert yaml("a: [1, 2\nb: 3\n") == "2: a list in brackets has no end"
+    assert yaml("a: \"x\n") == "2: a text in quotes has no end"
+    assert yaml("a: 1\n---\nb: 2\n") == "2: there is more than one document"
+    assert yaml("[".repeat(200)).contains("too deep")
+    assert yaml(std.text.from_utf8_lossy([97, 58, 32, 0])).contains("isn't text")
+}
+
+test "toml as people write it" {
+    assert toml("m = \"g\" # c\nn = 1_000\n[a.b]\nc = [1, \"x\", # y\n 2,]\n\"d e\".f = true\n[[l]]\nx = 1\n[[l]]\nx = 'c:\\d'\n[l.y]\nz = {p = 1, q.r = \"s\"}\n") == "{\"m\":\"g\",\"n\":1000,\"a\":{\"b\":{\"c\":[1,\"x\",2],\"d e\":{\"f\":true}}},\"l\":[{\"x\":1},{\"x\":\"c:\\\\d\",\"y\":{\"z\":{\"p\":1,\"q\":{\"r\":\"s\"}}}}]}"
+    assert toml("a = \"\"\"\none \\\n   two\n\"three\\u00e9\"\"\"\"\nb = '''x\ny'''\nd = 2026-01-02T03:04:05Z\n") == "{\"a\":\"one two\\n\\\"threeé\\\"\",\"b\":\"x\\ny\",\"d\":\"2026-01-02T03:04:05Z\"}"
+}
+
+test "toml that can't be read says where" {
+    assert toml("a = 1\na = 2\n") == "2: `a` is there twice"
+    assert toml("a = 1\nb = yes\n") == "2: this isn't a value. A text needs quotes"
+    assert toml("[a]\nb = 1\n[a]\n") == "3: the table `a` is there twice"
+    assert toml("a = {b = 1}\n[a.c]\n") == "2: `a` is there already, and isn't a table that goes on"
+    assert toml("a = [1, 2\n") == "2: a list has no end"
+    assert toml("a = \"x\nb = 1\n") == "1: a text in quotes has no end"
+    assert toml("a = 1 2\nb") == "2: there is no `=` after `b`"
+    assert toml("a = ${"[".repeat(200)}").contains("too deep")
+}
+
+test "json with comments, and without quotes" {
+    assert json("// c\n{ a: 'x', /* y */ \"b\": [1, +2, .5, true,], c_1: null, 'd': \"\\u00e9\\ud83d\\ude00\", }\n") == "{\"a\":\"x\",\"b\":[1,\"+2\",\".5\",true],\"c_1\":null,\"d\":\"é😀\"}"
+    assert json("{\"a\":1,\n\"a\":2}") == "2: `a` is there twice"
+    assert json("{\"a\":1,\n\"b\" 2}") == "2: there is no `:` after `b`"
+    assert json("{\"a\":1") == "1: there is no `,` or `}` after `a`"
+    assert json("{} x") == "1: something comes after the end"
+    assert json("[".repeat(200)).contains("too deep")
+}

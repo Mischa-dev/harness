@@ -1,0 +1,5 @@
+[
+  { "name": "what isn't on the list isn't urgent", "on": "call", "config": { "if": "school" }, "input": { "name": "say", "args": { "to": "owner", "text": "A sale", "urgent": true } }, "gives": { "refuse": "your owner decides what is urgent, and that is only what is about: school. Send it without `urgent`. In quiet hours it then waits by itself, and they get it when those end" } },
+  { "name": "what is on it passes", "on": "call", "config": { "if": "burst pipe, School" }, "input": { "name": "say", "args": { "to": "owner", "text": "The school's roof", "urgent": true } }, "gives": null },
+  { "name": "nothing else is looked at", "on": "call", "input": { "name": "say", "args": { "to": "eve", "text": "x", "urgent": true } }, "gives": null }
+]

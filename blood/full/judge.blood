@@ -84,7 +84,9 @@ priv fn looked(root: str, whose: Vec<str>, what: str, ask: [u8]) -> Option<Vec<h
         while std.sys.Clock.now() < late {
             if harness.agent.Door.stopped() { return .Some(out) }
             let .Some((a, b)) = t.line_within(std.sys.Clock.now() + GLANCE)? else { continue }
-            let .Some(e) = harness.agent.unpack_event(std.enc.base64_decode_vec(t.input.view_range(a, b), .Standard)?) else { break }
+            let said = harness.agent.unpack_events(std.enc.base64_decode_vec(t.input.view_range(a, b), .Standard)?)
+            if said.is_empty() { break }
+            let e = said[0].clone()
             let last = !(e is .Checked { .. })
             out.push(e)
             if last { return .Some(out) }

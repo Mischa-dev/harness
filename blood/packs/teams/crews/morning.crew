@@ -1,0 +1,21 @@
+# Two look at different things at the same time, and one puts it together. `teams.py clock morning on` starts it by itself.
+about    What matters today
+every    30 7 * * 1-5
+limit    0.30
+
+job open
+  by      writer
+  changes nothing
+  say     List what is open in tasks.md and due today or overdue, with its day.
+
+job news
+  by      checker
+  changes nothing
+  say     List what changed in the last day in the files here, one line each.
+
+job page
+  by      writer
+  after   open news
+  changes today.md
+  must    today file today.md
+  say     Write today.md: at most ten lines, what is due first.

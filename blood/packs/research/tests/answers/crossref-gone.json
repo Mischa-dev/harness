@@ -1,0 +1,34 @@
+{
+ "status": "ok",
+ "message-type": "work",
+ "message": {
+  "DOI": "10.5555/made.up.2019.4",
+  "type": "journal-article",
+  "title": [
+   "A pump that needs no power"
+  ],
+  "author": [
+   {
+    "name": "The Perpetuum Group"
+   }
+  ],
+  "container-title": [
+   "Journal of Invented Results"
+  ],
+  "issued": {
+   "date-parts": [
+    [
+     2019
+    ]
+   ]
+  },
+  "updated-by": [
+   {
+    "type": "retraction",
+    "DOI": "10.5555/r.1",
+    "label": "Retraction"
+   }
+  ],
+  "abstract": "<jats:p>It ran for 90 days.</jats:p>"
+ }
+}

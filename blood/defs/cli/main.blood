@@ -1,0 +1,458 @@
+/// `harness agent`: agents that are defined in a file, a folder or a repository. docs/agents.md is for whoever uses this.
+namespace harness.defs_cli
+
+const USAGE: str = """
+harness agent init [NAME]          write a first definition: a folder, or one file if NAME ends in .md
+harness agent validate [SOURCE]    look for mistakes. Of a folder with several, in all of them
+harness agent show SOURCE          what it says and asks for, put together. --json
+harness agent schema               the JSON Schema of the head, for editors and programs
+harness agent lock [FOLDER]        note which version of what comes from elsewhere is meant. --check, --update [SOURCE], --offline
+harness agent test FOLDER          run the tests of its parts
+
+harness agent plan SOURCE          what installing it would change. Nothing is changed. --offline, --out FILE, --json
+harness agent apply --plan FILE    do that
+harness agent install SOURCE       both at once, with a question in between. --preview is the same as plan
+harness agent run NAME or FOLDER   talk with it. A folder is installed first, or brought up to date
+
+harness agent update NAME          to what its source has now. at REVISION, --from SOURCE, --preview
+harness agent diff NAME [SOURCE]   how it differs from the version before, or from another
+harness agent rollback NAME        to the version before, or one more with a number
+harness agent give NAME WHAT       something it asked for and didn't get, such as "run python3"
+harness agent take NAME WHAT       and away again
+harness agent doctor [NAME]        what is missing, damaged or left over
+
+harness agent export NAME          its definition alone, without anything it lived through. --to FOLDER, --archive FILE, --learned
+harness agent fork SOURCE FOLDER   a copy with an id of its own, to go another way with
+harness agent remove NAME          put it away with all it knows. `harness agent bring NAME` gets it back
+harness agent clean                what no agent needs any more. --yes deletes it
+
+SOURCE is a folder, a file, an archive, or https://HOST/REPOSITORY//FOLDER at TAG. --as NAME calls it something else here.
+--give all, or --give WHAT as often as you like, says yes to what it asks for.
+"""
+
+/// The words of a command, and what was said with `--`.
+struct Said {
+    words: Vec<str>
+    give: Vec<str> = []
+    values: Vec<(str, str)> = []
+}
+
+fn Said.of(args: Vec<str>) -> Said fails { harness.settings.Problem } {
+    let out = Said { words: [] }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        match a {
+            "--offline" | "--preview" | "--json" | "--check" | "--moved" | "--other" | "--yes" | "--definition-only" | "--learned" => out.values.push((a[2..].clone(), "yes"))
+            // What to look at again may be named, or it is everything.
+            "--update" => { let named = i < args.len() && args[i].contains("://"); out.values.push(("update", if named { std.text.join(args[i..].to_vec(), " ") } else { "all" })); if named { i = args.len() } }
+            "--give" | "--as" | "--out" | "--agree" | "--from" | "--to" | "--archive" | "--plan" => {
+                if i >= args.len() { fail oops("`$a` needs something after it. `harness agent` alone shows how it goes.") }
+                let v = args[i].clone()
+                i += 1
+                if a == "--from" && v.contains("://") && i + 1 < args.len() && args[i] == "at" { v = "$v at ${args[i + 1]}"; i += 2 }
+                if a == "--give" { out.give.push(v) } else { out.values.push((a[2..].clone(), v)) }
+            }
+            _ => { if a.starts_with("--") { fail oops("There is no `${plain(a)}`. `harness agent` alone shows how it goes.") }; out.words.push(a) }
+        }
+    }
+    out
+}
+
+fn Said.get(s: Said, name: str) -> str { for v in s.values { if v.0 == name { return v.1.clone() } }; "" }
+fn Said.has(s: Said, name: str) -> bool { s.get(name) != "" }
+
+/// A source in several words, from `at` on.
+fn Said.source(s: Said, at: u64) -> str fails { harness.settings.Problem } {
+    let left = s.words[at..].to_vec()
+    if left.len() == 1 || left.len() == 3 && left[1] == "at" { return std.text.join(left, " ") }
+    fail oops("A source is a folder, a file, an archive, or https://HOST/REPOSITORY//FOLDER at TAG.")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { command()? } catch {
+            harness.settings.Problem { file, line, what } => {
+                std.sys.Stdio.eprintln(if file == "" { what } else if line == 0 { "$file: $what" } else { "$file:$line: $what" })
+                1
+            }
+        }
+    }
+}
+
+priv fn command() -> u8 needs { Hands, std.sys.Random } fails { harness.settings.Problem } {
+    let args = std.os.args()
+    let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+    if args.is_empty() || args[0] == "--help" || args[0] == "help" { say(USAGE); return 0 }
+    let s = Said.of(args[1..].to_vec())?
+    let given = s.words.len()
+    let at_home = match args[0] { "init" | "validate" | "show" | "schema" | "lock" | "test" | "fork" | "plan" => false, "install" => !s.has("preview"), _ => true }
+    if at_home && !is_there("$root/settings") { fail oops("There is no harness here yet. `harness init` makes one.") }
+    if is_there("$root/settings") { root = std.sys.Fs.resolve(root) catch { e => fail unread(e) } }
+    let online = !s.has("offline")
+    // What only concerns what is here already never asks a network.
+    let asks = online && ["validate", "show", "lock", "plan", "install", "update", "run", "diff", "export", "fork"].any({ c => c == args[0] })
+    provide { harness.defs.Trees.Real(cache_of(root), asks) } {
+        match args[0] {
+            "schema" if given == 0 => { say(harness.defs.SCHEMA); return 0 }
+            "init" if given <= 1 => return first(if given == 0 { "." } else { s.words[0].clone() }, s.has("json"))?
+            "apply" if given == 0 && s.has("plan") || given == 1 => return apply_file(root, if given == 1 { s.words[0].clone() } else { s.get("plan") }, s.get("agree"))?
+            "rollback" if given == 1 || given == 2 => return roll_back(root, s)?
+            "give" | "take" if given >= 2 => return give(root, args[0], s)?
+            "remove" if given == 1 => { put_away(root, s.words[0])?; return 0 }
+            "bring" if given == 1 => { bring(root, s.words[0])?; return 0 }
+            "clean" if given == 0 => { clean(root, s.has("yes"))?; return 0 }
+            "doctor" if given <= 1 => return doctor(root, if given == 1 { s.words[0].clone() } else { "" })?
+            "test" if given <= 1 => return try_out(root, if given == 0 { "." } else { s.words[0].clone() })?
+            _ => {}
+        }
+        match args[0] {
+            "validate" => return validate(if given == 0 { "." } else { s.source(0)? })?
+            "show" if given >= 1 => {
+                let at = start_of(s.source(0)?, "")?
+                let w = whole_at(at)?
+                if s.has("json") { say("${harness.defs.to_json(w)}\n") } else { show_whole(name_of(w, at), w) }
+            }
+            "lock" if given <= 1 => return lock(if given == 0 { "." } else { s.words[0].clone() }, s)?
+            "plan" if given >= 1 => return install(root, s, true)?
+            "install" if given >= 1 => return install(root, s, s.has("preview"))?
+            "update" if given == 1 || given == 3 && s.words[1] == "at" => return update(root, s)?
+            "run" if given == 1 => return run_one(root, s)?
+            "diff" if given >= 1 => return diff(root, s)?
+            "export" if given == 1 => { export(root, s)?; return 0 }
+            "fork" if given >= 2 => { fork(s)?; return 0 }
+            _ => {
+                std.sys.Stdio.eprintln(if USAGE.contains("harness agent ${args[0]} ") { "`harness agent ${plain(args[0])}` doesn't go like that.\n\n$USAGE" } else { "There is no command `harness agent ${plain(args[0])}`.\n\n$USAGE" })
+                return 2
+            }
+        }
+        0
+    }
+}
+
+priv fn name_of(w: harness.defs.Whole, s: Start) -> str {
+    if w.value("name") != "" { return w.value("name") }
+    let name = harness.defs.name_at(s.place)
+    if name != "agent" { name } else { harness.defs.name_at(.{ tree: "", path: s.place.tree.clone() }) }
+}
+
+/// A definition that works, for someone to change.
+priv fn first(name: str, json: bool) -> u8 needs { std.sys.Fs, std.sys.Random, std.sys.Stdio } fails { harness.settings.Problem } {
+    let id = harness.defs.id_of(std.sys.Random.bytes(10) catch { _ => fail oops("This machine has no chance to give.") })
+    let one = name.ends_with(".md")
+    let file = if one { name.clone() } else { "$name/agent.md" }
+    if json {
+        let input = std.bytes.Bytes.new()
+        while (std.sys.Stdio.read_in(mut input) catch { _ => 0 }) > 0 {}
+        if is_there(file) { fail oops("There is a ${plain(file)} already.") }
+        let head = harness.defs.from_json(std.text.from_utf8_lossy(input.view_of()))?
+        let _ = harness.defs.read(file, head)?
+        if !one { make_folder(name)? }
+        put(file, head)?
+        say("${plain(file)} is a definition. Say below the second line of dashes who it is.\n")
+        return 0
+    }
+    if is_there(file) {
+        let text = text_at(file)?
+        let head = harness.defs.read(file, text)?
+        if head.lines.any({ l => l.name == "id" }) { fail oops("There is a ${plain(file)} already.") }
+        put(file, harness.small.swap(text, "\nformat 1\n", "\nformat 1\nid $id\n"))?
+        say("${plain(file)} has an id now, so it stays the same one wherever it goes.\n")
+        return 0
+    }
+    let whole = std.sys.Fs.resolve(".") catch { _ => "" }
+    let last = if name == "." { whole.clone() } else if one { name[..name.len() - 3].clone() } else { name.clone() }
+    let called = last[(last.rfind("/") catch { _ => 0 })..].clone()
+    if called.starts_with("/") { called = called[1..].clone() }
+    if !harness.defs.is_name(called, 64) { fail oops("A name has letters, digits, - and _.") }
+    if !one { make_folder(name)? }
+    put(file, "---\nformat 1\nid $id\nname $called\nabout What it is for, in one line\n# What it asks for, one line each. `run python3` starts a program, `every papers weekdays 08:00 Look through\n# the papers` wakes it. Whoever installs it says yes or no to each. docs/agents.md has all there is.\n---\nYou are a helpful assistant. Change this to say who you are and what you look after.\n")?
+    say("${plain(file)} is a definition. Say below the second line of dashes who it is. Then:\n\n  harness agent validate ${plain(name)}\n  harness agent run ${if name.starts_with(".") || name.starts_with("/") { plain(name) } else { "./${plain(name)}" }}\n")
+    0
+}
+
+/// Everything that can be known without running anything of it.
+priv fn validate(source: str) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let all: Vec<str> = []
+    if source.contains("://") || source.ends_with(".md") || source.ends_with(".tar") || is_there("$source/agent.md") { all.push(source.clone()) } else { find_all(source, 0, mut all) }
+    if all.is_empty() { fail oops("There is no agent.md in ${plain(source)} or below it. `harness agent init` writes a first one.") }
+    all.sort()
+    let wrong = false
+    for one in all {
+        try {
+            let s = start_of(one, "")?
+            let w = whole_at(s)?
+            if !w.pins.is_empty() && harness.defs.lock_at(s.place)? is .None { w.notes.push("It takes something from elsewhere, and nothing says which version. `harness agent lock` writes that down") }
+            say("${plain(one)}  fine${if w.bases.is_empty() { "" } else { ". Based on ${plain(std.text.join(w.bases, ", "))}" }}\n")
+            for n in w.notes { say("  ${plain(n)}\n") }
+        } catch { harness.settings.Problem { file, line, what } => { wrong = true; std.sys.Stdio.eprintln("${if file == "" { "" } else if line == 0 { "$file: " } else { "$file:$line: " }}$what") } }
+    }
+    if wrong { 1 } else { 0 }
+}
+
+priv fn find_all(folder: str, deep: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(folder) catch { _ => [] } {
+        if harness.defs.is_aside(e.name) { continue }
+        let path = "$folder/${e.name}"
+        if e.kind is .File && e.name.ends_with(".md") && e.name != "agent.md" && (text_at(path) catch { _ => "" }).starts_with("---\nformat ") { out.push(path.clone()) }
+        if !(e.kind is .Dir) { continue }
+        if is_there("$path/agent.md") { out.push(path.clone()) }
+        if deep < 8 { find_all(path, deep + 1, mut out) }
+    }
+}
+
+/// Only a folder can have its lock written.
+priv fn lock(folder: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let start = start_of(folder, "")?
+    if start.commit != "" { fail oops("A lock is written into a folder, and this is ${plain(folder)}.") }
+    let file = "${start.place.tree}/${start.place.lock_file()}"
+    let there = text_at(file)?
+    let old: Vec<harness.defs.Pin> = []
+    if there != "" { old = harness.defs.read_lock(file, there) catch { e => { if s.has("check") { fail e }; [] } } }
+    let again = s.get("update")
+    let pins = [p.clone() for p in old if again == "" || again != "all" && p.source != again]
+    if again != "" && again != "all" && pins.len() == old.len() { fail oops("Nothing in ${plain(file)} is called ${plain(again)}.") }
+    let w = harness.defs.gather(start.place, .{ platform: platform(), pins, looks: true })?
+    for p in w.pins { for o in old {
+        if o.source != p.source || o.kind != "tag" || p.kind != "tag" || o.commit == p.commit || s.has("moved") { continue }
+        fail oops("${plain(p.source)} was ${o.commit} and is ${p.commit} now. A tag isn't supposed to move. If you know why it did: --update --moved")
+    } }
+    let new = if w.pins.is_empty() { "" } else { harness.defs.write_lock(w.pins) }
+    if new == there { say(if new == "" { "It takes nothing from elsewhere, so it needs no lock.\n" } else { "Nothing is new.\n" }); return 0 }
+    if s.has("check") { std.sys.Stdio.eprintln("${plain(file)} is old. Write it again with: harness agent lock"); return 1 }
+    if new == "" { std.sys.Fs.remove(file) catch { e => fail unread(e) }; say("It takes nothing from elsewhere any more, so ${plain(file)} is gone.\n"); return 0 }
+    put(file, new)?
+    for p in w.pins { say("${if old.any({ o => o.source == p.source && o.commit == p.commit }) { "same" } else { "new " }}  ${plain(p.source)}  ${p.commit}\n") }
+    say("${plain(file)} is written. It belongs in Git.\n")
+    0
+}
+
+/// The tests of its parts, each part in its sandbox. This does run what is in there, so it is for one's own.
+priv fn try_out(root: str, source: str) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let w = provide { harness.defs.Trees.Real(cache_of(root), true) } { whole_at(start_of(source, "")?)? }
+    let room = "${cache_of(root)}/.test-${std.sys.Process.pid()}"
+    defer { let _ = try std.sys.Fs.remove_tree(room) }
+    write_files(room, w.files)?
+    let (ran, worst) = (0u64, 0u8)
+    for p in w.parts {
+        let path = "$room/parts/${p.name}"
+        let one = is_there("$path.tests.json")
+        if !one && !is_there("$path/tests.json") { continue }
+        ran += 1
+        say("${p.name}\n")
+        if start("harness-part", ["test", if one { "$path.js" } else { path }])? != 0 { worst = 1 }
+    }
+    if ran == 0 { say("None of its parts has tests. docs/parts.md says how to write them.\n") }
+    worst
+}
+
+/// Starts a program of ours that talks with whoever is there itself.
+priv fn start(name: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process } fails { harness.settings.Problem } {
+    let c = std.sys.command(beside(name)?)
+    for a in args { c.args.push(a.clone()) }
+    let child = std.sys.spawn_io(c, .{ stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }) catch { e => fail unread(e) }
+    defer std.sys.IoChild.abort(move child)
+    loop { if (child.wait_within(3_600_000_000_000) catch { _ => .Some(.Code(1)) }) is .Some(how) { return if how is .Code(n) { n } else { 1 } } }
+}
+
+priv fn install(root: str, s: Said, preview: bool) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let at = start_of(s.source(0)?, "")?
+    install_from(root, s, at, s.get("as"), preview)?
+}
+
+priv fn install_from(root: str, s: Said, at: Start, called: str, preview: bool) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let w = whole_at(at)?
+    let name = if called == "" { name_of(w, at) } else { called.clone() }
+    if !harness.defs.is_name(name, 64) { fail oops("A name has letters, digits, - and _.") }
+    let from = text_at("${agent_folder(root, name)}/from")?
+    let does = if from == "" { "install" } else { "update" }
+    if from == "" && called == "" && is_there(agent_folder(root, name)) { fail oops("There is a $name already, and it didn't come from there. Give this one another name with --as, or with `--as $name` give $name this definition.") }
+    if from != "" { is_same(from, w, at, name, s)? }
+    let made = planned(root, does, name, at.text, at.commit, w, s.give, [])?
+    if from != "" && made.plan.from == from && !preview && stored(root, made.plan.definition) is .Some(_) { say("$name is up to date.\n"); return 0 }
+    settle(root, s, made, .Some(w), at, preview)?
+}
+
+/// An agent goes on as another version of what it was, and not as something else that happens to have the same name.
+priv fn is_same(from: str, w: harness.defs.Whole, at: Start, name: str, s: Said) fails { harness.settings.Problem } {
+    if s.has("other") { return }
+    let (was, is) = (harness.defs.noted(from, "id"), w.value("id"))
+    if was != "" && was == is || is == "" && was == "" && address(harness.defs.noted(from, "source")) == address(at.text) { return }
+    fail oops("$name comes from another definition: ${plain(harness.defs.noted(from, "source"))}. Give this one another name with --as. If it is meant to take its place: --other")
+}
+
+priv fn address(source: str) -> str { source[..source.find(" at ") ?? source.len()].clone() }
+
+/// Shows a plan, asks if there is something to ask, and does it.
+priv fn settle(root: str, s: Said, m: harness.defs.Made, w: Option<harness.defs.Whole>, at: Start, preview: bool) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let p = m.plan
+    if s.has("json") { say("{\"plan\":${std.json.encode(p)},\"changes\":${std.json.encode(m.changes)},\"agree\":${std.json.encode(p.code())}}\n") } else { show_plan(m, w, preview) }
+    if s.has("out") { put(s.get("out"), p.text())? }
+    if preview {
+        if !s.has("json") && !is_there("$root/settings") { say("\nThere is no harness on this machine, so this is what a new one would say.\n"); return 0 }
+        if s.has("json") { return 0 }
+        if s.has("check") { return if p.from == text_at("${agent_folder(root, p.agent)}/from")? { 0 } else { 1 } }
+        say("\nNothing was changed.${if s.has("out") { " To do this: harness agent apply --plan ${plain(s.get("out"))}${if p.given.is_empty() { "" } else { " --agree ${p.code()}" }}" } else { "" }}\n")
+        return 0
+    }
+    let here = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+    // What was asked and refused once isn't asked again each time.
+    let refused = harness.defs.refused_in(text_at("${agent_folder(root, p.agent)}/from")?)
+    if here && w is .Some(w) && s.give.is_empty() && p.not_given.any({ n => !refused.contains(n) }) {
+        let give = ask_which(p)?
+        if !give.is_empty() {
+            let more = planned(root, p.does, p.agent, p.source, p.commit, w, give, p.take)?.plan
+            apply(root, more)?
+            done(more)
+            return 0
+        }
+    } else if !p.given.is_empty() && !agrees(p, s, at, here)? { return 1 }
+    apply(root, p)?
+    done(p)
+    0
+}
+
+priv fn done(p: harness.defs.Plan) needs { std.sys.Stdio } {
+    say("\n${p.agent} ${if p.was == "" { "is here. Talk with it: harness chat ${p.agent}" } else { "${if p.does == "rollback" { "is as it was then" } else if p.does == "update" { "is up to date" } else { "has it that way now" }}. `harness agent rollback ${p.agent}` goes back" }}\n")
+    if !p.not_given.is_empty() { say("It didn't get ${p.not_given.len()} of the things it asks for. Later: harness agent give ${p.agent} WHAT\n") }
+}
+
+/// Whether the owner said yes to this very plan.
+priv fn agrees(p: harness.defs.Plan, s: Said, at: Start, here: bool) -> bool needs { std.sys.Stdio } fails { harness.settings.Problem } {
+    if s.get("agree") == p.code() { return true }
+    if s.has("agree") { fail oops("That is the number of another plan. The one of this is ${p.code()}, if you have read it.") }
+    // Whoever writes down a whole commit and each thing that they give knows what they get.
+    if s.has("yes") {
+        if at.kind == "commit" && !s.give.contains("all") { return true }
+        fail oops("--yes needs a source with the whole name of a commit, and each thing with a --give of its own. Everything else can be another thing tomorrow.")
+    }
+    if here { say("\nGive ${p.agent} what is new? yes / no: "); return typed() == "yes" }
+    fail oops("This gives ${p.agent} something new: ${plain(std.text.join([harness.defs.short(g) for g in p.given], ", "))}. If you have read it, say so with --agree ${p.code()}")
+}
+
+priv fn typed() -> str needs { std.sys.Stdio } {
+    let b = std.bytes.Bytes.new()
+    while !b.view_of().any({ x => x == '\n' }) && (std.sys.Stdio.read_in(mut b) catch { _ => 0 }) > 0 {}
+    std.text.from_utf8_lossy(b.view_of()).trim().lower()
+}
+
+/// Everything, nothing, or one after the other.
+priv fn ask_which(p: harness.defs.Plan) -> Vec<str> needs { std.sys.Stdio } fails { harness.settings.Problem } {
+    say("\nGive it what it asks for? all / some / no: ")
+    match typed() {
+        "all" => [n.clone() for n in p.not_given]
+        "no" => []
+        "some" => {
+            let out: Vec<str> = []
+            for n in p.not_given {
+                say("  ${plain(harness.defs.short(n))}? yes / no: ")
+                let t = typed()
+                if t == "yes" || t == "y" { out.push(n.clone()) }
+            }
+            out
+        }
+        _ => fail oops("Nothing was changed.")
+    }
+}
+
+priv fn apply_file(root: str, file: str, agree: str) -> u8 needs { Hands } fails { harness.settings.Problem } {
+    let text = text_at(file)?
+    let p = harness.defs.read_plan(file, text)?
+    if p.text() != text { fail oops("${plain(file)} was changed after it was made. Make a new one.") }
+    if p.plan != 1 || !harness.defs.is_name(p.agent, 64) || !harness.defs.is_commit(p.definition) { fail oops("${plain(file)} is a plan for another version of this program.") }
+    let there = text_at("${agent_folder(root, p.agent)}/from")? == p.from
+    if !there && !p.given.is_empty() && agree != p.code() {
+        // A file can come from anyone. What it gives is said here once more.
+        say("This gives ${p.agent} something new:\n")
+        for g in p.given { say("  ${plain(g)}\n") }
+        let here = std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+        if agree != "" || !here { fail oops("If you have read all of the plan, say so with --agree ${p.code()}") }
+        say("\nGive it that? yes / no: ")
+        if typed() != "yes" { fail oops("Nothing was changed.") }
+    }
+    if !there { say("${p.agent}, from ${plain(p.source)}${if p.commit == "" { "" } else { ", ${p.commit}" }}\n") }
+    apply(root, p)?
+    if !there { done(p) }
+    0
+}
+
+priv fn known_from(root: str, name: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    if !harness.defs.is_name(name, 64) || !is_there(agent_folder(root, name)) { fail oops("There is no agent called ${plain(name)}.") }
+    let from = text_at("${agent_folder(root, name)}/from")?
+    if from == "" { fail oops("$name isn't from a definition. `harness agent export $name` makes one of it.") }
+    from
+}
+
+priv fn update(root: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let name = s.words[0].clone()
+    let from = known_from(root, name)?
+    let source = if s.has("from") { s.get("from") } else { harness.defs.noted(from, "source") }
+    if s.words.len() == 3 { source = "${address(source)} at ${s.words[2]}" }
+    let at = start_of(source, "")?
+    if at.kind == "tag" && source == harness.defs.noted(from, "source") && at.commit != harness.defs.noted(from, "commit") && !s.has("moved") {
+        fail oops("${plain(source)} was ${harness.defs.noted(from, "commit")} and is ${at.commit} now. A tag isn't supposed to move. If you know why it did: --moved")
+    }
+    install_from(root, s, at, name, s.has("preview"))?
+}
+
+/// With a folder, it is installed or brought up to date first.
+priv fn run_one(root: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let what = s.words[0].clone()
+    let name = what.clone()
+    if what.contains("/") || what.ends_with(".md") || what == "." {
+        let at = start_of(what, "")?
+        name = if s.has("as") { s.get("as") } else { name_of(whole_at(at)?, at) }
+        let done = install_from(root, s, at, s.get("as"), false)?
+        if done != 0 { return done }
+    } else if !is_there(agent_folder(root, name)) { fail oops("There is no agent called ${plain(name)}. A folder is written with a `/`: harness agent run ./${plain(name)}") }
+    start("harness", ["chat", name])?
+}
+
+priv fn give(root: str, does: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let name = s.words[0].clone()
+    let from = known_from(root, name)?
+    // With or without the quotes: `give news run git`.
+    let what: Vec<str> = [std.text.join(s.words[1..].to_vec(), " ")]
+    let none: Vec<str> = []
+    let w = whole_of(root, from)?
+    let made = planned(root, does, name, harness.defs.noted(from, "source"), harness.defs.noted(from, "commit"), w, if does == "give" { what.clone() } else { none.clone() }, if does == "take" { what.clone() } else { none })?
+    let at = Start { text: "", place: .{ tree: "", path: "" }, kind: "commit" }
+    let said = Said { words: [], give: what.clone(), values: s.values.clone() }
+    // The definition is the one that is here, and what is given was typed by its name just now.
+    if !what.contains("all") { said.values.push(("yes", "yes")) }
+    settle(root, said, made, .None, at, s.has("preview"))?
+}
+
+priv fn roll_back(root: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let name = s.words[0].clone()
+    let from = known_from(root, name)?
+    let all = [(e.0, e.1.clone()) for e in earlier(root, name) if e.1 != from]
+    if all.is_empty() { fail oops("There is no version of $name before this one.") }
+    let n = all[0].0
+    if s.words.len() == 2 { n = s.words[1].parse_u64() catch { _ => fail oops("Which one is a number: ${std.text.join(["${e.0}" for e in all], ", ")}") } }
+    let .Some(i) = all.find_index({ e => e.0 == n }) else { fail oops("Which one is a number: ${std.text.join(["${e.0}" for e in all], ", ")}") }
+    let then = stored(root, harness.defs.noted(all[i].1, "definition")) ?? { fail oops("What $name was made of then isn't here any more, or was changed. `harness agent update $name at REVISION` gets it from its source") }
+    let made = harness.defs.plan_back(name, all[i].1, then, here_of(root, name, [])?)
+    settle(root, s, made, .None, .{ text: "", place: .{ tree: "", path: "" } }, s.has("preview"))?
+}
+
+priv fn diff(root: str, s: Said) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let name = s.words[0].clone()
+    let from = known_from(root, name)?
+    let now = stored(root, harness.defs.noted(from, "definition")) ?? { fail oops("What $name is made of was changed or is gone. See: harness agent doctor $name") }
+    if s.words.len() > 1 {
+        if !show_files(now, whole_at(start_of(s.source(1)?, "")?)?.content()) { say("Nothing is different.\n") }
+        return 0
+    }
+    let was = harness.defs.noted(from, "definition")
+    for e in earlier(root, name) {
+        let d = harness.defs.noted(e.1, "definition")
+        if d == was { continue }
+        let old = stored(root, d) ?? { fail oops("The version before isn't here any more.") }
+        let _ = show_files(old, now)
+        return 0
+    }
+    say("There was no other version before this one. With a source it says how that one differs.\n")
+    0
+}

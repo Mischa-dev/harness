@@ -221,7 +221,7 @@ priv fn unread_words(s: State) -> Option<Step> {
     .None
 }
 
-const NO_MONEY: str = "today's budget is used up"
+pub const NO_MONEY: str = "today's budget is used up"
 /// What stops an agent that sends one message after another.
 /// Refusals in a row, some 15 seconds, after which the owner has to put something right.
 const MOST_REFUSED: u64 = 4
@@ -239,7 +239,7 @@ priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
     if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
 }
 
-priv fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
+pub fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
 
 /// More messages a day than `unasked_per_day` when they are urgent.
 const URGENT_EXTRA: u64 = 3
@@ -271,6 +271,14 @@ pub fn State.short_for(s: State, rules: Rules, now: i64, limit: u64) -> Option<s
     if s.money(rules, now) < limit + rules.reserve { return .Some("today's budget") }
     if s.budget.total.saturating_add(limit).saturating_add(rules.reserve) > rules.total_limit { .Some("the whole budget") } else { .None }
 }
+
+/// The same for today and for ever, whichever is less. Below nothing if more is gone than may be.
+pub fn State.purse(s: State, rules: Rules, now: i64) -> i64 {
+    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
+    std.num.min<i64>(signed(rules.daily_limit) - signed(spent.saturating_add(s.budget.reserved)), signed(rules.total_limit) - signed(s.budget.total.saturating_add(s.budget.reserved)))
+}
+
+priv fn signed(n: u64) -> i64 { std.num.min<u64>(n, std.i64.MAX.to_u64()).to_i64() }
 
 /// What is hired now is paid from the allowance of today, also in a turn that began yesterday.
 pub fn State.hiring(s: State, rules: Rules, now: i64, move worker: Worker) -> Vec<Event> {
@@ -364,7 +372,9 @@ pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
 /// It is for a time of the owner's day, and not for so many minutes from some other time.
 priv fn Due.is_by_clock(d: Due) -> bool { d.at != NEWS && !(d.repeat is .Every { .. }) }
 
-fn State.goes_by_clock(s: State) -> bool { s.due.any({ d => d.is_by_clock() }) || s.parts.paused.any({ d => d.is_by_clock() }) }
+fn State.goes_by_clock(s: State) -> bool { any_by_clock(s.due) || any_by_clock(s.parts.paused) }
+
+priv fn any_by_clock(all: [Due]) -> bool { all.any({ d => d.is_by_clock() }) }
 
 /// The clocks were changed, or the owner is somewhere else now, since something was planned by them.
 priv fn State.clock_is_off(s: State, rules: Rules) -> bool {
@@ -379,12 +389,12 @@ fn State.set_clock(mut s: State, offset: i32) {
     s.parts.clock = .Some(offset)
     if by == 0 { return }
     let at = s.at
-    for d in mut s.due { d.move_by(by, at, offset) }
-    for d in mut s.parts.paused { d.move_by(by, at, offset) }
+    move_by(mut s.due, by, at, offset)
+    move_by(mut s.parts.paused, by, at, offset)
 }
 
-priv fn Due.move_by(mut d: Due, by: i64, now: i64, offset: i32) {
-    if d.is_by_clock() { d.at = if d.repeat is .Cron(c) && c.is_hourly() { c.after(now - 60_000, offset) ?? d.at } else { d.at + by } }
+priv fn move_by(mut all: Vec<Due>, by: i64, now: i64, offset: i32) {
+    for d in mut all { if d.is_by_clock() { d.at = if d.repeat is .Cron(c) && c.is_hourly() { c.after(now - 60_000, offset) ?? d.at } else { d.at + by } } }
 }
 
 /// Puts away what is due under `key`, or brings it back. Whatever repeats and was missed meanwhile isn't made up for.
@@ -401,6 +411,14 @@ fn State.suspend(mut s: State, key: str, yes: bool) {
 
 /// Whatever is due under `key` is gone, also if it was paused.
 fn State.drop_due(mut s: State, key: str) {
-    s.due.retain { d => d.key != key }
-    s.parts.paused.retain { d => d.key != key }
+    drop_in(mut s.due, key)
+    drop_in(mut s.parts.paused, key)
 }
+
+/// Before something is planned under `key`. If nothing else goes by what the clock was, this goes by what it is.
+fn State.room_for(mut s: State, key: str) {
+    s.drop_due(key)
+    if !s.goes_by_clock() { s.parts.clock = .None }
+}
+
+priv fn drop_in(mut all: Vec<Due>, key: str) { all.retain { d => d.key != key } }

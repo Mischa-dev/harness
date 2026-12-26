@@ -1,0 +1,122 @@
+/// What a shelf says it has. A stranger wrote it, so nothing here can fail but the reading of it, and one block that makes no sense says so
+/// and leaves the others alone.
+namespace harness.shelves
+
+/// Three numbers. Those with the same first one go together.
+@derive(Eq, Copy, Ord)
+pub struct Version { major: u64 = 0, minor: u64 = 0, patch: u64 = 0 }
+
+fn Version.read(text: str) -> Option<Version> {
+    let n: Vec<u64> = []
+    for w in text.split(".") {
+        if w == "" || w.len() > 6 || w.len() > 1 && w.starts_with("0") || !std.bytes.of_str(w).all({ c => c >= '0' && c <= '9' }) { return .None }
+        n.push(w.parse_u64() catch { _ => return .None })
+    }
+    if n.len() == 3 { .Some(Version { major: n[0], minor: n[1], patch: n[2] }) } else { .None }
+}
+
+fn Version.text(v: Version) -> str { "${v.major}.${v.minor}.${v.patch}" }
+
+struct Package {
+    name: str
+    version: Version = Version {}
+    kind: str = ""
+    about: str = ""
+    api: u64 = 0
+    /// What it asks for, in short. Only for `search`: its shelf can say here what it likes.
+    asks: str = ""
+    /// Others of the same shelf, and the least version of each.
+    needs: Vec<(str, Version)> = []
+    size: u64 = 0
+    sum: str = ""
+    /// Why it can't be used here, or empty.
+    odd: str = ""
+}
+
+fn Package.called(p: Package) -> str { "${p.name} ${p.version.text()}" }
+
+/// Everything about it but what is only known once it is packed. The archive has the same lines in it.
+fn Package.block(p: Package) -> str {
+    let out = "package ${p.name}\n  version ${p.version.text()}\n  kind ${p.kind}\n  about ${p.about}\n  api ${p.api}\n"
+    if p.asks != "" { out.push("  asks ${p.asks}\n") }
+    for n in p.needs { out.push("  needs ${n.0} ${n.1.text()}\n") }
+    out
+}
+
+fn Package.entry(p: Package) -> str { "${p.block()}  size ${p.size}\n  sum ${p.sum}\n" }
+
+fn Package.file(p: Package) -> str { "${p.name}-${p.version.text()}.tar" }
+
+const INDEX: str = "index"
+const MOST_INDEX: u64 = 4_000_000
+const MOST_ABOUT: u64 = 300
+const MOST_NEEDS: u64 = 50
+const KINDS: [str; 3] = ["part", "skill", "check"]
+
+/// `away` is whoever can't be asked just now, which is nobody's fault.
+struct Wrong { why: str, away: bool = false }
+fn wrong(why: str) -> Wrong { Wrong { why: why.clone() } }
+
+fn read_index(text: str) -> Vec<Package> fails { Wrong } {
+    let all = harness.settings.read("", text)
+    if all.is_empty() || all[0].name != "shelf" { fail wrong("its index doesn't begin with `shelf 1`, so it isn't one") }
+    if all[0].value != "1" { fail wrong("it is for a newer harness than this") }
+    let out: Vec<Package> = []
+    let at = harness.settings.next_block(all, "package", 1)
+    while at < all.len() {
+        let end = harness.settings.next_block(all, "package", at + 1)
+        let p = read_package(all.view_of()[at..end])
+        // A name that can't be typed can't be asked for either.
+        if harness.parts.is_name(p.name) && p.version != (Version {}) { out.push(move p) }
+        at = end
+    }
+    let known = Set.new<str>()
+    for p in out { if !known.insert(p.called()) { fail wrong("it has ${p.called()} twice") } }
+    out
+}
+
+priv fn read_package(lines: [harness.settings.Setting]) -> Package {
+    let p = Package { name: lines[0].value.clone() }
+    let once: Vec<str> = []
+    for s in lines[1..] {
+        if s.name != "needs" { if once.contains(s.name) { p.odd = "its shelf says `${s.name}` twice" }; once.push(s.name.clone()) }
+        match s.name {
+            "version" => p.version = Version.read(s.value) ?? Version {}
+            "kind" => p.kind = s.value.clone()
+            "about" => p.about = s.value.clone()
+            "asks" => p.asks = s.value.clone()
+            "sum" => p.sum = s.value.clone()
+            "api" => p.api = s.number(1_000_000) catch { _ => 0 }
+            "size" => p.size = s.number(harness.pack.MOST_TAR) catch { _ => 0 }
+            "needs" => {
+                let words = s.value.split(" ")
+                let v = Version.read(words[words.len() - 1])
+                if words.len() == 2 && harness.parts.is_name(words[0]) && v is .Some(v) && p.needs.len() < MOST_NEEDS && !p.needs.any({ n => n.0 == words[0] }) { p.needs.push((words[0].clone(), v)) }
+                else { p.odd = "what it needs makes no sense" }
+            }
+            _ => p.odd = "it says something that only a newer harness knows"
+        }
+    }
+    let hex = std.bytes.of_str(p.sum).all({ c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f' })
+    if p.sum.len() != 64 || !hex || p.size == 0 || p.api == 0 { if p.odd == "" { p.odd = "its shelf doesn't say enough about it" } }
+    if p.about.len() > MOST_ABOUT || p.asks.len() > 1_000 { p.odd = "its shelf says too much about it" }
+    if p.kind == "agent" { p.odd = "it is an agent, and those are for `harness agent`" } else if !KINDS.any({ k => k == p.kind }) { p.odd = "it is of a kind that only a newer harness knows" }
+    if p.api > harness.parts.API { p.odd = "it is written for version ${p.api} of parts, and this harness has ${harness.parts.API}. A newer harness can use it" }
+    else if p.api < OLDEST_API && p.api > 0 { p.odd = "it is written for version ${p.api} of parts, and this harness knows none before $OLDEST_API. Its author has to bring it up to date" }
+    p
+}
+
+/// The oldest version of parts that still runs here.
+const OLDEST_API: u64 = 1
+
+/// The newest that can be used, or the newest of all if none can.
+fn newest(all: [Package], name: str) -> Option<Package> {
+    let best: Option<Package> = .None
+    for p in all { if p.name == name {
+        let better = match best { .Some(b) => if (b.odd == "") == (p.odd == "") { p.version > b.version } else { p.odd == "" }, .None => true }
+        if better { best = .Some(p.clone()) }
+    } }
+    best
+}
+
+fn find(all: [Package], name: str, v: Version) -> Option<Package> { for p in all { if p.name == name && p.version == v { return .Some(p.clone()) } }; .None }

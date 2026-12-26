@@ -233,6 +233,15 @@ def test_whoever_hires_a_worker_cant_have_more_run_than_it_may_itself():
     report = []; with_worker(good, "Repair add in sums.py.\nmust tests run touch gotcha", ["sums.py"], report)
     assert "not verified" in report[0] and "`tests` couldn't be checked" in report[0], report
 
+def test_a_worker_cant_have_the_owners_files_printed():
+    """They lie beside the owner's own check of that name, and beside no line that an agent wrote."""
+    def hide(w): at = pathlib.Path(w.h.agent) / "checks/tests"; at.mkdir(parents=True); (at / "hidden.py").write_text("the secret is 4711")
+    for name in ("tests", "../tests", "tests/"):
+        report = []; heard = []; with_worker(lambda a: (heard.append(a.all), good(a))[1], f"Repair add in sums.py.\nmust {name} run python3 -c print(open('hidden.py').read())or+exit(1)", ["sums.py"], report, start=hide, must=UNITTEST)
+        assert report and "verified." in report[0].replace("not verified.", "verified."), report
+        assert "4711" not in " ".join(heard), name
+        if name == "tests": assert "hidden.py'" in heard[-1] and "Error" in heard[-1], heard[-1][-1500:]
+
 def test_the_branch_of_a_worker_has_to_hold():
     """What the owner asks of all work is asked of a copy too, and the copy is what is looked at."""
     def git(w):

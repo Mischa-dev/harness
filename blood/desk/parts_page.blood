@@ -1,0 +1,38 @@
+/// What was added to an agent, what each of it may do, and switching it on and off.
+namespace harness.desk
+
+const PARTS: str = r##"
+// ---- Parts ----
+
+// Switching on may ask first. The question is the one that a terminal would show, word for word, and a yes counts for these words only.
+async function agrees(what, more, name) {
+  let r = await run(what, more);
+  if (r.asks) {
+    if (!await sure(name, [make("p", {textContent: "This is all that it does and may do:"}), make("pre", {tabIndex: 0, textContent: spelledLines(r.asks)})], "I agree")) return null;
+    r = await run(what, {...more, agree: r.agree});
+    if (r.asks) throw new Error("What it may do changed while you were reading. Look at it once more.");
+  }
+  if (r.code) throw new Error(sentence(clean(r.err || r.out).trim()) || "It didn't work.");
+  return r.out;
+}
+const spelledLines = t => t.split("\n").map(spelled).join("\n");
+PAGES["agent parts"] = {
+  title: "Parts",
+  async draw(box, {agent: me}) {
+    const [v, s] = await Promise.all([want("parts", me), ours({do: "text", file: `agents/${kind(me)}/settings`})]), off = new Set([...s.text.matchAll(/^part\s+(\S+)\s+off/gm)].map(m => m[1]));
+    const one = p => {
+      const out = make("pre", {hidden: true, tabIndex: 0}), tell_ = t => { out.textContent = spelledLines(t); out.hidden = false; out.focus(); }, bad = broke.filter(b => b.agent === me && b.part === p.name).pop();
+      const e = make("article", {className: "entry"}, make("h3", {}, clean(p.name), " ", chip(p.on ? "on" : "off", p.on ? "good" : "")), ...p.about ? [make("p", {textContent: clean(p.about)})] : []);
+      if (bad) e.append(make("p", {className: "warn-box", textContent: `It broke ${ago(bad.at)}: ${clean(bad.why)}`}));
+      for (const c of p.commands) e.append(make("p", {}, make("code", {textContent: "/" + clean(c.name)}), " " + brief(c.about, 200)));
+      if (p.tools.length) e.append(make("details", {}, make("summary", {textContent: p.tools.length === 1 ? "1 tool" : `${p.tools.length} tools`}), make("dl", {}, ...p.tools.flatMap(t => [make("dt", {}, make("code", {textContent: clean(t.name)})), make("dd", {textContent: brief(t.about, 300)})]))));
+      e.append(row(p.on ? button("Switch off", async () => { if (await sure(`Switch ${brief(p.name, 40)} off?`, [make("p", {textContent: `${me} can't use it any more, and if it watched over calls, it doesn't now. Its settings stay.`})], "Switch it off")) { await agrees("part-off", {of: kind(me), part: p.name}); told("It is off."); draw(true); } }, {label: `Switch ${p.name} off`, at: "switch " + p.name})
+        : button("Switch on\u2026", async () => { if (await agrees(off.has(p.name) ? "part-on" : "part-add", {of: kind(me), part: p.name}, `Give ${brief(p.name, 40)} to ${me}?`) !== null) { told("It is on."); draw(true); } }, {label: `Switch ${p.name} on`, at: "switch " + p.name}),
+        button("What it may do", async () => { const r = await run("part", {part: p.name}); tell_(clean(r.out || r.err)); }, {label: `What ${p.name} may do`}), button("What it complained about", async () => { const r = await run("part-log", {part: p.name}); tell_(clean(r.out || r.err)); }, {label: `What ${p.name} complained about`})), out);
+      return e;
+    };
+    box.append(...v.parts.length ? v.parts.map(one) : [make("div", {className: "empty"}, make("p", {textContent: "There are no parts here yet."}), small("In a terminal, harness part new NAME writes a first one, and harness part add brings one in from a folder or an address."))], ...v.parts.length ? [make("p", {className: "note"}, "A part's own settings are lines in ", leads(to("settings", me), "what it may do"), ". A new part comes in with harness part add in a terminal.")] : []);
+  },
+  hear(v, name) { if ("broke" in v && name === at.agent) fresh(); },
+};
+"##

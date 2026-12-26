@@ -251,6 +251,8 @@ priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
         } }
     }
     let turn = s.turn ?? job.turn ?? Turn {}
+    // What a reader made of what the job read, unless it goes to somebody and not into the conversation.
+    if (turn.job == n || failed || job.to == "") && job.did.any({ d => d.what is .Text { outside: true, .. } }) { s.parts.outside = true }
     if turn.job != n {
         if words == "" { return }
         if !failed && job.to != "" { s.send(job.to, words, if is_owner(job.to) { "" } else { job.to.clone() }); return }

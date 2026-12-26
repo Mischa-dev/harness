@@ -1,0 +1,77 @@
+/// `harness-desk`: a page for all of a home. `front` has who may come in and the line to the harness, `texts.blood` how
+/// settings are changed, `files.blood` what is shown of an agent's folder, and `jobs.blood` which programs it starts.
+namespace harness.desk
+
+bundle Machine = { std.sys.Host, std.os.Libc }
+
+/// What the page may say to the harness, as kinds of lines. It has no way to end the harness or to erase a life.
+const LINES: str = "show of id last before from n words\nchange of id key text to words call any at in_minutes repeat tell paused check yes why\nwatch\nnew\nto say key files answer yes stop resume"
+
+/// The page shows pictures that it got in an answer, and gets none from anywhere.
+const PICTURES: str = "default-src 'none'; img-src blob:; "
+
+layer harness.front.Room.Desk(root: str): harness.front.Room needs { Machine } {
+    let jobs: Shared<Mutex<Jobs>> = Shared.new_mutex<Jobs>(no_jobs())
+    defer end_jobs(move jobs)
+
+    fn thing(name: str) -> (str, str) {
+        match name {
+            "" => ("text/html", PAGE)
+            "style.css" => ("text/css", STYLE)
+            "script.js" => ("text/javascript", script())
+            _ => ("", "")
+        }
+    }
+    fn line(body: str) -> str { harness.front.allowed(body, LINES) }
+    fn safe() -> str { harness.small.swap(harness.front.SAFE, "default-src 'none'; ", PICTURES) }
+    fn works() -> bool { true }
+    fn begin(id: u64, body: str) {
+        let said = match answer(root, body) {
+            .Now(body) => body
+            .Start(run) => { let why = jobs.with_mutex { mut all => begin(mut all, id, run) }; if why == "" { return }; wrong(why) }
+        }
+        jobs.with_mutex { mut all => all.ready.push(.{ id, body: said }) }
+    }
+    fn done() -> Option<harness.front.Done> { jobs.with_mutex { mut all => look_at(mut all) } }
+    fn busy() -> bool { jobs.with_mutex { mut all => all.going.len() > 0 } }
+}
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        std.sys.Process.ignore_sigpipe()
+        let args = std.os.args()
+        let given = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+        try {
+            if args.contains("--help") || args.contains("-h") { std.sys.Stdio.write_out("harness desk [PORT]   all of your agents in a browser on this machine. docs/desk.md says more\n")?; return 0 }
+            if !std.sys.Fs.exists(given)? { fail harness.front.Oops { what: "There is no harness here yet. Make one with `harness init`." } }
+            // Once, so that no link on the way can make a file look like another one.
+            let root = std.sys.Fs.resolve(given)?
+            let place = place_of(root)?
+            provide { harness.front.Room.Desk(root.clone()) } {
+                harness.front.serve("$root/harness.sock", args, .{ name: "harness desk", port: 8793, place })?
+            }
+            0
+        } catch {
+            harness.front.Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+/// The folder of the page in its address is the same each time, so that a bookmark goes on working once the browser was let in. It
+/// opens nothing by itself: the cookie is new each time.
+priv fn place_of(root: str) -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, harness.front.Oops } {
+    let file = "$root/$OWN/place"
+    let there: Option<Vec<u8>> = try std.sys.Fs.read(file)
+    let name = std.text.from_utf8_lossy(there ?? []).trim()
+    if name.len() == 32 && is_only(name, HEX) { return name }
+    name = harness.front.secret()?
+    std.sys.Fs.make_dir_all("$root/$OWN")?
+    std.sys.Fs.remove_tree(file)?
+    harness.line.put_secret(file, name)?
+    name
+}
+
+/// What this program keeps for itself in a home. A backup leaves it out, as all that starts with a dot.
+const OWN: str = ".desk"
+const HEX: str = "0123456789abcdef"

@@ -20,7 +20,7 @@ model small
 
 fn with_home(files: Vec<(str, str)>, name: str) -> Agent
     needs { std.sys.Fs } fails { harness.settings.Problem, std.sys.IoError } {
-    for f in ["/h", "/h/agents", "/h/agents/ada"] { std.sys.Fs.create_dir(f)? }
+    std.sys.Fs.make_dir_all("/h/agents/ada")?
     std.sys.Fs.write("/h/settings", std.bytes.of_str(SETTINGS))?
     for f in files { std.sys.Fs.write("/h/agents/ada/${f.0}", std.bytes.of_str(f.1))? }
     Home.read("/h")?.agent(name, 1_766_000_000_000)?
@@ -128,5 +128,132 @@ test "the clock of a zone, and when it changes next" {
         let when = if turns_at == "" { 0 } else { std.time.parse_rfc3339(turns_at)?.ns / 1_000_000 }
         assert r.offset == offset && r.turns_at == when && r.turns_by == by
     }
+    }
+}
+
+fn link(to: str, at: str) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } { let _ = std.sys.Process.run(std.sys.Command { args: ["-sfn", to.clone(), at.clone()], ..std.sys.command("ln") })? }
+
+/// Why this agent can't be, or nothing.
+fn why_not(h: str, settings: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("$h/agents/ada/settings", std.bytes.of_str(settings))?
+    try { let _ = Home.read(h)?.agent("ada", 1_766_000_000_000)?; "" } catch { harness.settings.Problem { line, what, .. } => "$line: $what" }
+}
+
+test "an agent whose files are around what decides about it isn't one" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let t = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move t)?
+        let h = t.join("home")?
+        for f in ["agents/ada/files", "agents/ada/checks", "agents/bob/files", "keys", "parts"] { std.sys.Fs.make_dir_all("$h/$f")? }
+        for f in ["work/deep", "dots", "secret"] { std.sys.Fs.make_dir_all("${t.path()}/$f")? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        assert why_not(h, "")? == ""
+        for fine in ["${t.path()}/work", "${t.path()}/dots", "$h/agents/ada/files/", "$h/agents/bob/files", "/usr/share", "${t.path()}/work/not/yet"] { assert why_not(h, "files $fine\n")? == "" }
+        for bad in [h.clone(), "$h/", t.path().clone(), "/", "$h/agents", "$h/agents/ada", "$h/agents/bob", "$h/agents/ada/checks", "$h/keys", "$h/parts/new", "$h/store",
+                    "${t.path()}/work/../home", "${t.path()}/work/none/../../home/keys", "$h/agents/ada/files/.."] {
+            assert (bad.clone(), why_not(h, "owner Sam\nfiles $bad\n")?.starts_with("2: ")) == (bad.clone(), true)
+        }
+        // By another name.
+        link(h, "${t.path()}/work/way")?
+        assert why_not(h, "files ${t.path()}/work/way\n")? != ""
+        assert why_not(h, "files ${t.path()}/work/way/agents/ada/files\n")? == ""
+        // What is kept elsewhere, and only led to from here.
+        for l in [("$h/agents/bob/settings", "bob"), ("$h/servers", "servers"), ("$h/agents/ada/checks/tests", "tests"), ("$h/parts/mine.js", "mine.js"), ("$h/agents/ada/agent.md", "ada.md")] {
+            link("${t.path()}/dots/${l.1}", l.0)?
+            assert (l.1.clone(), why_not(h, "files ${t.path()}/dots\n")? != "") == (l.1.clone(), true)
+            assert why_not(h, "")? == ""
+            std.sys.Fs.remove(l.0)?
+        }
+        std.sys.Fs.write("$h/broker.settings", std.bytes.of_str("route a\n  key_file ${t.path()}/secret/key\n"))?
+        assert why_not(h, "files ${t.path()}/secret\n")? != ""
+        // Its own folder can lead somewhere too.
+        std.sys.Fs.remove_tree("$h/agents/ada/files")?
+        link("${t.path()}/work", "$h/agents/ada/files")?
+        assert why_not(h, "")? == ""
+        std.sys.Fs.write("${t.path()}/work/mine.js", std.bytes.of_str(""))?
+        link("${t.path()}/work/mine.js", "$h/parts/mine.js")?
+        assert why_not(h, "")? != ""
+        std.sys.Fs.remove("$h/parts/mine.js")?
+        link("..", "$h/agents/ada/files")?
+        assert why_not(h, "")? != ""
+    }
+}
+
+test "what is put beside an agent later counts, although it was looked for before" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move dir)?
+        let h = dir.join("h")?
+        for d in ["$h/agents/ada/files", "$h/parts"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        std.sys.Fs.write("$h/agents/ada/settings", [])?
+        let home = Home.read(h)?
+        let first = home.agent("ada", 0)?
+        let kept = Apart { stamp: first.stamp, places: first.policy.apart.clone() }
+        let again = home.agent_again("ada", 0, kept)?
+        assert again.stamp == first.stamp && again.policy.apart.len() == first.policy.apart.len() && first.policy.apart.len() > 0
+        for (what, at) in [("settings", "$h/agents/ada/settings"), ("people", "$h/people"), ("tool.js", "$h/parts/tool.js"), ("keys", "$h/keys"), ("broker.settings", "$h/broker.settings")] {
+            // Links have times too, and those of two that are made at once can be the same.
+            std.sys.Clock.sleep(std.time.millis(12))
+            std.sys.Fs.write("$h/agents/ada/files/$what", [])?
+            link("$h/agents/ada/files/$what", at)?
+            let why = ""
+            try { let _ = home.agent_again("ada", 0, Apart { stamp: first.stamp, places: first.policy.apart.clone() })? } catch { harness.settings.Problem { what, .. } => { why = what.clone() } }
+            assert why.contains("give itself rights")
+            std.sys.Fs.remove(at)?
+            if what == "settings" { std.sys.Fs.write(at, [])? }
+            first = home.agent("ada", 0)?
+        }
+    }
+}
+
+test "a folder that is somewhere else is looked at each time" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("home")?
+        defer std.test.TempDir.close(move dir)?
+        let (h, away) = (dir.join("h")?, dir.join("away")?)
+        for d in ["$h/agents", "$away/files"] { std.sys.Fs.make_dir_all(d)? }
+        std.sys.Fs.write("$h/settings", std.bytes.of_str(SETTINGS))?
+        std.sys.Fs.write("$away/settings", [])?
+        link(away, "$h/agents/ada")?
+        assert Home.read(h)?.agent("ada", 0)?.stamp == 0
+    }
+}
+
+fn with_definition(from: str, settings: str) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem, std.sys.IoError } {
+    let one = "ab".repeat(32)
+    std.sys.Fs.make_dir_all("/h/definitions/$one")?
+    std.sys.Fs.write("/h/definitions/$one/agent.md", std.bytes.of_str("You read the papers.\n"))?
+    with_home([("from", "# by harness agent\ndefinition $one\ncame source ./x\n$from"), ("settings", "format 2\n$settings"), ("agent.md", "Be brief.\n")], "ada")?
+}
+
+test "what came with a definition counts, and what the owner says wins" {
+    provide { std.sys.MemFs } {
+        let a = with_definition("quiet 22:00-07:00\nrun python3\nmodel main\nforbid git push\npart news aa\nset news hour 8\npart maps bb\nmust tests run a\nmust style run b\naside build\n",
+            "quiet 23:00-07:00\nmodel small\nrun git\npart news cc\nmust tests run c\naside dist\n")?
+        assert a.came == "/h/definitions/${"ab".repeat(32)}" && a.system.contains("You read the papers.\n\nBe brief.")
+        assert a.rules.quiet_from == 1_380 && a.models == ["small"] && a.programs == ["python3", "git"]
+        assert a.policy.forbidden_commands[a.policy.forbidden_commands.len() - 1].args == ["push"]
+        // A part of the owner's is there as a whole, and nothing of the other is left in it.
+        assert a.parts.len() == 2 && a.parts[0].mark == "cc" && a.parts[0].config == "" && a.parts[0].at.file.ends_with("/settings") && a.parts[1].at.file.ends_with("/from")
+        assert [p.value.clone() for p in a.proofs] == ["style run b", "build", "tests run c", "dist"] && a.rules.proves
+    }
+}
+
+fn wrong_in(file: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = try std.sys.Fs.remove_tree("/h")
+    let _ = with_home([(file.clone(), text.clone())], "ada") catch { harness.settings.Problem { file, line, what } => { return "$file:$line: $what" }, _ => ? }
+    ""
+}
+
+test "a definition that isn't one stops the agent, and so does one that is gone" {
+    provide { std.sys.MemFs } {
+        assert wrong_in("from", "definition ../../x\n")?.contains("ada/from:1: `definition` needs the 64")
+        assert wrong_in("from", "definition ${"AB".repeat(32)}\n")?.contains("needs the 64")
+        assert wrong_in("from", "definition ${"cd".repeat(32)}\n")?.contains("/agent.md:0: it can't be read")
+        // Only `from` can name one, and only there it says where something came from.
+        assert wrong_in("settings", "definition ${"ab".repeat(32)}\n")?.contains("no setting called `definition`")
+        assert wrong_in("settings", "came source x\n")?.contains("no setting called `came`")
+        assert wrong_in("settings", "format 3\n")?.contains("newer harness")
     }
 }

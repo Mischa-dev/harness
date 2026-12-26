@@ -1,6 +1,6 @@
 # Writing a face
 
-`harness chat` and `harness web` are programs beside the harness. All they know and do goes through one socket, and there is no other way in. So anything else can do the same: an editor, a phone, a script, a lamp.
+`harness chat`, `harness web` and [`harness desk`](desk.md) are programs beside the harness. All they know and do goes through one socket, and there is no other way in. So anything else can do the same: an editor, a phone, a script, a lamp.
 
 ## A whole client
 
@@ -64,10 +64,10 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 | `{"to":"ada","answer":7,"yes":true}` | Answer the question about call 7. The first answer counts |
 | `{"to":"ada","stop":true}` | End what she is doing. With a `key` it counts once, so what sends it again can't end something that she began since. `resume` too |
 | `{"to":"ada","resume":true}` | Go on after a pause. It allows what ran out once more |
-| `{"to":"ada","say":"What is this?","key":"mine 18","files":[{"path":"/home/sam/cat.png"}]}` | The same with files, up to 10 of 20 MB each. A small one can be in the line instead: `{"name":"b.txt","data":"BASE64"}`. If one can't be had, the whole message is refused with a reason |
+| `{"to":"ada","say":"What is this?","key":"mine 18","files":[{"path":"/home/sam/cat.png"}]}` | The same with files, up to 10 of 20 MB each. A small one can be in the line instead: `{"name":"b.txt","data":"BASE64"}`. `"spoken":true` beside one is a [voice note](channels.md#voice). If one can't be had, the whole message is refused with a reason |
 | `{"to":"ada","news":"text","from":"github"}` | Something from outside. A reader without tools sees it, never ada herself. `"urgent":true` doesn't wait for more to come, `"reply":true` has the owner told about it |
 
-A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
+A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that, and `{"watch":"*"}` all agents. A second `watch` on the same connection takes the place of the first. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
 
 A command that a part adds is a message too: `{"to":"ada","say":"/greet Bo"}`. `show agent` lists them.
 
@@ -142,13 +142,14 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"note","key":"tea","text":"likes it green"` | Leave a note, in place of one with this key. Up to 4,000 bytes |
 | `"change":"forget","key":"tea"` | Take a note or a reminder away. What was said stays in the log |
 | `"change":"pause","key":"tea"` | A reminder or a routine doesn't come until `"resume"`. Then it comes at its next time, and one that was for once and whose time has passed comes at once. She sees that you paused it, and can't change that herself |
-| `"change":"plan","key":"rent","text":"send the rent","repeat":"0 9 1 * *"` | A reminder without a model, in place of one with this key. `at`, `in_minutes`, `repeat` and `tell` are those of her tool `remind`. With `"paused":true` it waits for `resume`. The answer has `told`, which says when it comes |
+| `"change":"plan","key":"rent","text":"send the rent","repeat":"0 9 1 * *"` | A reminder without a model, in place of one with this key. `at`, `in_minutes` and `repeat` are those of her tool `remind`, and `tell` is its `to`: `owner`, or an address that the text goes to as it is. With `"paused":true` it waits for `resume`. The answer has `told`, which says when it comes |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
 | `"change":"undo"` | Put back the files that she changed in her last turn, and the turn before that the next time. `"redo"` goes the other way. The answer has `files`, and in `left` those that somebody changed since, which stay. It is refused while she works |
 | `"change":"judge","check":"looks","yes":true` | Say that a check which is for the owner holds. With `"yes":false` it needs `"why"`, and she hears it. [When work counts as done](proof.md) |
 | `"change":"accept","why":"only a draft"` | Take her last work as it is, although it wasn't verified. What was found stays as it is |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
+| `"change":"rename","to":"bea"` | Another name for her, with all she knows. It waits up to 10 seconds until she rests. Whoever watches `ada` has to watch `bea` from then on |
 | `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |
 
 Nothing else of what she may do, spend and reach can be changed here. That is in her settings, which are files of yours.

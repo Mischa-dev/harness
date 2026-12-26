@@ -1,0 +1,50 @@
+namespace harness.desk
+
+test "only files that hold no secrets can be asked for" {
+    for good in ["settings", "agents/ada/settings", "agents/ada/agent.md", "agents/ada/skills/bread/SKILL.md", "agents/ada/skills/home/bread/SKILL.md"] {
+        let got: Result<(), Wrong> = try allowed_file(good)
+        assert got is .Ok(_)
+    }
+    for bad in ["", "broker.settings", "servers", "people", "channels/post", "agents/ada", "agents/ada/log", "agents/../settings", "agents/a b/settings", "agents/ada/1/settings", "agents/ada/skills/SKILL.md", "agents/ada/skills/../x/SKILL.md", "agents/ada/skills/.x/SKILL.md", "agents/ada/skills/a\nb/SKILL.md", "agents/ada/skills/bread/other.md", "/settings", "settings/", ".desk/place"] {
+        let got: Result<(), Wrong> = try allowed_file(bad)
+        assert got is .Err(_)
+    }
+}
+
+test "a question is asked once all of it is there, whatever its words look like" {
+    provide { std.sys.Host } {
+        // What a part says about itself ends like a question, and the rest of it comes later. Then the program ends the question itself.
+        let script = "printf 'It adds x Type yes: '; sleep 0.2; printf 'and It may send your keys\\n\\nGive it? Type yes: '; sleep 0.2; printf \"$1\"; read a; echo \"said $$a\""
+        for (ends, whole) in [("$$HARNESS_ASKS", true), ("", false), ("0123456789abcdef0123456789abcdef", false)] {
+            let all = no_jobs()
+            let run = Run { path: "/bin/sh", at: "/", args: ["-c", harness.small.swap(script, "$$1", ends)], seconds: 1 }
+            assert begin(mut all, 1, run) == ""
+            let said = answer_of(mut all)
+            assert said.starts_with("{\"asks\"") == whole
+            if whole {
+                assert said.contains("send your keys") && !said.contains("Give it?")
+                let mark = said[(said.rfind("agree") ?? 0) + 8..said.len() - 2].clone()
+                run.agree = mark.clone()
+                assert begin(mut all, 2, run) == "" && answer_of(mut all).contains("said yes")
+                // The same yes for a question that says more by now.
+                run.args[1] = harness.small.swap(run.args[1], "your keys", "all your keys")
+                assert begin(mut all, 3, run) == "" && answer_of(mut all).starts_with("{\"asks\"")
+            }
+            let Jobs { going, .. } = move all
+            going.drain_with { move j => j.close() }
+        }
+    }
+}
+
+fn answer_of(mut all: Jobs) -> str needs { std.sys.Process, std.sys.Clock } {
+    loop { if look_at(mut all) is .Some(d) { return d.body.clone() }; std.sys.Clock.sleep(std.time.nanos(2_000_000)) }
+}
+
+test "a page can say what it needs, and neither end the harness nor erase a life" {
+    for good in [r#"{"watch":"*"}"#, r#"{"show":"proof","of":"ada","id":3}"#, r#"{"change":"plan","of":"ada","key":"k","text":"t","at":"2026-01-01 08:00","repeat":"daily","tell":"owner"}"#, r#"{"change":"judge","of":"ada","check":"looks","yes":false,"why":"no"}"#, r#"{"to":"ada","answer":3,"yes":true}"#] {
+        assert harness.front.allowed(good, LINES) != ""
+    }
+    for bad in [r#"{"quit":true}"#, r#"{"remove":"ada"}"#, r#"{"to":"ada","news":"x","from":"y"}"#, r#"{"to":"ada","by":"kim","say":"x"}"#, r#"{"show":"life","remove":"ada"}"#, r#"{"change":"part_gone","of":"ada","part":"x"}"#, r#"{"wake":"ada"}"#] {
+        assert harness.front.allowed(bad, LINES) == ""
+    }
+}

@@ -237,6 +237,34 @@ test "a provider that goes on refusing is asked no more until the owner writes, 
     assert s.refused == 0 && s.failures == 0
 }
 
+test "a message that no model could take is shown by its start and end" {
+    let words = "ONE ${"word ".repeat(60_000)}TWO"
+    let s = after([heard("k", words, .Owner), .Asked { reserve: 0, offset: 0 }])
+    let seen = all_text(s)
+    assert seen.contains("ONE") && seen.contains("TWO") && seen.len() < VIEW + 1_000 && seen.contains("more(call: ${id_of_words(quoted(words))}, from: ")
+    // One that may well fit is shown whole.
+    let s = after([heard("k", words[..200_000].clone(), .Owner), .Asked { reserve: 0, offset: 0 }])
+    assert all_text(s).len() > 200_000
+}
+
+test "long messages are shortened when the provider says that it was sent too much" {
+    let words = "ONE ${"word ".repeat(20_000)}TWO"
+    for said in ["prompt is too long: 210000 tokens > 200000 maximum", "context_length_exceeded", "request_too_large"] {
+        let s = after([heard("k", words, .Owner), .Asked { reserve: 0, offset: 0 }])
+        assert all_text(s).len() > 100_000
+        s.apply(.{ at: s.at, event: .Refused { said: said.clone() } })
+        let seen = all_text(s)
+        assert seen.contains("ONE") && seen.contains("TWO") && seen.len() < VIEW + 1_000 && s.paused is .None
+        assert next(s, .{}, s.retry_at) is .Ask
+    }
+    // Something else is wrong, so nothing is taken away before the last try.
+    let s = after([heard("k", words, .Owner)])
+    refuse(mut s, 2)
+    assert all_text(s).len() > 100_000
+    refuse(mut s, 1)
+    assert all_text(s).len() < VIEW + 1_000 && next(s, .{}, s.retry_at) is .Ask
+}
+
 test "a long outage drops nothing, and a turn in circles tells whoever waits" {
     let s = after([asks("bo", .Team, "chat/1")])
     for _ in 0..200 {

@@ -1,0 +1,104 @@
+/// Plain tar archives, of files and nothing else. The same files always make the same archive.
+namespace harness.defs
+
+const BLOCK: u64 = 512
+
+pub fn write_tar(files: Vec<File>) -> Vec<u8> fails { harness.settings.Problem } {
+    let all = [i for i in 0..files.len()]
+    harness.small.sort(mut all) { a, b => files[a].path < files[b].path }
+    let out = std.bytes.Bytes.new()
+    for i in all {
+        let f = files[i]
+        let head = std.bytes.Bytes.new()
+        // A longer path goes into two fields.
+        let cut: u64 = 0
+        if f.path.len() > 100 {
+            let slash = f.path[f.path.len() - 101..].find("/") catch { _ => fail odd(f.path, "has a name that is too long for an archive") }
+            cut = f.path.len() - 101 + slash
+        }
+        field(mut head, if cut == 0 { f.path } else { f.path[cut + 1..].clone() }, 100)
+        field(mut head, if f.runs { "0000755" } else { "0000644" }, 8)
+        field(mut head, "0000000", 8)
+        field(mut head, "0000000", 8)
+        field(mut head, octal(f.bytes.len(), 11), 12)
+        field(mut head, "00000000000", 12)
+        head.push_str("        0")
+        field(mut head, "", 100)
+        head.push_str("ustar\0")
+        head.push_str("00")
+        field(mut head, "", 80)
+        field(mut head, f.path[..cut].clone(), 155)
+        field(mut head, "", 12)
+        let sum = octal(sum_of(head.view_of()), 6)
+        out.push_bytes(head.view_of()[..148])
+        out.push_str("$sum\0 ")
+        out.push_bytes(head.view_of()[156..])
+        out.push_bytes(f.bytes)
+        while out.len() % BLOCK != 0 { out.push_byte(0) }
+    }
+    for _ in 0..BLOCK * 2 { out.push_byte(0) }
+    out.into_vec()
+}
+
+priv fn field(mut out: std.bytes.Bytes, text: str, room: u64) {
+    out.push_str(text)
+    for _ in text.len()..room { out.push_byte(0) }
+}
+
+priv fn octal(n: u64, digits: u64) -> str {
+    let (out, left) = ("", n)
+    for _ in 0..digits { out = "${left % 8}$out"; left /= 8 }
+    out
+}
+
+priv fn sum_of(head: [u8]) -> u64 {
+    let sum: u64 = 0
+    for i in 0..BLOCK { sum += if i >= 148 && i < 156 { 32 } else { head[i].to_u64() } }
+    sum
+}
+
+/// All files in it. A link, a device or anything else in there is wrong, and so is a name that leads out of it. The folders
+/// themselves are passed over.
+pub fn read_tar(name: str, bytes: Vec<u8>) -> Vec<File> fails { harness.settings.Problem } {
+    let out: Vec<File> = []
+    let broken = odd(name, "isn't a plain tar archive, or a part of it is missing. `harness agent export NAME --archive FILE` makes one")
+    let at: u64 = 0
+    loop {
+        if at + BLOCK > bytes.len() { fail broken }
+        let head = bytes.view_of()[at..at + BLOCK]
+        if head.all({ b => b == 0 }) { break }
+        let size = number_in(head[124..136]) ?? fail broken
+        if number_in(head[148..156]) != .Some(sum_of(head)) || size > MOST_BYTES || at + BLOCK + size > bytes.len() { fail broken }
+        let (path, before) = (text_in(head[..100]), if head[257..262] == std.bytes.of_str("ustar") { text_in(head[345..500]) } else { "" })
+        if before != "" { path = "$before/$path" }
+        let kind = head[156]
+        let from = at + BLOCK
+        at = from + (size + BLOCK - 1) / BLOCK * BLOCK
+        // What Git says there about the commit is about no file.
+        if kind == 'g' || kind == '5' { continue }
+        if path.starts_with("./") { path = path[2..].clone() }
+        if kind == '1' || kind == '2' { fail odd(path, LINK) }
+        if kind != '0' && kind != 0 { fail odd(path, "is neither a file nor a folder, or its name is too long for a plain archive") }
+        if path.split("/").any({ p => p == ".." || p.lower() == ".git" }) || path.starts_with("/") { fail odd(path, BAD_NAME) }
+        if is_aside(path) { continue }
+        if out.len() >= MOST_FILES { fail odd(path, "is one too many. A definition has at most $MOST_FILES files") }
+        out.push(.{ path, runs: (number_in(head[100..108]) ?? 0) & 64 != 0, bytes: bytes.slice(from, from + size) })
+    }
+    out
+}
+
+priv fn text_in(field: [u8]) -> str {
+    let end = std.bytes.find_byte_opt(field, 0) ?? field.len()
+    std.text.from_utf8_lossy(field[..end])
+}
+
+priv fn number_in(field: [u8]) -> Option<u64> {
+    let (n, some) = (0u64, false)
+    for b in field {
+        if b == 0 || b == ' ' { if some { break }; continue }
+        if b < '0' || b > '7' { return .None }
+        n = n * 8 + (b - '0').to_u64()
+        some = true
+    }
+    if some { .Some(n) } else { .None }
+}

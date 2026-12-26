@@ -1,0 +1,72 @@
+/// Which life is in which folder. The file `life` in an agent's folder has the name of its life, so the agent keeps it
+/// when the folder gets another name, and somebody new with the old name doesn't find it. A folder without that file has the life
+/// that is called like it.
+namespace harness.host
+
+/// What the file says for somebody new, until the harness has a life for them.
+pub const NEW_LIFE: str = "new life"
+
+priv fn life_file(root: str, kind: str) -> str { "$root/agents/$kind/life" }
+
+/// What the folder says. Empty if it says nothing.
+priv fn life_in(root: str, kind: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Unfit } {
+    let bytes = std.sys.Fs.read(life_file(root, kind)) catch { std.sys.IoError { kind: .NotFound, .. } => return "", e => fail e }
+    let life = std.text.from_utf8_lossy(bytes).trim().clone()
+    if life != NEW_LIFE && !harness.core.is_name(life) { fail Unfit { why: "${life_file(root, kind)} has to be one line with the name of a life" } }
+    life
+}
+
+/// Tells the store whose life is whose, and answers who can't have theirs, with why. Two never have the same one. `starts` is
+/// whether these are all there are and nobody lives yet. Later nobody who lives gets another life, whatever their file says by then.
+/// This writes nothing, so whoever only looks can do it too.
+pub fn learn(root: str, names: [str], starts: bool) -> Map<str, str> needs { harness.store.Shelf, std.sys.Fs } {
+    let bad = Map.new<str, str>()
+    let last = ""
+    for n in names {
+        let kind = harness.core.kind_of(n)
+        if kind == last || !harness.core.is_name(kind) { continue }
+        last = kind.clone()
+        let why = try {
+            if !starts && harness.store.Shelf.has(kind)? { continue }
+            let life = life_in(root, kind)?
+            if life == NEW_LIFE && starts { let _ = harness.store.Shelf.give(kind, harness.store.NO_LIFE) }
+            if life == "" || life == NEW_LIFE || !starts && harness.store.Shelf.life(kind) == life { continue }
+            let taken = life != kind && if starts { life_in(root, life)? == life } else { harness.store.Shelf.life(life) == life && harness.store.Shelf.has(life)? }
+            let who = if taken { life } else { harness.store.Shelf.give(kind, life) }
+            // Of two that were copied by hand nobody knows which was first, unless one of them has the name.
+            if who != "" && !taken && starts { let _ = harness.store.Shelf.give(who, harness.store.NO_LIFE); bad.insert(who.clone(), copied(who, kind)) }
+            if who == "" { "" } else { copied(kind, who) }
+        } catch { std.sys.IoError { path, .. } => "the disk failed at $path", Unfit { why } => why.clone() }
+        if why != "" { let _ = harness.store.Shelf.give(kind, harness.store.NO_LIFE); bad.insert(kind.clone(), why) }
+    }
+    bad
+}
+
+priv fn copied(kind: str, who: str) -> str {
+    "agents/$kind/life says that it is the same one as $who. If it is a copy, delete that file, and it begins a life of its own. If you gave its folder another name, start the harness again"
+}
+
+/// Sees to it that somebody has a life: a new one, if they are new or somebody else has the one with their name. What its file says
+/// is known by then.
+fn give_life(root: str, kind: str, board: Shared<Mutex<Board>>) needs { harness.store.Shelf, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError, Unfit } {
+    let says = life_in(root, kind)?
+    if says != "" && says != NEW_LIFE { return }
+    let life = harness.store.Shelf.life(kind)
+    if says == "" {
+        if life == kind { return }
+        // A file that was deleted meanwhile changes nobody's life.
+        if life.starts_with(harness.store.NO_LIFE) { life = life_for(kind)? }
+    } else {
+        // Somebody else had this name, and their folder is gone. What they are doing mustn't end up in the new life.
+        if board.with_mutex({ mut b => let busy = b.is_busy(kind); if !busy { b.warm.retain { a => harness.core.kind_of(a.name) != kind } }; busy }) { fail Unfit { why: "whoever had this name is still at work. Stop them first" } }
+        life = life_for(kind)?
+    }
+    std.sys.Fs.write_atomic(life_file(root, kind), std.bytes.of_str("$life\n"))?
+    let _ = harness.store.Shelf.give(kind, life)
+}
+
+/// The name of a life that nobody has or had, for `kind`. It is theirs if that is free.
+pub fn life_for(kind: str) -> str needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    if harness.store.Shelf.give(kind, kind) == "" && !harness.store.Shelf.has(kind)? { return kind.clone() }
+    "life-${std.hash.xxh64("$kind ${std.sys.Clock.wall().ns}", 0)}"
+}

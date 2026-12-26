@@ -109,6 +109,7 @@ export const host = {
   wake: text => { ask("wake", { text: String(text) }) },
   recall: words => host.call("recall", { words }),
   file: id => ask("file", { id }),
+  give: data => ask("give", { data }), beside: id => { ask("beside", { id }) }, paid: cost => { ask("paid", { cost }) },
   look: (what, most) => ask("look", { what, most: most ?? 20 }),
   sleep: minutes => { host.until(host.now() + minutes * 60_000) }, until: at => { ask("until", { at: Math.trunc(Number(at)) }) },
   start: (task, more) => ask("start", { task, changes: more?.changes ?? [] }), wait: worker => ask("wait", { worker }), waitAny: workers => ask("wait", { any: workers }),
@@ -128,7 +129,7 @@ const describe = () => ({
 const play = async (what, name, input) => {
   if (what === "describe") return describe();
   if (what === "tool") return me.tools[name].run(input, host);
-  if (what === "asks") { const a = me.tools[name].more.ask; return text(typeof a === "function" ? await a(input, host) : a) }
+  if (what === "asks") { const a = me.tools[name].more.ask; const why = typeof a === "function" ? await a(input, host) : a; return Array.isArray(why) ? why : text(why) }
   if (what === "command" && !me.commands[name] || what === "every" && !me.routines[name]) throw new Failed(`\`${name}\` isn't on any more`);
   if (what === "command") return me.commands[name].run(input, host);
   if (what === "every") return me.routines[name].run(host);

@@ -25,6 +25,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 
 *Smallest:* one list of all that was found, each with taken, changed or left and why, made before anything is written. Routines become reminders that begin paused.
 *What is lacking:* reminders that can be paused (gap 22), cron lines in `repeat` (gap 14), and a way for `begin` at the socket to bring reminders. For SQLite: the importer can ask `openclaw automations list --all --json` if the program is there, or say that it can't read them.
+*Since then:* all of the table is told, each file and each setting once, before anything is written, and `--undo` takes it back. Routines that are words come as paused reminders, with the zone. OpenClaw's are read out of SQLite by a small reader, held against Python's `sqlite3` with pages of four sizes, long rows, holes and an unfinished log, and 3,000 damaged files. What comes once has its time. What comes so many times and then no more is told and stays behind.
 
 **3. Connecting an MCP server takes a file, a command and a line for each agent** (`ext-mcp`).
 *Smallest:* `harness server add NAME -- COMMAND` or `ADDRESS`, which starts it, shows its tools with what each may do, asks once, and writes both files.
@@ -42,8 +43,8 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *Smallest:* read `platforms`, `required_environment_variables`, `metadata.hermes.requires_tools` and `metadata.openclaw.requires`, say what is lacking, and fill in the name of the folder.
 *What is lacking:* a skill has no way to a key. In ours a key belongs to a route of the broker and a part. Such a skill has to be refused with that reason, and not half taken.
 
-**7. It can't hear a voice note** (`media-voice-in`).
-*Smallest:* a part with whisper.cpp as a program in the sandbox. The hook for it is there (`hear`), and [channels](../docs/channels.md#voice) shows how.
+**7. It hears voice notes, and nobody has tried it with a phone** (`media-voice-in`). [Voice and media](../packs/voice/README.md) does it, with a program or a service.
+*Smallest:* one real bot and one real voice note.
 *What is lacking:* a part has at most 64 MB of files, which is less than most models for speech. A folder named with `programs` in the main settings gets around that, and then the model isn't part of what was agreed to.
 
 **8. No face changes a setting** (`ops-settings-page`). Only the model can be changed there, and what was allowed for good.
@@ -54,7 +55,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *Smallest:* OAuth for MCP servers, in the broker: it opens the address, keeps the key and renews it.
 *What is lacking:* the broker takes a new key only when its settings file changes, and between calls (`Broker.look_again`). It can't get one by itself, and an answer of 401 doesn't lead to one.
 
-**10. Nothing keeps running** (`code-long-jobs`). A program ends after 10 minutes at most, so there is no dev server.
+**10. Nothing keeps running** (`code-long-jobs`). A program ends after 10 minutes at most, so there is no dev server. *Since then:* `packs/execution` runs a build for up to a day. There still is no dev server that anyone can reach.
 *Smallest:* a program with a name that stays in its sandbox: start, read what is new, stop. All end with the harness.
 *What is lacking:* the tool `run` has one answer. This needs a state that lives beside the agent, and its place in what comes back after a kill: it says that the program is gone, and doesn't start it again by itself.
 
@@ -63,18 +64,20 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **11. After the machine restarts nobody is there** (`start-service`). It has the highest number of all. Every promise is broken silently.
 *Smallest:* `harness service install`, which writes one unit for systemd of the user around `harness start`, with the channels beside it, and tells about `loginctl enable-linger`.
 *What is lacking:* nothing.
+*Since then:* `harness service install`, with a unit for each channel that is set up ([how](../docs/building.md#8-have-it-there-every-day)). Tried with a stand-in for `systemctl`, and not yet with a machine that restarts.
 
 **12. It doesn't read my mail** (`office-mail-read`, `office-mail-send`). Hermes and OpenClaw users name this first.
-*Smallest:* a part or a small MCP server that only reads over IMAP, through the reader, and writes drafts and sends nothing.
-*What is lacking:* a part may `fetch` over HTTP, and mail isn't HTTP. The mailbox in `consumers/mail` speaks IMAP itself, outside of the sandbox, and reads its own password. So for now it is an MCP server or a channel until a part can ask for a host and a port.
+*Built:* `packs/office` reads over IMAP through the reader, writes drafts, and sends over SMTP after a yes that shows the mail in words. It is an MCP server, since a part can `fetch` over HTTP only, and mail isn't HTTP.
+*What is lacking:* one real mailbox from each of three providers. Dovecot is all that it met so far. And signing in with OAuth, which Microsoft asks for.
 
 **13. The calendar is read from an address, untried, and never written** (`office-calendar-read`, `office-calendar-write`).
-*Smallest:* one real calendar from each of two providers. Then writing over CalDAV with a password for one app. Each change asks.
-*What is lacking:* `host.fetch` knows GET, POST, PUT, PATCH and DELETE. A new appointment is a PUT, so that works. Looking through a calendar in CalDAV is a REPORT, which it refuses. And a yes should show the time in words, where it shows the arguments as they are.
+*Built:* `packs/office` reads and writes over CalDAV, and each change asks with the time in words. For that `host.fetch` got REPORT, which counts as reading.
+*What is lacking:* one real calendar from each of two providers. Radicale and Xandikos are all that it met so far. Google's calendar takes only OAuth, so there it stays with reading from an address.
 
 **14. "On the first of the month" can't be said** (`time-words`). `repeat` knows once, daily, weekdays, weekly and minutes.
 *Smallest:* a cron line in `repeat`, in the zone of the owner.
 *What is lacking:* one more kind of `Repeat` in the log, which old versions can't read. Its bytes are fixed by a test, so it is added and nothing is changed.
+*Since then:* `repeat` takes a cron line. On the way we saw that the daily ones didn't follow a change of the clock: they came every 24 hours, so an hour off for half a year. Now all go by the clock of the zone.
 
 **15. No way in from another computer** (`talk-remote`).
 *Smallest:* a recipe for `ssh -L` and one for Tailscale, followed by a test.
@@ -100,19 +103,21 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *Smallest:* keep each no with the call it was for, and bring it when a call of that kind comes up.
 *What is lacking:* `bring` looks for words of the turn. A call comes later than that.
 
-**21. No Claude Code or Codex as a worker** (`code-cli-workers`).
+**21. No Claude Code or Codex as a worker** (`code-cli-workers`). *Since then:* `packs/developer` runs them in a box without a network, over the broker and with a key for a model. Their own sign-in still doesn't work there.
 *Smallest:* a worker that is a program which speaks ACP, in a copy made with `git yes`.
 *What is lacking:* it needs the network and its own sign-in, so gap 17 first, and an honest sentence: what it spends isn't in our limit.
 
 **22. Routines can't be paused, and nobody sees if they ran** (`time-manage`). **Seen** in both of the others: Hermes shows the last run and how it ended, OpenClaw a list of all runs.
 *Smallest:* the last run and its end beside each, and a pause.
 *What is lacking:* the log has it all. `due` at the socket doesn't say it, and a pause is one more event.
+*Since then:* `harness reminders`, with a pause in the terminal, the page and at the socket.
 
 ## In the first month
 
 **23. No command for a backup** (`share-backup`). The documents say: stop it and copy the folder, which has the keys in it. **Seen** in Hermes, there and back. In OpenClaw we saw one made.
 *Smallest:* `harness backup FILE` while it runs, without keys, and `harness restore`.
 *What is lacking:* `harness copy` already takes a quiet moment of one life. The same for all, and the files in `kept/`.
+*Since then:* `harness backup` and `harness restore` ([what is in it](../docs/moving.md#a-backup)).
 
 **24. No update and no way back** (`start-update-back`).
 *Smallest:* the version in the store, a clear refusal of a newer one, and the last programs kept.
@@ -126,13 +131,9 @@ Left out on purpose: **a browser that is signed in** (`web-login`) and one that 
 
 ## What nothing here proves yet
 
-Found while filling in our own column. None of it is known to be broken.
-
-- **Nothing in CI lets a reminder come due in the installed program.** The tests for it run in a host with its own clock, and so do those for quiet hours and routines of parts. By hand, on 26 December 2026, a reminder in one minute came in the program at `42abb6d`, and also when that was killed and started again after the time.
-- **No test sees that the cheap model set by `helper` is the one that is asked.**
-- **No test changes to another model in the middle** and looks who answers.
-- `look_every` is only read in tests, and never lived.
-- `exam replay` on the store of a real life is run by hand only.
+- **No test lets a routine of a part come due in the installed program.** Reminders, quiet hours, `look_every`, the model set by `helper`, a change of the model in the middle and `exam replay` have such tests now, in `full/everyday.py`. All of them held.
+- **No machine was restarted with the unit** that `harness service install` writes.
+- **No real model was asked to write a cron line** from words like "every first Monday".
 
 ## Where the last comparison is old
 
@@ -256,7 +257,7 @@ A row of the table `cron_jobs` in `state/openclaw.sqlite`. `job_json` has it all
  "delivery": {"mode": "announce", "channel": "last"}}
 ```
 
-`schedule.kind` is `cron`, `every` (`everyMs`, `anchorMs`), `at`, or one that waits for a program. `cron/jobs.json` was the place before. Only the name is left, as the key of the store. Reading the file while OpenClaw runs isn't safe to rely on, and its shape is theirs to change: `openclaw automations list --all --json` is the way they offer.
+`schedule.kind` is `cron`, `every` (`everyMs`, `anchorMs`), `at`, or one that waits for a program. `cron/jobs.json` was the place before. Only the name is left, as the key of the store. Reading the file while OpenClaw runs isn't safe to rely on (the importer says so if it changed meanwhile), and its shape is theirs to change: `openclaw automations list --all --json` is the way they offer.
 
 ## A skill
 

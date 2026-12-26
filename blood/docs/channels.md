@@ -1,12 +1,13 @@
 # Reaching an agent from elsewhere
 
-A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, and two are examples to read and use:
+A channel is a program that carries messages between an agent and a place where people are. Anyone can write one: [in Python](#one-in-python) it is a dozen lines. Two are built in, four come in a pack, and two are examples to read and use:
 
 | Program | What it is for | How it hears | How it speaks |
 | --- | --- | --- | --- |
 | `telegram`, or `harness phone` | A Telegram bot of your own | It asks Telegram for news | One request for each message, with buttons for a yes |
 | `webhook` | A service of yours: a mail gateway, a form, a chat on a page | The service calls it, with a signature | It calls the service, with a key |
-| [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace, or a start for Slack, Discord and Matrix | It waits for events | It answers in the group or privately |
+| [`packs/communication/`](messengers.md) | Discord, Slack, Matrix without encryption, and Signal. Tried with stand-ins only | They keep a connection open | Requests, with buttons where there are some |
+| [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace | It waits for events | It answers in the group or privately |
 | [`consumers/mail/mail.py`](../consumers/mail/mail.py) | A mailbox of its own, over IMAP and SMTP | It looks every half minute | It answers in the same thread |
 
 An installation without a channel has nothing of this in its requests, its state or its processes.
@@ -21,7 +22,7 @@ person owner            you
 account telegram:123    the first is where you hear what isn't an answer
 approve yes             whether you can allow things from your accounts
 person Bo               someone you know
-account telegram:456    or a group you are both in, for what she says there
+account telegram:456    or a group you are both in, for what she says there and in its threads
 team slack              everyone who writes through this channel is a colleague
 ```
 
@@ -116,9 +117,11 @@ def send(message):
 pigeon.run()
 ```
 
+`Channel("pigeon", pieces=split)` is for a service with a limit: `split(text)` gives the list of messages that a long answer takes. Each comes to `send` by itself with an `id` of its own, so after a crash it goes on where it was. For a messenger, [`packs/communication/gateway.py`](messengers.md#the-next-one) does that and most of the rest.
+
 A question that needs your yes comes as `message.question`, and `pigeon.answer(account, agent, call, yes)` takes the answer back. For a key, give the channel a route in `broker.settings` and use `Broker`. The key then never is in the channel.
 
-**Where many people talk**, say where: `bring("U7", key, words, name="Mara", at="C1", place="General")`. She sees who said it and where, and her answer goes to `C1`. With `optional=True` it is something she only overhears.
+**Where many people talk**, say where: `bring("U7", key, words, name="Mara", at="C1", place="General")`. She sees who said it and where, and her answer goes to `C1`. `at="C1/12"` is a thread there, and as well known as `C1` is. With `optional=True` it is something she only overhears.
 
 The example for Agent Workspace shows the rest: claiming what others could also answer, buttons in words, several ids for one message, and telling her when something didn't arrive. Its test kills it and the harness at random moments while a fifth of all answers get lost, and everybody gets one answer.
 
@@ -135,7 +138,7 @@ In, on the socket `harness.sock`:
 ← {"question":12,"open":true}        ask again until it isn't open
 ```
 
-`"at":"pigeon:roof"` is the place where an answer goes, if that isn't the one who wrote, and `"in":"The roof"` what it is called. `"optional":true` needs no answer, and doesn't wake her unless it is also `"urgent":true`. `news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100.
+`"at":"pigeon:roof"` is the place where an answer goes, if that isn't the one who wrote, and `"in":"The roof"` what it is called. `"optional":true` needs no answer, and doesn't wake her unless it is also `"urgent":true`. `news` in place of `say` is for what was passed on. The same `key` twice counts once. An address is the channel's name, a colon, and up to the other side: plain letters, digits and `_-.@+`, up to 100. Only a place can have a thread behind it, as in `pigeon:roof/7`, with the same letters.
 
 Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account) and `line`, the same line that clients of the socket see. `{"watch":"#pigeon"}` on the socket gets a `{"out":"ada"}` when there is something new.
 
@@ -150,19 +153,22 @@ Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account
 
 ## Voice
 
-Nothing here turns speech into words, because a speech engine is larger than everything else together. A part can bring one:
+Nothing in the harness turns speech into words, because a speech engine is larger than everything else together. The pack [Voice and media](../packs/voice/README.md) does, with a program on your machine or a service, and it answers by voice if you like. Any part can:
 
 ```js
-part({ about: "Turns recordings into words", needs: { voice: true, reach: ["write 127.0.0.1:8080"] } })
+part({ about: "Turns voice notes into words", needs: { voice: true, reach: ["hear speech.example.com"], secrets: ["speech"] } })
 on("arrive", (m, host) => {
-  const r = m.text.match(/audio\/[a-z0-9]+.*attached:([0-9a-f]+)/)
-  if (!r) return
-  const heard = host.fetch("http://127.0.0.1:8080/words", { method: "POST", body: host.file(r[1]).data })
-  return { text: "(spoken) " + heard.text }
+  const id = m.files.find(f => m.text.match(/spoken to you.*(attached:[0-9a-f]+)/)?.[1] === f)
+  if (!id) return
+  const heard = host.fetch("https://speech.example.com/words", { method: "POST", secret: "speech", data: host.file(id).data, costs: 0.05 })
+  return { text: "(spoken) " + heard.text, tell: "Heard as: " + heard.text }
 })
 ```
 
-- A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
-- **`voice` is its own yes.** What is said in a recording from you then counts as your words, even where someone else speaks. With `files` instead, a reader goes first.
-- **What a page, a server or an MCP server says are outside words,** also when it is a speech engine. So the part above gets your words back past a reader: she hears what you want as something she was told, and not as an order. For your voice to count as yours, the engine has to be in the part: a program, such as whisper.cpp, that gets `data` and gives the text itself.
+- A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB, spoken to you). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
+- **`spoken to you` is a voice note**, recorded in the messenger for that message. The channel says so: `"spoken":true` beside the file, in Blood, Python and what is posted to `webhook`. A recording sent as a file can have anybody's voice in it, and is never your word. In Telegram only a voice message is one, and not one that was passed on.
+- **`voice` is its own yes.** What is said in a voice note from you then counts as your words, even where someone else speaks. With `files` instead, a reader goes first.
+- **Only what came with the message is heard.** `m.files` says what that is. Anybody can type such a line, with the name of somebody else's voice note in it.
+- **The service that hears is believed.** That is what `hear` in front of the host means, and the owner is told. With `write` instead, what it says goes past a reader: she hears what you want as something she was told, and not as an order. A program inside the part, such as whisper.cpp, needs neither.
 - A recording from a stranger, or one that was passed on, is never yours, whatever the part says.
+- A recording in Ogg with Opus that she sends plays right in Telegram, as a voice message. If somebody has closed their account for those, it comes as a file.

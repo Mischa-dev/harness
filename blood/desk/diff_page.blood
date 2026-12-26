@@ -1,0 +1,31 @@
+/// Two texts beside each other, line by line. Skills and settings are both shown with it.
+namespace harness.desk
+
+const DIFF: str = r##"
+// ---- What is different ----
+
+// The lines that both have, longest first, by the usual table. For two long texts without much in common, all of it is different.
+function steps(a, b) {
+  let from = 0, end = 0; while (from < a.length && from < b.length && a[from] === b[from]) from++;
+  while (end < a.length - from && end < b.length - from && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const x = a.slice(from, a.length - end), y = b.slice(from, b.length - end), out = a.slice(0, from).map(l => [" ", l]);
+  if (x.length * y.length > 4e6) out.push(...x.map(l => ["-", l]), ...y.map(l => ["+", l]));
+  else {
+    const w = y.length + 1, t = new Uint32Array((x.length + 1) * w);
+    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) t[i * w + j] = x[i] === y[j] ? t[(i + 1) * w + j + 1] + 1 : Math.max(t[(i + 1) * w + j], t[i * w + j + 1]);
+    let i = 0, j = 0;
+    while (i < x.length || j < y.length) if (i < x.length && j < y.length && x[i] === y[j]) { out.push([" ", x[i++]]); j++; } else if (i < x.length && (j === y.length || t[(i + 1) * w + j] >= t[i * w + j + 1])) out.push(["-", x[i++]]); else out.push(["+", y[j++]]);
+  }
+  return [...out, ...a.slice(a.length - end).map(l => [" ", l])];
+}
+const lines_ = t => t === "" ? [] : t.replace(/\n$/, "").split("\n");
+function diffed(before, after) {
+  if (before === after) return none("Nothing is different.");
+  const all = steps(lines_(before), lines_(after)), near_ = all.map((_, i) => all.slice(Math.max(0, i - 3), i + 4).some(s => s[0] !== " ")), out = make("div", {className: "diff", tabIndex: 0}); let hid = 0, n = 0;
+  out.setAttribute("role", "region"); out.setAttribute("aria-label", "What is different");
+  const rest = () => { if (hid) out.append(make("p", {className: "same", textContent: `${hid} ${hid === 1 ? "line" : "lines"} the same`})); hid = 0; };
+  all.forEach(([how, l], i) => { if (how !== "-") n++; if (!near_[i]) { hid++; return; } rest(); out.append(make("div", {className: how === "+" ? "new" : how === "-" ? "gone" : ""}, make("i", {textContent: how === "-" ? "" : n}), make("b", {textContent: how}), ...how === " " ? [] : [make("span", {className: "unseen", textContent: how === "+" ? "New: " : "Gone: "})], make("span", {textContent: spelled(l) || " "}))); }); rest();
+  if (all.every(s => s[0] === " ")) out.append(make("p", {className: "same", textContent: "Only the end of the last line is different."}));
+  return out;
+}
+"##

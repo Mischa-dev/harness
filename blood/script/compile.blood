@@ -115,7 +115,7 @@ priv fn Compiler.starts_statement(c: Compiler, at: u64) -> bool {
     if at == 0 { return true }
     if c.tokens[at].kind is .Mark && !is_one_of(["{", "[", "(", "+", "-", "!", "~", "++", "--"], c.tokens[at].text) { return false }
     let before = c.tokens[at - 1]
-    if !(before.kind is .Mark) { return c.on_new_line(at) && before.text != "return" }
+    if !(before.kind is .Mark) { return c.on_new_line(at) }
     match before.text { ";" | "{" | "}" | ":" => true, ")" | "]" => c.on_new_line(at), _ => false }
 }
 

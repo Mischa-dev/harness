@@ -1,0 +1,192 @@
+/// `harness report`: one file about what is wrong, for somebody who must not see anything of yours.
+///
+/// Nothing is searched for secrets and cleaned, since nobody finds them all. It is the other way round: numbers, times and words that
+/// are in this program's source go in, and nothing else can. Every name becomes a number.
+namespace harness.full
+
+const REPORT: str = """
+harness report FILE        a file for a bug report, without keys, names, or anything that anybody said. Asks before it is written
+harness report --show      the same on the screen, and no file
+  --events N               the last N events of each agent. 60 without it
+"""
+
+/// Settings whose value is a number, a time, or one of the words below.
+const OPEN: str = " at_once context max_output input output cache_read cache_write cache pictures format limit_as daily_limit total_limit worker_limit turns_per_hour messages_per_hour steps quiet unasked_per_day gather wake_for look_every bring keep notes fold git send_files learns timeout "
+/// Settings that are only counted.
+const COUNTED: str = " broker bwrap programs model path id send owner zone also helper server part set files run protect unprotect secret forbid ask allow must should aside socket tcp token_file allow_uid ca_file route upstream key_header key_path key_file header person account agent port secret_file "
+const WORDS: str = " yes no all worth anthropic openai responses max_tokens max_completion_tokens 5m 1h "
+
+/// The folders of the source. A place in a log counts if it begins with one of these.
+const FOLDERS: str = " agent bench broker channel chat child code core embed examples fake full hands home hook host index iq keep kept line log mcp mind moving net ops pack page parts proofs prover script settings shelves skills small store tiny tools trial walls web weeks wire "
+
+priv struct Names { agents: Vec<str> }
+
+priv fn Names.agent(n: Names, name: str) -> str {
+    let boss = harness.core.boss_of(name)
+    let who = if n.agents.find_index({ a => a == boss }) is .Some(i) { "agent-${i + 1}" } else { "an agent" }
+    if boss.len() < name.len() { "a worker of $who" } else { who }
+}
+
+fn report_command(root: str, given: Vec<str>) needs { Plain, Disks } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let show = take_flag(mut args, "--show")
+    let events = whole_number(mut args, "--events", 60)?
+    if args.len() != (if show { 0u64 } else { 1u64 }) || args.any({ a => a.starts_with("-") }) { fail oops(REPORT.trim()) }
+    if !show && std.sys.Fs.exists(args[0])? { fail oops("${args[0]} is there already, so it stays as it is.") }
+    let names = Names { agents: harness.host.agents_in(root) ?? [] }
+    let text = reported(root, names, events)
+    if show { say(text); return }
+    say("""
+    In it, in ${line_count(text)} lines:
+      versions and sizes of the programs, this kind of machine, its memory
+      what `harness health` finds, without names
+      which settings there are, and the value of those that are a number, a time, or yes and no
+      for each agent: how much of everything it has, what it spent by kind, whether its life can be gone through again
+      its last $events events: when, of what kind, how long, and what the harness does there
+      which places of the source the logs name, and how many lines they have
+    Not in it:
+      keys, tokens, passwords, and everything else that a setting says
+      what anybody said, wrote, noted, asked for or got, and the names and texts of reminders
+      names of agents, people, models, servers, tools, parts, files and folders, and all addresses
+      the words of logs
+
+    """)
+    for i in 0..names.agents.len() { say("Only you know that agent-${i + 1} is ${plain(names.agents[i])}.\n") }
+    say("`harness report --show` shows every line.\n")
+    agreed("Write ${args[0]}, ${size_of(text.len())}?")?
+    harness.line.put_secret(args[0], text)?
+    say("${args[0]} is written. Nothing was sent to anyone.\n")
+}
+
+/// Every part may fail, since this is asked for when things are broken. Then it says so and goes on.
+priv fn reported(root: str, names: Names, events: u64) -> str needs { Plain, Disks } {
+    let out: Vec<str> = ["harness report 1", "", "PROGRAM"]
+    out.push("version $VERSION, states of kind ${harness.agent.SHAPE}")
+    out.push("made ${harness.core.clock_text(now())} UTC")
+    out.push("kernel ${number_in("/proc/sys/kernel/osrelease")}, memory ${number_in("/proc/meminfo")} KB")
+    let own = std.sys.Env.var("HARNESS_BIN") ?? ""
+    let self_: Option<str> = try std.sys.Fs.read_link("/proc/self/exe")
+    let here = if own != "" { own } else if self_ is .Some(p) { p[..p.rfind("/") ?? 0].clone() } else { "" }
+    for p in ["harness", "harness-part", "harness-keep", "harness-shelf", "chat", "broker"] {
+        let i = std.sys.Fs.stat("$here/$p") catch { _ => continue }
+        out.push("$p ${i.len} bytes")
+    }
+    out.push("\nHEALTH")
+    for f in health(root, .{}) { out.push("${f.level.name()} ${f.check}${if f.who == "" { "" } else { " ${names.agent(f.who)}" }}: ${if f.short == "" { f.what } else { f.short }}") }
+    out.push("\nSETTINGS")
+    settings_in("settings", "$root/settings", mut out)
+    settings_in("broker.settings", "$root/broker.settings", mut out)
+    settings_in("people", "$root/people", mut out)
+    for i in 0..names.agents.len() { settings_in("agent-${i + 1}", "${harness.host.home_of(root, names.agents[i])}/settings", mut out) }
+    let n = 0u64
+    for e in std.sys.Fs.list("$root/channels") catch { _ => [] } { if e.kind is .Dir { n += 1; settings_in("channel-$n", "$root/channels/${e.name}/settings", mut out) } }
+    servers_in("$root/servers", mut out)
+    out.push("\nLOGS")
+    log_in("the harness", "$root/harness.log", mut out)
+    n = 0
+    for e in std.sys.Fs.list("$root/parts") catch { _ => [] } { if e.name.ends_with(".log") { n += 1; log_in("part-$n", "$root/parts/${e.name}", mut out) } }
+    for i in 0..names.agents.len() {
+        out.push("\nAGENT agent-${i + 1}")
+        try { life_in(root, names.agents[i], events, mut out)? } catch {
+            harness.store.Corrupt { at } => out.push("the store is damaged at $at")
+            harness.agent.Unreadable {} => out.push("its life is from a newer version")
+            std.sys.IoError { kind, .. } => out.push("it can't be read: ${kind.message()}")
+        }
+    }
+    "${std.text.join(out, "\n")}\n"
+}
+
+/// The first number in a file of the system, with its dots.
+priv fn number_in(file: str) -> str needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(file)
+    let out = ""
+    for c in std.text.from_utf8_lossy(read ?? []).chars() {
+        if c >= '0' && c <= '9' || c == '.' && out != "" { out.push(std.text.from_scalar(c)) } else if out != "" { break }
+    }
+    if out == "" { "not known" } else { out }
+}
+
+/// Whether a value can be nothing but what the setting is for. It is short, so that not even digits can be much else.
+priv fn is_open(value: str) -> bool {
+    WORDS.contains(" $value ") && !value.contains(" ") || value != "" && value.len() <= 11 && std.bytes.of_str(value).all({ b => b >= '0' && b <= '9' || b == '.' || b == ':' || b == '-' })
+}
+
+fn settings_in(name: str, file: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(file)
+    let .Some(bytes) = read else { out.push("$name: isn't there"); return }
+    let (said, seen, times, other): (Vec<str>, Vec<str>, Vec<u64>, u64) = ([], [], [], 0)
+    for s in harness.settings.read(file, std.text.from_utf8_lossy(bytes)) {
+        if OPEN.contains(" ${s.name} ") && is_open(s.value) { said.push("${s.name} ${s.value}"); continue }
+        if !OPEN.contains(" ${s.name} ") && !COUNTED.contains(" ${s.name} ") { other += 1; continue }
+        if seen.find_index({ x => x == s.name }) is .Some(i) { times[i] += 1 } else { seen.push(s.name.clone()); times.push(1) }
+    }
+    for i in 0..seen.len() { said.push(if times[i] == 1 { seen[i].clone() } else { "${seen[i]} x${times[i]}" }) }
+    if other > 0 { said.push("$other that this program doesn't know") }
+    out.push("$name: ${if said.is_empty() { "nothing" } else { std.text.join(said, ", ") }}")
+}
+
+priv fn servers_in(file: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(file)
+    let .Some(bytes) = read else { return }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(std.text.from_utf8_lossy(bytes))
+    let .Some(v) = parsed else { out.push("servers: can't be read as JSON"); return }
+    let n = 0u64
+    for s in harness.parts.items(v, "servers") {
+        n += 1
+        let kind = if harness.own.text(s, "url") != "" { "on the web" } else if harness.own.text(s, "program") != "" { "a program" } else { "neither a program nor on the web" }
+        let env = if s.get_view("env") is .Some(.Object { keys, .. }) { keys.len() } else { harness.parts.strings(s, "env").len() }
+        out.push("server-$n: $kind, ${harness.parts.strings(s, "args").len()} arguments, $env in env, ${harness.parts.items(s, "tools").len()} tools${if s.get_view("trusted") is .Some(.Bool { value: true }) { ", trusted" } else { "" }}")
+    }
+}
+
+/// How many lines, and which places of the source they name.
+priv fn log_in(name: str, file: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(file)
+    let .Some(bytes) = read else { return }
+    let text = std.text.from_utf8_lossy(bytes)
+    let places: Vec<str> = []
+    for l in text.lines() { for w in l.split(" ") { if place_in(w) is .Some(p) && !places.contains(p) && places.len() < 20 { places.push(p) } } }
+    out.push("$name: ${line_count(text)} lines${if places.is_empty() { "" } else { ", and in them ${std.text.join(places, ", ")}" }}")
+}
+
+/// `core/next.blood:12` in a word such as `(core/next.blood:12:3)`, and nothing that only looks like it.
+fn place_in(word: str) -> Option<str> {
+    let found: Option<u64> = try word.find(".blood:")
+    let .Some(at) = found else { return .None }
+    let b = std.bytes.of_str(word)
+    let from = at
+    while from > 0 && (b[from - 1] >= 'a' && b[from - 1] <= 'z' || b[from - 1] == '/' || b[from - 1] == '_') { from -= 1 }
+    let to = at + 7
+    while to < b.len() && to < at + 12 && b[to] >= '0' && b[to] <= '9' { to += 1 }
+    let slash = word[from..at].find("/") ?? 0
+    if slash == 0 || at - from > 40 || to == at + 7 || !FOLDERS.contains(" ${word[from..from + slash]} ") { return .None }
+    .Some(word[from..to].clone())
+}
+
+priv fn life_in(root: str, name: str, events: u64, mut out: Vec<str>) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt } {
+    for (_, s) in states_of(root, [name.clone()])? {
+        out.push("${s.messages.len()} messages of ${s.size()} bytes, ${s.context} tokens at the last call, ${s.notes.len()} notes, ${s.due.len()} reminders, ${s.inbox.len()} not read yet, ${s.workers.len()} workers of ${s.hired}, ${s.parts.jobs.len()} jobs of ${s.parts.begun}")
+        out.push("${if s.asking { "waits for its model" } else if s.turn is .Some(_) { "in a turn" } else { "rests" }}, ${s.calls.len()} calls open, ${s.aside.len()} aside, ${s.failures} failures in a row, ${s.refused} refused${if s.paused is .Some(_) { ", paused" } else { "" }}")
+    }
+    let sums: Vec<harness.ops.Paid> = []
+    let bill = harness.ops.Bill.new()
+    go_through(root, name) { worker, _, e => if worker == 0 { bill.step(e) } }?
+    for p in bill.paid { if sums.find_index({ x => x.kind == p.kind }) is .Some(i) { sums[i].take(p) } else { sums.push(p.clone()) } }
+    for p in sums { out.push("spent on ${p.kind}: ${signed_dollars(p.cost)} in ${p.calls} calls") }
+    let rules = harness.core.Rules {}
+    try { rules = harness.home.Home.read(root)?.agent(name, now())?.rules } catch { harness.settings.Problem { .. } => out.push("its settings have a mistake, so this is by those that hold without any") }
+    let r = replayed(root, name, rules)?
+    let differ = [p.clone() for p in r.places if !p.is_same()]
+    out.push("${r.places.len()} events, ${if r.is_right { "and gone through again they give the state that is kept" } else { "and gone through again they give ANOTHER state than the one that is kept" }}")
+    if !differ.is_empty() { out.push("${differ.len()} decisions would be others by now, the first at ${differ[0].n}: it was `${bare(differ[0].was)}` and would be `${bare(differ[0].step)}`") }
+    for p in r.places.slice(r.places.len() - std.num.min<u64>(events, r.places.len()), r.places.len()) {
+        out.push("${p.n} ${harness.core.clock_text(p.at)}:${digits(p.at / 1_000 % 60, 2)}.${digits(p.at % 1_000, 3)} ${p.kind} of ${p.size} bytes, ${bare(p.step)}")
+    }
+}
+
+/// Without the digest, by which somebody could try what a word was.
+priv fn bare(step: str) -> str { if step.starts_with("note ") && step.len() > 9 { step[..step.len() - 9].clone() } else { step.clone() } }
+
+priv fn line_count(text: str) -> u64 { std.bytes.of_str(text).count({ b => b == '\n' }) }
+
+priv fn digits(n: i64, most: u64) -> str { let out = "$n"; while out.len() < most { out = "0$out" }; out }

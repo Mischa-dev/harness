@@ -1,0 +1,50 @@
+namespace harness.moving
+
+test "what was forbidden is forbidden, and nothing else is said" {
+    for (there, here) in [("Bash(git push:*)", "forbid git push"), ("Bash(git push *)", "forbid git push"), ("Bash(rm -rf)", "forbid rm -rf"), ("Read(./.env)", "secret .env"), ("Read(./secrets/**)", "secret secrets"),
+        ("Edit(docs/)", "protect docs"), ("Write(a/b.md)", "protect a/b.md")] { assert deny_line(there) == here }
+    // What has no line, or would need one that could be read in another way.
+    for there in ["WebSearch", "Bash", "Bash(*)", "Bash(git push; ls)", "Bash(a\nrun *)", "Bash(--x)", "Read(/etc/passwd)", "Read(~/.ssh/**)", "Read(../x)", "Read(**/*.pem)", "Edit(a b)", "Edit(a\nrun *)", "mcp__x__y", "Read(.env"] { assert deny_line(there) == "" }
+}
+
+test "a pattern means a name, a folder or anything" {
+    assert fits("*.db", "state.db") && fits("google_*.json", "google_token.json") && fits("*", "x") && fits("é*", "éa")
+    assert !fits("*.db", "state.db-wal") && !fits("state.db", "state.dbx") && !fits("a*b*c", "ab")
+    let all = rules("a.txt b/ | one |\nb/c/*.md | two | never, as it comes after\nc/*/x.md | three | =words\n", Kind { name: "", work: "", own: "" })
+    assert rule_for(all, "a.txt") is .Some((0, 0, ""))
+    assert rule_for(all, "b/c/d.md") is .Some((0, 1, "b/"))
+    assert rule_for(all, "c/d/x.md") is .Some((2, 0, ""))
+    assert rule_for(all, "c/d/e/x.md") is .None
+    assert rule_for(all, "b") is .None
+    assert all[2].together && all[2].why == "words" && all[0].act == "one"
+}
+
+test "a setting is named from the top" {
+    let all = rules("model! model.default | model |\nmodel | left | =x\nskills.entries.*.enabled | off |\n", Kind { name: "", work: "", own: "" })
+    assert rule_of(all, ["model"]) is .Some(0)
+    assert rule_of(all, ["model", "default"]) is .Some(0)
+    assert rule_of(all, ["model", "provider"]) is .Some(1)
+    assert rule_of(all, ["skills", "entries", "a.b", "enabled"]) is .Some(2)
+    assert rule_of(all, ["skills", "entries", "a"]) is .None
+    assert rule_of(all, ["models"]) is .None
+}
+
+test "no table has a line that can't be read" {
+    for table in [HERMES_FILES, HERMES_SETTINGS, OPENCLAW_FILES, OPENCLAW_SETTINGS, CODEX_FILES, CODEX_SETTINGS, CLAUDE_FILES, CLAUDE_SETTINGS] {
+        let all = rules(table, Kind { name: "", work: "", own: "" })
+        assert all.len() == table.trim().lines().count({ _ => true })
+        for r in all {
+            assert ["config", "env", "who", "notes", "about", "before", "beat", "cron", "sqlite", "skill", "command", "role", "left", "zone", "mcp", "model", "off", "prompt", "deny"].any({ a => a == r.act })
+            assert (r.act == "left") == (r.why != "")
+        }
+    }
+}
+
+test "names from elsewhere become plain ones" {
+    assert plain_name("../../Shop DB", 24) == "shop-db"
+    assert plain_name("a\nserver b", 24) == "a-server-b"
+    assert plain_name("é", 24) == ""
+    assert plain_name("abc-def", 4) == "abc"
+    for bad in ["..", "a/../b", "a//b", "/a", "a\\b", "a\nb", "a\u{202E}b", ""] { assert !is_safe(bad) }
+    for good in ["...", "a/b c.md", ".x/y"] { assert is_safe(good) }
+}

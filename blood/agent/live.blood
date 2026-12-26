@@ -118,17 +118,27 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
         let pressing = false
         // What it was saying when it was killed comes before anything new, or it would pass for the answer to that.
         let mail = if a.state.is_speaking(setup.rules, now()) { [] } else { Door.take() }
-        for e in mail {
+        let letters: Vec<harness.core.Event> = []
+        a.settle_first(mut letters)?
+        for i in 0..mail.len() {
+            let e = mail[i].clone()
+            // What has to hold comes with a message, just before it. If that was heard already, so was this.
+            if e is .Required { .. } && i + 1 < mail.len() && mail[i + 1] is .Heard { key, .. } && a.state.has_heard(key) { continue }
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
             if e is .Heard { urgent: true, .. } { pressing = true }
             if e is .Model { id } && id == a.state.model { continue }
             a.hear(setup, e.clone())
+            // A part may have paid for something to understand this one, and the next may cost too.
+            if Moments.any() { a.settle_first(mut letters)? }
         }
-        if Door.letters() { for e in a.letters()? {
-            if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
-            if e is .Heard { urgent: true, .. } { pressing = true }
-            a.hear(setup, e.clone())
-        } }
+        while !letters.is_empty() {
+            for e in std.mem.take(mut letters) {
+                if e is .Heard { key, .. } && a.state.has_heard(key) { continue }
+                if e is .Heard { urgent: true, .. } { pressing = true }
+                a.hear(setup, e.clone())
+                if Moments.any() { a.settle_first(mut letters)? }
+            }
+        }
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
         if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask | .Gather { .. }) { a.confirm(mut heard)? }
         match harness.core.next(a.state, setup.rules, now()) {
@@ -203,6 +213,13 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
         }
     }
+}
+
+/// Takes the letters. What a part paid, and what it marked as begun, counts before anything else is looked at: also after a
+/// kill, when the message it was for comes again.
+priv fn Agent.settle_first(mut a: Agent, mut rest: Vec<harness.core.Event>) needs { Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    if !Door.letters() { return }
+    for e in a.letters()? { if e is .Spent { .. } | .Put { .. } { a.note(e.clone()) } else { rest.push(e.clone()) } }
 }
 
 /// Whoever brought these may forget them now.
@@ -289,6 +306,9 @@ priv fn Agent.recall(mut a: Agent, setup: Setup) -> Option<str> needs { Moments,
 priv fn Agent.add(mut a: Agent, setup: Setup) needs { Moments, Door, std.sys.Clock } {
     if !Moments.any() || a.state.turn is .Some(_) { return }
     let me = a.as_caller(setup, "")
+    // The answer is as good as asked for, so parts have to leave that much.
+    me.rules.daily_limit = me.rules.daily_limit.saturating_sub(setup.rules.reserve)
+    me.rules.total_limit = me.rules.total_limit.saturating_sub(setup.rules.reserve)
     let events = Moments.turn(me)
     a.state = std.mem.take(mut me.state)
     a.note_all(events)
@@ -549,8 +569,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             let names = [(l.call, l.what.name().to_owned()) for l in me.along]
             let out: Result<harness.policy.Output, harness.policy.ToolFailed> = try harness.policy.Toolbox.run(cleared, me)
             a.state = std.mem.take(mut me.state)
-            let out = without_reader(out)
-            let short = if out is .Ok(o) { !o.outside && !o.asked && o.text.len() < harness.past.FINDABLE } else { false }
+            let short = if out is .Ok(o) { (!o.outside || done_word(o) is .Some(_)) && !o.asked && o.text.len() < harness.past.FINDABLE } else { false }
             a.came(n, if reply { "" } else { call.name.clone() }, out)
             // What "Sent." was about can't be found again, and then the wish that led to it looks open for ever.
             if short && about != "" { a.note(.Did { call: n, what: about }) }
@@ -565,7 +584,7 @@ priv fn Agent.came(mut a: Agent, n: u64, name: str, out: Result<harness.policy.O
         .Ok(o) => {
             a.note_all(o.events)
             for e in o.events { if e is .Wiped { words } { for w in Album.erase(a.name, words) { a.note(w.clone()) } } }
-            (o.text.clone(), false, o.outside, o.asked)
+            if done_word(o) is .Some(w) { (w.clone(), false, false, o.asked) } else { (o.text.clone(), false, o.outside, o.asked) }
         }
         .Err(f) => (f.why.clone(), true, false, false)
     }
@@ -574,21 +593,42 @@ priv fn Agent.came(mut a: Agent, n: u64, name: str, out: Result<harness.policy.O
 }
 
 priv fn Agent.also_came(mut a: Agent, along: Vec<harness.policy.Came>, names: Vec<(u64, str)>) needs { Album, Door, std.sys.Clock } {
-    for c in along { for l in names { if l.0 == c.call { a.came(c.call, l.1, without_reader(c.out)) } } }
+    for c in along { for l in names { if l.0 == c.call { a.came(c.call, l.1, c.out) } } }
 }
 
 /// What a tool says that has nothing to tell but that it is done. A reader would cost a call and say it with less certainty.
 const DONE: Vec<str> = ["ok", "okay", "done", "sent", "saved", "created", "updated", "deleted", "removed", "added", "success", "successful", "true", "null", "{}", "[]", "{\"ok\":true}", "{\"success\":true}"]
 
+/// Others that say it, in a few words: "Booked as number 7."
+const DID: Vec<str> = ["accepted", "booked", "cancelled", "copied", "moved", "received", "scheduled", "stored", "successfully", "written"]
+/// What may be around them. None of these is a thing that somebody could be told to do, such as "order" or "file".
+const AROUND: Vec<str> = ["already", "as", "been", "entry", "event", "has", "id", "is", "it", "item", "no", "now", "number", "task", "the", "was", "with"]
+
 /// Where outside words are one of these and nothing else, the agent gets it as it stands here. So nothing of what was written outside
-/// comes in, only which one it was.
-priv fn without_reader(out: Result<harness.policy.Output, harness.policy.ToolFailed>) -> Result<harness.policy.Output, harness.policy.ToolFailed> {
-    if out is .Ok(o) && o.outside && o.text.len() <= 24 {
-        let said = harness.small.swap(o.text.trim().lower(), " ", "")
-        let said = said.strip_suffix(".") ?? said.strip_suffix("!") ?? said
-        for d in DONE { if d == said { return .Ok(harness.policy.Output { text: d.clone(), outside: false, ..o.clone() }) } }
+/// comes in, only which one it was. A number is the only thing that somebody else can choose.
+fn done_word(o: harness.policy.Output) -> Option<str> {
+    if !o.outside || o.text.len() > 64 { return .None }
+    let said = harness.small.swap(o.text.trim().lower(), " ", "")
+    let said = said.strip_suffix(".") ?? said.strip_suffix("!") ?? said
+    for d in DONE { if d == said { return .Some(d.clone()) } }
+    let out = ""
+    let (numbers, done) = (0u64, false)
+    for w in std.text.split(o.text.trim().lower(), " ") {
+        let bare = w.strip_suffix(".") ?? w.strip_suffix("!") ?? w.strip_suffix(":") ?? w
+        let bare = bare.strip_prefix("#") ?? bare
+        if is_one_of(bare, DONE) || is_one_of(bare, DID) { done = true } else if !is_one_of(bare, AROUND) {
+            numbers += 1
+            if numbers > 1 || bare == "" || bare.len() > 12 || !is_digits(bare) { return .None }
+        }
+        if out != "" { out.push(" ") }
+        out.push(bare)
     }
-    out.clone()
+    if done { .Some(out) } else { .None }
+}
+
+priv fn is_one_of(word: str, all: [str]) -> bool {
+    for a in all { if a == word { return true } }
+    false
 }
 
 /// How many go together with the first.
@@ -608,3 +648,8 @@ priv fn Setup.along(setup: Setup, s: harness.core.State, call: harness.core.Call
     out
 }
 
+
+priv fn is_digits(word: str) -> bool {
+    for i in 0..word.len() { if word.byte(i) < 48 || word.byte(i) > 57 { return false } }
+    true
+}

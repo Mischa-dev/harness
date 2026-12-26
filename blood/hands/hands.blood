@@ -14,6 +14,8 @@ pub struct Hands {
     pub kept: str = ""
     /// The folder with its skills, which its programs see as [[SKILLS]].
     pub skills: str = ""
+    /// The same for those that came with its definition.
+    pub came: str = ""
     /// The name on its commits. Without one it has no git.
     pub git_as: str = ""
     /// The folder with the copies its workers have, each on a branch of its own.

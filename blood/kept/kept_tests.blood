@@ -60,6 +60,27 @@ test "the same bytes are kept once, and someone trusted makes them theirs" {
     }
 }
 
+test "what somebody said into their phone stays that, and nothing becomes it but by being that" {
+    provide { std.sys.MemFs } {
+        let voice = std.bytes.of_str("OggS and more")
+        // A stranger's recording never is, whatever they say, and a text isn't one either.
+        assert !keep("/k", voice, "a", true, true)?.spoken
+        assert !keep("/k", std.bytes.of_str("words"), "b", false, true)?.spoken
+        let theirs = keep("/k", voice, "a", true)?.id
+        let .Some(k) = find("/k", theirs) else { fail Unread { why: "gone" } }
+        assert k.outside && !k.spoken
+        // The owner has it as a file, and then says it. After that a stranger who sends the same takes nothing away.
+        let _ = keep("/k", voice, "a", false)?
+        let .Some(k) = find("/k", theirs) else { fail Unread { why: "gone" } }
+        assert !k.outside && !k.spoken
+        let said = keep("/k", voice, "a", false, true)?
+        assert said.spoken && said.line(.Owner).contains("a recording (audio/ogg, 13 bytes, spoken to you). To read it: look(path: \"attached:")
+        for (outside, spoken) in [(true, false), (false, false), (true, true)] { let _ = keep("/k", voice, "a", outside, spoken)? }
+        let .Some(k) = find("/k", theirs) else { fail Unread { why: "gone" } }
+        assert k.spoken && !k.outside && all("/k").count({ f => f.id == theirs }) == 1
+    }
+}
+
 test "a request gets the bytes of its pictures, the newest first, as far as they go" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } { let store = harness.store.take_out("/s")?
     defer harness.store.put_away(move store)
