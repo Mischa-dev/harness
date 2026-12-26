@@ -299,6 +299,7 @@ priv fn new_part(name: str, language: str) needs { Machine } fails { std.sys.IoE
     let start = if script { "$name.js" } else { name.clone() }
     if std.sys.Fs.exists(start)? { fail oops("There is already a $start here.") }
     let from = beside("sdk/${language[2..]}")?
+    if !std.sys.Fs.exists(from)? { fail oops("The kit for new parts isn't in this installation: there is no $from. The profile `complete` has it.") }
     let found = harness.parts.Found.in_folder(from, true) catch { b => fail broken(from, b) }
     for x in found.files {
         let to = "${if script { "" } else { "$name/" }}${harness.small.swap(x.path, "NAME", name)}"

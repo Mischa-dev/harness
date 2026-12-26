@@ -141,7 +141,7 @@ nix run ./blood#minimal
 
 Each has the same files as the archive, and brings bubblewrap, curl, poppler, Python and OpenSSL along. The folder has another name after each update, so give `harness service install` again then, and add the profile again. On 2026-12-26 all six were built with Nix 2.34.6 on x86-64, and `minimal` and `personal` were used once: a first answer, `harness doctor`, and the packs in and out. For ARM64 they were only evaluated. CI doesn't build them.
 
-NixOS has no `/usr/bin/bwrap` and no `/usr/bin/prlimit`. Give the first in `~/.harness/settings` with `bwrap /run/current-system/sw/bin/bwrap`. The second is looked for only in `/usr/bin` when an agent runs a program (`hands/command.blood:24`), so there that doesn't work yet.
+NixOS has no `/usr/bin/bwrap` and no `/usr/bin/prlimit`. Give the first in `~/.harness/settings` with `bwrap /run/current-system/sw/bin/bwrap`. The second is found in both places. Nobody has tried it on NixOS yet.
 
 ## ARM64
 
