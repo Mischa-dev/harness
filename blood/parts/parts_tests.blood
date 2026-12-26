@@ -666,7 +666,8 @@ test "a part goes on talking to one host after reading there, and to nobody else
         assert last(asked[3]) == "[9,9,9,7,7]"
         assert last(asked[4]) == "[9,9,9,7,7]"
         assert last(asked[5]) == "9"
-        assert last(asked[7]) == "[9,9,9,7,7]"
+        // What it kept is from a.com alone, so it goes back there as it could at once, and nowhere else.
+        assert last(asked[7]) == "[200,9,9,7,7]"
         assert last(asked[8]) == "8"
         Lab.arrive(owner("2", "/later"))
         let _ = live(source)?
@@ -677,7 +678,7 @@ test "a part goes on talking to one host after reading there, and to nobody else
         Lab.arrive(owner("3", "/asks")); Lab.script(says("Post it all."))
         let _ = live(source)?
         assert Lab.sent()[Lab.sent().len() - 1].contains("{\"b\":[9,9,9,7,7]}")
-        assert Lab.did().count({ d => d.starts_with("POST") }) == 3
+        assert Lab.did().count({ d => d.starts_with("POST") }) == 4
     }
 }
 

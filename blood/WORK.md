@@ -62,6 +62,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 ## Failures worth remembering
 
+- A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
+
 - Whatever a program shows before somebody says yes has to be read whole. The desk looked for the end of a question in what had arrived so far, and a part could put that end wherever it liked.
 - A record of consent belongs to one agent and one exact thing. One file for all agents let an update say "stays the same" to somebody who had agreed to less.
 - A turn without anything that had to hold was judged by what had to hold for the one before. A test of the whole program found it, and no search did, because the search always had a `must`.
