@@ -74,7 +74,7 @@ This comes from reading their code and documents, not from trying every feature.
 ## What Blood lacks, what you would miss first
 
 1. A browser that has been used on real sites. [The one there is](../packs/research/README.md) fills in forms and stays signed in, and was only tried on sites of our own.
-2. Microsoft's mail, which wants you to sign in with OAuth. [There is a sign-in](signin.md), and [the office](../packs/office/README.md) uses it for the calendars of Google and Outlook, but not for mail yet. It hasn't met a real provider.
+2. A real provider for mail and calendar. [The office](../packs/office/README.md) speaks with Google and Microsoft after a [sign-in](signin.md), and with others by a password, and so far only with pretended ones and with servers on this machine.
 3. Voice calls. Voice notes, both ways, need [a pack](../packs/voice/README.md) and a speech engine of yours or a service.
 4. Learning that is known to help. [The learning pack](../packs/learning/README.md) looks back at finished work and tries what it proposes, and no real model has done that yet.
 5. For coding: [the pack for it](../packs/developer/README.md) on a real GitLab or Forgejo, and its workers with a real model.

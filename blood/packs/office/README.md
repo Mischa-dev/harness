@@ -2,7 +2,7 @@
 
 Your own mail, your calendar and your documents, for one of your agents.
 
-- **Mail:** it searches and reads (IMAP), puts drafts into your Drafts folder, and sends (SMTP) after you said yes to that very mail.
+- **Mail:** it searches and reads, puts drafts into your Drafts folder, and sends after you said yes to that very mail (IMAP and SMTP, Gmail, Outlook).
 - **Calendar:** it looks, adds, moves, takes out and answers invitations, and says when nothing is on (CalDAV, Google, Outlook). Each change needs your yes, and the question has the time in words, on your clock.
 - **Documents:** it reads and changes `.docx`, `.xlsx` and `.csv` in its work area, and reads PDFs. It works out formulas again, and says which it can't.
 
@@ -19,11 +19,12 @@ packs/office/setup.py calendar bea      # finds your calendars, and you choose o
 harness restart
 ```
 
-**The calendar of Google or of Outlook** takes no password. You sign in once, in your browser, with a client that you register first ([how](../../docs/signin.md)):
+**Google and Outlook** take no password for this. You sign in once, in your browser, with a client that you register first ([how](../../docs/signin.md)):
 
 ```sh
 harness sign in google --change         # or microsoft
 harness restart                         # and leave it running, since only its broker has the key
+packs/office/setup.py mail bea --url google       # or microsoft
 packs/office/setup.py calendar bea --url google
 harness restart
 ```
@@ -40,20 +41,20 @@ For the documents, take away the `#` before `run /skills/documents/office` in `a
 | --- | --- | --- | --- |
 | Fastmail | `imap.fastmail.com`, `smtp.fastmail.com` | `https://caldav.fastmail.com/` | An app password. Not in their Basic plan. From [their help](https://www.fastmail.help/hc/en-us/articles/1500000278342) |
 | iCloud | `imap.mail.me.com`, `smtp.mail.me.com:587` | `https://caldav.icloud.com/` | A password for one app, which needs two-factor sign-in. The mail servers are from [Apple](https://support.apple.com/en-us/102525). The calendar's address is what I remember, and I could not verify it |
-| Gmail | `imap.gmail.com`, `smtp.gmail.com` | | An app password, which needs two-step sign-in, and a Workspace may forbid it. I could not verify that it still works. The calendar has the line below |
-| Google Calendar | | `google` | `harness sign in google --change`, and no password. While your client is in `Testing` at Google, that ends after 7 days |
-| Outlook, Microsoft 365 | **no** | `microsoft` | The calendar: `harness sign in microsoft --change`, and no password. Whoever runs your Microsoft 365 may have to allow that. The mail: signing in with a password is being switched off for sending ([Microsoft](https://techcommunity.microsoft.com/blog/exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835)). I understand that it is off for reading already, and could not verify it |
+| Gmail | `imap.gmail.com`, `smtp.gmail.com` | | An app password, which needs two-step sign-in, and a Workspace may forbid it. I could not verify that it still works |
+| Google, signed in | `--url google` | `--url google` | `harness sign in google --change`, and no password. While your client is in `Testing` at Google, that ends after 7 days |
+| Outlook, Microsoft 365 | `--url microsoft` | `--url microsoft` | `harness sign in microsoft --change`, and no password. Whoever runs your Microsoft 365 may have to allow that. IMAP and SMTP are no way in: signing in with a password is being switched off for sending ([Microsoft](https://techcommunity.microsoft.com/blog/exchange/updated-exchange-online-smtp-auth-basic-authentication-deprecation-timeline/4489835)). I understand that it is off for reading already, and could not verify it |
 | Your own server, Nextcloud, mailbox.org and so on | as they say | as they say | Dovecot, Radicale and Xandikos were tried on this machine |
 
 This is of 26 December 2026. From where it was written, the pages of the providers couldn't be opened, only what a search engine shows of them. Look at the page yourself before you rely on a line here.
 
-The password for mail is in `office/NAME/password` in the harness's home, and the one for the calendar in `keys/diary`. Only you can read both. The agent, its programs and its models never see them: mail goes through a program outside of the sandbox, and the broker puts the key on what goes to the calendar. That of a sign-in is in `keys/signin`, and `setup.py` doesn't see it either.
+The password for mail is in `office/NAME/password` in the harness's home, and the one for the calendar in `keys/diary`. Only you can read both. The agent, its programs and its models never see them: mail goes through a program outside of the sandbox, and the broker puts the key on what goes to the calendar. That of a sign-in is in `keys/signin`, and `setup.py` doesn't see it either. The program for the mail asks the broker on its socket then. It runs as you and outside of the sandbox, so it could ask the broker for anything that you can.
 
 ### Lines you can add to `office/NAME/mail`
 
 | | |
 | --- | --- |
-| `user`, `password_file`, `imap`, `smtp` | have to be there. `smtp` with port 465 has TLS from the start, and any other port has to offer STARTTLS |
+| `user`, `password_file`, `imap`, `smtp` | have to be there. With a sign-in it is `kind`, `user`, `route` and `broker` instead, and of the lines below only `name`, `zone`, `patience` and `look_for` count. `smtp` with port 465 has TLS from the start, and any other port has to offer STARTTLS |
 | `name Zoë`, `address zoe@example.com` | what others see as the sender, if it isn't `user` |
 | `zone Europe/Paris` | the clock for times |
 | `drafts NAME`, `sent NAME` | folders, where the server doesn't say which they are |
@@ -87,7 +88,8 @@ Documents in the work area are different. **What you put there reaches the agent
 | --- | --- |
 | The line breaks before the mail was handed over | "nothing was sent", and it can be tried again |
 | It breaks after that | It looks into Sent, and your inbox with `copy yes`, for some seconds. If the mail is there, it says that it went. If not: "Nobody knows if this went out". It never tries again by itself, also not after a restart. You look, and say whether it should go anyway |
-| One of several addresses is refused | Nobody gets it |
+| The same with Gmail or Outlook | Each mail is a draft first, and then that draft is sent. At Gmail a draft that is still there wasn't sent, so it is taken away and you are told that nothing went out. Outlook sends a while after it said yes, so there a draft proves nothing, and it says that nobody knows. The draft stays then |
+| One of several addresses is refused | Nobody gets it. Gmail and Outlook may take the mail and write to you later that an address was wrong |
 | The same mail is asked for twice | "exactly this went out already on …". `again` sends it once more, and the question says so |
 | Somebody changed the event since the agent looked, or while you were thinking | Nothing is changed, and it has to look again. The server compares the version too, so there is no moment in between. Of Outlook that is only [believed](#what-is-known-of-google-and-outlook-and-what-is-only-believed) |
 | The last answer after sending is cut short | It counts as lost, so it looks for the mail and never sends it again by itself |
@@ -105,6 +107,7 @@ What was sent is noted in `office/NAME/mail.sent`: a number that stands for the 
 ## What it can't do
 
 - **Mail:** send files, send to a hidden copy, or send a draft that you changed. You do that from your own program. It never deletes, moves or marks a mail. An attachment comes along up to 1.4 MB. Addresses are plain letters, 20 for each mail.
+- **Gmail and Outlook:** the search goes by whole words, and at Outlook the words in quotes needn't stand together. A lost answer to a draft is looked up among the newest 25. Folders inside of folders of Outlook aren't found by name, but `all` has their mails, and those in the trash. A mail that we make has a line `X-Office-Mail` in its head, with a number that stands for it. Whoever gets the mail can see that. The numbers of the last 5,000 mails that were shown are in `office/NAME/mail.numbers`.
 - **"Exactly the same mail" means letter for letter.** The same thing in other words is another mail. Your yes is what stands before that.
 - **Calendar:** no tasks. It can't change "this and all later ones", move a whole series to another weekday if its rule names the day, or turn an event with a time into one of a whole day. Rules by hours, by the number of a week or of a day in the year are left out of the list, and counted.
 - **Whether guests get an invitation is up to the calendar server** (RFC 6638). The question says that it most likely sends one. Radicale and Xandikos, for two, send none. Google sends one if there are guests, because we say so each time, and none otherwise. Outlook always does.
@@ -126,6 +129,7 @@ Measured on this machine with the pretend model, on 26 December 2026. A token is
 | While mail is used | two Python programs with 23 MB each. They end after 5 minutes without use |
 | A search, or one mail | one request to the reader more. The search asked the server 5 things the first time, and reading one 3 |
 | Sending | your yes, 5 commands to the mail server, and 7 to put it into Sent. No reader |
+| The same at Gmail and Outlook | a search is 1 request at Outlook, and at Gmail 1 and one more for each mail that is shown. Reading and a draft are 1, sending is 2, and answering 1 more |
 | Finding an event by its name | 1 request to the calendar, and no reader. Looking at a whole day takes a reader |
 | A change of the calendar | your yes, 4 looks and 1 change: for the question, again before the change, and once after it. The same at Google, and one look more at Outlook. When all of many are changed: 8 looks at Google, 7 at Outlook |
 
@@ -154,8 +158,8 @@ That takes out both servers, both parts, the route, the settings, the passwords 
 | An answer that got lost after a change | yes | both, with a line that is cut | **never** |
 | Invitations | yes | no | **never** |
 | Finding the calendar in `setup.py` | yes | Radicale | **never** |
-| Google's calendar, all of it | yes | there is none to have here | **never** |
-| Outlook's calendar, all of it | yes | there is none to have here | **never** |
+| Google's calendar and Outlook's, all of it | yes | there is none to have here | **never** |
+| Gmail and Outlook's mail, all of it | yes | there is none to have here | **never** |
 | Repeats and zones | against python-dateutil 4.0.0 | against recurring_ical_events 3.10.3 | |
 | Spreadsheets | – | 631 formulas against LibreOffice, files by openpyxl 3.1.5 | never opened in Excel |
 | Documents | – | LibreOffice, python-docx 1.2.0 | never opened in Word |
@@ -167,7 +171,8 @@ The pretend servers are in `tests/standins.py`, and are written from RFC 3501, 4
 No account of either was ever touched. The pretended ones are in `tests/clouds.py`, and refuse what these texts don't allow, as they were on 26 December 2026:
 
 - **Google:** its [description for machines](https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest), revision 20261216. The pages for people couldn't be opened. From there: that an event takes a number of ours, which letters it may have, and that it may not be seen at once that one is taken (so we look first); that Google writes to guests outside of Google unless a change says otherwise (so each says it); that a list of guests takes the place of the old one unless it has `attendeesOmitted`; what comes of an event that was erased.
-- **Outlook:** the [docs of Graph](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/tree/main/api-reference/v1.0) and its [OpenAPI](https://github.com/microsoftgraph/msgraph-metadata/tree/master/openapi/v1.0). From there: `transactionId`, the kinds of repeats and what each has to have, that guests are always written to, that days begin at midnight, that one of many can't pass its neighbour, and `If-Match` when something is erased. The names of zones are from the [Unicode CLDR](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml).
+- **Gmail:** its [description for machines](https://gmail.googleapis.com/$discovery/rest?version=v1), revision 20261214. From there: how mails are listed, read whole, made as drafts and sent, what has to fit for a mail to go into a thread, and that a draft is taken away for good.
+- **Outlook:** the [docs of Graph](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/tree/main/api-reference/v1.0) and its [OpenAPI](https://github.com/microsoftgraph/msgraph-metadata/tree/master/openapi/v1.0). From there: `transactionId`, the kinds of repeats and what each has to have, that guests are always written to, that days begin at midnight, that one of many can't pass its neighbour, and `If-Match` when something is erased. For the mail: that a draft can be made of a whole mail, that it [keeps its number](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/concepts/outlook-immutable-id.md) when it is sent and that this can take a while, how a search is written, and what has to be there to have the newest first. The names of zones are from the [Unicode CLDR](https://github.com/unicode-org/cldr/blob/main/common/supplemental/windowsZones.xml).
 
 Nothing we could read says this, and it is only believed:
 
@@ -177,6 +182,9 @@ Nothing we could read says this, and it is only believed:
 - Outlook answers a second try with the same `transactionId` with 409. It says nowhere for how long it knows one, so we also look through the calendar for it.
 - The words by which Google says that it was too much, that the sign-in lacks a right, and that its API isn't switched on.
 - Whole days come from Outlook as midnight in UTC, and what was declined leaves its calendar.
+- Gmail doesn't send a draft twice, and one that is still there isn't on its way. It leaves our line in the head alone, also if it puts in a `Message-ID` of its own. A draft that you change has another mail in it, and by that we leave it to you.
+- What Gmail's search makes of `after:` and `before:` with seconds, and of words in quotes. That Outlook's search takes `AND`, and small words as words.
+- Outlook leaves the lines alone by which an answer belongs to a mail.
 - That the address of your main calendar at Google is your own. If not, say `--me`.
 
 ```sh
@@ -184,6 +192,7 @@ export HARNESS_BIN=$PWD/bin/small                     # from the folder blood, a
 python3 packs/office/tests/test.py                    # the whole, through the real harness and a pretend model
 python3 packs/office/tests/test_mail.py               # and each piece alone
 python3 packs/office/tests/test_diary.py
+python3 packs/office/tests/test_webmail.py            # the mail with Gmail and Outlook, both pretended
 python3 packs/office/tests/test_clouds.py             # the calendar with Google's and Outlook's, both pretended
 python3 packs/office/tests/test_signed.py             # the same from `harness sign in` on, through the real harness
 python3 packs/office/tests/test_documents.py

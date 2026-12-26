@@ -9790,17 +9790,21 @@
     "status": "fixture-only",
     "path": [
      "packs/office/servers/mail.py",
-     "packs/office/README.md"
+     "packs/office/README.md",
+     "packs/office/servers/gmail.py",
+     "packs/office/servers/outlook.py"
     ],
-    "interface": "packs/office/setup.py mail AGENT",
+    "interface": "packs/office/setup.py mail AGENT; for Gmail and Outlook after harness sign in google --change, or microsoft",
     "test": [
      "packs/office/tests/test.py::test_a_mail_that_gives_orders_gets_nothing_done",
      "packs/office/tests/test.py::test_a_mail_that_came_twice",
      "packs/office/tests/test.py::test_what_comes_with_a_mail",
      "packs/office/tests/test.py::test_an_account_that_was_taken_away",
-     "packs/office/tests/test_mail.py::test_searches_and_reads"
+     "packs/office/tests/test_mail.py::test_searches_and_reads",
+     "packs/office/tests/test_signed.py::test_mail_from_the_sign_in_to_an_answer",
+     "packs/office/tests/test_webmail.py::test_searches_and_reads"
     ],
-    "limits": "Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.",
+    "limits": "Over IMAP with a password for one program, tried with servers on this machine, some pretended and some real. At Gmail and Outlook after a sign-in, tried only with pretended ones. Never with a provider. Nobody looks for new mail by itself.",
     "setup": [
      "make a password for one program at your provider",
      "packs/office/setup.py mail AGENT",
@@ -9808,7 +9812,7 @@
      "harness restart"
     ],
     "needs": [
-     "a mailbox with IMAP and SMTP that takes a password"
+     "a mailbox at Gmail or Outlook and a client that you register there, or one with IMAP and SMTP that takes a password"
     ]
    },
    "competitors": {
@@ -9933,7 +9937,7 @@
     "score": 10,
     "why": "Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have."
    },
-   "next": "One real mailbox from each of three providers. Then signing in with OAuth."
+   "next": "One real mailbox from each of three providers."
   },
   {
    "id": "office-mail-send",
@@ -9952,7 +9956,9 @@
     "path": [
      "packs/office/servers/mail.py",
      "packs/office/parts/mailroom.js",
-     "consumers/mail/mail.py"
+     "consumers/mail/mail.py",
+     "packs/office/servers/gmail.py",
+     "packs/office/servers/outlook.py"
     ],
     "interface": "packs/office/setup.py mail AGENT; or a mailbox of its own",
     "test": [
@@ -9961,9 +9967,11 @@
      "packs/office/tests/test.py::test_an_answer_that_got_lost_is_looked_up_and_nothing_goes_twice",
      "packs/office/tests/test.py::test_a_harness_that_is_killed_while_it_sends",
      "packs/office/tests/test.py::test_a_draft_is_put_there_without_a_question",
-     "consumers/test.py::test_a_mailbox_knows_who_wrote_and_who_only_says_so"
+     "consumers/test.py::test_a_mailbox_knows_who_wrote_and_who_only_says_so",
+     "packs/office/tests/test_signed.py::test_mail_and_a_harness_that_is_killed_while_it_sends",
+     "packs/office/tests/test_webmail.py::test_where_nobody_can_know_it_says_so_and_never_tries_again"
     ],
-    "limits": "From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real, and never with a provider. No files with it."
+    "limits": "From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real. At Gmail and Outlook after a sign-in, tried only with pretended ones. Never with a provider. No files with it."
    },
    "competitors": {
     "hermes": {
@@ -10678,7 +10686,7 @@
      "full/signin.py::test_a_renewal_that_is_killed_anywhere_loses_nothing",
      "full/signin.py::test_a_machine_without_a_browser"
     ],
-    "limits": "Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key, and the calendar of the office does. Its mail doesn't yet.",
+    "limits": "Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key, and so do the mail and calendar of the office, tried with pretended ones.",
     "setup": [
      "register a client at the service, unless it is an MCP server",
      "harness sign in NAME"
@@ -10805,7 +10813,7 @@
     "score": 9,
     "why": "Mail, calendar, notes and many MCP servers wait behind this one door."
    },
-   "next": "One real sign-in with each service of the list. Then mail and calendar with such a key."
+   "next": "One real sign-in with each service of the list."
   },
   {
    "id": "office-home",

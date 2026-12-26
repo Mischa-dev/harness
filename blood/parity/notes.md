@@ -69,6 +69,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **12. It doesn't read my mail** (`office-mail-read`, `office-mail-send`). Hermes and OpenClaw users name this first.
 *Built:* `packs/office` reads over IMAP through the reader, writes drafts, and sends over SMTP after a yes that shows the mail in words. It is an MCP server, since a part can `fetch` over HTTP only, and mail isn't HTTP.
 *What is lacking:* one real mailbox from each of three providers. Dovecot is all that it met so far. And signing in with OAuth, which Microsoft asks for.
+*Since then:* Gmail and Outlook too, by their own interfaces and after `harness sign in`, tried only with pretended ones.
 
 **13. The calendar is read from an address, untried, and never written** (`office-calendar-read`, `office-calendar-write`).
 *Built:* `packs/office` reads and writes over CalDAV, and each change asks with the time in words. For that `host.fetch` got REPORT, which counts as reading.

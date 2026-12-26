@@ -54,7 +54,7 @@ The list is data, in [signin/services.blood](../signin/services.blood), with the
 | `gitlab` | Register an application that isn't confidential, for port 8798 | the route `gitlab` |
 | `linear`, `notion`, `sentry` | nothing | an MCP server |
 
-A route is for [parts](parts.md): one that says it needs the key `google` can ask `https://www.googleapis.com/...`, and never sees the key. [The office](../packs/office/README.md) uses `google` and `microsoft` for the calendar. Its mail still takes only a password.
+A route is for [parts](parts.md): one that says it needs the key `google` can ask `https://www.googleapis.com/...`, and never sees the key. [The office](../packs/office/README.md) does so for the calendar with `google` and `microsoft`, and for the mail with `google-mail` and `microsoft`.
 
 Your own go into the file `services` in the home, in the same way as in that file, and one with a name of the list goes before it.
 
