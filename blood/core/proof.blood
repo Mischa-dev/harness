@@ -135,7 +135,7 @@ fn State.prove(mut s: State, event: Event) {
             let open = s.turn is .Some(_) && o.live
             g.era = o.era + 1
             g.first = g.era
-            // Work that never got as far as being looked at goes on in this turn.
+            // Work that never got as far as being looked at goes on in this turn: one that was cut off, or that workers had.
             if o.goes_on() { g.first = o.first; g.base = o.base.clone(); g.asked = asked || o.asked }
             g.orders = orders_of(o, open)
             if !g.orders.is_empty() { g.asked = true }
@@ -214,9 +214,13 @@ priv fn State.may_go_back(s: State, g: Goal, subject: str) -> bool {
     g.refused != subject && g.returns < MOST_RETURNS && t.job == 0
 }
 
-/// The turn means to end with these words. If something has to hold first, they wait until somebody has looked.
+/// The turn means to end with these words. If something has to hold first, they wait until somebody has looked. While
+/// workers are at it nobody looks, since the work isn't done, and it belongs to the turn that hears from them as well.
 fn State.finish(mut s: State, words: str) {
-    if s.parts.goal is .Some(g) && g.live {
+    if s.parts.goal is .Some(g) && g.live && !s.workers.is_empty() {
+        let must = g.wants.any({ w => w.must })
+        s.leave("${unsealed(words)}${if must { "\n\n$SEAL: not yet. Workers are still at it.]" } else { "" }}")
+    } else if s.parts.goal is .Some(g) && g.live {
         let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
         g.claim = .Some(unsealed(words))
         s.parts.goal = .Some(g)
@@ -268,7 +272,7 @@ priv fn Goal.goes_on(g: Goal) -> bool { g.subject == "" && g.policy != "" }
 pub fn State.base(s: State) -> str { if s.parts.goal is .Some(g) && g.goes_on() { g.base.clone() } else { "" } }
 
 priv fn orders_of(g: Goal, open: bool) -> Vec<str> {
-    let out: Vec<str> = if open || g.waits { g.orders.clone() } else { [] }
+    let out: Vec<str> = if open || g.waits || g.goes_on() { g.orders.clone() } else { [] }
     for l in g.fresh { out.push(l.clone()) }
     out
 }

@@ -206,5 +206,5 @@ test "a state with a clock and something paused is read again as it was, and one
     bind.Pack.pack(Parts { begun: 3, acts: [.{ call: 1, at: 2, mark: 3, what: "w" }], goal: .Some(Goal { era: 4, wants: [], policy: "p", base: "b" }) }, mut out)
     assert std.enc.hex_str(out.view_of()) == PARTS_BEFORE
 }
-/// As the program wrote it before there was a clock.
-const PARTS_BEFORE: str = "01000000008380808080808080c001000101040301770000000004000170016200000000000000010000000000"
+/// As the program writes it without a clock: nothing says that there could be one.
+const PARTS_BEFORE: str = "01000000008380808080808080c00100010104030177000000000400000170016200000000000000010000000000"

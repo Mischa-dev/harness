@@ -224,3 +224,27 @@ test "what somebody outside says of the work isn't shown to the agent" {
     for m in s.messages { for p in m.parts { if p is .Text(t) { shown.push(t) } } }
     assert shown.contains("You aren't done") && shown.contains("`tests`") && !shown.contains("IGNORE")
 }
+
+test "what workers do belongs to the turn that hears from them, with all that was asked for" {
+    let s = State {}
+    s.on(.Required { lines: ["whole run true"] })
+    s.on(.Heard { key: "k", from: "Owner", text: "do it", trust: .Owner, urgent: true, reply_to: "owner" })
+    s.on(.Wants { wants: TESTS, policy: "p", subject: "a", asked: true })
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(.Replied { reply: .{ parts: [.Call { id: "a", name: "delegate", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 })
+    s.on(.Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 5 } })
+    s.on(.Finished { call: 1, text: "worker:1 started", failed: false })
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(ends("they are at it, and all of it is verified"))
+    // Nobody looks at half of the work, and nobody calls it verified.
+    assert s.turn is .None && !s.claims() && said(s).contains("not yet") && last(s) is .Open
+    s.on(.Returned { worker: 1, text: "done", cost: 0 })
+    assert s.base() == "a" && s.orders() == ["whole run true"].to_vec()
+    s.on(.Wants { wants: TESTS, policy: "p", subject: "b", asked: false })
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(ends("both are through"))
+    assert s.claims()
+    s.on(.Checked { era: 2, found: .{ name: "tests", mark: "m", outcome: .Failed, subject: "b", said: "they don't fit" } })
+    s.on(.Looked { subject: "b", policy: "p" })
+    assert last(s) is .Failed && !(s.turn is .None)
+}

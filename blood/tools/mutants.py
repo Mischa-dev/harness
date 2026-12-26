@@ -195,6 +195,8 @@ MUTANTS = [
     ("an agent can write the harness's verdict", "proof.blood", "pub fn unsealed(words: str) -> str { without(words, SEAL) }", "pub fn unsealed(words: str) -> str { words.clone() }"),
     ("an agent is sent back for ever", "proof.blood", "g.refused != subject && g.returns < MOST_RETURNS && t.job == 0", "t.job == 0"),
     ("work that a turn left behind is forgotten", "proof.blood", "if o.goes_on() { g.first", "if false { g.first"),
+    ("half of the work is looked at while workers do the rest", "proof.blood", "g.live && !s.workers.is_empty() {", "g.live && false {"),
+    ("what was asked for is forgotten once workers have it", "proof.blood", "open || g.waits || g.goes_on()", "open || g.waits"),
     ("work that couldn't be looked at counts as unchanged", "proof.blood", "subject == g.base && subject != \"\" && !g.asked", "subject == \"\" || subject == g.base && !g.asked"),
     ("what waits for a person counts as a yes", "proof.blood", ".Waits => if all is .Verified { all = .Waits }", ".Waits => {}"),
     ("a person's yes is for any check", "proof.blood", "if w.name != check || !(w.known(g.subject) is .Waits) { continue }", "if w.name != check { continue }"),
