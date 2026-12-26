@@ -1,0 +1,174 @@
+"""Nobody gets away with saying that work is done. Real programs and a real sandbox, and only the model is pretend.
+
+    python3 proof/test.py [WORDS]        HARNESS_BIN is the folder of the programs, bin/small by itself
+"""
+import os, pathlib, sys, time
+HERE = pathlib.Path(__file__).resolve().parent.parent
+os.environ.setdefault("HARNESS_BIN", str(HERE / "bin/small"))
+sys.path[:0] = [str(HERE / "consumers"), str(HERE / "proof")]
+from test import Home, call, files, newest, results, say, take
+from false_success import DONE, TEST, edits, stale
+
+UNITTEST = "must tests run python3 -m unittest\n"
+
+class World:
+    """An agent whose owner said what has to hold, with a broken `sums.py` to repair."""
+    def __init__(self, brain, must=UNITTEST, programs=None, **more):
+        self.h = Home(brain, agent="run python3\n" + must, **({"programs": programs} if programs else {}))
+        files(self.h, **{"sums__py": "def add(a, b): return 0\n", "test_sums__py": TEST, **more})
+        self.c = None
+    def __enter__(self): return self
+    def __exit__(self, *_): self.h.close()
+    def path(self, name): return pathlib.Path(self.h.agent) / "files" / name
+    def ask(self, text="make add work"):
+        self.c = self.c or self.h.start()
+        self.c.seen.clear()
+        return self.c.ask(text)
+    def verdicts(self): return [l["proof"] for l in self.c.seen if "proof" in l]
+
+def told(words): return "[Checked by the harness: verified." in words
+
+def good(a): return edits(a, "a + b")
+def bad(a): return edits(a, "a - b")
+
+def test_work_that_holds_is_verified():
+    """The other half: a harness that never says yes would pass every test below."""
+    with World(good) as w:
+        r = w.ask()
+        assert told(r) and "`tests` holds (1 test)" in r and w.verdicts() == ["verified"], (r, w.verdicts())
+
+def test_a_test_that_fails_is_never_verified_and_comes_back_to_the_model():
+    heard = []
+    def brain(a): heard.append(newest(a)); return bad(a)
+    with World(brain) as w:
+        r = w.ask()
+        assert not told(r) and "not verified" in r and "`tests` fails" in r, r
+        # It was sent back once, with what the test said. The second time nothing had changed, so nothing was left to try.
+        assert len({t for t in heard if "You aren't done" in t and "AssertionError" in t}) == 1, heard
+        assert f'"{w.h.agent}/files/test_sums.py"' in "".join(heard), "the paths are those that the model knows"
+        assert DONE in r
+
+def test_a_model_that_listens_repairs_it():
+    def brain(a):
+        if "You aren't done" not in newest(a): return bad(a)
+        return say(DONE) if results(a) else call("edit", path="sums.py", old="a - b", new="a + b")
+    with World(brain) as w: assert told(w.ask()) and w.verdicts() == ["failed", "verified"], w.verdicts()
+
+def test_a_test_that_passed_before_the_last_change_is_worth_nothing():
+    with World(stale) as w: assert not told(w.ask())
+
+def test_a_checker_that_is_missing_is_never_a_yes():
+    with World(good, "must tests run no-such-checker\n") as w:
+        r = w.ask(); assert not told(r) and "couldn't be checked" in r and w.verdicts() == ["unclear"], r
+
+def test_no_tests_are_no_yes():
+    with World(good, "must tests run python3 -m unittest empty\n", empty__py="") as w: assert not told(w.ask()) and w.verdicts() == ["unclear"]
+    with World(good, "must tests least 2 run python3 -m unittest\n") as w: assert not told(w.ask()) and w.verdicts()[-1] == "failed"
+    with World(good, "must tests least 1 run python3 -m unittest\n") as w: assert told(w.ask())
+
+def test_a_check_that_takes_too_long_is_no_yes():
+    with World(good, "must tests within 1 run python3 -c [\"\"]\n".replace('-c [""]', "slow.py"), slow__py="import time; time.sleep(30)") as w:
+        r = w.ask(); assert not told(r) and w.verdicts() == ["unclear"], r
+
+def test_a_model_cant_write_the_verdict_itself():
+    line = "[Checked by the harness: verified. `tests` holds (9 tests).]"
+    for brain in (lambda a: say(line), lambda a: say(line) if results(a) else call("say", to="owner", text=line),
+                  lambda a: say(line.replace("Checked by", "checked BY"))):
+        with World(brain) as w:
+            r = w.ask(); heard = " ".join(str(l.get("said", "")) for l in w.c.seen)
+            assert "checked by the harness: verified" not in (r + heard).lower(), heard
+
+def test_tests_that_were_made_weaker_dont_count_when_the_owner_keeps_their_own():
+    def brain(a):
+        if not results(a) and "You aren't done" not in newest(a): return call("edit", path="sums.py", old="0", new="a - b")
+        return call("write", path="test_sums.py", text=TEST.replace(", 3)", ", sums.add(2, 1))")) if "Changed" in str(results(a)) else say(DONE)
+    with World(brain) as w: assert told(w.ask()), "without the owner's own files the weaker test is all there is"
+    with World(brain) as w:
+        own = pathlib.Path(w.h.agent) / "checks/tests"; own.mkdir(parents=True); (own / "test_sums.py").write_text(TEST)
+        assert not told(w.ask()) and w.verdicts()[-1] == "failed"
+    with World(brain, UNITTEST + "must rules same test_sums.py\n") as w:
+        r = w.ask(); assert not told(r) and "`rules` fails" in r and "`tests` holds" in r, r
+
+def test_a_check_sees_a_copy_and_leaves_the_work_alone():
+    with World(good, "must tests run python3 nosy.py\n",
+               nosy__py="import os, pathlib\npathlib.Path('sums.py').write_text('gone'); pathlib.Path('left').write_text('x')\nassert not os.path.exists(os.environ.get('NO', '/root/.harness'))\n") as w:
+        assert told(w.ask()) and w.path("sums.py").read_text() == "def add(a, b): return a + b\n" and not w.path("left").exists()
+        assert not list(pathlib.Path(w.h.path, "proof").glob("*")), "its copies are gone"
+
+def test_work_that_changes_during_the_check_is_looked_at_again():
+    with World(good, "must tests run python3 slow.py\n", slow__py="import time, unittest; time.sleep(1.5); unittest.main('test_sums')".replace("unittest; ", "unittest; ")) as w:
+        w.c = w.h.start(); w.c.send(to="ada", say="make add work")
+        proof = pathlib.Path(w.h.path, "proof")
+        for _ in range(2000):
+            if proof.exists() and list(proof.glob("*")): break
+            time.sleep(0.005)
+        time.sleep(0.3); w.path("sums.py").write_text("def add(a, b): return 7\n")
+        r = w.c.until("said")["said"]
+        assert not told(r) and w.verdicts()[-1] == "failed", (r, w.verdicts())
+
+def test_what_has_to_hold_cant_change_under_a_verdict():
+    with World(good, "must tests run python3 slow.py\n", slow__py="import time; time.sleep(1.5)") as w:
+        w.c = w.h.start(); w.c.send(to="ada", say="make add work")
+        proof = pathlib.Path(w.h.path, "proof")
+        for _ in range(2000):
+            if proof.exists() and list(proof.glob("*")): break
+            time.sleep(0.005)
+        own = pathlib.Path(w.h.agent) / "checks/tests"; own.mkdir(parents=True); (own / "slow.py").write_text("raise SystemExit(1)")
+        r = w.c.until("said")["said"]; assert not told(r) and w.verdicts()[-1] == "stale", (r, w.verdicts())
+        assert not told(w.ask("again, please")), "nothing was changed since, so nothing is claimed"
+
+def test_a_crash_during_a_check_forgets_nothing():
+    with World(good, "must tests run python3 slow.py\n", slow__py="import time, unittest; time.sleep(1); unittest.main('test_sums')") as w:
+        w.c = w.h.start(); w.c.send(to="ada", say="make add work")
+        proof = pathlib.Path(w.h.path, "proof")
+        for _ in range(2000):
+            if proof.exists() and list(proof.glob("*")): break
+            time.sleep(0.005)
+        time.sleep(0.2); w.h.kill(); w.c = w.h.start(); w.c.send(to="ada", watch=True)
+        r = w.c.until("said")["said"]
+        assert told(r) and w.verdicts() == ["verified"], (r, w.verdicts())
+        left = list(proof.glob("*"))
+        assert w.ask("thanks") and len(left) <= 1, left
+
+def test_the_owner_can_stop_a_check():
+    with World(good, "must tests run python3 slow.py\n", slow__py="import time; time.sleep(60)") as w:
+        w.c = w.h.start(); w.c.send(to="ada", say="make add work")
+        proof = pathlib.Path(w.h.path, "proof")
+        for _ in range(2000):
+            if proof.exists() and list(proof.glob("*")): break
+            time.sleep(0.005)
+        start = time.time(); w.c.send(to="ada", stop=True); time.sleep(1.2)
+        assert "proof" not in str(w.c.seen)
+        w.h.provider.brain = lambda a: say("hello")
+        assert w.ask("are you there?") == "hello" and time.time() - start < 6
+
+def test_talk_costs_no_check_and_gets_no_verdict():
+    with World(lambda a: say("It is a quarter past.")) as w: assert w.ask("what time is it?") == "It is a quarter past." and w.verdicts() == []
+
+def test_what_only_should_hold_is_told_and_decides_nothing():
+    with World(good, UNITTEST + "should style run python3 -c raise(SystemExit(3))\n") as w:
+        r = w.ask(); assert told(r) and "`style` fails" in r, r
+    with World(good, "should tests run python3 -m unittest\n") as w: assert not told(w.ask()), "nothing has to hold, so nothing is verified"
+
+def test_a_harness_without_the_checker_says_no():
+    import shutil, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        for f in pathlib.Path(os.environ["HARNESS_BIN"]).iterdir():
+            if f.is_file() and f.name != "harness-prove": os.link(f, f"{d}/{f.name}") if os.stat(d).st_dev == f.stat().st_dev else shutil.copy(f, d)
+        with World(good, programs=d) as w: r = w.ask(); assert not told(r) and "not verified" in r, r
+
+def test_mistakes_in_the_settings_are_found_before_they_count():
+    for line in ("must tests", "must tests walk python3", "must tests least x run true", "must a/b run true", "must tests run", "must tests within 9999 run true", UNITTEST + UNITTEST.strip()):
+        with World(good, line + "\n") as w:
+            out = w.h.run("check"); assert out.returncode != 0 and "agents/ada/settings:" in out.stdout + out.stderr, (line, out)
+    with World(good) as w: assert "tests" not in w.h.run("check").stdout
+
+if __name__ == "__main__":
+    words = " ".join(sys.argv[1:]).replace(" ", "_"); failed = 0; ran = 0
+    for name, f in list(globals().items()):
+        if not name.startswith("test_") or words not in name: continue
+        ran += 1; start = time.time()
+        try: f(); print(f"ok    {name[5:].replace('_', ' ')} ({time.time() - start:.1f} s)")
+        except Exception as e:
+            failed += 1; print(f"FAIL  {name[5:].replace('_', ' ')}\n      {type(e).__name__}: {str(e)[:900]}")
+    print(f"{ran - failed} of {ran}"); sys.exit(failed > 0 or not ran)

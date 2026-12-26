@@ -18,6 +18,10 @@ pub enum Step {
     Gather { fresh: bool }
     /// Run the code of a job until it wants something, and record what that is.
     Drive { job: u64 }
+    /// A turn is about to start. Write down what has to hold when it is done, as [[Event.Wants]].
+    Aim
+    /// The turn means to end. Check what has to hold and hasn't been seen to, and then look at the work, [[Event.Looked]].
+    Prove
     /// Record this event. Nothing outside the agent has to happen.
     Record(Event)
 }
@@ -71,6 +75,8 @@ pub struct Rules {
     pub driven: bool = false
     /// The most model calls and calls of tools in one job.
     pub job_steps: u64 = 1_000
+    /// The owner says what has to hold when work is done.
+    pub proves: bool = false
 }
 
 pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
@@ -121,6 +127,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     // Anything left is still running, or waits for a reader.
     if s.calls.len() > 0 { return .Rest { until: if unread is .Some(_) { .Some(s.retry_at) } else { .None } } }
 
+    if s.claims() { return .Prove }
+
     for d in s.due {
         if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
     }
@@ -146,6 +154,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
     }
     if s.tainted && !turn_open { return .Gather { fresh: true } }
+    if rules.proves && !turn_open && !s.aims() { return .Aim }
     if rules.driven && !turn_open { return .Record(.Drove { offset: rules.offset }) }
     if rules.found > 0 && !turn_open && s.gathered is .None {
         let small = s.messages.len() == 0 || s.context < rules.fold && (now < s.replied + rules.cold_after || s.size() <= rules.keep * 2)

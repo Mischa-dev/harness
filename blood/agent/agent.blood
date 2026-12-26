@@ -13,7 +13,7 @@ priv enum Record {
 /// Change this whenever `State` or anything in it changes. States that were kept before are then
 /// ignored, and rebuilt from everything that happened. What is added so that states without it keep
 /// their bytes, like the files in [[harness.core.Parts]], doesn't change it.
-const SHAPE: u32 = 18
+const SHAPE: u32 = 19
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 
@@ -182,7 +182,7 @@ pub fn letter(event: harness.core.Event) -> std.bytes.Bytes {
     b
 }
 
-fn unpack_event(bytes: [u8]) -> Option<harness.core.Event> {
+pub fn unpack_event(bytes: [u8]) -> Option<harness.core.Event> {
     let r: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
     let .Some(r) = r else { return .None }
     try bind.Pack.unpack(bytes, mut r)

@@ -294,6 +294,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `wait_for` | `key, what, then` | something to do when it happens. News of it wakes the agent |
 | `cancel` | `key` | takes a reminder back, or stops a worker |
 | `remember`, `forget` | `key, text` and `key` | notes |
+| `checks` | | what the harness would say about the work as it is now, if the agent has a `must`: `verdict`, `work`, and for each check `name`, `must`, `outcome` and `said`. No model is offered it |
 | `recall` | `words` | searches all that was. `host.recall` does the same |
 
 ## Needs, and what the owner agrees to

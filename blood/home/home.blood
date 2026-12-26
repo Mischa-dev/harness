@@ -63,6 +63,8 @@ pub struct Agent {
     pub send_files: bool = false
     /// It may write skills of its own, each with a yes.
     pub learns: bool = false
+    /// The lines that say what has to hold when its work is done: `must`, `should` and `aside`.
+    pub proofs: Vec<harness.settings.Setting> = []
 }
 
 /// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
@@ -279,6 +281,7 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             if words.is_empty() { fail s.wrong("`forbid` needs a program") }
             a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
         }
+        "must" | "should" | "aside" => { a.proofs.push(s.clone()); if s.name != "aside" { a.rules.proves = true } }
         "ask" => a.policy.approval_required.push(s.value.clone())
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
         "zone" => { a.rules.offset = offset(s, now)? }

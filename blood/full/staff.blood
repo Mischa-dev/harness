@@ -20,12 +20,14 @@ pub struct Kit {
     pub worker: bool
     /// It has a copy of the work area.
     pub apart: bool
+    /// Its owner said what has to hold.
+    pub proves: bool
 }
 
 /// Every kit, one after the other. The names in `specs` decide what the model can call at all, so a
 /// tool that isn't listed for a worker doesn't exist for it.
 layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): harness.policy.Toolbox
-    needs { harness.host.Office, harness.own.Outlet, harness.mcp.Servers, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
+    needs { harness.host.Office, harness.own.Outlet, harness.mcp.Servers, harness.agent.Door, harness.agent.Judge, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
     fn specs() -> Vec<harness.core.ToolSpec> {
         let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
         for s in harness.hands.specs() {
@@ -39,11 +41,13 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
         if kit.worker { return all }
         all.append_move(harness.crew.specs(kit.skills, kit.learns, kit.hands.git_as != ""))
         if kit.gives { all.push(send_file_spec()) }
+        if kit.proves { all.push(checks_spec()) }
         all.append_move(harness.mcp.specs())
         all
     }
     fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
         if harness.own.effects(name, arguments) is .Some(e) { return kit.with_reach(e) }
+        if name == CHECKS { return [] }
         if name == SEND_FILE {
             let all = harness.hands.hand_out_effects(harness.own.text(arguments, "path"))
             all.push(.SendMessage { conversation: harness.own.text(arguments, "to") })
@@ -67,6 +71,7 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
             return out
         }
         if call.name() == "git" { harness.crew.is_done(harness.own.text(call.arguments(), "of"), me)? }
+        if call.name() == CHECKS { return .{ text: checks_now() } }
         if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
         let changes = match call.name() { "write" | "edit" | "move" => true, _ => false }
         let places = [harness.own.text(call.arguments(), k) for k in ["path", "to"]]
@@ -150,6 +155,11 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     if std.sys.Fs.exists("${walls.root}/AGENTS.md")? { system.push("\n\nYour work area has an AGENTS.md, which says how work is done there. Read it before you change anything.") }
     let parts = parts_of(home, me, known)?
     for p in parts { for s in p.shape.sections { system.push("\n\n$s") } }
+    if job is .Some(_) { rules.proves = false }
+    if rules.proves {
+        system.push("\n\nBefore the answer to work on your files goes out, the harness checks these itself, on a copy. What doesn't hold comes back to you:")
+        for s in me.proofs { if s.name != "aside" { system.push("\n- ${s.name} ${s.value}") } }
+    }
     if job is .None { rules.driven = parts.any({ p => p.shape.loop_ }) }
     let kept = harness.kept.folder_of(harness.host.home_of(root, name), name)
     let hands = harness.hands.Hands.new(walls, home.bwrap)?
@@ -165,7 +175,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     let kit = Kit {
         root: root.clone(), gives: me.send_files || std.sys.Fs.exists("${harness.host.home_of(root, name)}/out")?, walls: walls.clone(), hands, programs: me.programs.clone(),
         servers: me.servers.clone(), skills: !skills.is_empty(), learns: me.learns,
-        worker_limit: me.worker_limit, worker: job is .Some(_), apart,
+        worker_limit: me.worker_limit, worker: job is .Some(_), apart, proves: rules.proves,
     }
     let models: Vec<harness.wire.Profile> = []
     for m in me.models { if home.model(m) is .Some(found) { models.push(found.profile.clone()) } }
@@ -178,6 +188,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
         harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
         harness.agent.Mind.Http(address_of(home), models, helper.clone()),
     } {
+        provide { harness.agent.Judge.Beside(root.clone(), name.clone()) } {
         provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
             provide { harness.policy.Toolbox.All(kit, seen) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
@@ -194,6 +205,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
                 }
             }
         }
+    }
     }
 }
 

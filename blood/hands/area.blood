@@ -30,7 +30,7 @@ fn Hands.place(h: Hands, path: str, changing: bool) -> Place needs { std.sys.Fs 
 }
 
 /// Why the walls refuse a path that has no links in it.
-priv fn Hands.refusal(h: Hands, effect: harness.policy.Effect) -> Option<str> needs { std.sys.Fs } {
+fn Hands.refusal(h: Hands, effect: harness.policy.Effect) -> Option<str> needs { std.sys.Fs } {
     provide { std.sys.Fs.NoLinks } {
         match h.walls.check(effect) {
             .Allow => .None

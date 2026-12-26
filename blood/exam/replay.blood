@@ -127,6 +127,9 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Refused { said } => said.clone()
         .Parted { from } => "from here on it is a copy of $from"
         .Cut { cost } => "that call was cut short, and cost ${dollars(cost)} at most"
+        .Wants { wants, .. } => "${wants.len()} things have to hold"
+        .Checked { found, .. } => "${found.name} was checked: ${found.outcome}"
+        .Looked { subject, .. } => "the work is $subject"
         .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
     }
     let mark = std.buf.new<u8>()

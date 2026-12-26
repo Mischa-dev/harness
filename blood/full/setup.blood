@@ -21,6 +21,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     for name in harness.host.agents_in(root)? {
         try {
             let me = home.agent(name, now())?
+            let _ = harness.home.rules_of(me)?
             let parts = provide { harness.parts.Programs.Sandbox(root.clone()) } { parts_of(home, me, known)? }
             for c in harness.parts.clashes(parts, tool_names(me)) { say("$name: $c.\n"); wrong += 1 }
             for p in parts { for k in p.shape.needs.secrets {

@@ -1,0 +1,57 @@
+/// The harness's side of `harness-prove`.
+namespace harness.full
+
+/// Longer than all checks together may take, and how often to see whether the owner said stop.
+const LONGEST: u64 = 7_200_000_000_000
+const GLANCE: u64 = 50_000_000
+
+/// For somebody's own loop, which can ask what the harness will say before it ends. A model never hears of it.
+const CHECKS: str = "checks"
+
+priv fn checks_spec() -> harness.core.ToolSpec {
+    .{ name: CHECKS, description: "Checks the work as it is now, as the harness does before an answer goes out", parameters: "{\"type\":\"object\",\"properties\":{}}", hidden: true }
+}
+
+/// The verdict there would be now. It decides nothing: when the turn ends, all is looked at again.
+fn checks_now() -> str needs { harness.agent.Judge } {
+    let g = harness.core.Goal { era: 0, wants: [], policy: "", base: "" }
+    for e in harness.agent.Judge.look(.None) { if e is .Wants { wants, policy, .. } { g.wants = wants.clone(); g.policy = policy.clone() } }
+    let verdict = harness.core.Verdict.Unclear
+    let subject = ""
+    for e in harness.agent.Judge.look(.Some(g.clone())) {
+        match e {
+            .Checked { found, .. } => for w in mut g.wants { if w.name == found.name && w.mark == found.mark { w = found.clone() } }
+            .Looked { subject: s, policy } => { subject = s.clone(); verdict = g.verdict(s, policy) }
+            _ => {}
+        }
+    }
+    let all: Vec<str> = ["{\"name\":${quoted(w.name)},\"must\":${w.must},\"outcome\":\"${w.known(subject).name()}\",\"said\":${quoted(w.said)}}" for w in g.wants]
+    "{\"verdict\":\"${verdict.name()}\",\"work\":${quoted(subject)},\"checks\":[${std.text.join(all, ",")}]}"
+}
+
+layer harness.agent.Judge.Beside(root: str, name: str): harness.agent.Judge needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    fn look(goal: Option<harness.core.Goal>) -> Vec<harness.core.Event> {
+        let t = harness.child.Talk.none()
+        defer harness.child.Talk.drop(move t)
+        let late = std.sys.Clock.now() + LONGEST
+        // Without a goal there is nothing to say, and an empty line says so.
+        let ask = std.buf.new<u8>()
+        if goal is .Some(g) { bind.Pack.pack(g, mut ask) }
+        let out: Vec<harness.core.Event> = []
+        try {
+            t.start(beside("harness-prove")?, [name.clone()], ["HARNESS_HOME=$root"], "", false)?
+            t.write(std.enc.base64_str(ask.view_of(), .Standard), late)?
+            while std.sys.Clock.now() < late {
+                // Whatever comes next is that the owner said so.
+                if harness.agent.Door.stopped() { return out }
+                let .Some((a, b)) = t.line_within(std.sys.Clock.now() + GLANCE)? else { continue }
+                let .Some(e) = harness.agent.unpack_event(std.enc.base64_decode_vec(t.input.view_range(a, b), .Standard)?) else { break }
+                let last = !(e is .Checked { .. })
+                out.push(e)
+                if last { return out }
+            }
+        } catch { _ => {} }
+        // Nobody could look, and that is never taken for a yes.
+        [if goal is .None { .Wants { wants: [.{ name: "its checks", mark: "" }], policy: "", subject: "", asked: false } } else { .Looked { subject: "", policy: "" } }]
+    }
+}

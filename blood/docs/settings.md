@@ -73,6 +73,16 @@ An empty file is fine.
 
 All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines disagree, no wins.
 
+### What has to hold when it is done
+
+[When work counts as done](proof.md) explains these.
+
+| Setting | By itself | |
+| --- | --- | --- |
+| `must NAME run PROGRAM` | nothing | what has to hold before its work is called verified. Also `same PATHS` and `file PATHS`, and `least 12` or `within 300` after the name |
+| `should NAME run PROGRAM` | nothing | the same, only to be told |
+| `aside NAMES` | `.git`, `target`, `__pycache__`, `.pytest_cache` | what isn't part of its work |
+
 ### What it costs
 
 | | If it isn't there | |

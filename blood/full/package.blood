@@ -7,6 +7,7 @@ Package {
     deps: [
         Dep { name: "core" },
         Dep { name: "small" },
+        Dep { name: "child", caps: [.Clock, .Process] },
         Dep { name: "wire" },
         Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
         Dep { name: "script" },

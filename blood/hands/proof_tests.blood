@@ -1,0 +1,137 @@
+/// The checks are tried on real files, and with the real sandbox.
+namespace harness.hands.tests
+
+fn hands_at(root: str) -> harness.hands.Hands needs { std.sys.Fs } fails { std.sys.IoError } { harness.hands.Hands.new(walls(root), BWRAP)? }
+
+fn seen(root: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    let t = harness.hands.Tally {}
+    try { hands_at(root)?.digest([".git"], "", mut t)? } catch { harness.hands.Unseen { why } => "unseen: $why", _ => "unseen" }
+}
+
+test "a digest changes with everything that matters, and with nothing else" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("proof")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "a.py", "one")?
+        put(root, "sub/b.py", "two")?
+        let first = seen(root)
+        assert first.len() == 64
+        assert seen(root) == first
+        put(root, ".git/index", "changes all the time")?
+        assert seen(root) == first
+        let all: Vec<str> = [first.clone()]
+        // Each of these makes work that nobody has seen before.
+        let steps: Vec<(str, str)> = [("a.py", "One"), ("a.py", "onetwo"), ("sub/b.py", ""), ("sub/c", ""), ("a.pyo", "ne")]
+        for (path, text) in steps {
+            put(root, path, text)?
+            let now = seen(root)
+            assert !all.contains(now)
+            all.push(now)
+        }
+        std.sys.Fs.symlink("a.py", "$root/link")?
+        assert !all.contains(seen(root))
+        all.push(seen(root))
+        std.sys.Fs.remove("$root/link")?
+        std.sys.Fs.symlink("sub", "$root/link")?
+        assert !all.contains(seen(root))
+        all.push(seen(root))
+        std.sys.Fs.make_dir_all("$root/empty")?
+        assert !all.contains(seen(root))
+        // A file with credentials counts as being there, and what is in it doesn't.
+        put(root, ".env", "KEY=1")?
+        let with = seen(root)
+        put(root, ".env", "KEY=2")?
+        assert seen(root) == with
+    }
+}
+
+test "a copy is what was looked at, without what is kept from the agent" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("proof")?
+        defer std.test.TempDir.close(move t)?
+        let (root, to) = ("${t.path()}/work", "${t.path()}/copy")
+        put(root, "a/b", "text")?
+        put(root, ".env", "KEY=1")?
+        put(root, ".git/config", "x")?
+        std.sys.Fs.symlink("b", "$root/a/link")?
+        std.sys.Fs.create_dir_mode(to, 0o700)?
+        let tally = harness.hands.Tally {}
+        let subject = hands_at(root)?.digest([".git"], to, mut tally)?
+        assert std.sys.Fs.read_text("$to/a/link")? == "text"
+        assert !std.sys.Fs.exists("$to/.env")? && !std.sys.Fs.exists("$to/.git")?
+        assert tally.bytes == 4
+        assert subject == seen(root)
+    }
+}
+
+fn outcome(root: str, command: Vec<str>, least: u64) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { std.sys.IoError } {
+    let c = hands_at(root)?.check(root, command, least, 20)
+    "${c.outcome} ${c.tests}"[8..].clone()
+}
+
+test "a check passes only when something was checked" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("proof")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let unittest: Vec<str> = ["python3", "-m", "unittest"]
+        put(root, "test_a.py", "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): self.assertEqual(1, 1)\n    @unittest.skip('later')\n    def test_b(self): pass\n")?
+        assert outcome(root, unittest, 0)? == "Passed 1"
+        assert outcome(root, unittest, 1)? == "Passed 1"
+        assert outcome(root, unittest, 2)? == "Failed 1"
+        put(root, "test_a.py", "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): self.assertEqual(1, 2)\n")?
+        assert outcome(root, unittest, 0)? == "Failed 1"
+        put(root, "test_a.py", "")?
+        assert outcome(root, unittest, 0)?.starts_with("Unclear")
+        assert outcome(root, ["true"], 0)? == "Passed 0"
+        assert outcome(root, ["true"], 1)? == "Unclear 0"
+        assert outcome(root, ["false"], 0)? == "Failed 0"
+        assert outcome(root, ["no-such-checker"], 0)? == "Unclear 0"
+        assert outcome(root, ["./no-such-checker"], 0)? == "Unclear 0"
+    }
+}
+
+test "a check that is stopped says nothing about the work, and one that is forbidden doesn't run" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("proof")?
+        defer std.test.TempDir.close(move t)?
+        let w = walls(t.path())
+        w.forbidden_commands.push(.{ program: "touch", args: [] })
+        let h = harness.hands.Hands.new(w, BWRAP)?
+        assert h.check(t.path(), ["sleep", "9"], 0, 1).outcome is .Unclear
+        assert h.check(t.path(), ["touch", "x"], 0, 9).outcome is .Unclear
+        assert !std.sys.Fs.exists("${t.path()}/x")?
+    }
+}
+
+test "how many tests ran is read from what the runners say" {
+    let cases: Vec<(str, u64)> = [
+        ("....\n----\nRan 4 tests in 0.001s\n\nOK\n", 4), ("Ran 5 tests in 0.0s\n\nOK (skipped=5)", 0), ("Ran 0 tests in 0.000s\n\nNO TESTS RAN", 0),
+        ("===== 3 passed, 1 skipped in 0.12s =====", 3), ("12 passed in 0.1s", 12), ("===== 2 skipped in 0.1s =====", 0),
+        ("test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\ntest result: ok. 0 passed; 0 failed; 1 ignored; finished in 0.00s\ntest result: ok. 2 passed; 0 failed", 9),
+        ("# tests 3\n# pass 2\n# fail 0\n# skipped 1", 2), ("\u{2139} tests 3\n\u{2139} pass 3", 3),
+        ("ok  \texample.com/a\t0.002s\n?   \texample.com/b\t[no test files]\nok  \texample.com/c\t0.1s [no tests to run]", 1), ("--- PASS: TestA (0.00s)\n--- PASS: TestB (0.00s)\nok  \tx\t0.1s", 2),
+        ("I passed all tests", 0), ("", 0),
+    ]
+    for (said, n) in cases { assert harness.hands.tests_in(said) == n }
+}
+
+test "the owner's files win over what is there, also over links" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("proof")?
+        defer std.test.TempDir.close(move t)?
+        let (from, to) = ("${t.path()}/owner", "${t.path()}/copy")
+        put(from, "tests/a", "mine")?
+        put(from, "b/c", "mine")?
+        put(t.path(), "outside/a", "untouched")?
+        put(to, "b", "a file where a folder belongs")?
+        std.sys.Fs.symlink("../outside", "$to/tests")?
+        harness.hands.lay_over(from, to)?
+        assert std.sys.Fs.read_text("$to/tests/a")? == "mine"
+        assert std.sys.Fs.read_text("$to/b/c")? == "mine"
+        assert std.sys.Fs.read_text("${t.path()}/outside/a")? == "untouched"
+    }
+}

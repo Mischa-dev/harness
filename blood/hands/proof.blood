@@ -1,0 +1,211 @@
+/// Looking at the work from outside: what exactly is there, and whether it passes a check.
+///
+/// A check never runs on the work itself. It gets a copy, made file by file while a digest of what was copied is worked
+/// out, so what is said about a digest is said about exactly these bytes. The owner's own files for that check go on top,
+/// and win over whatever is there. Then it runs in the same sandbox as everything else, with no network, and can't see
+/// the real work area at all.
+namespace harness.hands
+
+/// How much there may be to look at, in bytes and in files.
+const MOST_WORK: u64 = 2_147_483_648
+const MOST_PIECES: u64 = 200_000
+const PIECE: u64 = 65_536
+
+/// Why there is no telling. It is never the same as a failure.
+pub struct Unseen { pub why: str }
+
+pub struct Tally { pub files: u64 = 0, pub bytes: u64 = 0 }
+
+/// A digest of all that is in the work area, except what is called like one of `aside`. With `to`, the same is copied there.
+/// What the walls keep from the agent is neither read nor copied, and only counts as being there.
+pub fn Hands.digest(h: Hands, aside: Vec<str>, to: str, mut tally: Tally) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { Unseen } {
+    let sum = std.crypto.Sha256.new()
+    try {
+        let top = h.folder([], false)?
+        defer std.os.DirFd.close_quiet(move top)
+        h.digest_below(top, "", aside, to, 0, mut tally, mut sum)?
+    } catch {
+        std.os.Errno { code } => fail Unseen { why: "the work can't be read: ${std.os.Errno { code }.message()}" }
+        std.sys.IoError { path, kind } => fail Unseen { why: "$path: ${kind.message()}" }
+        Unseen { why } => fail Unseen { why }
+    }
+    std.enc.hex_str(sum.finish()).clone()
+}
+
+priv fn Hands.digest_below(h: Hands, at: std.os.DirFd, path: str, aside: Vec<str>, to: str, depth: u64, mut tally: Tally, mut sum: std.crypto.Sha256)
+    needs { std.sys.Fs, std.os.Libc } fails { Unseen, std.os.Errno, std.sys.IoError } {
+    let (all, more) = h.entries(at, path, MOST_PIECES - tally.files)?
+    if more || depth > DEPTH { fail Unseen { why: "there is too much in the work area, at `$path`" } }
+    tally.files += all.len()
+    for e in all {
+        if !std.bytes.eq(clean(e.raw), e.raw) { fail Unseen { why: "`${e.path}` has a name that can't be told from another" } }
+        let name = std.text.from_utf8_lossy(e.raw)
+        if aside.contains(name) || aside.contains(e.path) { continue }
+        // The length goes first, so no name can pass for the end of another one.
+        let head = "${e.path.len()} ${e.path}"
+        if e.hidden { sum.update(std.bytes.of_str("hidden $head\n")); continue }
+        match e.kind {
+            .Dir => {
+                sum.update(std.bytes.of_str("folder $head\n"))
+                if to != "" { std.sys.Fs.create_dir_mode("$to/${e.path}", 0o755)? }
+                let within = at.open_dir_at_nofollow_bytes(e.raw)?
+                defer std.os.DirFd.close_quiet(move within)
+                h.digest_below(within, e.path, aside, to, depth + 1, mut tally, mut sum)?
+            }
+            .Symlink => {
+                let target = std.sys.Fs.read_link("${h.walls.root}/${e.path}")?
+                sum.update(std.bytes.of_str("link $head ${target.len()} $target\n"))
+                if to != "" { std.sys.Fs.symlink(target, "$to/${e.path}")? }
+            }
+            .File => {
+                let file = at.open_at_bytes(e.raw, std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.o_nofollow(), 0)?
+                defer std.os.close_quiet(move file)
+                let st = file.fstat()?
+                if !(kind_of(st) is .File) { fail Unseen { why: "`${e.path}` changed while it was looked at" } }
+                let size = std.sys.stat_size(st).to_u64()
+                tally.bytes += size
+                if tally.bytes > MOST_WORK { fail Unseen { why: "there is too much in the work area" } }
+                let runs = std.sys.stat_mode(st) & 0o111 != 0
+                sum.update(std.bytes.of_str("${if runs { "program" } else { "file" }} $head $size\n"))
+                if copied(file, if to == "" { "" } else { "$to/${e.path}" }, runs, mut sum)? != size { fail Unseen { why: "`${e.path}` changed while it was looked at" } }
+            }
+            _ => fail Unseen { why: "`${e.path}` is no file, so it can't be looked at" }
+        }
+    }
+}
+
+/// Reads a file to its end, piece by piece, and answers how long it is. What is written is what was counted.
+priv fn copied(file: std.os.Fd, to: str, runs: bool, mut sum: std.crypto.Sha256) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
+    let n: u64 = 0
+    let bytes = std.bytes.Bytes.with_capacity(PIECE)
+    // Without a copy this only makes sure that there is something to close.
+    let out = std.os.open(if to == "" { "/dev/null" } else { to }, if to == "" { std.os.O_WRONLY } else { std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL }, if runs { 0o755 } else { 0o644 })?
+    defer std.os.close_quiet(move out)
+    while bytes.read_from_fd_upto(file, PIECE)? > 0 {
+        n += bytes.len()
+        sum.update(bytes.view_of())
+        if to != "" { std.os.write_all(out, bytes.view_of())? }
+        bytes.clear()
+    }
+    n
+}
+
+/// What came of a program that checks the work.
+pub struct Checked { pub outcome: harness.core.Outcome, pub tests: u64, pub said: str, pub subject: str = "" }
+
+/// Runs a check on a copy of the work at `copy`, which it sees where the work itself is, so the paths in what it says are ones
+/// that the agent knows. `least` is how many tests have to run, if it says how many did.
+pub fn Hands.check(h: Hands, copy: str, command: Vec<str>, least: u64, seconds: u64) -> Checked
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } {
+    // The copy is nobody's, so nothing in it has to be kept from being changed.
+    let there = Hands { walls: harness.policy.Policy { root: copy.clone(), protected_paths: [], only_change: .None, ..h.walls.clone() }, skills: "", ..h.clone() }
+    // What the owner forbids, a check can't do either.
+    if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) { return unclear(why) }
+    if !there.finds(command[0]) { return unclear("There is no program `${command[0]}` here, so nothing was checked.") }
+    let raw = there.boxed(command, ["--bind", copy.clone(), h.walls.root.clone()], h.walls.root, seconds) catch { harness.policy.ToolFailed { why } => { return unclear(why) }, _ => { return unclear("It couldn't be started.") } }
+    judged(command, raw, least)
+}
+
+fn unclear(why: str) -> Checked { Checked { outcome: .Unclear, tests: 0, said: why.clone() } }
+
+/// Whether the sandbox would find this program. Without this, one that is missing looks like one that fails.
+priv fn Hands.finds(h: Hands, program: str) -> bool needs { std.sys.Fs } {
+    if program.contains("/") { return std.sys.Fs.exists(if program.starts_with("/") { program.clone() } else { "${h.walls.root}/$program" }) ?? false }
+    for p in h.path.split(":") { if std.sys.Fs.exists("$p/$program") ?? false { return true } }
+    false
+}
+
+/// What exactly the program is that a check starts, as far as that is seen from outside.
+pub fn Hands.identity(h: Hands, program: str) -> str needs { std.sys.Fs } {
+    if program.contains("/") { return "" }
+    for p in h.path.split(":") {
+        let found: Option<str> = try std.sys.Fs.resolve("$p/$program")
+        if found is .Some(f) { let st: Option<std.sys.Stat> = try std.sys.Fs.stat(f); if st is .Some(s) { return "$f ${s.len} ${s.modified.ns}" } }
+    }
+    ""
+}
+
+/// Runners that say how many tests there were. From them, none is no proof of anything.
+priv fn tells_how_many(command: str) -> bool { ["unittest", "pytest", "cargo test", "node --test", "go test"].any({ r => command.contains(r) }) }
+
+/// What the end of a program says about the work. `raw` is as [[Hands.boxed]] gives it.
+fn judged(command: Vec<str>, raw: str, least: u64) -> Checked {
+    let end = raw.find("\n") ?? raw.len()
+    let how = raw[..end].clone()
+    let said = raw[std.num.min<u64>(end + 1, raw.len())..].clone()
+    let line = std.text.join(command, " ")
+    let counts = tells_how_many(line)
+    let tests = tests_in(said)
+    let words = most_telling(said)
+    // A program that was stopped or ran out of memory hasn't said anything about the work. Five is how pytest says that it found none.
+    if how.starts_with("[stopped") || how == "[exit 137]" || how == "[killed by signal 9]" || how == "[exit 5]" && counts && tests == 0 { return Checked { outcome: .Unclear, tests, said: "$how $words" } }
+    if how != "[exit 0]" { return Checked { outcome: .Failed, tests, said: "$how $words" } }
+    if counts && tests == 0 { return unclear("It ended well, but no test ran.") }
+    if tests < least { return Checked { outcome: if tests == 0 { .Unclear } else { .Failed }, tests, said: "Only $tests tests ran, and it takes $least." } }
+    Checked { outcome: .Passed, tests, said: "" }
+}
+
+/// How many tests ran and passed, from the words of the runners there are. 0 if it says nothing of that.
+fn tests_in(said: str) -> u64 {
+    let n: u64 = 0
+    for raw in said.lines() {
+        let l = raw.trim()
+        if l.starts_with("Ran ") && l.contains(" test") { n += number_after(l, "Ran ") }
+        // unittest counts those it left out.
+        if l.starts_with("OK (") || l.starts_with("FAILED (") { n = n.saturating_sub(number_after(l, "skipped=")) }
+        if l.starts_with("test result: ") { n += number_before(l, " passed") }
+        if l.starts_with("# pass ") { n += number_after(l, "# pass ") }
+        if l.starts_with("\u{2139} pass ") { n += number_after(l, " pass ") }
+        if l.starts_with("--- PASS") { n += 1 }
+        if (l.starts_with("ok  \t") || l.starts_with("ok \t")) && !l.contains("[no test") && !said.contains("--- PASS") { n += 1 }
+        // The last line of pytest, with or without its frame.
+        if l.contains(" passed") && l.contains(" in ") && !l.starts_with("test result") { n += number_before(l, " passed") }
+    }
+    n
+}
+
+priv fn number_after(line: str, words: str) -> u64 {
+    let at: Option<u64> = try line.find(words)
+    let .Some(at) = at else { return 0 }
+    let n: u64 = 0
+    for b in std.bytes.of_str(line[at + words.len()..]) { if b < '0' || b > '9' { break }; n = n.saturating_mul(10).saturating_add((b - '0').to_u64()) }
+    n
+}
+
+priv fn number_before(line: str, words: str) -> u64 {
+    let at: Option<u64> = try line.find(words)
+    let .Some(at) = at else { return 0 }
+    let start = at
+    let bytes = std.bytes.of_str(line)
+    while start > 0 && bytes[start - 1] >= '0' && bytes[start - 1] <= '9' { start -= 1 }
+    let n: Option<u64> = try line[start..at].parse_u64()
+    n ?? 0
+}
+
+/// So much of what a check says goes back to the agent. The end mostly says what is wrong.
+const MOST_WORDS: u64 = 2_000
+
+priv fn most_telling(said: str) -> str {
+    let text = said.trim()
+    if text.len() <= MOST_WORDS { return text.clone() }
+    let from = text.floor_char_boundary(text.len() - MOST_WORDS)
+    "...${text[from..]}"
+}
+
+/// Lays the owner's files over a copy. They win, so whoever did the work can't have changed what judges it.
+pub fn lay_over(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list(from)? {
+        let (a, b) = ("$from/${e.name}", "$to/${e.name}")
+        // Something else may be there under that name, such as a link to another place.
+        let there: Option<std.sys.Stat> = try std.sys.Fs.stat(b)
+        if e.kind is .Dir {
+            if there is .Some(s) && !(s.kind is .Dir) { std.sys.Fs.remove(b)?; there = .None }
+            if there is .None { std.sys.Fs.create_dir_mode(b, 0o755)? }
+            lay_over(a, b)?
+        } else {
+            if there is .Some(_) { std.sys.Fs.remove_tree(b)? }
+            let _ = std.sys.Fs.copy_file_with(a, b, std.sys.CopyOptions {})?
+        }
+    }
+}

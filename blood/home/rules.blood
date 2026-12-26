@@ -1,0 +1,65 @@
+/// What has to hold when an agent's work is done.
+///
+/// It is in the agent's settings, where the agent can't reach:
+///
+/// ```text
+/// must tests run python3 -m unittest
+/// must tests least 12 within 300 run cargo test
+/// must rules same tests/contract .github
+/// must report file report.md
+/// should style run ruff check .
+/// aside build
+/// ```
+namespace harness.home
+
+pub enum Kind { Run, Same, File }
+
+/// One line of the settings.
+pub struct Rule {
+    pub name: str
+    pub must: bool
+    pub kind: Kind
+    pub words: Vec<str>
+    pub least: u64 = 0
+    pub seconds: u64 = 600
+    /// The line as the owner wrote it.
+    pub line: str
+}
+
+fn rule_of(s: harness.settings.Setting) -> Rule fails { harness.settings.Problem } {
+    let wrong = s.wrong("it looks like `${s.name} NAME run PROGRAM ARGUMENTS`, `${s.name} NAME same PATHS` or `${s.name} NAME file PATHS`, with `least TESTS` or `within SECONDS` after the name if you like")
+    let words = [w.clone() for w in s.value.split(" ") if w != ""]
+    if words.len() < 3 { fail wrong }
+    let r = Rule { name: words[0].clone(), must: s.name == "must", kind: .Run, words: [], line: "${s.name} ${s.value}" }
+    if !harness.core.is_agent(r.name) { fail s.wrong("a name has letters, digits, - and _") }
+    let i: u64 = 1
+    while i + 1 < words.len() && (words[i] == "least" || words[i] == "within") {
+        let n: Option<u64> = try words[i + 1].parse_u64()
+        let .Some(n) = n else { fail wrong }
+        if words[i] == "least" { r.least = n } else { if n == 0 || n > 3_600 { fail s.wrong("`within` is up to 3600 seconds") }; r.seconds = n }
+        i += 2
+    }
+    if i >= words.len() { fail wrong }
+    r.kind = match words[i] { "run" => .Run, "same" => .Same, "file" => .File, _ => fail wrong }
+    r.words = [w.clone() for w in words[i + 1..]]
+    // Arguments with spaces in them are a list, as in JSON.
+    if r.words.len() > 0 && r.words[0].starts_with("[") {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(s.value[(s.value.find("[") ?? 0)..])
+        let .Some(v) = parsed else { fail wrong }
+        r.words = [if v.at_view(n) is .Some(w) { w.as_str() ?? "" } else { "" } for n in 0..v.len()]
+    }
+    if r.words.is_empty() || r.words[0] == "" { fail wrong }
+    r
+}
+
+/// Reads them all, and says what is wrong with them.
+pub fn rules_of(me: Agent) -> Vec<Rule> fails { harness.settings.Problem } {
+    let out: Vec<Rule> = []
+    for s in me.proofs {
+        if s.name == "aside" { continue }
+        let r = rule_of(s)?
+        if out.any({ o => o.name == r.name }) { fail s.wrong("there is something called `${r.name}` already") }
+        out.push(r)
+    }
+    out
+}

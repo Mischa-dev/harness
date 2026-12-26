@@ -75,6 +75,8 @@ pub struct Parts {
     pub acts: Vec<Act> = []
     /// What it waits for that somebody spoke of lately, by key and with the time. The text stays empty.
     pub news: Vec<Note> = []
+    /// What has to hold when the work is done. `.None` if the owner never asked for anything.
+    pub goal: Option<Goal> = .None
 }
 
 /// Something done outside, such as an order. A note may still ask for it when it is long done.
@@ -95,20 +97,23 @@ pub struct Act {
 
 /// Acts came later, and states from before have no place for them. This bit of `begun` says that they follow.
 const HAS_ACTS: u64 = 1 << 63
+/// The same for a goal.
+const HAS_GOAL: u64 = 1 << 62
 
 priv fn Parts.has_later(p: Parts) -> bool { !p.acts.is_empty() || !p.news.is_empty() }
 
 impl bind.Pack for Parts {
     fn pack(x: Self, mut out: buf<u8>) {
-        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() { out.push(0); return }
+        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() && x.goal is .None { out.push(0); return }
         out.push(1)
         bind.Pack.pack(x.things, mut out)
         bind.Pack.pack(x.added, mut out)
         bind.Pack.pack(x.nudge, mut out)
         bind.Pack.pack(x.jobs, mut out)
-        bind.Pack.pack(if x.has_later() { x.begun | HAS_ACTS } else { x.begun }, mut out)
+        bind.Pack.pack(x.begun | if x.has_later() { HAS_ACTS } else { 0 } | if x.goal is .Some(_) { HAS_GOAL } else { 0 }, mut out)
         bind.Pack.pack(x.thinks, mut out)
         if x.has_later() { bind.Pack.pack(x.acts, mut out); bind.Pack.pack(x.news, mut out) }
+        if x.goal is .Some(g) { bind.Pack.pack(g, mut out) }
     }
     fn unpack(bytes: [u8], mut r: bind.Reader) -> Parts fails { std.Malformed } {
         let tag: u8 = bind.open_tagged(bytes, mut r)?
@@ -118,7 +123,10 @@ impl bind.Pack for Parts {
             things: bind.Pack.unpack(bytes, mut r)?, added: bind.Pack.unpack(bytes, mut r)?, nudge: bind.Pack.unpack(bytes, mut r)?,
             jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
         }
-        if p.begun & HAS_ACTS != 0 { p.begun = p.begun ^ HAS_ACTS; p.acts = bind.Pack.unpack(bytes, mut r)?; p.news = bind.Pack.unpack(bytes, mut r)? }
+        let later = p.begun
+        p.begun = later & (HAS_GOAL - 1)
+        if later & HAS_ACTS != 0 { p.acts = bind.Pack.unpack(bytes, mut r)?; p.news = bind.Pack.unpack(bytes, mut r)? }
+        if later & HAS_GOAL != 0 { p.goal = .Some(bind.Pack.unpack(bytes, mut r)?) }
         p
     }
 }

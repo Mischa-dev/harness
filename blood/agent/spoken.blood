@@ -73,6 +73,7 @@ pub fn Shown.line(s: Shown) -> str {
         }
         .Paused { why } => f.text("paused", why)
         .Broke { part, why } => { f.text("part", part); f.text("broke", why) }
+        .Proved { verdict, subject, told } => { f.text("proof", verdict.name()); f.text("work", subject); f.text("found", told) }
         .Hired(_) | .Dismissed(_) => {}
     }
     f.end()

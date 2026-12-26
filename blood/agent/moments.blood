@@ -26,6 +26,15 @@ pub struct Driven {
     pub ask: Option<harness.core.Request> = .None
 }
 
+/// Looks at the work from outside, for an agent whose owner said what has to hold. See `core/proof.blood`.
+pub shareable service Judge {
+    /// Without a goal: what has to hold from here on, as [[harness.core.Event.Wants]]. With one: what was found, and at the
+    /// end how the work is now.
+    fn look(goal: Option<harness.core.Goal>) -> Vec<harness.core.Event>
+}
+
+pub layer Judge.None: Judge { fn look(_goal: Option<harness.core.Goal>) -> Vec<harness.core.Event> { [] } }
+
 pub layer Moments.None: Moments {
     fn woke(_state: harness.core.State, _now: i64, _rules: harness.core.Rules) -> Vec<harness.core.Event> { [] }
     fn arrive(move event: harness.core.Event, _me: harness.policy.Caller) -> Vec<harness.core.Event> { [event] }

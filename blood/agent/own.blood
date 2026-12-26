@@ -89,6 +89,7 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
     .Some(match call.name() {
         "say" => {
             let (to, words) = (text(args, "to"), text(args, "text"))
+            if !me.by_runtime { words = harness.core.unsealed(words) }
             let back = me.state.answers_to()
             if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did("Sent.", [])) }
             let asked = me.by_runtime || harness.core.is_owner(back)

@@ -73,6 +73,8 @@ pub enum Shown {
     Paused { why: str }
     /// A part failed where nobody asked it anything, so nobody would hear of that.
     Broke { part: str, why: str }
+    /// The work was checked at the end of a turn, or the turn went on because something doesn't hold yet.
+    Proved { verdict: harness.core.Verdict, subject: str, told: str }
     /// It is on disk, so the work can begin.
     Hired(harness.core.Worker)
     /// Nobody waits for this worker any more, so it can stop.
@@ -103,11 +105,11 @@ pub const ANSWERER: str = "You read one text for someone who won't see it. Read 
 /// Lives until there is nothing to do, and answers when to come back.
 pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
     needs { Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
-    fails { std.sys.IoError } { provide { Moments.None, Album.None } { a.live_with_parts(setup)? } }
+    fails { std.sys.IoError } { provide { Moments.None, Album.None, Judge.None } { a.live_with_parts(setup)? } }
 
 /// The same, with whatever parts stand at its moments, and with files.
 pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
-    needs { Moments, Album, Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
+    needs { Moments, Judge, Album, Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
     fails { std.sys.IoError } {
     for e in Moments.woke(a.state, now(), setup.rules) { a.note(e.clone()) }
     // Keys to confirm once they are on disk.
@@ -167,6 +169,16 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
                 // A life that can't be read costs the agent what it knew, but not the turn.
                 let text = a.recall(setup) ?? (try { harness.past.gather(a.last, a.state, setup.rules, fresh, now())? } catch { _ => "" })
                 a.note(.Gathered { fresh, keep: setup.rules.keep, notes: setup.rules.notes, text })
+            }
+            .Aim | .Prove => {
+                // It can take long, so whoever wrote doesn't wait for that to know that they were heard.
+                a.confirm(mut heard)?
+                let goal: Option<harness.core.Goal> = if a.state.turn is .Some(_) { a.state.parts.goal.clone() } else { .None }
+                for e in Judge.look(goal) { a.note(e.clone()) }
+                if goal is .Some(_) && a.state.parts.goal is .Some(g) && g.claim is .None && !(g.last is .Open) {
+                    let subject = if g.subject == "" { g.refused.clone() } else { g.subject.clone() }
+                    Door.show(.Proved { verdict: g.last, told: g.told(subject), subject })
+                }
             }
             .Read { key, from, text } => {
                 if a.read_for(setup, "From $from:\n$text", READER, key, 0)? is .Some(account) { a.note(.Digested { key: key.clone(), account }) }

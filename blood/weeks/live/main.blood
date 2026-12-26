@@ -118,7 +118,7 @@ fn live(root: str, name: str, home: harness.home.Home, world: Shared<Mutex<World
         let store = harness.store.take_out("$root/store")?
         defer harness.store.put_away(move store)
         let until = provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Weeks(world) } {
-            provide { harness.policy.Toolbox.Parts(parts, me.policy, false) } { provide { harness.agent.Moments.Parts(parts, me.policy, false), harness.agent.Album.None } {
+            provide { harness.policy.Toolbox.Parts(parts, me.policy, false) } { provide { harness.agent.Moments.Parts(parts, me.policy, false), harness.agent.Album.None, harness.agent.Judge.None } {
                 let a = harness.agent.Agent.open(name)?
                 let until = a.live_with_parts(.{ system: system.clone(), gate: harness.policy.Gate.new(me.policy.clone()), rules: me.rules, home: "$root/agents/$name" })?
                 if a.state().paused is .Some(why) && until is .None { fail Broken { why: "it paused for good: $why" } }

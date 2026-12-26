@@ -62,6 +62,9 @@ A running harness also uses these:
 - **A deletion is only as good as the agent.** If it says that something is gone and hasn't used `forget`, the words can come up again.
 - **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.
 
+- **A check runs the work that it checks.** Code that is made to deceive its own test can do so, because both run in one process. The history of a repository isn't in the copy, so a check can't use `git`.
+- **Workers aren't held to a `must`.** What they bring back counts as work of the agent that hired them, and is checked at the end of its turn.
+
 ## Measured, and not as good as hoped
 
 - **The store takes 7 to 20 times the size of the words.** 7 with long answers and 20 with short ones, after 1,100 turns and after 9,900: 67 MB for a year of 27 short turns a day. What was looked up for a turn is kept with it, about 2.5 KB, so that it can be seen later and sent again as it was. Old states are only cleared away once there are 64 MB of them. This page said "about three times" before, from [a benchmark](research/speed.md#its-benchmark-on-the-same-machine) in which nothing is looked up.

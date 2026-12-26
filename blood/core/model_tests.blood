@@ -143,6 +143,8 @@ fn World.go(mut w: World) -> bool {
         .Rest { .. } | .Sift { .. } => { return false }
         .Record(event) => w.note(event)
         .Drive { job } => w.drive(job)
+        // `proof_model_tests.blood` has a world of its own for these.
+        .Aim | .Prove => { return false }
         .Read { key, .. } => { w.read(); w.note(.Digested { key, account: "they say hi" }) }
         .ReadResult { call, .. } => { w.read(); w.note(.Finished { call, text: "it says hi", failed: false }) }
         .Gather { fresh } => w.note(.Gathered { fresh, keep: 10, notes: 100, text: "${harness.core.FROM_BEFORE} hi" })

@@ -198,6 +198,13 @@ pub enum Event {
     Acts { call: u64, mark: u64, held_back: bool }
     /// `call` did something outside, and its result says too little to be found by it later.
     Did { call: u64, what: str }
+
+    /// What has to hold when the next turn is done, and the work as it is before that. See `proof.blood`.
+    Wants { wants: Vec<Want>, policy: str, subject: str, asked: bool }
+    /// The host checked one of these. `era` is the turn it was for.
+    Checked { era: u64, found: Want }
+    /// The host looked at the work again, and at what it has to pass.
+    Looked { subject: str, policy: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

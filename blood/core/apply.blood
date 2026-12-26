@@ -65,6 +65,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.due.clear()
             s.workers.clear()
             s.parts.jobs.clear()
+            s.parts.goal = .None
             s.look = 0
             s.paused = .None
             s.notes.retain { n => n.key != "copy" }
@@ -177,6 +178,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.collect()
             if s.turn is .Some(t) && t.job != 0 { s.drop_job(t.job) }
             s.turn = .None
+            s.drop_claim()
         }
         .GaveUp => {
             if s.asking || s.calls.len() > 0 { return }
@@ -238,6 +240,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
+        .Wants { .. } | .Checked { .. } | .Looked { .. } => s.prove(entry.event)
         .Trouble { .. } | .Did { .. } => {}
         .Model { id } => s.model = id.clone()
         .Attached { key, call, trust, about } => s.attach(key, call, trust, about)
@@ -276,6 +279,7 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
         if s.parts.added != "" { s.show(std.mem.take(mut s.parts.added)) }
         s.gathered = .None
         s.fresh = false
+        s.aim()
     }
     // What arrives while a conversation ends is for the next one.
     if s.turn is .Some(t) && t.closing { s.edit_turn { mut t => t.steps += 1 }; return }
@@ -369,8 +373,7 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
         s.show(NOTHING_DONE.clone())
         return
     }
-    if turn.reply_to != "" && words != "" { s.send(turn.reply_to, words, turn.reply_to) }
-    s.turn = .None
+    s.finish(words)
 }
 
 /// Queues words for somewhere else. They go out like any other call: through the walls, once.
