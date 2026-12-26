@@ -78,13 +78,15 @@ class Pack:
             self.change(self.settings, how)
         for k, v in values.items(): self.change(self.settings, lambda: self.harness("part", "set", name, k, str(v), self.agent, stdout=subprocess.DEVNULL))
 
+    def unpart(self, name):
+        """Takes one part of ours out again."""
+        self._out(self.state(), self.mine(), [name]); s = self.state()
+        if self.agent in s["agents"]: s["agents"][self.agent]["parts"] = [p for p in s["agents"][self.agent]["parts"] if p != name]; self.keep(s)
+
     def made(self, path): self.note("made", path)
 
-    def remove(self):
-        """Takes away all of it. A file that nobody else changed since is what it was, to the byte."""
-        s, m = self.state(), self.mine()
-        if self.agent not in s["agents"] and not os.path.isdir(self.at): raise SystemExit(f"{self.agent} has nothing of this.")
-        for p in m["parts"]:
+    def _out(self, s, m, parts):
+        for p in [p for p in parts if p in m["parts"]]:
             has = lambda who: bool(re.search(rf"(?m)^part {re.escape(p)}\b", read(f"{self.home}/agents/{who}/settings")))
             if not has(self.agent): continue
             alone = not any(has(x) for x in os.listdir(self.home + "/agents") if x != self.agent); path = self.settings; was = s["files"].get(path, {}).get("after") == digest(raw(path))
@@ -92,6 +94,12 @@ class Pack:
             if r.returncode: raise SystemExit(f"The part {p} couldn't be taken out, and nothing else was touched: {(r.stdout + r.stderr).strip()}")
             if was: s["files"][path]["after"] = digest(raw(path)); self.keep(s)
             print("  took out the part", p)
+
+    def remove(self):
+        """Takes away all of it. A file that nobody else changed since is what it was, to the byte."""
+        s, m = self.state(), self.mine()
+        if self.agent not in s["agents"] and not os.path.isdir(self.at): raise SystemExit(f"{self.agent} has nothing of this.")
+        self._out(s, m, m["parts"])
         self._back(s, self.settings, self._without_lines(m)); print("  took its lines out of", self.settings); v = self.all(); left = [x for x in v["servers"] if not self.is_mine(x)]
         if len(left) != len(v["servers"]):
             self._back(s, self.servers, None if not left and set(v) <= {"servers"} and s["files"].get(self.servers, {}).get("before") is None else json.dumps({**v, "servers": left}, indent=2) + "\n", same=lambda old: [x["name"] for x in json.loads(old)["servers"]] == [x["name"] for x in left])

@@ -6,12 +6,13 @@
     setup.py code AGENT [LANGUAGE] [--program P]  language servers: those it finds here, or the one you name
     setup.py check AGENT --tests COMMAND [--old-tests PATHS]     its work only counts when these hold, also as they were before
     setup.py remote AGENT URL [--key FILE]        where it may push a branch, after your yes each time
+    setup.py forge AGENT KIND URL PROJECT --key FILE             merge requests on a gitlab or a gitea (also forgejo)
     setup.py coder AGENT NAME KIND --model M --route R           codex, claude, opencode or pi as a worker
-    setup.py off AGENT WHAT                       takes away `code`, `check`, `remote`, `checkpoints`, or a coder by its name
+    setup.py off AGENT WHAT                       takes away `code`, `check`, `remote`, `forge`, `checkpoints`, or a coder by its name
     setup.py remove AGENT [--erase]               takes away all that it put here. With work you don't have yet, only with --erase
 
 It writes into the home of your harness (~/.harness, or HARNESS_HOME), and shows what. README.md has the lines you can add with --line."""
-import argparse, json, os, re, shutil, sys
+import argparse, http.client, json, os, re, shutil, sys, urllib.parse, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.dont_write_bytecode = True; sys.path.insert(0, HERE + "/servers")
 import safe
 from safe import Failed, No, branch, git, shown
@@ -152,6 +153,32 @@ def remote_():
     except No as e: print(f"\nIT CAN'T BE USED YET: {e}")
     print(f"\n{a.agent} can push a branch there, and you are asked each time. Never {', '.join(s.remote['never'])}.\nNow: harness restart")
 
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_): return None      # A key goes to the host you named and to no other.
+asks = urllib.request.build_opener(Stay)
+def forge():
+    if len(a.more) != 3 or a.more[0] not in ("gitlab", "gitea") or not a.key: raise SystemExit("setup.py forge AGENT gitlab URL group/project --key FILE, or gitea in the place of gitlab")
+    kind, url, repo = a.more; m = re.fullmatch(r"((?:https://|http://(?=localhost[:/]|127\.0\.0\.1[:/]))[\w.-]+(?::\d+)?)((?:/[\w.-]+)*)/?", url + "/")
+    if not m or not re.fullmatch(r"[\w.-]+(/[\w.-]+)+", repo): raise SystemExit("The address is like https://gitlab.example.com, and the project like group/project.")
+    key = read(a.key).strip(); name = f"forge-{a.agent}"; broker = pack.home + "/broker.settings"
+    if not key or "\n" in key: raise SystemExit(f"There is no key in {a.key}.")
+    if re.search(rf"(?m)^route {name}$", read(broker)): raise SystemExit(f"There is one already. First: setup.py off {a.agent} forge")
+    # Whether the key fits is seen now and not at the first merge request. GitLab says the project's number, too.
+    at = f"{m[1]}{m[2]}/api/v4/projects/{urllib.parse.quote(repo, safe='')}" if kind == "gitlab" else f"{m[1]}{m[2]}/api/v1/repos/{repo}"
+    try: r = asks.open(urllib.request.Request(at, headers={"PRIVATE-TOKEN": key} if kind == "gitlab" else {"Authorization": f"token {key}"}), timeout=30); id = json.loads(r.read(4_000_000))["id"]
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as e: raise SystemExit(f"{m[1]} doesn't show {repo} for this key: {e}. Nothing is changed.")
+    pack.made(f"{pack.home}/keys/{name}"); put(f"{pack.home}/keys/{name}", key); route = f"\nroute {name}\nupstream {m[1]}\nkey_header {'PRIVATE-TOKEN:' if kind == 'gitlab' else 'Authorization: token'}\nkey_file keys/{name}\n"
+    pack.change(broker, lambda: put(broker, read(broker) + route)); print(f"  route {name}, in {broker}, with the key in {pack.home}/keys/{name}")
+    if not os.path.isdir(pack.at): pack.made(pack.at)
+    mine = f"{pack.at}/{name}.js"; put(mine, read(HERE + "/parts/forge.js").replace("https://forge.invalid", m[1]).replace('"forge"', f'"{name}"').replace('"../../../sdk', '"../sdk'))
+    pack.part(mine, kind=kind, repo=repo, id=id, into=a.into or "main", **({"below": m[2]} if m[2] else {})); print(f"\n{a.agent} can open merge requests in {repo}, and you are asked each time.\nNow: harness restart")
+
+def unforge():
+    """Its route and key go, whatever else was written into that file since."""
+    name = f"forge-{a.agent}"; broker = pack.home + "/broker.settings"; t = read(broker); left = re.sub(rf"\nroute {name}\n(?:(?!route )[^\n]+\n)*", "", t)
+    if left != t: pack.change(broker, lambda: put(broker, left))
+    if os.path.exists(p := f"{pack.home}/keys/{name}"): os.unlink(p)
+
 def coder():
     if len(a.more) != 2 or not a.model or not a.route: raise SystemExit("setup.py coder AGENT NAME KIND --model MODEL --route ROUTE, with KIND one of codex, claude, opencode, pi")
     name, kind = a.more; p = shutil.which(a.program or kind) or stop(f"There is no program `{a.program or kind}` here."); p = os.path.abspath(p); _, all_ = blocks()
@@ -164,6 +191,7 @@ def off():
     what = one("what"); _, all_ = blocks()
     if what == "check":
         pack.unline(r"must developer .*"); shutil.rmtree(f"{pack.home}/agents/{a.agent}/checks/developer", ignore_errors=True); print("Now: harness restart"); return
+    if what == "forge": unforge(); pack.unpart(f"forge-{a.agent}"); print("Now: harness restart"); return
     left = {k: v for k, v in all_.items() if not (what == "code" and k.startswith("language ") or what == "remote" and k.startswith("remote ") or k == "coder " + what or k == "language " + what)}
     if what == "checkpoints": save(checkpoints="no")
     elif left == all_: raise SystemExit(f"There is no `{what}`. There are {', '.join(all_) or 'none'}")
@@ -178,7 +206,7 @@ def remove():
     if os.path.exists(pack.at + "/dev") and (s := dev.Settings(pack.at + "/dev")).coders:
         import coders; j = coders.Coders(pack.at + "/coders", Area(folder()), s.coders, s).jobs
         for x in j.all(): x.over() or j.stop(x)
-    was, to = pack.mine().get("was"), folder(); pack.remove()
+    was, to = pack.mine().get("was"), folder(); unforge(); pack.remove()
     if made and was: os.makedirs(to)
     print("\nNow: harness restart")
 
@@ -186,12 +214,12 @@ def one(what): return a.more[0] if a.more else stop(f"Name {what}: setup.py {a.w
 def stop(why): raise SystemExit(why)
 
 
-p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["worktree", "bring", "code", "check", "remote", "coder", "off", "remove"]); p.add_argument("agent"); p.add_argument("more", nargs="*")
-for o, h in (("branch", "the branch it starts on, AGENT/work unless given"), ("at", "another folder for the copy"), ("program", "the program, by name or path"), ("files", "the ends of its files, such as \"py pyi\""), ("key", "a file with a key for the remote"), ("name", "what the remote is called"), ("model", "the model that the coder may ask"), ("route", "its route in broker.settings, with the start of its path")): p.add_argument("--" + o, help=h)
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["worktree", "bring", "code", "check", "remote", "forge", "coder", "off", "remove"]); p.add_argument("agent"); p.add_argument("more", nargs="*")
+for o, h in (("branch", "the branch it starts on, AGENT/work unless given"), ("at", "another folder for the copy"), ("program", "the program, by name or path"), ("files", "the ends of its files, such as \"py pyi\""), ("key", "a file with a key for the remote"), ("name", "what the remote is called"), ("into", "the branch that merge requests go into, main unless given"), ("model", "the model that the coder may ask"), ("route", "its route in broker.settings, with the start of its path")): p.add_argument("--" + o, help=h)
 for o, h in (("arg", "one more argument for a language server"), ("line", "one more line for this block, such as `memory 1000`"), ("run", "a program that the agent may run, such as cargo"), ("tests", "a command that has to end well"), ("old-tests", "tests that have to hold as they were too")): p.add_argument("--" + o, action="append", default=[], help=h)
 p.add_argument("--ask", action="store_true", help="have you asked before each task"); p.add_argument("--erase", action="store_true"); p.add_argument("--harness", default="harness", help="where the program is")
 if __name__ == "__main__":
     a = p.parse_args(); pack = Pack("developer", a.agent, a.harness)
-    try: {"worktree": worktree, "bring": bring, "code": code, "check": check, "remote": remote_, "coder": coder, "off": off, "remove": remove}[a.what]()
+    try: {"worktree": worktree, "bring": bring, "code": code, "check": check, "remote": remote_, "forge": forge, "coder": coder, "off": off, "remove": remove}[a.what]()
     except (KeyboardInterrupt, EOFError): raise SystemExit("\nStopped.")
     except No as e: raise SystemExit(f"It didn't work: {e}.")

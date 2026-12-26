@@ -6,7 +6,7 @@ questions that such a program has, and to how many of them.
 import http.client, http.server, json, os, re, socket, socketserver, threading
 
 LARGEST = 64_000_000
-DROPPED = {"host", "authorization", "x-api-key", "api-key", "connection", "content-length", "transfer-encoding", "accept-encoding", "expect", "proxy-authorization", "cookie", "upgrade"}
+PASSED = {"accept", "anthropic-version", "anthropic-beta", "openai-beta"}     # Nothing else that a program in there writes at the top of a question goes on.
 
 
 class Door:
@@ -46,7 +46,7 @@ class Door:
     def pass_on(self, h, path, body):
         class Broker(http.client.HTTPConnection):
             def connect(c): c.sock = socket.socket(socket.AF_UNIX); c.sock.settimeout(630); c.sock.connect(self.conf["broker"])
-        c = Broker("localhost", timeout=630); more = {k: v for k, v in h.headers.items() if k.lower() not in DROPPED}
+        c = Broker("localhost", timeout=630); more = {k: v for k, v in h.headers.items() if k.lower() in PASSED}
         try:
             c.request("POST", path, body, {**more, "content-type": "application/json", "content-length": str(len(body))}); r = c.getresponse()
         except (OSError, http.client.HTTPException): c.close(); return h.refuse(502, "the model can't be reached")

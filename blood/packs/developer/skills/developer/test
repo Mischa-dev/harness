@@ -62,6 +62,8 @@ def found(at, names):
     """The runners for one folder: (name, how to run it, how to read it). `{out}` is a file for its results."""
     out = []; has = lambda *ns: any(n in names for n in ns)
     tests = [n for n in glob.glob(at + "/**/*.py", recursive=True) if not ASIDE & set(os.path.relpath(n, at).split("/")) and re.search(r"(^|/)(test_[^/]*|[^/]*_test|tests?)\.py$", n)]
+    # A folder that says nothing of itself isn't a project because there is one somewhere below it.
+    if not has("pyproject.toml", "setup.py", "setup.cfg", "pytest.ini", "tox.ini", "requirements.txt", "conftest.py"): tests = [t for t in tests if os.path.relpath(t, at).split("/")[0] in ("test", "tests", os.path.basename(t))]
     if tests:
         py = python(at); ini = said(at, "pyproject.toml") + said(at, "setup.cfg") + said(at, "tox.ini"); wants = has("pytest.ini", "conftest.py") or "pytest" in ini or any(re.search(r"(?m)^\s*(import pytest|from pytest)|^def test_|^async def test_", said("", t)) for t in tests[:200])
         if wants: out.append(("pytest", [py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml={out}", "-o", "junit_family=xunit1"], junit) if can(py, "pytest", at) else ("pytest", None, "it is made for pytest, which isn't installed here"))
@@ -79,13 +81,13 @@ def found(at, names):
             elif script: out.append(("npm", ["npm", "test", "--silent"], words))
     if has("Cargo.toml"): out.append(("cargo", ["cargo", "test", "--offline", "--no-fail-fast"], cargo) if shutil.which("cargo") else ("cargo", None, "cargo isn't here"))
     if has("go.mod"): out.append(("go", ["go", "test", "-json", "./..."], go) if shutil.which("go") else ("go", None, "go isn't here"))
-    if has("pom.xml"): m = program(at, "mvnw", "mvn"); out.append(("maven", [m, "-o", "-B", "-q", "test"], reports("target/surefire-reports/*.xml")) if m else ("maven", None, "maven isn't here"))
-    if has("build.gradle", "build.gradle.kts"): m = program(at, "gradlew", "gradle"); out.append(("gradle", [m, "--offline", "--console=plain", "test"], reports("**/build/test-results/test/*.xml")) if m else ("gradle", None, "gradle isn't here"))
+    if has("pom.xml"): m = program(at, "./mvnw", "mvn"); out.append(("maven", [m, "-o", "-B", "-q", "test"], reports("target/surefire-reports/*.xml")) if m else ("maven", None, "maven isn't here"))
+    if has("build.gradle", "build.gradle.kts"): m = program(at, "./gradlew", "gradle"); out.append(("gradle", [m, "--offline", "--console=plain", "test"], reports("**/build/test-results/test/*.xml")) if m else ("gradle", None, "gradle isn't here"))
     if has("Gemfile", "Rakefile", ".rspec", "spec"):
         if glob.glob(at + "/spec/**/*_spec.rb", recursive=True): out.append(("rspec", ["rspec", "--format", "json", "--out", "{out}"], rspec) if shutil.which("rspec") else ("rspec", None, "rspec isn't here"))
         elif has("Rakefile") and shutil.which("rake"): out.append(("rake", ["rake", "test"], words))
     if has("phpunit.xml", "phpunit.xml.dist"): m = program(at, "vendor/bin/phpunit", "phpunit"); out.append(("phpunit", [m, "--log-junit", "{out}"], junit) if m else ("phpunit", None, "phpunit isn't here"))
-    if not out and re.search(r"(?m)^test\s*:", said(at, "Makefile")): out.append(("make", ["make", "test"], words))
+    if not out and re.search(r"(?m)^test\s*:", said(at, "Makefile")): out.append(("make", ["make", "-s", "test"], words))
     return out
 
 
