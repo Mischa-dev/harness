@@ -303,7 +303,9 @@ def run_real(root, name):
     """The tests that use real programs, with the broken one among them."""
     bin, ours = root / "bin/small", HERE / "bin/small"
     bin.mkdir(parents=True)
-    for p in ours.iterdir(): (bin / p.name).symlink_to(p)
+    # Not by symbolic links: a program looks for the others beside its real place, and would find the ones that aren't broken.
+    for p in ours.iterdir():
+        if p.is_file(): shutil.copy2(p, bin / p.name)
     tests = ["checks/test.py"]
     if name.startswith("prover/"):
         tests.append("proof/test.py"); (bin / "harness-prove").unlink()

@@ -26,7 +26,7 @@ The method says how much a claim is worth, and nothing may be called more than i
 - less is claimed than at `ASSURE_BASE`, or than when `evidence.json` was written, and `eased` or `gone` doesn't say why. What is new, stronger, weaker and gone is printed,
 - a file changed since the models, the programs and the compiled code were last held against it. Comments don't count. Then `proofs/assure.py --stale` is the answer, and it takes from a minute to an hour.
 
-The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. The searches need up to 7 GB with 4 cores and half of that with `taskset -c 0,1 make assure-heavy`; one that is killed for its memory is a failure and not a catch. CI starts it from nothing once a week and on demand, and compares `evidence.json` with what comes out.
+The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. The searches need up to 7 GB with 4 cores and half of that with `taskset -c 0,1 make assure-heavy`; one that is killed for its memory is a failure and not a catch. Before anything is broken, all tests of the packages that are broken have to pass, with real programs too where those are what notices. Otherwise a test that fails already would count as a catch. CI starts it from nothing once a week and on demand, and compares `evidence.json` with what comes out.
 
 `test_assure.py` breaks copies of the list and of the outcomes, and sees that each is noticed. The gate can't tell whether the words of a claim say what its theorem says. That takes a reader.
 
