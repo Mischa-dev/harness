@@ -36,7 +36,7 @@ pub fn learn(root: str, names: [str], starts: bool) -> Map<str, str> needs { har
             // Of two that were copied by hand nobody knows which was first, unless one of them has the name.
             if who != "" && !taken && starts { let _ = harness.store.Shelf.give(who, harness.store.NO_LIFE); bad.insert(who.clone(), copied(who, kind)) }
             if who == "" { "" } else { copied(kind, who) }
-        } catch { std.sys.IoError { path, .. } => "the disk failed at $path", Unfit { why } => why.clone() }
+        } catch { std.sys.IoError { path, kind } => disk_failed(path, kind), Unfit { why } => why.clone() }
         if why != "" { let _ = harness.store.Shelf.give(kind, harness.store.NO_LIFE); bad.insert(kind.clone(), why) }
     }
     bad

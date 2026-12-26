@@ -509,7 +509,7 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         let life = try {
             let says = life_in(root, name)?
             if says == "" { std.sys.Fs.write_atomic(life_file(root, name), std.bytes.of_str("$name\n"))?; name.clone() } else { says }
-        } catch { Unfit { why } => { return why.clone() }, std.sys.IoError { path, .. } => { return "the disk failed at $path" } }
+        } catch { Unfit { why } => { return why.clone() }, std.sys.IoError { path, kind } => { return disk_failed(path, kind) } }
         for _ in 0..500u64 {
             let done: Option<str> = board.with_mutex { mut b =>
                 if b.is_busy(name) { return .None }
@@ -612,7 +612,7 @@ priv fn take_all(root: str, board: Shared<Mutex<Board>>, names: [str], starts: b
         }
         refuse(board, n, take_in(root, n, board, mut fresh))
     }
-    harness.store.Shelf.born_all(fresh) catch { std.sys.IoError { path, .. } => { for n in fresh { refuse(board, n, "the disk failed at $path") }; 0 } }
+    harness.store.Shelf.born_all(fresh) catch { std.sys.IoError { path, kind } => { for n in fresh { refuse(board, n, disk_failed(path, kind)) }; 0 } }
 }
 
 /// Keeps why nobody by this name can be reached. Empty if someone can.
@@ -634,7 +634,7 @@ priv fn take_in(root: str, name: str, board: Shared<Mutex<Board>>, mut fresh: Ve
         for w in std.sys.Fs.list("$home/workers") catch { _ => { return "" } } { let _ = harness.agent.bring_in("$name/${w.name}", "$home/workers/${w.name}")? }
         ""
     } catch {
-        std.sys.IoError { path, .. } => "the disk failed at $path"
+        std.sys.IoError { path, kind } => disk_failed(path, kind)
         Unfit { why } => why.clone()
         harness.agent.Unreadable {} => "its log is from a newer version of this program"
         harness.log.Corrupt { at } => "its log is damaged at byte $at, so it won't start. Restore it from a backup"

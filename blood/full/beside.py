@@ -416,15 +416,16 @@ def test_nothing_is_lost_when_any_of_it_is_killed_at_any_moment():
         stop = threading.Event(); kills = []; t = threading.Thread(target=lambda: kills.append(_strike(p, time.time() + seconds, rng, stop))); t.start(); n = 0
         while t.is_alive(): n += 1; l.write("sam", f"letter n{n}n"); time.sleep(rng.uniform(0.1, 0.6))
         l.trouble = 0; want = {f"n{i}n" for i in range(1, n + 1)}; said = lambda: {w for x in list(l.out) for w in re.findall(r"n\d+n", x["text"])}
-        _eventually(lambda: said() == want, 90, lambda: f"seed {seed}: {sorted(want - said())} never came back. {p.part('log', 'loft')[-1500:]}")
+        # What was killed five times in a row is started again after a minute, and what runs in it has a pause of its own.
+        _eventually(lambda: said() == want, 200, lambda: f"seed {seed}: {sorted(want - said())} never came back. {p.h.run('status').stdout} {p.h.run('log', 'ada', '15').stdout[-1500:]} {p.part('log', 'loft')[-700:]} {p.part('log', 'quill')[-500:]}")
         # Each letter is in her life once, and Loft has each answer once. It dropped what it had already.
         life = p.h.run("log", "ada", "5000").stdout; twice = [w for w in want if len(re.findall(f"letter {w}", life)) != 1]; assert not twice, (seed, twice)
         assert len({x["once"] for x in l.out}) == len(l.out) and all(x["text"].startswith("quill got") for x in l.out), seed
         _eventually(lambda: not [f for f in os.listdir(p.h.agent + "/out") if f.endswith(".json")]); order = [min(int(w) for w in re.findall(r"n(\d+)n", x["text"])) for x in l.out]; assert order == sorted(order), (seed, order)
-        print(f"{n} letters, {kills[0]} kills, {l.twice} sent twice and dropped"); assert len(p.pids("harness-beside run")) == 1
+        print(f"{n} letters, {kills[0]} kills, {l.twice} sent twice and dropped"); _eventually(lambda: len(p.pids("harness-beside run")) == 1, 90)
         # Whoever stops the harness stops all of it, also what can't be told by its name.
         def below(pid): kids = [int(k) for k in subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()]; return kids + [x for k in kids for x in below(k)]
-        all_ = below(p.h.host.pid); assert len(all_) >= 9, all_; p.h.stop(); _eventually(lambda: not [x for x in all_ if os.path.exists(f"/proc/{x}")], why=lambda: subprocess.run(["ps", "-o", "pid,args", "-p", ",".join(map(str, all_))], capture_output=True, text=True).stdout)
+        _eventually(lambda: len(below(p.h.host.pid)) >= 9, 90, lambda: below(p.h.host.pid)); all_ = below(p.h.host.pid); p.h.stop(); _eventually(lambda: not [x for x in all_ if os.path.exists(f"/proc/{x}")], why=lambda: subprocess.run(["ps", "-o", "pid,args", "-p", ",".join(map(str, all_))], capture_output=True, text=True).stdout)
     finally: p.close()
 
 def test_whoever_has_none_pays_nothing_and_whoever_has_a_quiet_one_nearly_nothing():

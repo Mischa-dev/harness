@@ -60,7 +60,14 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | The second repair of the same work isn't asked for | Nothing changed, so it can only cost money |
 | Agents in Git: `agent.md` with a head of settings lines, one rename as the whole transaction, a life with an id of its own | Five formats were compared on two real agents, and the core was tried in a prototype. `docs/design/agents-in-git.md` |
 
+## Failures that nobody has explained yet
+
+- **26 December, 20:26 UTC.** In a full run beside other builds an agent of `full/desk.py` said "the disk failed at " while it did the first thing it was asked, with 9 GB free and nothing in the log. The message had no place and no reason. It didn't come back in 27 runs of that test and 150 more of its beginning. Now the message says what the system said. Whoever sees it again: write it down here.
+- `broker/e2e.py`, "a folder that moves and settings that change": once, under load, it answered 404 for a key file that had just come. 18 more runs were fine.
+
 ## Failures worth remembering
+
+- Two tests were called flaky for days. One had found that `harness stop` says "Stopped." a moment before the files are closed, so that somebody who copies the home right then gets it half closed. The other one didn't allow for the minute that a program waits which was killed five times in a row. **"Flaky under load" is a name for something that nobody has looked at.**
 
 - A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
 

@@ -227,5 +227,9 @@ fn stop(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     line.send("{\"quit\":true}")?
     // It hangs up when everyone has put down what they were doing.
     while line.next(.None)? is .Some(_) {}
+    // Then it closes its files, and only after that they are anybody's to copy. If they stay taken, another one was started meanwhile.
+    let lock = std.sys.Fs.open("$root/store/lock", .Read)?
+    defer std.sys.Fs.close_quiet(move lock)
+    for _ in 0..500u64 { try { std.sys.Fs.lock(lock, .ExclusiveNonBlocking)?; break } catch { _ => std.sys.Clock.sleep(std.time.millis(2)) } }
     say("Stopped.\n")
 }

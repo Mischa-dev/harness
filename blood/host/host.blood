@@ -49,6 +49,9 @@ pub fn open_store(root: str) -> Shared<Mutex<harness.store.Store>>
     }
 }
 
+/// What the disk, or a socket, said. Not every one of them says where.
+fn disk_failed(path: str, kind: std.sys.IoKind) -> str { "the disk failed${if path == "" { "" } else { " at $path" }}: ${kind.message()}" }
+
 /// Lives one agent until it rests.
 fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
     let name = Office.name(desk)
@@ -79,7 +82,7 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
         ""
     } catch {
         Unfit { why } => why.clone()
-        std.sys.IoError { path, .. } => "the disk failed at $path"
+        std.sys.IoError { path, kind } => disk_failed(path, kind)
         harness.agent.Unreadable {} => "its life is from a newer version of this program"
     }
     if trouble != "" {

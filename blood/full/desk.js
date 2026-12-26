@@ -17,6 +17,7 @@ const plays = {
     for (let i = 0; i < 20 && !/^Allow bank__pay/.test(await focused()); i++) await key("Tab");
     assert.equal(await focused(), "Allow bank__pay for ada"); await picture("inbox-focus");
     await key("Enter"); await page.locator(".question").nth(2).waitFor({ state: "detached" });
+    for (let i = 0; i < 100 && await please("paid") === "0"; i++) await page.waitForTimeout(100);
     assert.equal(await please("paid"), "1", "one yes is one payment");
     assert.equal(await focused(), "ada wants to use bank__pay", "the next question has the focus");
     await key("Tab"); await key("Tab"); assert.equal(await focused(), "Don't allow bank__pay for ada"); await key("Space");

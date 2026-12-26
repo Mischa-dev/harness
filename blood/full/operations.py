@@ -69,6 +69,10 @@ def tree(folder):
     """Every file below, with what is in it."""
     return {p: open(p, "rb").read() for p in glob.glob(folder + "/**", recursive=True) if os.path.isfile(p)}
 
+def same(now, before):
+    """Names the files that aren't as they were."""
+    assert now == before, {p.split("/", 3)[-1]: (len(before.get(p, b"")), len(now.get(p, b"")), now.get(p, b"")[-80:]) for p in before.keys() | now.keys() if before.get(p) != now.get(p)}
+
 def test_the_bill_shows_the_day_on_which_the_money_ran_out():
     h = Home(lambda a: say("ok"), "daily_limit 0.12\n")
     try:
@@ -266,7 +270,7 @@ def test_a_report_about_what_is_wrong_has_nothing_of_anyones_in_it():
         out = h.run("report", to, stdin="yes\n"); assert out.returncode == 0 and out.stdout.index("Not in it:") < out.stdout.index("Type yes"), out
         written = open(to).read(); assert stat.S_IMODE(os.stat(to).st_mode) == 0o600 and [l for l in written.splitlines() if not l.startswith(("made", "ok disk"))] == [l for l in shown.splitlines() if not l.startswith(("made", "ok disk"))]
         out = h.run("report", to, stdin="yes\n"); assert out.returncode == 1 and "is there already" in out.stderr, out
-        assert tree(h.path) == before
+        same(tree(h.path), before)
         # With the settings in order again the events are there, by kind and time alone, and damage in the store is said and stops nothing.
         open(h.path + "/agents/ada/settings", "w").write(fine); text = h.run("report", "--show").stdout
         assert re.search(r"^\d+ .*:\d\d\.\d\d\d Asked of \d+ bytes, ask$", text, re.M) and "without any" not in text and "gone through again they give the state" in text and "spent on reader" in text and not re.search("plant|wolf", text), text[:5000]
@@ -301,7 +305,7 @@ def test_one_agent_alone_is_backed_up_and_comes_back_beside_the_others():
         # Nobody is replaced, and what can't be done changes nothing.
         for words, why in ((("restore", file), "already an agent"), (("restore", file, "--replace"), "Nobody is replaced"), (("restore", file, "--only", "bob"), "no bob in this"), (("restore", whole, "--only", "../x", "--as", "x"), "There is no"), (("restore", file, "--as", "../x"), "A name has"), (("backup", file, "--only", "nobody"), "no agent")):
             out = h.run(*words); assert out.returncode == 1 and why in out.stderr, (words, out)
-        assert tree(h.path) == before
+        same(tree(h.path), before)
         # As it was then, beside the one of now. The others are as they were, also the one that has the life of another name.
         out = h.run("restore", file, "--as", "old"); assert out.returncode == 0 and "both do what was planned" in out.stdout, out
         out = h.run("restore", whole, "--only", "kim", "--as", "kim2"); assert out.returncode == 0, out
