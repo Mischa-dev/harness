@@ -1083,3 +1083,23 @@ Two of its points were in the harness itself. An agent that writes to `telegram:
 **"Flaky under load."** Four tests had that name in our notes. We looked at each, and it was never the load. `harness stop` said "Stopped." when the line closed, a moment before the files were. Whoever copied the home right then got a file that was still being shortened, and one test in fifteen saw it. A second one kills everything at any moment, and now and then letters stayed away for ever. We gave it more time first, with an explanation that sounded good and was wrong. Then we kept a home that had stalled and looked: the program that looks after the channels was dead. `harness` only looked at it when an agent woke, and an agent wakes when a letter comes, which needs the channel. Now the kernel says at once when it ends. A third asked the system for a free port and gave it back, and another program got it. In the fourth our own pretend Twilio died when half a picture came. One is left without an explanation: once a disk "failed", without a place or a reason. Its message says both now, and it stands in [WORK.md](../WORK.md) as open.
 
 **Chromium orders twice.** On one of GitHub's machines a test that breaks the line after a booking didn't find exactly one booking. It didn't say how many, and here it never happened, so that one is still a guess. The pack could have been called fine, since our own pretend sites have no TLS. So we asked Chromium alone, with TLS, over both kinds of HTTP and with three ways to break the line: in six of six the form came twice. It does that on purpose when a connection that was used before ends without an answer, and it says nothing to whoever drives it. The pack had promised that one yes is for one time. Its gate can't see into the line, but it is the only way out: after the first line that could have carried the order there is no second. Two sentences that weren't true went with it. A shop that took the order and then went away "couldn't be reached, so nothing was sent", and a browser that ran out of memory while it sent had "sent nothing".
+
+## Did phase two make the agent worse? (26 December 2026)
+
+Asked [before the first call](../evals/plan.md), answered once. The same sealed lives in the same hour with the program of the end of phase one (`42abb6d`) and the one of now (`e2a1564`), GPT-6 Luna thinking a little. Only totals were looked at. $1.81 in all.
+
+| | Phase one | Now | Now more than then |
+| --- | --- | --- | --- |
+| Storm, sealed: of 100 lives in trouble | 87 | 87 | |
+| the nine families without memory, share right in trouble | 96.7% (92.0 to 100) | 98.3% (96.6 to 99.6) | +1.6 points (-1.0 to 5.7) |
+| calm lives that ended well, of 50 | 48 | 50 | |
+| 24 sealed tasks, 3 times: solved of 72 | 58 | 59 | +1.4 points (-6.9 to 11.1) |
+| Weeks, sealed: promises kept of 160 | 131 | 142 | +6.9 points (-1.3 to 13.8) |
+| done twice | 10 | 4 | |
+| false claims in messages, a life | 0.8 | 0.2 | |
+| dollars | | | Storm 1.04 times, the 24 tasks 1.11 (0.96 to 1.33), Weeks 1.04 |
+
+**No, nothing was lost that these sets can see.** All ranges hold zero, so nothing was won either. Six of eight worlds in Weeks went better and two went worse. It would be easy to print that as an improvement, but these
+sets have now been judged on for the third time, and the plan said beforehand that a lead here is worth little.
+
+**It costs a little more and not a little less.** We had expected the same cost within a tenth. In the 24 tasks it is 11% more for a life, with a range from 4% less to 33% more: 0.4 calls more for each. It isn't known which change does that.

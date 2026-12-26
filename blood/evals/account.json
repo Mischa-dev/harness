@@ -895,6 +895,42 @@
    "dollars": 0.023933,
    "held": 0,
    "final": false
+  },
+  "raw/p2-storm-final-old": {
+   "model": "gpt-6-luna",
+   "dollars": 0.120961,
+   "held": 0,
+   "final": true
+  },
+  "raw/p2-storm-final-new": {
+   "model": "gpt-6-luna",
+   "dollars": 0.126277,
+   "held": 0,
+   "final": true
+  },
+  "raw/p2-final-new": {
+   "model": "gpt-6-luna",
+   "dollars": 0.053909,
+   "held": 0,
+   "final": true
+  },
+  "raw/p2-final-old": {
+   "model": "gpt-6-luna",
+   "dollars": 0.051363,
+   "held": 0,
+   "final": true
+  },
+  "raw/p2-weeks-final-new": {
+   "model": "gpt-6-luna",
+   "dollars": 0.735709,
+   "held": 0,
+   "final": true
+  },
+  "raw/p2-weeks-final-old": {
+   "model": "gpt-6-luna",
+   "dollars": 0.718147,
+   "held": 0,
+   "final": true
   }
  }
 }

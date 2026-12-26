@@ -42,6 +42,8 @@ Blood's library keeps 1 MB for each thread that ever worked and never gives it b
 | one worker | 2,200 KB, and an agent waits while another one hears from its model |
 | giving it back | can't be done from outside of Blood's library |
 
+On 26 December eleven runs were made with each program. The one of phase one gives 2,400 KB in six of them and 3,700 in the others, by whether two things happened to be done at once while it started. The one of now gives 3,760 to 3,840 each time that somebody writes while it starts, and 2,280 if they wait two seconds (two runs).
+
 It is no growth, and it is a real cost: an upstream change would win 2 MB for everybody.
 
 ## 4. First limits
@@ -53,7 +55,6 @@ Each is what was measured and 2%, as for the others before. `harness-beside` was
 | `harness-beside` | 692,264 | 500,000 as it was meant, or 706,000 |
 | `harness-prove` | 625,424 | 638,000 |
 | `harness-agent` | 863,496 | 881,000 |
-| `harness-sign` | 643,720 | 657,000 |
 | `harness-sign` | 643,720 | 657,000 |
 
 `harness-prove` was 516,000 before a reviewer's 34 ways to a false "verified" were closed.
