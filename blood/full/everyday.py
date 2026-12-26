@@ -47,7 +47,8 @@ def test_reminders_come_after_a_kill_and_after_their_time_has_passed_and_the_own
         assert datetime.datetime.fromtimestamp(before["rent"]["at"] / 1000, datetime.timezone.utc).day == 1
         # Killed before it is due, and there again in time.
         c.close(); h.kill(); assert time.time() < at, "too slow for this test"
-        c = h.start(); c.s.settimeout(90); c.send(to="ada"); c.until("said", "It is time: make tea"); assert time.time() >= at
+        # On a busy machine it may be said before anybody listens, so the log is asked.
+        c = h.start(); c.send(to="ada"); once_there(lambda: "It is time: make tea" in h.run("log", "ada").stdout, 90); assert time.time() >= at
         once_there(lambda: [g for g in show(h, show="reminders", of="ada")["gone"] if g["key"] == "tea" and g["how"] == "done" and g["ran"] >= at * 1000])
         # Killed again, and its time passes while nobody is there.
         c.close(); h.kill(); time.sleep(max(0, at2 - time.time()) + 1); seen = len(h.provider.asked)
