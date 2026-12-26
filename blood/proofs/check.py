@@ -29,8 +29,8 @@ FILES = {
     "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Prices": ["Sums"], "BudgetExamples": ["TotalProof", "Lives"],
     "ApprovalProof": ["Approval"], "Asking": ["ApprovalProof"], "ApprovalExamples": ["ApprovalProof", "Lives"], "CompletionProof": ["Completion"], "CompletionExamples": ["CompletionProof", "Lives"], "Compiled": ["Budget", "Completion", "Core"],
 }
-# What the comparison with the traces needs. `Prices` has no switch, but Check.lean reads it.
-MODELS = ["Machine", "Sums", "Prices", "Budget", "Approval", "Completion", "Lives"]
+# What the comparison with the traces needs. Check.lean reads `Prices` too, which is mostly a proof.
+MODELS = ["Machine", "Budget", "Approval", "Completion", "Lives"]
 # The lines of the traces that are about each.
 LINES = {"Budget": {"money", "money restarts", "room", "hiring", "prices"}, "Approval": {"calls", "calls restart", "runs", "alone"}, "Completion": {"goal"}}
 TOO_LONG = 600
@@ -242,10 +242,11 @@ def one_broken(tool, i):
         if text.count(old) != 1:
             return f"`{what}`: what it changes in {file}.lean is there {text.count(old)} times"
         (source / f"{file}.lean").write_text(text.replace(old, new))
-        side = [f for f in FILES if file in above(f) and f in ("BudgetProof", "Days", "TotalProof", "ApprovalProof", "Asking", "CompletionProof")]
+        about = file if file in LINES else "Budget"
+        side = [f for f in FILES if file in above(f) and f in ("Sums", "Prices", "BudgetProof", "Days", "TotalProof", "ApprovalProof", "Asking", "CompletionProof")]
         # Only what the change reaches is made again.
         reached = [f for f in [*MODELS, *side] if f == file or file in above(f)]
-        for f in set(MODELS) - set(reached):
+        for f in {*MODELS, "Sums", "Prices"} - set(reached):
             shutil.copy(BUILD / f"{f}.olean", build)
         wrong = compile_all(tool, build, source, reached, strict=False)
         if any(good is None for good, _ in wrong.values()):
@@ -254,12 +255,14 @@ def one_broken(tool, i):
             return f"`{what}`: the proof still goes through"
         if set(wrong) & set(MODELS):
             return f"`{what}`: the model isn't sound Lean any more\n{wrong}"
-        (source / "Life.lean").write_text(f"import Lives\nnamespace Harness.{file}\n{life}\n")
+        for f in {"Sums", "Prices"} & set(reached):
+            shutil.copy(BUILD / f"{f}.olean", build)
+        (source / "Life.lean").write_text(f"import Lives\nnamespace Harness.{about}\n{life}\n")
         good, said = lean(tool, build, "Life.lean", cwd=source)
         if not good:
             return f"`{what}`: its life isn't one in which that goes wrong\n{said[:1500]}"
         with open(BUILD / "traces.jsonl") as all_, open(Path(temp) / "traces.jsonl", "w") as some:
-            some.writelines(thinned(line for line in all_ if line.split('"')[1] in LINES.get(file, LINES["Budget"])))
+            some.writelines(thinned(line for line in all_ if line.split('"')[1] in LINES[about]))
         good, said = lean(tool, build, "--run", "Check.lean", Path(temp) / "traces.jsonl", cwd=source)
         # Only lines that differ count, and not that it didn't get as far as reading them.
         if good is None or not re.search(r"^\d+ of \d+ lines differ|^  goal looked", said, re.M):
