@@ -25,7 +25,9 @@ class Tasks:
     def __init__(self, folder):
         self.folder, self.news = folder, threading.Condition(threading.RLock()); os.makedirs(folder, 0o700, exist_ok=True)
         for f in os.scandir(folder):
-            if f.stat().st_mtime < time.time() - DAYS * 86400: os.unlink(f.path)
+            try:
+                if f.stat().st_mtime < time.time() - DAYS * 86400: os.unlink(f.path)
+            except FileNotFoundError: pass        # Another of these is at work, and has just put it into its place.
     def path(self, id_): return os.path.join(self.folder, id_ + ".json")
     def get(self, id_):
         if not re.fullmatch(r"[0-9a-f]{24}", id_): return None

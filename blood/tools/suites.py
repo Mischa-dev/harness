@@ -56,6 +56,7 @@ reviews/desk.py
 reviews/shelf.py
 reviews/claims.py
 reviews/packs.py
+reviews/doors.py
 reviews/beside.py
 reviews/daily.py
 reviews/signin.py

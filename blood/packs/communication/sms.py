@@ -38,10 +38,10 @@ def parts_of(text):
 
 
 class Sms(Paid):
-    name, title, longest, size, most, counts = "sms", "Twilio", 1600, staticmethod(utf16), 100, "parts of texts"
+    name, title, longest, size, most, counts = "sms", "Twilio", 1600, staticmethod(lambda text: utf16(text.translate(PLAINER))), 100, "parts of texts"      # as long as it is when it goes out
     keys = {"key": "Your key"}
 
-    def __init__(self, home=None): super().__init__(home); self.door, self.settle, self.checked, self.whole = None, 3 if self.is_stand_in() else 20, 0, 0
+    def __init__(self, home=None): super().__init__(home); self.door, self.settle, self.checked, self.whole, self.patience, self.stuck = None, 3 if self.is_stand_in() else 20, 0, 0, 5 if self.is_stand_in() else 600, {}
 
     def ask_more(self, given):
         if not self.here.setting("number"):
@@ -87,7 +87,7 @@ class Sms(Paid):
 
     def poll(self):
         """Usually one page is enough. Now and then it looks further, because one could have been slow to appear."""
-        seen, deep = self.notes.part("seen"), time.monotonic() >= self.whole; since = max(self.notes["since"] - 60, self.notes.get("floor", 0), time.time() - BACK); new = []
+        seen, deep = self.notes.part("seen"), time.monotonic() >= self.whole; since = max(self.notes["since"] - 60, self.notes.get("floor", 0) + 1, time.time() - BACK); new = []
         for page in self.pages(To=self.here.setting("number")):
             fresh = [m for m in page if m.get("direction") == "inbound" and m["sid"] not in seen and when(m) >= since]; new += fresh
             if not page or when(page[-1]) < since or not fresh and not deep: break
@@ -111,9 +111,18 @@ class Sms(Paid):
             if word in ("STOP", "STOPALL") and self.is_owner(who): self.here.bring(who, m["sid"], "/stop")
             return
         if int(m.get("num_media") or 0) and self.welcome(who):
-            for n, f in enumerate(self.api("GET", f"Messages/{m['sid']}/Media.json")["media_list"]):
+            for n, f in enumerate(self.media(m["sid"], files)):
                 if f.get("content_type") != "application/smil": files.append((f"{n + 1}.{re.sub(r'[^a-z0-9]', '', f['content_type'].partition('/')[2])[:8] or 'bin'}", 0, lambda path, f=f: self.get(path, m["sid"], f["sid"])))
         self.heard(who, m["sid"], text, name=mask(who), files=files)
+
+    def media(self, message, files):
+        """What came with it. After ten minutes of errors it goes on without: one that can't be looked at mustn't keep the others."""
+        try: return self.api("GET", f"Messages/{message}/Media.json")["media_list"]
+        except (Later, Declined) as e:
+            if isinstance(e, Later) and time.monotonic() - self.stuck.setdefault(message, time.monotonic()) < self.patience: raise
+            why = str(e)
+        def lost(path): raise Declined(0, "", why)
+        files.append(("file", 0, lost)); return []
 
     def get(self, path, message, id):
         got = self.api("GET", f"Messages/{message}/Media/{id}", most=20_000_000, timeout=120, moved=True)
@@ -175,7 +184,10 @@ class Sms(Paid):
             if got["status"] in ("failed", "undelivered"):
                 code = str(got.get("error_code") or "")
                 # Nobody was there when Twilio came for the picture, so it surely wasn't sent. Once more.
-                if code == "11200" and one.get("file") in self.notes.part("lent") and not id.endswith("-b"): self.picture(one["to"], one["file"], f"{id}-b"); self.notes.put("out", id, {**one, "end": True}); continue
+                if code == "11200" and one.get("file") in self.notes.part("lent") and not id.endswith("-b"):
+                    try: self.picture(one["to"], one["file"], f"{id}-b"); self.notes.put("out", id, {**one, "end": True}); continue
+                    except Later: continue        # The next look tries it again.
+                    except (Declined, Never) as e: self.warn(f"a picture wasn't taken: {e}")
                 self.warn(f"a text to {one['to']} didn't arrive: {code} {WHY.get(code) or masked(str(got.get('error_message') or got['status']))}"[:300])
             if got["status"] in ("failed", "undelivered", "delivered", "gone") or old > 3600: self.notes.put("out", id, {**one, "end": True, "text": ""})
 

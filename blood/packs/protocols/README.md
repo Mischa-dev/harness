@@ -8,7 +8,7 @@ Five small programs. Each lets something that you have already talk with your ag
 | a program or library made for a model's API | `api.py` | OpenAI's chat completions and responses, and Anthropic's messages |
 | an agent of somebody else that wants to write to yours | `peer.py` | Agent2Agent, version 1.0, over JSON-RPC |
 | a program or agent that takes tools, such as another assistant on this machine | `mcp_server.py` | Model Context Protocol, over its input and output |
-| an agent of somebody else that yours should write to | `parts/colleague.js` | the same |
+| an agent of somebody else that yours should write to | `parts/colleague.js` | Agent2Agent, version 1.0 |
 
 They need Python 3.9 or later, a harness that is running (`harness up`), and nothing else.
 
@@ -89,12 +89,14 @@ account mcp:claude
 - It doesn't start if you put that account under `person owner`, and takes nothing more if you do so while it runs. A program reads web pages and mail of others, and what it says would then be your orders.
 - **The name isn't proved.** Whatever runs as you on this machine can start it under any name that is in `people`. It could also talk to the harness's socket, and be you.
 - There is no tool that says yes, stops her, or shows what she does. `/stop` from there is only a word.
-- One question at a time for each name. The same words again, while one is open, are the same question. So a client that gave up and asks again isn't heard twice.
+- **What she says is an answer, and not an order.** It can repeat what a page or a stranger wrote to her, and nothing marks where. The description of `ask` says so to the program, which may or may not mind it. If it can do things by itself, let it ask you before it does what she says.
+- Each question is a turn of hers, and costs what a turn costs. After 30 in an hour (`turns_per_hour`) the next one waits. You are still answered then.
+- One question at a time for each name. The same words again, while one is open, are the same question. So a client that gave up and asks again isn't heard twice. If the answer came while nobody waited for it, the same words bring that answer, for an hour. Once a client has had its answer, the same words are a new question.
 - After six hours without an answer it says so. Files don't go either way, and she can't write to it by herself.
 - If the harness isn't running, the question is kept, and she gets it when `answer` is asked, or the same is asked again, once it runs.
 - `wait 20` in `channels/mcp/settings` is for clients that give up sooner than after a minute.
 
-It speaks the version of 2026-07-28, where every request stands for itself, and those from 2024-11-05 to 2025-11-25 with their greeting at the start. It has no resources, no prompts, no progress and no tasks of the protocol's own.
+It speaks the version of 2026-07-28, where every request stands for itself, and those from 2024-11-05 to 2025-11-25 with their greeting at the start. It has no resources, no prompts, no progress and no tasks of the protocol's own. Several requests in one line are refused, though the version of 2025-03-26, and only that one, wants them taken. A line can have 4 million letters.
 
 ## What was tried
 

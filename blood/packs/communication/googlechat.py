@@ -16,7 +16,7 @@ SCOPES = "https://www.googleapis.com/auth/chat.bot https://www.googleapis.com/au
 
 
 class GoogleChat(Gateway):
-    name, title, longest, size = "googlechat", "Google Chat", 4000, staticmethod(lambda text: len(text.encode("utf-8", "replace")))
+    name, title, longest, size = "googlechat", "Google Chat", 4000, staticmethod(lambda text: len(plain(text).encode("utf-8", "replace")))
     keys = {"account": "The key of the service account"}
     has_buttons, edits = True, 3.0
 
@@ -93,7 +93,8 @@ class GoogleChat(Gateway):
         by = m.get("sender") or e.get("user") or {}; who = str(by.get("name", "")).removeprefix("users/")
         # Bots that answer each other never stop.
         if what not in ("MESSAGE", "ADDED_TO_SPACE") or by.get("type") != "HUMAN" or not re.fullmatch(r"\d{1,40}", who): return
-        private = space.get("spaceType") == "DIRECT_MESSAGE" and bool(space.get("singleUserBotDm", True))
+        # Two people have a DIRECT_MESSAGE too, and an app can be in it. Google leaves out what is false, so only what is said counts.
+        private = space.get("spaceType") == "DIRECT_MESSAGE" and (space.get("singleUserBotDm") is True or space.get("type") == "DM")
         if private and self.welcome(who) and self.notes.part("rooms").get(who) != space["name"]: self.notes.put("rooms", who, space["name"], 2000)
         if not m.get("name"): return
         text = (m.get("argumentText") if m.get("argumentText") is not None else m.get("text")) or ""
@@ -167,7 +168,7 @@ class GoogleChat(Gateway):
 
 def event(m):
     try: v = json.loads(base64.b64decode(m["message"]["data"])); return v if isinstance(v, dict) else {}
-    except (KeyError, ValueError): return {}
+    except (KeyError, TypeError, ValueError, RecursionError): return {}
 
 def plain(text):
     """`<users/all>` would ring everybody's phone, whoever talked her into writing it."""

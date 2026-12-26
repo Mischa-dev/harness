@@ -6,15 +6,15 @@ import concurrent.futures, os, pathlib, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent; TOP = HERE.parents[1]
 W, S, G, O = "whatsapp.py", "sms.py", "googlechat.py", "outside.py"
 BREAKS = [
-    ("what nobody signed is heard", W, 'if not signed(raw, self._file("secret").encode(), headers.get("x-hub-signature-256", "")): return 401,', "", "whatsapp only hears"),
+    ("what nobody signed is heard", W, 'if not signed(raw, self._file("secret").encode(), headers.get("x-hub-signature-256", "")): return self.unsigned()', "", "whatsapp only hears"),
     ("the signature is taken over what was read, and not over the bytes", O, "hmac.new(secret, raw, hashlib.sha256)", "hmac.new(secret, __import__('json').dumps(__import__('json').loads(raw)).encode(), hashlib.sha256)", "whatsapp only hears"),
     ("anybody can confirm the address", W, 'or not hmac.compare_digest(q.get("hub.verify_token", "").encode(), self._file("verify").encode())', "", "whatsapp only hears"),
     ("what is for another number is heard", W, 'if str((v.get("metadata") or {}).get("phone_number_id")) == self.here.setting("phone")', "", "whatsapp only hears"),
     ("the 24 hours begin when it comes, and not when it was written", W, 'min(int(m["timestamp"]), int(time.time()))\n        if', 'int(time.time())\n        if', "whatsapp after 24"),
     ("what Meta refuses as too late is lost", W, 'if e.code == "131047": self.is_over(to); return self.hold(to, id, text, code)\n', "", "whatsapp after 24"),
-    ("what Meta only later says was too late is lost", W, 's.get("status") == "failed" and code == "131047" and one.get("text")', "False", "whatsapp after 24"),
+    ("what Meta only later says was too late is lost", W, 'if late and one.get("text")', "if False", "whatsapp after 24"),
     ("whole numbers are in the log", O, "say(masked(str(what)))", "say(str(what))", "whatsapp after 24"),
-    ("an event from long ago counts again", W, ' or at < self.notes.get("floor", 0)', "", "whatsapp the same event"),
+    ("an event from long ago counts again", W, ' or at <= self.notes.get("floor", 0)', "", "whatsapp the same event"),
     ("it is sent again without a word", O, "doubt = ref is None", "doubt = False", "whatsapp when nobody knows"),
     ("nobody waits for Meta to say that it is there", W, 'if time.time() < max(was["at"], self.began) + self.patience: raise', "if False: raise", "whatsapp when nobody knows"),
     ("a number that somebody else has now is still them", W, "if had and had != id:", "if False:", "whatsapp people without"),
