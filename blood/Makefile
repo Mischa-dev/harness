@@ -99,6 +99,11 @@ test:
 proofs:
 	python3 proofs/check.py --all
 
+# Whether each program still does the same after tools/small-clang changed its code. proofs/small/get-z3.sh gets Z3 first.
+.PHONY: rewriting
+rewriting:
+	python3 proofs/small/check.py --all --broken
+
 # Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
 bin/judge: FORCE
 	@cd walls/judge && blood build harness.judge.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@

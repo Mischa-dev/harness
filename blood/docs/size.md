@@ -123,7 +123,23 @@ The first step costs bytes in `harness`, and is there for speed. Without it the 
 
 Nothing that is counted got slower by it. Instructions before and after, in the same folder: a turn, the loop alone, 259,435 and 232,490. A whole turn 1,435,440 and 1,309,669. Opening an agent with 1,000 turns behind it 46.6 and 39.8 million. A turn after 3,000 messages 48.3 and 46.8 million.
 
-The script goes by how the code of Blood 0.0.19 looks, and leaves alone what looks different. After an update of Blood, compare the sizes: if they jump up, it no longer finds what it looks for. A new list or search that every turn goes through may have to go on the list at its top, and only `old_turn_instructions` and `note_adds_instructions` of the gate show that.
+The script goes by how the code of Blood 0.0.19 looks. It compares every line it takes out with what is written down in it, and leaves alone what looks different. If an update of Blood changes one of these places, the check below says that less is found, and sizes go up. A new list or search that every turn goes through may have to go on the list at its top, and only `old_turn_instructions` and `note_adds_instructions` of the gate show that.
+
+### Whether the programs still do the same
+
+`proofs/small/check.py` takes the code of a program before and after the script. Every block that isn't word for word the same is run both ways with values nobody knows, and Z3 is asked whether any of them leads to another place, another result, another call or another memory. It doesn't know the patterns of the script. `make rewriting` does it for all programs, about a quarter of an hour on a busy machine with 4 cores. CI does it for `tiny` and the library.
+
+| Shown on 26 December 2026, with Blood 0.0.19 | |
+| --- | --- |
+| Every block that was changed does the same: 3,783 in `tiny`, 3,975 in the library, 9,582 in `harness`, and those of the 11 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
+| Outside of these blocks only names in crash reports, and wishes about speed, size and place differ | compared as text |
+| 750 single changes in what Blood writes, such as another number, another comparison or a call in between, are left alone or still come out right | tried one by one, at two places of each kind in `tiny`. The script as it was until then turned 163 of them into something wrong, without a word |
+| The check notices when the script is broken: 21 ways in what it writes, 2 in what it looks at | `check.py --broken` |
+| How many of the places are found, for each kind | an error if it is much less than now, or if there are none left to find |
+
+**Assumed, and not shown.** The list is at the top of `proofs/small/same.py`. In short: a call does the same if it is given the same and finds the same memory. A place on the stack that is lent to a call isn't kept by it. No other thread writes to a string or list while it is used, which Blood promises. The function that copies a shared list doesn't look at the place that says where the list is. That one is checked by its shape only. LLVM and the linker come after what is looked at, and so do the settings for the linker that share pieces of code.
+
+**What is different.** A crash report can have one more function in it where a list grew, and names without their number. If memory runs out while a shared list is copied, the list in its place is half new, where before it was the old one. A program ends there. The library goes back to its caller, and whether that could still see the list wasn't looked into.
 
 What didn't help, all measured on `tiny`: other settings of the linker (merging the same functions, more passes, less inlining), 1.3 KB at most. Always calling what drops a string, 4.5 KB more, because LLVM often sees that there is nothing to drop. Finding out in one place where a string is kept, 30 KB more. Code for processors without AVX2 doesn't compile, because Blood uses its registers. Sharing code from the first byte saved in all programs gives 8 KB, and opening an agent took longer on the clock, so only the rare programs have it.
 

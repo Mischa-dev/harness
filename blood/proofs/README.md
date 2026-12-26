@@ -4,6 +4,7 @@ Two promises of the core are proven here for lives of any length: an agent keeps
 
 ```sh
 proofs/get-tools.sh           # Lean 4.25.0, pinned with its checksum, in ~/.cache/harness-proofs. Needs zstd
+make rewriting                # something else: whether tools/small-clang keeps what a program does. docs/size.md, "Whether the programs still do the same"
 make proofs                   # all of the below, 6 minutes on 4 cores, 13 when others build too
 proofs/check.py               # only the proofs and the traces, under a minute
 nix develop .#proofs -c make proofs

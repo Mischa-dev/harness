@@ -36,14 +36,15 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Verifier packs | code, pages, actions, research | `checks/`, `checks/test.py` (18) | agents in Git, delegation as a whole |
 | Formal methods | money and approvals proven in Lean for any length; seven false properties found and mended | `proofs/`, `make proofs` | `lab/proofs-2`: completion, ledger, gate in CI |
 | Capability matrix | 145 rows, kept up as packs land | `parity/`, `docs/parity.md` | |
-| Agents in Git | an agent has an identity of its own and can be renamed; its files can't hold its own rules | `docs/design/agents-in-git.md`, `home/`, `lab/agents` | format, lock, plan, apply, rollback |
+| Agents in Git | `harness agent` with all its words, from folders, Git and archives, with locks, plans, rollback and doctor; updates killed at every step; 30 hostile repositories | `defs/`, `agents/test.py` (29), `docs/agents.md` | an SDK, plans in the page |
 | Two stalls of 660 | cause found and closed | `docs/journal.md`, `make storm` | |
+| Long messages | shown by start and end, and cut when a provider refuses them | `core/words.blood`, `full/e2e.py` | a real model with a book |
 | Benchmark project | frozen protocol, a pilot of 24 open tasks with four contestants: no difference can be shown yet | `../agent-bench/`, `../agent-bench/published/pilot/` | the held-out run, about $5, on a quiet machine |
 | Everyday gaps | clock changes, laptops that sleep, service, backup | `core/next.blood`, `host/alarm.blood`, `lab/everyday` | importers |
 | Program size | all size budgets hold again, none was raised. The build rewrites what the compiler puts out, in 400 lines that nobody has proved | `docs/size.md`, `tools/small-clang` | test the rewriting against the plain build |
 | Registry | works from a folder or Git, with pins and rollback. A reviewer broke it in nine places | `shelves/`, `docs/design/shelf.md`, `reviews/shelf.py` | repairs in `lab/fix-shelf` |
-| Packs | assistant, communication, office, research, protocols, learning, voice, developer, execution, and an agent inside another program | `packs/*/tests/`, `examples/embedded/` | operations and teams are being built, then the profiles |
-| Graphical application | works, and showed a consent question without its rights when attacked | `desk/`, `docs/desk.md`, `reviews/desk.py` | repairs in `lab/fix-desk` |
+| Packs | assistant, communication, office, research, protocols, learning, voice, developer, execution, teams, operations, and an agent inside another program | `packs/*/tests/`, `packs/together.py`, `docs/operations.md`, `examples/embedded/` | profiles (`lab/profiles`) |
+| Graphical application | works. What a reviewer broke is mended | `desk/`, `docs/desk.md`, `reviews/desk.py` | making agents and adding parts in the page |
 | Two-reference gate | not run against phase one yet | | after the size branch |
 
 ## Decisions

@@ -168,9 +168,10 @@ def test_at_rest_there_is_no_browser():
     assert not here(), "it is still there"; got = o.steps("go " + o.web.at("shop")); assert "Done." in got, got; return o
 
 def main():
-    words = " ".join(sys.argv[1:]); failed = 0
+    words = " ".join(sys.argv[1:]); failed = ran = 0
     for name, f in [(n[5:].replace("_", " "), f) for n, f in globals().items() if n.startswith("test_") and callable(f)]:
         if words not in name: continue
+        ran += 1
         if not test_browser.chromium() and "browser=" in open(__file__).read().split(f"def {f.__name__}(")[1].split("\ndef ")[0]: print("not run, because there is no Chromium: ", name); continue
         begin, made = time.monotonic(), []; init = Owner.__init__
         def noted(self, *a, **k): made.append(self); init(self, *a, **k)
@@ -182,6 +183,6 @@ def main():
             for o in made:
                 try: o.close()
                 except Exception as e: print("  closing:", e)
-    return 1 if failed else 0
+    return 1 if failed or not ran else 0
 
 if __name__ == "__main__": sys.exit(main())

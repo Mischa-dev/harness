@@ -22,13 +22,15 @@ BREAKS = [
     ("its line stays in the settings", "setup.py", 'if not l.startswith(LINE) and not', "if not", "to_the_byte"),
 ]
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for what, file, old, new, test in BREAKS:
-        if not all(w in what for w in sys.argv[1:]): continue
+        if not all(w in what for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         with tempfile.TemporaryDirectory(prefix="delegation-control-") as d:
             for f in (".delegation.py", "children.js", "setup.py"): shutil.copy(f"{HERE}/{f}", d)
             text = open(f"{d}/{file}").read(); assert text.count(old) == 1, (what, text.count(old)); open(f"{d}/{file}", "w").write(text.replace(old, new))
             out = subprocess.run([sys.executable, HERE + "/test.py", test], env={**os.environ, "DELEGATION_PACK": d}, capture_output=True, text=True, timeout=300)
             # It has to fail in what the test looks at, and not because the broken file can't be used.
             seen = "FAILS" in out.stdout and "AssertionError" in out.stderr and "in setup\n" not in out.stderr; bad += not seen; print("noticed    " if seen else "NOT NOTICED", what, flush=True)
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

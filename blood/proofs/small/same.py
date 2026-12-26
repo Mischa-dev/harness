@@ -14,8 +14,13 @@ import z3
 #  2. What is read or written as `align 8` is aligned.
 #  3. What keeps a list's length doesn't lie in the list, and a text of the program isn't written to. Only `small.push` needs it.
 #  4. Copying what a shared list holds, in `__blood_buf_cow_t_*`, doesn't look at the place that says where the list is. `cow` sees
-#     that the function has the one shape that is known, in which only the new list is given to anything.
-#  5. A pointer that a function is given doesn't point into a place on its own stack, and two places on a stack don't overlap.
+#     that the function has the one shape that is known, in which only the new list is given to anything. If it runs out of memory
+#     half way, the list in its place is the new one already, and was the old one before. A program ends there. What a program that
+#     has the library in it could still see of that isn't looked at.
+#  5. A pointer that a function is given doesn't point into a place on its own stack, and two places on a stack don't overlap. A call that is given
+#     such a place doesn't keep it for later.
+#  6. No other thread writes to what a block reads, because the helpers read some of it again. Blood has no plain memory that two
+#     threads share, but that is its promise, and nothing here looks at it.
 WORD = z3.BitVecSort(64)
 MEMORY = z3.ArraySort(WORD, WORD)
 STR = "{ ptr, i64, i64 }"
@@ -550,7 +555,7 @@ def differs(old, new, module_old, module_new, name):
         if b not in todo or b in joined: continue
         looked += 1
         try:
-            key = shape(f, g, b, gone | joined, own, uses)
+            key = shape(f, g, b, gone | joined, own, uses, module_old, module_new)
             if key not in SHOWN: SHOWN[key] = block(f, g, b, gone | joined, own, module_old, module_new, uses)
             bad = SHOWN[key]; USED.add(key)
         except (Unknown, LookupError, TypeError, AttributeError, ValueError, z3.Z3Exception) as e: bad = f"can't be followed: {type(e).__name__} {e}"
@@ -612,7 +617,19 @@ def possible(all_of):
     return solver.check()
 
 
-def shape(f, g, b, through, own, uses):
+def called(text, module):
+    """What is in the functions that `text` calls and that are run here, and in those that they call."""
+    out, todo, seen = [], [text], set()
+    while todo:
+        for n in re.findall(r"@((?:small\.|__blood_(?:retain|drop|buf_cow)_t_)[\w.$-]+)\(", todo.pop()):
+            if n in seen or not (f := module(n)): continue
+            seen.add(n)
+            if not hasattr(f, "text"): f.text = "\n".join([f.head] + [x for c in f.order for x in [c] + f.blocks[c]])
+            out.append(re.sub(r", !.*$|(?<=@\.lsite_)[0-9a-f]+", "", f.text, flags=re.M)); todo.append(f.text)
+    return out
+
+
+def shape(f, g, b, through, own, uses, module_old, module_new):
     """Everything that `block` looks at, with the names by number: what is the same here is only shown once."""
     lines, at = [], b
     chain = [b]
@@ -643,6 +660,7 @@ def shape(f, g, b, through, own, uses):
             pure = f.defs[n].split(" ", 1)[0] in PURE
             out.append(f"{names[n]} is {'own' if n in own else ''} {uses.get(n, 0) > 1}"); tell(f.defs[n] if pure or f.defs[n].startswith("alloca") else f.type_of(n))
         elif n in f.types: out.append(f"{names[n]} is given"); tell(f.types[n])
+    out += called("\n".join(out), module_old) + called("\n".join(out), module_new)
     return hashlib.sha256("\n".join(out).encode(errors="replace")).hexdigest()
 
 

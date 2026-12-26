@@ -82,9 +82,11 @@ def test_only_a_whole_sentence_of_the_owner_is_kept_at_once():
     finally: o.close()
 
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for name, test in list(globals().items()):
-        if not name.startswith("test_") or not all(w in name for w in sys.argv[1:]): continue
+        if not name.startswith("test_") or not all(w in name for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         try: test(); print("ok   ", name[5:].replace("_", " "), flush=True)
         except Exception: bad += 1; print("FAILS", name[5:].replace("_", " "), flush=True); traceback.print_exc()
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)

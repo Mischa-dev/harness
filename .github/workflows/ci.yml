@@ -122,11 +122,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/harness-proofs
-          key: proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/proofs/get-tools.sh') }}
+          key: proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/proofs/get-tools.sh', 'blood/proofs/small/get-z3.sh') }}
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: proofs/get-tools.sh
       - run: blood pkg fetch
       - run: make proofs
+      # What is shipped goes through a script that changes its code. `make rewriting` looks at all programs, this at two.
+      - run: proofs/small/get-z3.sh && python3 proofs/small/check.py --broken
 
   # Instructions, bytes and calls against the fixed baseline, so nothing gets slower or larger by accident.
   # They are counted, not timed, so a busy runner doesn't matter. docs/size.md says what each budget is for.

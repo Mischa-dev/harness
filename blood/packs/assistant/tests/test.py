@@ -155,12 +155,14 @@ def test_taken_away_the_parts_leave_nothing(o):
 SETUP = {"test_the_owner_says_what_is_urgent": ["urgent"], "test_a_goal_comes_back_on_its_day": ["goals"], "test_taken_away_the_parts_leave_nothing": ["followup", "urgent", "goals"], **{n: ["followup"] for n in ("test_no_answer_by_thursday_is_told", "test_an_answer_in_time_is_noticed", "test_one_that_nobody_settles_ends_a_week_later", "test_a_stranger_who_says_they_are_eve_isn_t")}}
 
 if __name__ == "__main__":
-    bad = 0
+    bad = ran = 0
     for name, test in list(globals().items()):
-        if not name.startswith("test_") or not all(w in name for w in sys.argv[1:]): continue
+        if not name.startswith("test_") or not all(w in name for w in " ".join(sys.argv[1:]).split()): continue
+        ran += 1
         o = None
         try: o = Owner(*SETUP.get(name, [])); test(o); print("ok   ", name[5:].replace("_", " "), flush=True)
         except Exception: bad += 1; print("FAILS", name[5:].replace("_", " "), flush=True); traceback.print_exc()
         finally:
             if o: o.close()
-    sys.exit(bool(bad))
+    if not ran: print("No test has these words in its name.")
+    sys.exit(bool(bad) or not ran)
