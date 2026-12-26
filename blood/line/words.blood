@@ -1,10 +1,12 @@
 /// Words from a model, a tool or a stranger, made fit for a terminal.
 namespace harness.line
 
-/// Whether a character could move the cursor, hide text, or turn its order around.
+/// Whether a character could move the cursor, turn the order around, or be there without being seen. Those that no screen shows are the ones that
+/// Unicode calls ignorable by default, but for the joining signs below.
 fn is_trick(c: u32) -> bool {
-    c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c == 0x61C || c == 0x200B || c == 0x200E || c == 0x200F
-        || c >= 0x2028 && c <= 0x202E || c >= 0x2060 && c <= 0x206F || c == 0xFEFF || c >= 0xE0000 && c <= 0xE0FFF
+    c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c == 0xAD || c == 0x34F || c == 0x61C || c == 0x115F || c == 0x1160 || c == 0x17B4 || c == 0x17B5
+        || c >= 0x180B && c <= 0x180F || c == 0x200B || c == 0x200E || c == 0x200F || c >= 0x2028 && c <= 0x202E || c >= 0x2060 && c <= 0x206F || c == 0x3164
+        || c == 0xFEFF || c == 0xFFA0 || c >= 0xFFF0 && c <= 0xFFFB || c >= 0x1BCA0 && c <= 0x1BCA3 || c >= 0x1D173 && c <= 0x1D17A || c >= 0xE0000 && c <= 0xE0FFF
 }
 
 /// Without anything that could do that.
@@ -14,11 +16,27 @@ pub fn plain(text: str) -> str {
     out
 }
 
+/// Whether this one only says how its neighbours look, and does so here. Emoji are made with some of these, and Persian and the scripts of India are
+/// written with them. Anywhere else nobody sees that they are there.
+priv fn joins_nothing(c: u32, before: u32, after: u32) -> bool {
+    if c == 0xFE0F || c == 0xFE0E { return !is_picture(before) && after != 0x20E3 }
+    if c == 0x200D && is_picture(after) { return !is_picture(before) && before != 0xFE0F }
+    if c == 0x200C || c == 0x200D { return !is_joined(before) || !is_joined(after) }
+    c >= 0xFE00 && c <= 0xFE0F
+}
+
+priv fn is_picture(c: u32) -> bool { c == 0xA9 || c == 0xAE || c >= 0x203C && c < 0x2C00 || c >= 0x1F000 && c < 0x1FB00 }
+
+/// From Arabic to Burmese.
+priv fn is_joined(c: u32) -> bool { c >= 0x620 && c < 0x10A0 }
+
 /// With all of it spelled out, for whoever has to decide about exactly this text.
 pub fn spelled(text: str) -> str {
     let out = ""
-    for c in text.chars() {
-        if !is_trick(c) { out.push(std.text.from_scalar(c)); continue }
+    let all = [c for c in text.chars()]
+    for i in 0..all.len() {
+        let c = all[i]
+        if !is_trick(c) && !joins_nothing(c, if i > 0 { all[i - 1] } else { 0 }, if i + 1 < all.len() { all[i + 1] } else { 0 }) { out.push(std.text.from_scalar(c)); continue }
         let hex = std.bytes.Bytes.new()
         hex.push_hex(c.to_u64(), 4, .Lower)
         out.push("\\u{${std.text.from_utf8_lossy(hex.view_of())}}")
@@ -27,7 +45,12 @@ pub fn spelled(text: str) -> str {
 }
 
 /// On one line, and all of it.
-pub fn one_line(text: str) -> str { plain(harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ")).trim() }
+pub fn one_line(text: str) -> str { plain(flat(text)).trim() }
+
+/// The same for whoever has to decide about it.
+pub fn spelled_line(text: str) -> str { spelled(flat(text)).trim() }
+
+priv fn flat(text: str) -> str { harness.small.swap(harness.small.swap(text, "\n", " "), "\t", " ") }
 
 /// One short line.
 pub fn brief(text: str) -> str { brief_in(text, 100) }
