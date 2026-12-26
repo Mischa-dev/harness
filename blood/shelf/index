@@ -288,3 +288,11 @@ package learning
   asks tools delegate write, a model, the conversation, stands at result arrive settle turn forget
   size 34304
   sum 1b8af320cada4b154c0cc14aacfa51467c1657b0f3dd3bba697116d2c42a2b3a
+package urgent
+  version 1.0.2
+  kind part
+  about Lets only what you call urgent through in quiet hours, and shows what waits
+  api 1
+  asks tools cancel, the conversation, stands at call
+  size 7168
+  sum 7b3163188ff15570d6594654cdf5b1a1b0bd68be85b855e12a25d7fcafc0453d
