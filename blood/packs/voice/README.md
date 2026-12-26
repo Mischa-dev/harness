@@ -149,6 +149,7 @@ A voice note that couldn't be heard is still there, and she can try it again wit
 ## What it can't do
 
 - **Know who speaks.** Not in your own notes either.
+- **Notice a note that you pass on with the sender's name hidden**, which Telegram offers. As far as I know a bot then sees a note of your own. I couldn't try that. Look at the echo.
 - Calls, or anything live. Voices that sound like someone.
 - Recordings over 8 MB or 25 minutes. Cut them first.
 - **A reminder that she sets while you speak to her** acts later without the question that a heard word gets. `asks everything` asks when she sets it.
@@ -181,7 +182,7 @@ packs/voice/setup.py remove ada          # everything
 harness restart
 ```
 
-Every file in the harness's home is then as it was, byte for byte. What stays is what the agent has lived: what was heard is in her conversation, and recordings are where all files are that came with messages. `harness remove ada` erases those. Your engines are where you put them. Then withdraw the key at the provider.
+Every file in the harness's home is then as it was, byte for byte. What is new and stays is what the agent has lived: what was heard is in her conversation, and recordings are where all files are that came with messages. `harness remove ada` erases those. Your engines are where you put them. Then withdraw the key at the provider.
 
 ## What was tried
 
