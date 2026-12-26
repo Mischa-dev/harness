@@ -52,7 +52,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 28 | 5 |  | 10 | 1 |  |  |  |  |
+| **Blood** | 27 | 6 |  | 10 | 1 |  |  |  |  |
 | Hermes Agent | 4 | 32 |  | 7 |  |  |  | 1 |  |
 | OpenClaw | 3 | 34 |  | 6 |  |  |  | 1 |  |
 | Pi | 1 | 17 |  | 6 | 4 |  | 4 | 9 | 3 |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 43 | 6 | 11 | 29 | 10 |  | 8 |  |  |
+| **Blood** | 42 | 7 | 11 | 29 | 10 |  | 8 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 53 | 8 | 17 | 35 | 18 |  | 14 |  |  |
+| **Blood** | 52 | 9 | 17 | 35 | 18 |  | 14 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -206,7 +206,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It uses pages where I am signed in, without knowing my password (web-login) | a week | ◐ | 4 | 2 | 5 | 5 | 6 | The most wanted and the most dangerous. A signed-in browser is every right you have. | One real account of somebody who wants it, for a week. |
 | It shows me a plan first, and touches nothing before I agree (code-plan) | an hour | ◇ | 3 | 1 | 3 | 2 | 5 | A wish that a model mostly keeps isn't a wall. | `/plan` as a state of a turn in which the walls let only looking through, with a test that it can't write. |
 
-52 more are in the tables below.
+53 more are in the tables below.
 
 ## Getting started
 
@@ -305,7 +305,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It tells me when something on a page changes | **◇** | ○ | ◔ | ? | ? | ◔ | ? | ? | ◔ | ? | ? | – |
 | Each morning I get what matters today | **◔** | ○ | ○ | ? | ◔ | ◔ | ? | ◔ | ◔ | ◔ | ◔ | – |
 | It leaves me alone at night, and doesn't write too often | **●** | ? | ○ | · | ? | ? | ? | ? | ? | ? | ? | · |
-| What came due while it was off is made up for, once, and it says so | **●** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
+| What came due while it was off is made up for, once, and it says so | **○** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
 | I give it a goal for weeks, and it keeps going until it is reached | **●** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ? | ? | ◔ | – |
 | It repeats something until it is really done, and then stops by itself | **●** | ○ | ○ | ◇ | ? | ○ | ○ | ◔ | ◔ | ? | ? | – |
 | It looks around now and then by itself, and writes only if there is a reason | **○** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ○ | ◔ | – |
@@ -317,7 +317,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
 - `time-briefing` partial. Use: harness new bea packs/assistant. 3 tests. It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.
 - `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5; the part urgent. 6 tests. A model says what is urgent, unless you add the part `urgent`, and that goes by words that you name.
-- `time-missed` verified end-to-end. Use: nothing to do, it is always so. 5 tests. You can't say for one routine that a late one should rather be left out.
+- `time-missed` implemented but unverified. Use: nothing to do, it is always so. 5 tests. That a missed reminder comes once was tested in the built program, over a kill. That it says it is late wasn't. You can't say for one routine that a late one should rather be left out.
 - `time-goal` verified end-to-end. Use: harness part add goals.js; /goals. 4 tests. A plan over days with notes. Whether a real model reaches more with it was not measured.
 - `time-loop-done` verified end-to-end. Use: loop() in a part; settle(). 3 tests. For code, by the coder. For anything else you write a part. There is no plain "until this is so".
 - `time-heartbeat` implemented but unverified. Use: look_every 1440. No test. No test plays a life in which it looks around by itself.

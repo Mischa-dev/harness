@@ -6191,7 +6191,7 @@
     "complete"
    ],
    "ours": {
-    "status": "verified end-to-end",
+    "status": "implemented but unverified",
     "path": [
      "store/",
      "core/",
@@ -6205,7 +6205,7 @@
      "exam/scenarios/mail-in-an-outage.scenario",
      "packs/assistant/tests/test.py::test_a_reminder_comes_once_also_when_the_machine_was_off"
     ],
-    "limits": "You can't say for one routine that a late one should rather be left out."
+    "limits": "That a missed reminder comes once was tested in the built program, over a kill. That it says it is late wasn't. You can't say for one routine that a late one should rather be left out."
    },
    "competitors": {
     "hermes": {
@@ -6316,7 +6316,7 @@
     "score": 5,
     "why": "As time-remind."
    },
-   "next": "A word in a reminder that says it is worth nothing when it is late."
+   "next": "A test that looks whether the agent is told how late it is. Then a word in a reminder that says it is worth nothing when it is late."
   },
   {
    "id": "time-goal",
