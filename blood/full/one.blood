@@ -10,12 +10,15 @@ fn life_of(root: str, name: str) -> str needs { std.sys.Fs } {
     if says is .Some(b) { std.text.from_utf8_lossy(b).trim().clone() } else { name.clone() }
 }
 
-/// The definitions that this agent has and had.
+/// The definitions that this agent has and had, and those whose checks still count for it.
 fn made_of(folder: str) -> Vec<str> needs { std.sys.Fs } {
     let files = ["$folder/from"].to_vec()
     for e in std.sys.Fs.list("$folder/earlier") catch { _ => [] } { files.push("$folder/earlier/${e.name}") }
     let out: Vec<str> = []
-    for f in files { for s in harness.settings.read(f, text_in(f)) { if s.name == "definition" && !s.value.contains("/") && !s.value.starts_with(".") && s.value != "" && !out.contains(s.value) { out.push(s.value.clone()) } } }
+    for f in files { for s in harness.settings.read(f, text_in(f)) {
+        let d = if s.name == "definition" || s.name == "came" && s.value.starts_with("checks ") { s.value[s.value.rfind(" ") ?? 0..].trim().clone() } else { continue }
+        if !d.contains("/") && !d.starts_with(".") && d != "" && !out.contains(d) { out.push(d) }
+    } }
     out
 }
 

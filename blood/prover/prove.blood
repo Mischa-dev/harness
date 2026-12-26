@@ -64,7 +64,7 @@ fn look_of(root: str, name: str, copy: str, orders: Vec<str>) -> Look needs { Ey
     for r in harness.home.rules_asked(orders) {
         // An agent hired it. That one can't have a program run that its owner didn't give it, and it isn't the owner who says yes.
         let no = hired && match r.kind { .Run => !me.programs.contains("*") && !me.programs.contains(r.words[0]), .You | .Part => true, _ => false }
-        let why = if no { "whoever hired it can't ask for that" } else if hired && l.rules.any({ x => x.name == r.name }) { "there is a check of that name already. Take another" } else { "" }
+        let why = if no { "whoever hired it can't ask for that" } else if l.given.contains(r.name) || hired && l.rules.any({ x => x.name == r.name }) { "there is a check of that name already. Take another" } else { "" }
         l.rules.push(if why != "" { harness.home.Rule { kind: .Wrong, words: [why], ..r.clone() } } else { r.clone() })
         if hired { l.lines.push(r.name.clone()) }
     }
@@ -218,11 +218,14 @@ priv fn Look.of(root: str, me: harness.home.Agent, walls: harness.policy.Policy,
         if s.name == "aside" { for w in s.value.split(" ") { if w != "" { l.aside.push(w.clone()) } } } else if s.file.ends_with("/from") { l.given.push(s.value[..s.value.find(" ") ?? s.value.len()].clone()) }
     }
     let from: Vec<u8> = if l.came == "" { [] } else { std.sys.Fs.read("$root/agents/${harness.core.kind_of(me.name)}/from") catch { _ => [] } }
+    let agreed: Vec<str> = []
     for s in harness.settings.read("", std.text.from_utf8_lossy(from)) {
         let words = s.value.split(" ")
         if s.name == "came" && words.len() == 3 && words[0] == "checks" { l.held.push((words[1].clone(), words[2].clone())) }
-        if s.name == "came" && s.value.starts_with("without secret ") { l.hides.push(s.value["without secret ".len()..].clone()) }
+        if s.name == "secret" { l.hides.push(s.value.clone()) }
+        if s.name == "came" && s.value.starts_with("secret ") { agreed.push(s.value["secret ".len()..].clone()) }
     }
+    l.hides.retain { x => !agreed.contains(x) }
     l
 }
 
@@ -269,7 +272,9 @@ priv fn Look.look(l: Look, g: harness.core.Goal)
                     let missing = [p.clone() for p in r.words if !is_file(now.at(p))]
                     told_if(missing.is_empty(), "This is missing, or has nothing in it: ${std.text.join(missing, ", ")}")
                 }
-                .Part => l.ask_part(r, did)?
+                .Part => if !l.given.contains(r.name) && l.parts.any({ p => p.name == r.words[0] && p.at.file.ends_with("/from") }) {
+                    unclear("The part `${r.words[0]}` came with the agent, so it can't judge by a rule that is yours. Take one of your own: a file in parts/, and its `part` line in settings")
+                } else { l.ask_part(r, did)? }
                 .You => harness.hands.Checked { outcome: .Waits, tests: 0, said: std.text.join(r.words, " ") }
                 .Wrong => unclear(r.words[0])
             } }

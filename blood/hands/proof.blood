@@ -167,7 +167,7 @@ fn judged(command: Vec<str>, raw: str, least: u64) -> Checked {
     let said = raw[std.num.min<u64>(end + 1, raw.len())..].clone()
     let line = std.text.join(command, " ")
     // A `make test` around one of them says it in its words.
-    let counts = tells_how_many(line) || ["Ran 0 tests", "no tests ran", "running 0 tests", "# tests 0", "no tests to run"].any({ w => said.contains(w) }) || says_none(said)
+    let counts = tells_how_many(line) || ["Ran 0 tests", "no tests ran", "running 0 tests", "# tests 0", "no tests to run", "No test is available", "No test matches"].any({ w => said.contains(w) }) || says_none(said)
     let tests = tests_in(said)
     let words = most_telling(said)
     // A program that was stopped or ran out of memory hasn't said anything about the work. Five is how pytest says that it found none.
@@ -192,7 +192,7 @@ fn tests_in(said: str) -> u64 {
         if l.starts_with("# pass ") { n += number_after(l, "# pass ") }
         if l.starts_with("\u{2139} pass ") { n += number_after(l, " pass ") }
         if l.starts_with("--- PASS") { n += 1 }
-        if (l.starts_with("ok  \t") || l.starts_with("ok \t")) && !l.contains("[no test") && !said.contains("--- PASS") { n += 1 }
+        if (l.starts_with("ok  \t") || l.starts_with("ok \t")) && !l.contains("[no test") && !said.contains("--- PASS") && !said.contains("--- SKIP") { n += 1 }
         // The last line of pytest, with or without its frame.
         if l.contains(" passed") && l.contains(" in ") && !l.starts_with("test result") { n += number_before(l, " passed") }
     }
@@ -203,6 +203,8 @@ fn tests_in(said: str) -> u64 {
 fn says_none(said: str) -> bool {
     // Tests that were there, and tests that passed: how many of them were said to be none, and how many some.
     let (no_tests, tests, no_passes, passes) = (false, false, false, false)
+    // And how many tests there were in all, and how many of them were left out.
+    let (all, left_out): (u64, u64) = (0, 0)
     for raw in said.lower().lines() {
         if raw.trim() == "1..0" || raw.trim().starts_with("1..0 ") { no_tests = true }
         let words: Vec<str> = []
@@ -226,6 +228,10 @@ fn says_none(said: str) -> bool {
                 let k = if " were was have been ".contains(" ${words[i + 2]} ") { i + 3 } else { i + 2 }
                 if words[k] == "" || words[k] == "," || " found ran run to executed collected matched files defined ".contains(" ${words[k]} ") { no_tests = true }
             }
+            if words[i] == "skipped" || words[i] == "pending" {
+                let at = if i > 0 && is_number(words[i - 1]) { i - 1 } else { i + 1 }
+                left_out = left_out.saturating_add(words[at].parse_u64() catch { _ => 0 })
+            }
             if !of_tests && !of_passes { continue }
             // The number is before it or behind it, as in `0 tests`, `tests 0` and `Tests run: 0`. `0 tests failed` is about something else.
             let at = if i > 0 && is_number(words[i - 1]) { i - 1 } else if words[i + 1] == "run" { i + 2 } else { i + 1 }
@@ -233,10 +239,10 @@ fn says_none(said: str) -> bool {
             let after = words[std.num.max<u64>(at, i) + 1].clone()
             if !is_number(n) || ["fail", "err", "skip", "pend", "todo", "ignor", "cancel"].any({ b => after.starts_with(b) }) { continue }
             let none = std.bytes.of_str(n).all({ b => b == '0' })
-            if of_passes { if none { no_passes = true } else { passes = true } } else if none { no_tests = true } else { tests = true }
+            if of_passes { if none { no_passes = true } else { passes = true } } else if none { no_tests = true } else { tests = true; all = all.saturating_add(n.parse_u64() catch { _ => std.u64.MAX }) }
         }
     }
-    !passes && (no_passes || no_tests && !tests)
+    !passes && (no_passes || no_tests && !tests || left_out > 0 && all <= left_out && (said.lower().contains("test") || said.contains(" skipped in ")))
 }
 
 priv fn is_number(word: str) -> bool { word != "" && std.bytes.of_str(word).all({ b => b >= '0' && b <= '9' }) }

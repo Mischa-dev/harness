@@ -113,7 +113,7 @@ test "how many tests ran is read from what the runners say" {
         ("===== 3 passed, 1 skipped in 0.12s =====", 3), ("12 passed in 0.1s", 12), ("===== 2 skipped in 0.1s =====", 0),
         ("test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\ntest result: ok. 0 passed; 0 failed; 1 ignored; finished in 0.00s\ntest result: ok. 2 passed; 0 failed", 9),
         ("# tests 3\n# pass 2\n# fail 0\n# skipped 1", 2), ("\u{2139} tests 3\n\u{2139} pass 3", 3),
-        ("ok  \texample.com/a\t0.002s\n?   \texample.com/b\t[no test files]\nok  \texample.com/c\t0.1s [no tests to run]", 1), ("--- PASS: TestA (0.00s)\n--- PASS: TestB (0.00s)\nok  \tx\t0.1s", 2),
+        ("ok  \texample.com/a\t0.002s\n?   \texample.com/b\t[no test files]\nok  \texample.com/c\t0.1s [no tests to run]", 1), ("--- PASS: TestA (0.00s)\n--- PASS: TestB (0.00s)\nok  \tx\t0.1s", 2), ("--- SKIP: TestA (0.00s)\nPASS\nok  \tx\t0.1s", 0),
         ("I passed all tests", 0), ("", 0),
     ]
     for (said, n) in cases { assert harness.hands.tests_in(said) == n }
@@ -180,7 +180,9 @@ test "a good end isn't enough when nothing was tested" {
 
 test "every runner's words for nothing are understood, and no others are taken for them" {
     for none in ["  0 passing (1ms)", "0 examples, 0 failures", "\u{2139} tests 0\n\u{2139} pass 0", "No tests found, exiting with code 0", "Test run: 0 passed", "Tests run: 0, Failures: 0, Errors: 0", "Tests: 0 total",
-        "No specs found", "1..0 # SKIP", "no tests were found", "\u{1b}[32m0 passing\u{1b}[39m", "0 scenarios", "[no test files]", "Tests  no tests", "0 tests, 0 assertions", "Executed 0 tests, with 0 failures"] { assert harness.hands.says_none(none) }
+        "No specs found", "1..0 # SKIP", "no tests were found", "\u{1b}[32m0 passing\u{1b}[39m", "0 scenarios", "[no test files]", "Tests  no tests", "0 tests, 0 assertions", "Executed 0 tests, with 0 failures",
+        "Ran 3 tests in 0.0s\n\nOK (skipped=3)", "== test session starts ==\n3 skipped in 0.01s", "Tests:       3 skipped, 3 total", "3 examples, 0 failures, 3 pending\n./spec/a_test.rb"] { assert harness.hands.says_none(none) }
     for some in ["", "all is well", "5 passing (2ms)\n1 pending", "3 examples, 0 failures", "10 passed", "Tests run: 12, Failures: 0", "unit: 0 tests\nwhole: 4 tests", "0 tests failed", "no test failed", "no tests failed", "0 errors", "tests 0 failed",
-        "1..7\nok 1", "100 tests", "test result: ok. 0 passed\ntest result: ok. 2 passed", "passed: 20"] { assert !harness.hands.says_none(some) }
+        "1..7\nok 1", "100 tests", "test result: ok. 0 passed\ntest result: ok. 2 passed", "passed: 20",
+        "Ran 3 tests in 0.0s\n\nOK (skipped=2)", "Tests:       2 skipped, 3 passed, 5 total", "5 examples, 0 failures, 2 pending", "looked at 10 files, 3 skipped"] { assert !harness.hands.says_none(some) }
 }
