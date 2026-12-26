@@ -83,6 +83,10 @@ def test_a_question_is_answered_with_keys_alone():
 def test_a_conversation_from_two_browsers(): return played("talk", good_morning)
 def test_what_was_found_about_the_work(): return played("proof")
 def test_plans_notes_skills_the_log_and_the_money(): return played("life", good_morning)
+def test_settings_are_changed_and_a_mistake_is_not(): return played("settings", good_morning)
+def test_a_part_is_agreed_to_word_for_word(): return played("parts")
+def test_the_harness_goes_and_comes_back(): return played("recovery", good_morning)
+def test_every_page_on_every_screen(): return played("looks", good_morning)
 
 def test_the_app_opens_only_for_the_owner():
     h, _ = world(); h.start(); w = Desk(h); w2 = None

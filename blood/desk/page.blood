@@ -41,6 +41,6 @@ const PAGE: str = r##"<!doctype html>
 "##
 
 /// Everything the page does, from its pieces. The first is what every page of the harness begins with.
-fn script() -> str { "${harness.front.WORDS}$LINE$SHELL$INBOX$TALK$WORK$DIFF$LIFE$MONEY$FILES$BEGIN" }
+fn script() -> str { "${harness.front.WORDS}$LINE$SHELL$INBOX$TALK$WORK$DIFF$LIFE$MONEY$TEXTS$FILES$PARTS$HEALTH$BEGIN" }
 
 const BEGIN: str = "begin();\n"

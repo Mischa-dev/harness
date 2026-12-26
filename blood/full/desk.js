@@ -25,6 +25,13 @@ const plays = {
     await page.locator("li", { hasText: "You said no" }).waitFor();
     // The keys that are listed under ?, and that they can be switched off.
     await key("?"); await page.locator("dialog[open]", { hasText: "Use these keys" }).waitFor(); await picture("keys"); await key("Escape");
+    await key("]"); await page.waitForURL(/agent\/ada\/talk/); await key("9"); await page.waitForURL(/agent\/ada\/parts/); await key("]"); await page.waitForURL(/agent\/bea\/parts/);
+    // The address comes first and the page a moment later. Then its title has the focus.
+    await page.waitForFunction(() => document.activeElement.id === "title" && /^Parts – bea/.test(document.title)); assert.match(await focused(), /^bea/);
+    await key("/"); await page.waitForURL(/bea\/log/); await page.waitForFunction(() => document.activeElement.type === "search");
+    await key("i"); assert.match(page.url(), /bea\/log/, "a letter in a field is a letter");
+    await page.evaluate(() => document.activeElement.blur()); await key("c"); await page.waitForURL(/bea\/talk/); await page.waitForFunction(() => document.activeElement.id === "say"); assert.equal(await page.inputValue("#say"), "");
+    await page.evaluate(() => document.activeElement.blur()); await key("?"); await page.locator("#keys-on").focus(); await key("Space"); await key("Escape"); await key("i"); await page.waitForTimeout(200); assert.match(page.url(), /bea\/talk/, "the keys are off");
   },
 
   async talk({ page, go, send, said, picture, context, text }) {
@@ -90,6 +97,79 @@ const plays = {
     await go("usage"); const chart = page.locator(".chart"); await chart.focus(); await page.keyboard.press("ArrowLeft"); assert.match(await text(".tip"), /\$0\.\d\d/); await page.getByText("The same as tables").click(); assert.match(await page.locator("table").nth(1).innerText(), /pretend/); await picture("usage");
   },
 
+  // An agent with a mistake is put right, a new mistake is refused, and there is a way back.
+  async settings({ page, go, picture, text }) {
+    await go("health"); await page.locator(".entry", { hasText: "cid can't run" }).waitFor(); await picture("health"); await page.getByRole("link", { name: "Put it right" }).click();
+    await page.locator(".says", { hasText: "line 9" }).waitFor(); await picture("settings-wrong"); const box = page.locator(".editor textarea"), look = page.getByRole("button", { name: "Look at the changes" }), save = page.getByRole("button", { name: "Save", exact: true });
+    await page.getByRole("button", { name: "Go to line 9" }).click(); assert.equal(await box.evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd)), "zone Nowhere/Town");
+    await page.keyboard.type("zone Europe/Paris"); await page.locator(".says .good").waitFor(); await look.click(); await page.locator(".diff .gone", { hasText: "Nowhere" }).waitFor(); await page.locator(".diff .new", { hasText: "Paris" }).waitFor(); await picture("settings-diff");
+    await save.click(); await page.locator(".review .good").waitFor(); assert.match(await please("read agents/cid/settings"), /Europe\/Paris/); await page.locator("#side a", { hasText: "cid" }).locator("small", { hasText: "mistake" }).waitFor({ state: "detached" });
+    // A mistake is told while it is written, and can't be saved.
+    const good = await box.inputValue(); await box.fill(good + "learns maybe\n"); await page.locator(".says", { hasText: "learns" }).waitFor(); await look.click(); await page.locator(".review", { hasText: "can't be saved" }).waitFor(); assert(await save.isDisabled()); assert.equal(JSON.parse(await please("read agents/cid/settings")), good);
+    // It is still there after a look at something else.
+    await go("inbox"); await go("agent/cid/settings"); await page.locator(".warn-box", { hasText: "isn't saved" }).waitFor(); assert.match(await box.inputValue(), /learns maybe/); await page.getByRole("button", { name: "Drop my changes" }).click(); await page.locator("dialog[open]").getByRole("button", { name: "Drop them" }).click(); await page.locator(".editor button:disabled", { hasText: "Drop my changes" }).waitFor(); assert.equal(await box.inputValue(), good);
+    // What a window asked goes with its page, and that is a no.
+    await box.fill(good + "learns no\n"); await page.getByRole("button", { name: "Drop my changes" }).click(); await page.locator("dialog[open]").waitFor(); await page.goBack(); await page.locator("dialog[open]").waitFor({ state: "detached" });
+    await go("agent/cid/settings"); await page.locator(".warn-box", { hasText: "isn't saved" }).waitFor(); assert.match(await box.inputValue(), /learns no/);
+    // Somebody else was faster.
+    await box.fill(good + "learns yes\n"); await please("append agents/cid/settings quiet 22:00-08:00"); await look.click(); await page.locator(".warn-box", { hasText: "Somebody else" }).waitFor(); await page.locator(".diff .gone", { hasText: "quiet" }).waitFor(); await picture("settings-moved"); await page.getByRole("button", { name: "Start from theirs" }).click(); assert.match(await box.inputValue(), /quiet 22/);
+    // Back to what was there before it was changed here.
+    await page.locator("summary", { hasText: "Until" }).first().click(); await page.getByRole("button", { name: /^Put back/ }).click(); await page.locator(".review", { hasText: "Nowhere" }).waitFor(); assert(await save.isDisabled(), "the old one had a mistake");
+    await page.getByRole("button", { name: "Drop my changes" }).click(); await page.locator("dialog[open]").getByRole("button", { name: "Drop them" }).click();
+    // Every line that the page offers is one that the harness can read.
+    for (const where of ["agent/cid/settings", "models"]) {
+      await go(where); await page.locator(".says .good").waitFor(); const was = await box.inputValue(), options = await page.locator(".editor select option").evaluateAll(o => o.map(o => o.value).filter(Boolean)); assert(options.length > 3);
+      for (const o of options) { await page.locator(".editor select").selectOption(o); await page.locator(".says").evaluate(e => e.replaceChildren()); await page.locator(".says p").waitFor(); assert.match(await page.locator(".says").innerText(), /can read this/, `${where}: ${o}`); await box.fill(was); }
+      await page.waitForTimeout(700);
+    }
+    // Git knows more. A commit is compared with what is there now.
+    await go("agent/ada/settings"); await box.fill((await box.inputValue()) + "quiet 22:00-08:00\n"); await look.click(); await save.click(); await page.locator(".review .good").waitFor(); await page.locator("summary", { hasText: "ada as she was at first" }).click(); await page.locator("details .diff .new", { hasText: "quiet" }).waitFor(); await picture("settings-git");
+    await page.getByRole("button", { name: "Take it back" }).click(); await page.locator(".review .diff .gone", { hasText: "quiet" }).waitFor(); await save.click(); await page.locator(".review .good").waitFor(); assert(!(await please("read agents/ada/settings")).includes("quiet 22:00-08:00\\n"));
+    // Who it is, and models: a model that is in use can't be taken out of the settings.
+    await go("agent/ada/settings?file=agent.md"); await box.fill("You are ada.\n<b>Kind.</b>\n"); await look.click(); await save.click(); await page.locator(".review .good").waitFor(); assert.match(await please("read agents/ada/agent.md"), /Kind/);
+    await go("models"); await page.locator("td", { hasText: "ada, bea" }).waitFor(); await box.fill((await box.inputValue()).replace("model main", "model other")); await page.locator(".says .good, .says .bad").waitFor(); await picture("models");
+    await page.getByRole("button", { name: "Drop my changes" }).click(); await page.locator("dialog[open]").getByRole("button", { name: "Drop them" }).click();
+  },
+
+  async parts({ page, go, picture, text, send, said }) {
+    await go("agent/ada/parts"); await page.getByRole("button", { name: "What dice may do" }).click(); await page.locator("pre", { hasText: "Rolls dice" }).waitFor();
+    await page.getByRole("button", { name: "Switch dice on" }).click(); const d = page.locator("dialog[open]"); assert.match(await d.innerText(), /Rolls dice[^]*roll/); await picture("parts-ask");
+    await page.keyboard.press("Enter"); await d.waitFor({ state: "detached" }); assert(!(await please("read agents/ada/settings")).includes("part dice"), "a no gave it away");
+    // The part changes while its owner reads what it may do: that yes counts for nothing.
+    await page.getByRole("button", { name: "Switch dice on" }).click(); await d.waitFor(); await please("append parts/dice.js tool('more', 'Does more', {}, () => 1)"); await d.getByRole("button", { name: "I agree" }).click(); await page.locator("#trouble", { hasText: "changed while you were reading" }).waitFor(); assert(!(await please("read agents/ada/settings")).includes("part dice"));
+    await page.getByRole("button", { name: "Switch dice on" }).click(); await d.locator("pre", { hasText: "Does more" }).waitFor(); await d.getByRole("button", { name: "I agree" }).click(); await page.locator(".chip.good", { hasText: "on" }).waitFor(); assert.match(await please("read agents/ada/settings"), /part dice \w/); await picture("parts");
+    await page.getByRole("button", { name: "Switch dice off" }).click(); await d.getByRole("button", { name: "Switch it off" }).click(); await page.getByRole("button", { name: "Switch dice on" }).waitFor(); assert.match(await please("read agents/ada/settings"), /part dice off/);
+  },
+
+  // The harness is killed under an open page and started again, by hand and from the page. Then the app itself ends.
+  async recovery({ page, go, send, said, picture, wrong }) {
+    await go("agent/ada/talk"); await page.fill("#say", "a draft"); await please("kill"); await page.locator("#banner", { hasText: "isn't running" }).waitFor(); await picture("down");
+    assert(await page.locator("#send").isDisabled()); assert.equal(await page.inputValue("#say"), "a draft"); await said("Good morning, Sam.");
+    // What doesn't need it goes on.
+    await go("agent/cid/settings"); await page.locator(".says", { hasText: "line 9" }).waitFor(); await go("health"); await page.locator(".entry", { hasText: "The harness isn't running" }).waitFor(); await picture("health-down");
+    await go("agent/ada/memory"); await page.locator(".empty", { hasText: "as soon as the harness runs" }).waitFor(); await please("start"); await page.locator("#banner").waitFor({ state: "hidden" }); await page.locator(".entry", { hasText: "due on the 1st" }).waitFor();
+    await go("agent/ada/talk"); assert.equal(await page.inputValue("#say"), "a draft"); await send("good morning"); await said("Good morning, Sam."); assert(await page.locator(".said").count() > 4);
+    await please("stop"); await page.locator("#banner").getByRole("button", { name: "Start it" }).click(); await page.locator("#banner").waitFor({ state: "hidden", timeout: 20000 });
+    await go("health"); await page.locator(".entry", { hasText: "The harness runs" }).waitFor(); await page.getByRole("button", { name: "Check all settings" }).click(); await page.locator("section > pre", { hasText: "cid" }).waitFor();
+    // Asking the models is only done after a yes, and here it is no.
+    const n = await please("asked"); await page.getByRole("button", { name: "Ask every model" }).click(); await page.locator("dialog[open]", { hasText: "costs a little" }).waitFor(); await page.keyboard.press("Escape"); assert.equal(await please("asked"), n);
+    await go("agent/ada/talk"); await please("end"); await page.locator("#banner", { hasText: "lost the program" }).waitFor(); await said("Good morning, Sam."); await picture("away");
+    wrong.splice(0, wrong.length, ...wrong.filter(w => !/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE|status of (503|410|502)/.test(w)));
+  },
+
+  // Everything on small screens, in the light and in the dark: nothing is too wide, all can be read, and each control has a name.
+  async looks({ page, go, picture, browser, url }) {
+    const all = ["inbox", "usage", "models", "health", ...["talk", "work", "plans", "memory", "skills", "files", "log", "usage", "parts", "settings"].map(p => "agent/ada/" + p), "agent/cid/settings", "agent/nobody/talk"], bad = [];
+    for (const [width, colorScheme] of [[320, "light"], [390, "dark"], [1280, "light"], [1280, "dark"]]) {
+      await page.setViewportSize({ width, height: 780 }); await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      for (const where of all) {
+        await go(where); await page.waitForTimeout(300); await picture(`${width}-${colorScheme}-${where.replaceAll("/", "-")}`);
+        for (const w of await page.evaluate(LOOK)) bad.push(`${width} ${colorScheme} ${where}: ${w}`);
+      }
+      if (width < 800) { await page.getByRole("button", { name: "Menu", exact: true }).click(); await page.waitForTimeout(100); await picture(`${width}-${colorScheme}-menu`); for (const w of await page.evaluate(LOOK)) bad.push(`${width} menu: ${w}`); assert.match(await page.evaluate(() => document.activeElement.textContent), /agent|Inbox|ada|cid|Health/i); await page.keyboard.press("Escape"); assert.equal(await page.evaluate(() => document.activeElement.id), "menu"); }
+    }
+    assert.deepEqual(bad, []);
+  },
 };
 
 // Runs in the page.

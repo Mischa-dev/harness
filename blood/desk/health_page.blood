@@ -1,0 +1,27 @@
+/// What is wrong, and what can be done about it. This page works without the harness.
+namespace harness.desk
+
+const HEALTH: str = r##"
+// ---- Health ----
+
+PAGES.health = {
+  title: "Health", alone: true,
+  async draw(box) {
+    const v = home = await ours({do: "home"}); side();
+    const line = (good, name, words, ...more) => make("article", {className: "entry"}, make("h3", {}, make("span", {className: good === true ? "good" : good === null ? "warn" : "bad", textContent: good === true ? "\u2713 " : good === null ? "! " : "\u2717 "}), name), make("p", {textContent: words}), ...more.length ? [row(...more)] : []);
+    const start = button("Start it", async () => { const r = await run("start"); if (r.code) throw new Error(sentence(clean(r.err || r.out).trim()) || "It didn't start."); told("It runs."); draw(true); }, {kind: "yes"});
+    const again = button("Start it again\u2026", async () => { if (await sure("Start the harness again?", [make("p", {textContent: "Whoever is at work stops in the middle and goes on afterwards from where the log ends. No talk is lost."})], "Start it again")) { const r = await run("restart"); if (r.code) throw new Error(sentence(clean(r.err || r.out).trim())); told("It was started again."); draw(true); } });
+    const at_ = f => f.file === "settings" ? leads(to("models"), "Put it right") : null, backup = v.backup, old = backup ? (v.now - backup.at) / 864e5 : 0;
+    box.append(section("", line(v.running, v.running ? "The harness runs" : "The harness isn't running", v.running ? "Agents wake, and what is planned comes." : "No agent does anything, and what is planned waits.", ...v.running ? [again] : [start]),
+      line(v.broker, v.broker ? "The broker runs" : "The broker isn't running", v.broker ? "It has the keys, and passes requests on to the models." : "No model can be asked without it. The harness starts it too."),
+      v.wrong ? line(false, "The settings can't be read", `${v.wrong.file || "settings"}${v.wrong.line ? `, line ${v.wrong.line}` : ""}: ${clean(v.wrong.what)}. No agent can run until that is put right.`, ...[at_(v.wrong)].filter(Boolean)) : line(true, "The settings can be read", "The models and the rest that counts for everyone."),
+      ...v.agents.map(a => { const known_ = agent(a.name); return a.wrong ? line(false, `${a.name} can't run`, `${a.wrong.file}${a.wrong.line ? `, line ${a.wrong.line}` : ""}: ${plainly(a.wrong.what).replace(/^./, c => c.toLowerCase())}`, leads(to("settings", a.name), "Put it right")) : known_?.paused ? line(null, `${a.name} is paused`, `It stopped, because ${clean(known_.paused)}.`, leads(to("inbox"), "Go on")) : line(true, `${a.name} is all right`, "Its settings can be read, and nothing stops it."); }),
+      ...broke.map(b => line(false, `The part ${clean(b.part)} of ${b.agent} broke`, `${sentence(b.why)}. ${ago(b.at)}`, leads(to("parts", b.agent), "Its parts"))),
+      backup ? line(backup.there && old < 8 ? true : null, `The last backup is from ${when(backup.at)}`, `${ago(backup.at)}, to ${clean(backup.to)}.${backup.there ? "" : " It isn't there any more, or on a disk that isn't connected."}${old < 8 ? "" : " A lot may have happened since."} In a terminal, harness backup FILE makes a new one.`) : line(null, "No backup is known of", "In a terminal, harness backup FILE makes one. It has everything but the keys, unless you ask for them.")));
+    const out = make("pre", {hidden: true, tabIndex: 0}), check = (words, what, first) => button(words, async b => { if (first && !await first()) return; const was = b.textContent; b.textContent = "Looking\u2026"; try { const r = await run(what); out.textContent = clean([r.out, r.err].filter(Boolean).join("\n")).trim() || "Nothing to say."; out.hidden = false; out.focus(); } finally { b.textContent = was; } });
+    box.append(section("Look closer", make("p", {className: "note", textContent: "These say what they find and change nothing."}), row(check("Check all settings", "check"), check("Does it start by itself?", "service"), check("Ask every model\u2026", "doctor", () => sure("Ask every model?", [make("p", {textContent: "This is harness doctor. It asks each model one short question, to see whether it answers, and that costs a little."})], "Ask them"))), out));
+    const log = make("details", {}, make("summary", {textContent: "The last lines of its log"}), make("pre", {tabIndex: 0, textContent: clean(v.log) || "It is empty."})); box.append(section("", log));
+  },
+  known() {}, lost() {}, back() { draw(true); },
+};
+"##

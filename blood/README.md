@@ -34,6 +34,7 @@ harness                                 # asks whose model and which, tries it, 
 | You want | |
 | --- | --- |
 | to talk | `harness`, `harness web` in the browser, `harness phone` on your phone |
+| to see and change everything in a browser | `harness desk`. [More about it](docs/desk.md) |
 | it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
 | no questions at the start | `harness init anthropic MODEL < key` |
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
