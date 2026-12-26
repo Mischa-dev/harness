@@ -58,6 +58,10 @@ The archive of another profile goes over the first one in the same way, and what
 
 A file that you changed is kept as `NAME.yours`. If the machine goes off in the middle, give the same command again.
 
+### And back
+
+The same command with the older archive. An older program goes on with a home that a newer one has written, as long as nothing in it is of a kind that it doesn't know. Then it says `its life is from a newer version of this program` for that agent and leaves everything as it is, and the newer program goes on where it was. This was tried on 2026-12-26 between the two versions there are: a plain life went there and back, and one with a check of its work (`must`) was refused by the older one, and lost nothing.
+
 ## Take it away
 
 ```sh

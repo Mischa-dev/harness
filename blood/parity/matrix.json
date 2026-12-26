@@ -1431,7 +1431,7 @@
      "profiles/test.py::test_an_update_keeps_what_is_yours",
      "profiles/test.py::test_an_update_that_was_cut_off_can_be_done_again"
     ],
-    "limits": "The same line as for the first time, with the newer archive that you got yourself. Going back is the older archive. Whether an older program can read a home that a newer one has written was never tried.",
+    "limits": "The same line as for the first time, with the newer archive that you got yourself. Going back is the older archive. An older program goes on with a newer home, or says for an agent that its life is too new and changes nothing.",
     "setup": [
      "sh install.sh ARCHIVE"
     ],
