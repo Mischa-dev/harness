@@ -200,13 +200,14 @@ def tidy(home, agent):
         if os.path.isdir(d) and not os.path.islink(d) and not os.listdir(d): os.rmdir(d)
 
 def remove():
-    s, where = state(), f"{HOME}/research/{a.agent}"
+    s, where, failed = state(), f"{HOME}/research/{a.agent}", []
     if not os.path.isdir(where): raise SystemExit(f"{a.agent} has nothing of this.")
     for p in ("cited", "browser"):
         has = lambda who: bool(re.search(rf"(?m)^part {p}\b", read(settings(who))))
         if not has(a.agent): continue
         r = harness("part", *(["off", p, a.agent] if any(has(x) for x in os.listdir(HOME + "/agents") if x != a.agent) else ["remove", p]), capture_output=True, text=True)
-        if r.returncode: raise SystemExit(f"The part {p} couldn't be taken out, and nothing else was touched: {(r.stdout + r.stderr).strip()}")
+        # The rest goes all the same. A server that stays without the part that guards it would be worse.
+        if r.returncode: failed.append(f"The part {p} couldn't be taken out: {(r.stdout + r.stderr).strip()}"); continue
         print("  took out the part", p)
     at = HOME + "/servers"; ours = s.get(at, {}).get("after") == digest(raw(at)); names = [x["name"] for x in all_servers()["servers"] if mine(x)]; path = settings(a.agent); t = read(path)
     new = re.sub(rf"(?m)^(server ({'|'.join(map(re.escape, names)) or '(?!)'})|set (cited|browser) .*|part (cited|browser)\b.*|must cited with did run python3 -I \.cite\.py .*)\n", "", t); old = s.get(path, {}).get("before"); old = base64.b64decode(old) if old else None
@@ -228,6 +229,7 @@ def remove():
         if s.get("made parts") and os.path.isdir(HOME + "/parts") and not os.listdir(HOME + "/parts"): os.rmdir(HOME + "/parts")
     tidy(HOME, a.agent)
     print("\nNow: harness restart. What it already read is still in its conversation: `harness remove` erases that too. A sign-in lasts at the site until you end it there.")
+    if failed: raise SystemExit("\n".join(failed))
 
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["research", "browser", "site", "signin", "session", "remove"]); p.add_argument("agent"); p.add_argument("more", nargs="*")

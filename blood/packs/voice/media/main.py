@@ -111,13 +111,14 @@ def arrive(m, host):
         return f"(voice note {id}, {length(seconds)}, heard as:) {text}"
     host.own = True; text = NOTE.sub(note, m["text"])
     if not told: return None
-    if heard: host.set("heard", {"words": " ".join(heard)[:1_500], "to": m["to"] or "owner"})
+    if heard: host.set("heard", {"words": " ".join(heard)[:1_500], "to": m["to"] or "owner", "from": m["from"]})
     return {"text": text, **({"tell": "\n".join(told)} if setting(host, "echo", True) or not heard else {})}
 
 @on("turn")
 def turn(t, host):
-    # It rests on what was written once somebody writes. A call that got its yes, or a worker that is done, only goes on with what was said.
-    if host.get("heard") and ", heard as:) " not in t["text"] and any(f != "the runtime" and not f.startswith("worker:") for f in t["from"]): host.remove("heard")
+    # It rests on what was written once the owner writes, or whoever spoke. Anybody else, a call that got its yes or a worker that is done takes nothing back.
+    h = host.get("heard")
+    if h and ", heard as:) " not in t["text"] and any(f == h.get("from") or f.startswith("Your owner") for f in t["from"]): host.remove("heard")
 
 @on("call")
 def guard(c, host):
