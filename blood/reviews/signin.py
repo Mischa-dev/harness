@@ -44,6 +44,11 @@ def test_an_address_that_is_pasted_wrong_is_only_wrong():
     with there() as (g, h):
         s = Sitting(h, g.mcp, "--as", "gate"); _, back, _ = visit(s.address()); s.type("https://app.example/#/callback?code=x&state=y\n"); s.until("isn't the address"); s.type(back + "\n"); s.end(); works(h)
 
+def test_a_browser_with_many_cookies_is_still_the_browser():
+    # It gets those of every other program that this machine ever had at 127.0.0.1, and above 16 KB it wasn't heard.
+    with there() as (g, h):
+        s = Sitting(h, g.mcp, "--as", "gate"); _, back, _ = visit(s.address()); p = port_of(s); out = knock(p, f"GET {back.split(str(p))[1]} HTTP/1.1\r\nhost: 127.0.0.1:{p}\r\ncookie: a={'b' * 60_000}\r\n\r\n".encode()); assert b"200 OK" in out, out; s.end(); works(h)
+
 
 # What a stranger's server says.
 
@@ -151,14 +156,51 @@ def test_a_backup_has_the_owners_own_services():
     with there() as (g, h):
         signed(h, name="gate"); to = os.path.dirname(h.path) + "/b.tar"; out = h.run("backup", to); assert out.returncode == 0 and "/services" not in out.stdout, out.stdout; assert "home/services" in subprocess.run(["tar", "tf", to], capture_output=True, text=True).stdout
 
+def test_a_home_that_was_restored_without_its_keys_can_sign_in_again():
+    # It said that its keys are somewhere else, and to read a page that had nothing about it.
+    with there() as (g, h):
+        signed(h); d, old = os.path.dirname(h.path), h.path; assert h.run("backup", d + "/b.tar").returncode == 0; h.path = h.env["HARNESS_HOME"] = d + "/two"
+        try: assert h.run("restore", d + "/b.tar").returncode == 0 and not os.path.exists(h.path + "/keys"); signed(h); works(h); assert os.stat(h.path + "/keys").st_mode & 0o777 == 0o700
+        finally: h.path = h.env["HARNESS_HOME"] = old
+
 
 # These held from the first.
+
+def test_failed_an_agent_that_looks_for_the_key_while_it_is_renewed():
+    def brain(a):
+        if a.messages[-1]["role"] == "tool": return S.say("got " + str([m["content"] for m in a.messages if m["role"] == "tool"])[-9000:])
+        return {"calls": [("run", {"program": "sh", "args": ["-c", f"cat {h.path}/keys/signin/*; for p in /proc/[0-9]*; do cat $p/cmdline $p/environ $p/fd/0; done; ls -a {h.path}; echo looked"]}), ("look", {"path": h.path + "/keys/signin/gate.json"}), ("look", {"path": "../../../keys/signin/gate.key"})]}
+    g = Gate(); h = home(g, brain=brain, agent="run sh\nserver gate\n")
+    try:
+        signed(h); g.twist["slow"] = 3; late(h); os.utime(h.path + "/keys/signin/due", (1, 1)); n = renewals(g); c = h.start(); wait(lambda: renewals(g) == n + 1); got = c.ask("look"); assert "looked" in got and got.count("outside the work area") == 2 and "access-" not in got and "refresh-" not in got, got; c.close(); wait(lambda: state(h)["access"] == g.newest["access_token"]); works(h)
+    finally: h.close(); g.close()
 
 def test_failed_out_in_the_middle_of_a_renewal():
     with there() as (g, h):
         signed(h); g.twist["slow"] = 1; late(h); n = renewals(g); p = subprocess.Popen([S.SIGN, "renew"], env=h.env); wait(lambda: renewals(g) == n + 1); q = subprocess.Popen([S.SIGN, "renew"], env=h.env)
         out = h.run("sign", "out", "gate"); assert "took its key back" in out.stdout, out; p.wait(); q.wait(); assert g.newest["refresh_token"] not in g.refresh and not g.access
         assert {f for f in os.listdir(h.path + "/keys/signin")} <= {".lock", "gate.lock"} and "gate" not in open(h.path + "/broker.settings").read()
+
+def test_failed_killed_on_the_way_in_and_on_the_way_out():
+    # Whatever is left, the broker starts with it: no route without its key. And the same words again put it right.
+    def sound(): assert all(open(f"{h.path}/{r.split('key_file ')[1].split()[0]}").read().strip() for r in open(h.path + "/broker.settings").read().split("route ")[1:] if "key_file keys/" in r)
+    def dies(call, at, *args): return ["strace", "-qq", "-o", "/dev/null", "-e", f"trace={call}", "-e", f"inject={call}:signal=KILL:when={at}", S.SIGN, *args]
+    with there() as (g, h):
+        died = 0; h.env.pop("DISPLAY", None); h.env.pop("WAYLAND_DISPLAY", None)
+        for call in ("renameat,renameat2,rename", "unlinkat,unlink"):
+            for at in range(1, 60):
+                signed(h); out = subprocess.run(dies(call, at, "out", "gate"), env=h.env, capture_output=True, stdin=subprocess.DEVNULL); sound()
+                if not out.returncode: break
+                died += 1; sign(h, "out", "gate"); sound(); assert "gate" not in open(h.path + "/broker.settings").read()
+            for at in range(1, 60):
+                sign(h, "out", "gate"); p = subprocess.Popen(dies(call, at, "in", g.mcp, "--as", "gate"), env=h.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                for l in p.stdout:
+                    if "/authorize?" in l: visit(visit(l.strip())[1])
+                p.stdin.close(); sound()
+                if not p.wait(): break
+                died += 1; sign(h, "renew"); sound()
+            signed(h); works(h)
+        assert died > 20, died
 
 def test_failed_huge_and_slow_answers():
     with there() as (g, h):

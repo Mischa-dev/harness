@@ -51,7 +51,8 @@ fn challenge_of(verifier: str) -> str { std.enc.base64_str(std.crypto.sha256(std
 const MINUTES: u64 = 10
 /// Whoever doesn't say what they want in this time is hung up on. Browsers open connections that they never use.
 const HUSH: u64 = 10_000_000_000
-const MOST_ASKED: u64 = 16_384
+/// A browser sends the cookies of everything else that this machine ever was to it.
+const MOST_ASKED: u64 = 262_144
 const LISTENER: u64 = 1
 const KEYBOARD: u64 = 2
 
