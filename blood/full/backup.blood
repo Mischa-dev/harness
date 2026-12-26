@@ -57,6 +57,8 @@ fn backup_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.
     // Read again from the start, since one that is broken helps nobody.
     each_item(draft) { _ => }?
     std.sys.Fs.rename(draft, to)?
+    // For whoever wants to know how old the newest one is.
+    let _ = try harness.line.put("$root/harness.backup", "{\"at\":${now()},\"to\":${std.json.encode(std.sys.Fs.resolve(to)?)}}")
     say("${count_of(agents.len(), "agent")} in $to, ${size_of(size)}, and read again to be sure.\n")
     if keys { say("The keys are in it. Whoever has this file can use them.\n") }
     if !bag.left_keys.is_empty() { say("Left out, as they are keys (--with-keys takes them):\n"); for l in bag.left_keys { say("  ${plain(l)}\n") } }

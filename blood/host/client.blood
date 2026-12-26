@@ -17,7 +17,7 @@
 /// `"by":"telegram:123"` says that someone wrote from elsewhere, and `carry.blood` what that changes.
 ///
 /// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
-/// gets the lines of everyone whose name begins like that.
+/// gets the lines of everyone whose name begins like that, and `{"watch":"*"}` those of all agents.
 namespace harness.host
 
 /// A client that is this far behind and has taken nothing for `STUCK` milliseconds is cut off, so a stuck one can't fill the
@@ -86,7 +86,7 @@ fn Client.say(mut c: Client, name: str, line: str) {
 
 /// Whether lines about `name` are for it. Those of a worker go to whoever watches its boss.
 fn Client.hears(c: Client, name: str) -> bool {
-    c.watching == name || c.kin != "" && name.starts_with(c.kin) || c.watching != "" && name.starts_with("${c.watching}/")
+    c.watching == name || c.kin != "" && name.starts_with(c.kin) || c.kin == "*" && !name.starts_with("#") || c.watching != "" && name.starts_with("${c.watching}/")
 }
 
 /// Sends what it can without waiting for the client.

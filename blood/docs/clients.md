@@ -1,6 +1,6 @@
 # Writing a face
 
-`harness chat` and `harness web` are programs beside the harness. All they know and do goes through one socket, and there is no other way in. So anything else can do the same: an editor, a phone, a script, a lamp.
+`harness chat`, `harness web` and [`harness desk`](desk.md) are programs beside the harness. All they know and do goes through one socket, and there is no other way in. So anything else can do the same: an editor, a phone, a script, a lamp.
 
 ## A whole client
 
@@ -67,7 +67,7 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 | `{"to":"ada","say":"What is this?","key":"mine 18","files":[{"path":"/home/sam/cat.png"}]}` | The same with files, up to 10 of 20 MB each. A small one can be in the line instead: `{"name":"b.txt","data":"BASE64"}`. If one can't be had, the whole message is refused with a reason |
 | `{"to":"ada","news":"text","from":"github"}` | Something from outside. A reader without tools sees it, never ada herself. `"urgent":true` doesn't wait for more to come, `"reply":true` has the owner told about it |
 
-A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
+A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that, and `{"watch":"*"}` all agents. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
 
 A command that a part adds is a message too: `{"to":"ada","say":"/greet Bo"}`. `show agent` lists them.
 

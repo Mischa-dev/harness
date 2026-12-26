@@ -343,7 +343,9 @@ struct Used { name: str, day: i64, model: str, calls: u64, use: harness.core.Usa
 /// Adds up a life and those of its workers.
 priv fn used_by(root: str, name: str, mut all: Vec<Used>)
     needs { harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable } {
-    let offset = harness.home.Home.read(root)?.agent(name, now())?.rules.offset.to_i64() * 60_000
+    // One with a mistake in its settings has spent money too, and is no reason not to show what the others did.
+    let zone: Option<i64> = try { harness.home.Home.read(root)?.agent(name, now())?.rules.offset.to_i64() * 60_000 }
+    let offset = zone ?? 0
     let from = all.len()
     let lives: Vec<str> = [name.clone()]
     for n in 1..=(harness.agent.peek(name)? ?? harness.core.State {}).hired { lives.push("$name/$n") }
