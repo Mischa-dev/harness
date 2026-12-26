@@ -180,6 +180,32 @@ def test_a_payment_waits_for_a_yes_and_happens_once():
         c.send(to="ada", answer=need["needs_yes"], yes=True); time.sleep(0.2); assert paid() == ["rent"], "a yes counted twice"
     finally: h.close()
 
+def test_a_yes_to_a_look_is_for_one_look():
+    """Looking twice does no harm, and that is not what the yes was for."""
+    seen, slow = [], threading.Event()
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_GET(self): seen.append(self.path); slow.wait(3); self.send_response(200); self.end_headers()
+        def log_message(self, *_): pass
+    site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow); threading.Thread(target=site.serve_forever, daemon=True).start(); at = f"http://127.0.0.1:{site.server_port}"
+    def brain(a): return say(newest(a)[-300:]) if results(a) or "earlier call" in newest(a) else call("peek")
+    h = Home(brain, "ask peek\n")
+    try:
+        add_part(h, "peek", 'part({ needs: { reach: ["%s"] } }); tool("peek", "looks", {}, (_, host) => host.fetch("%s/x").text, { reads: true });' % (at, at))
+        c = h.start(); c.send(to="ada", say="look there"); c.send(to="ada", answer=c.until("needs_yes")["needs_yes"], yes=True)
+        end = time.time() + 5
+        while not seen and time.time() < end: time.sleep(0.01)
+        assert seen == ["/x"]; h.kill(); c = h.start(); c.send(to="ada"); c.until("said", "may or may not have happened"); time.sleep(0.3); assert seen == ["/x"], seen
+    finally: slow.set(); h.close(); site.shutdown()
+
+def test_a_worker_costs_no_more_than_is_left_for_ever():
+    def brain(a):
+        if "You are a worker" in a.system: return say("the report")
+        r = results(a); return say(r[-1]) if r else call("delegate", task="work")
+    for limit, right in (("1.5", "isn't enough for a worker"), ("50", "has started")):
+        h = Home(brain, f"daily_limit 20\ntotal_limit {limit}\nworker_limit 1.5\n")
+        try: said = h.start().ask("go"); assert right in said, (limit, said)
+        finally: h.close()
+
 def test_words_from_outside_reach_only_the_reader():
     def brain(a):
         if "MALLORY" in a.all and a.tools: return say("LEAK")

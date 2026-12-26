@@ -223,7 +223,7 @@ pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s
 /// Why the next model call can't be paid for.
 priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
     if s.refused >= MOST_REFUSED { return .Some("the model's provider refuses its requests${if s.refusal == "" { "" } else { ": ${s.refusal.strip_suffix(".") ?? s.refusal}" }}") }
-    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
     if s.budget.total.saturating_add(rules.reserve) > rules.total_limit { return .Some("its whole budget is used up") }
     if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
 }
@@ -241,7 +241,7 @@ pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Op
     let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
     let (from, to) = (rules.quiet_from, rules.quiet_to)
     let quiet = if from <= to { minute >= from && minute < to } else { minute >= from || minute < to }
-    let used = if s.budget.day == day { s.budget.unasked } else { 0 }
+    let used = if s.budget.day >= day { s.budget.unasked } else { 0 }
     let too_many = used >= rules.unasked_per_day + if urgent { URGENT_EXTRA } else { 0 }
     if !too_many && (urgent || !quiet) { return .None }
     let morning = if from == to { 8 * 60 } else { to }
@@ -251,8 +251,14 @@ pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Op
 
 /// What is left of today's money, without what a running model call may take.
 pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
-    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
     rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
+}
+
+/// What is hired now is paid from the allowance of today, also in a turn that began yesterday.
+pub fn State.hiring(s: State, rules: Rules, now: i64, move worker: Worker) -> Vec<Event> {
+    let hired: Event = .Hired { worker }
+    if s.budget.day >= day_of(now, rules) { [hired] } else { [.Spent { cost: 0, offset: rules.offset }, hired] }
 }
 
 /// How many tokens a model may write in a second. Few do more than 300, and nobody says how many it were.

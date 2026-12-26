@@ -80,6 +80,24 @@ jobs:
       - run: node --version && make bin/script && python3 script/cli/compare.py bin/script --random 5000
       - run: make small OUT=bin/small && ls -l bin/small
 
+  # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/harness-proofs
+          key: proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/proofs/get-tools.sh') }}
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: proofs/get-tools.sh
+      - run: blood pkg fetch
+      - run: make proofs
+
   # Instructions, bytes and calls against the fixed baseline, so nothing gets slower or larger by accident.
   # They are counted, not timed, so a busy runner doesn't matter. docs/size.md says what each budget is for.
   blood-gate:

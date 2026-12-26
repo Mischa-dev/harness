@@ -1,5 +1,6 @@
 .blood/
 /bin/
+/proofs/.build/
 __pycache__/
 *.spent.json.lock
 evals/account.lock

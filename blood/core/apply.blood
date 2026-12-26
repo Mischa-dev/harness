@@ -98,11 +98,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.collect()
         }
         .Held { call, why, until } => {
-            let .Some(i) = s.calls.find_index { c => c.n == call } else {
-                // A reply isn't in the model's hands any more, so it waits where it is.
-                for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until } } }
-                return
-            }
+            // Words that a crash left there have the number of a call of the turn, too, and it is them that wait.
+            for c in mut s.aside { if c.n == call && c.phase is .Waiting { c.phase = .Held { until }; return } }
+            let .Some(i) = s.calls.find_index({ c => c.n == call }) else { return }
             if s.calls[i].phase is .Done { .. } { return }
             if s.calls[i].job() != 0 { s.hold_for_job(i, until); return }
             let held = Call { phase: .Held { until }, reply_to: s.answers_to(), ..s.calls[i].clone() }
@@ -200,7 +198,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Paused { why } => s.paused = .Some(why.clone())
         .Resumed => {
             // Resuming is the owner's yes to a fresh allowance of whatever ran out.
-            if s.paused != .Some(TOO_MANY_MESSAGES) && s.refused < MOST_REFUSED { s.budget.spent = 0 }
+            if s.paused != .Some(TOO_MANY_MESSAGES) && s.refused < MOST_REFUSED {
+                s.budget.spent = 0
+                // What these leave was set aside from the allowance before.
+                for w in mut s.workers { w.day = std.i64.MAX }
+            }
             s.refused = 0
             s.paused = .None
             s.failures = 0
@@ -515,9 +517,10 @@ priv fn State.let_go(mut s: State, worker: u64) -> Option<Worker> {
     s.workers.try_remove(i)
 }
 
-/// Starts a new day's allowance when the owner's day has changed.
+/// Starts a new day's allowance when the owner's day is a later one. A clock that was ahead for a while, or a journey to the west,
+/// gives nobody a second allowance for a day.
 fn Budget.turn_to(mut b: Budget, local: i64) {
-    if local / DAY == b.day { return }
+    if local / DAY <= b.day { return }
     b.day = local / DAY
     b.spent = 0
     b.unasked = 0

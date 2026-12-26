@@ -224,7 +224,7 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
         // The dearest of them sets what one call may cost, and the smallest how long a conversation gets.
         let p = model.profile
         let dearest = std.num.max<u64>(p.price.input, p.price.cache_write)
-        let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
+        let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output + 999_999) / 1_000_000
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
         a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
         a.rules.price_out = std.num.max<u64>(a.rules.price_out, p.price.output)

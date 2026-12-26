@@ -23,6 +23,11 @@ MUTANTS = [
     ("a no counts as a yes", "apply.blood", "c.phase = if yes {", "c.phase = if yes || true {"),
     ("a yes never lapses", "next.blood",
      "                if now >= until { return .Record(lapsed(c.n)) }\n                return", "                return"),
+    ("a clock that was ahead gives a second allowance", "apply.blood", "if local / DAY <= b.day { return }", "if local / DAY == b.day { return }"),
+    ("what was spent on a later day is forgotten", "next.blood", "    let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }\n    if s.budget", "    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }\n    if s.budget"),
+    ("whom an old allowance paid gives back to a new one", "apply.blood", "for w in mut s.workers { w.day = std.i64.MAX }", ""),
+    ("a worker hired after midnight is yesterday's", "next.blood", "if s.budget.day >= day_of(now, rules) { [hired] }", "if true { [hired] }"),
+    ("words that a crash left can't be asked about", "apply.blood", "if c.n == call && c.phase is .Waiting { c.phase = .Held { until }; return }", "if c.n == call && c.phase is .Waiting && !s.calls.any({ d => d.n == call }) { c.phase = .Held { until }; return }"),
     ("held calls run without a yes", "next.blood",
      "            .Held { until } => if now >= until { return .Record(lapsed(c.n)) }",
      "            .Held { until } => { return .Run { call: c.clone(), allowed: true } }"),
@@ -226,7 +231,7 @@ MUTANTS = [
 
 def run(mutant):
     what, name, old, new = mutant
-    tests = "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
+    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
@@ -238,7 +243,7 @@ def run(mutant):
         path.write_text(text.replace(old, new))
         if name.startswith(("prover/", "checks/")):
             return what, run_real(root, name)
-        done = subprocess.run(["blood", "test", tests, "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        done = subprocess.run(["blood", "test", *tests.split(), "--release"], cwd=root, capture_output=True, text=True, timeout=300)
         out = done.stdout + done.stderr
         if "refused=0" not in out:
             return what, "doesn't compile: " + out[-600:]

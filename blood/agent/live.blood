@@ -535,7 +535,8 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.note(.Acts { call: n, mark, held_back: false })
                 if !call.for_code() && call.job() == 0 { about = "${call.name} ${harness.core.brief(call.arguments)}" }
             }
-            if !cleared.repeatable() {
+            // One yes is for one time, so it is used up before anything runs, also where running twice would do no harm.
+            if allowed || !cleared.repeatable() {
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
             }

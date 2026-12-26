@@ -107,7 +107,7 @@ fn standing(name: str, me: harness.home.Agent, s: harness.core.State) -> Standin
     harness.small.sort(mut due) { a, b => a.at < b.at || a.at == b.at && a.key < b.key }
     if !due.is_empty() && due[0].at != harness.core.NEWS { what.push("next reminder ${harness.core.clock_text(due[0].at + me.rules.offset.to_i64() * 60_000)}") }
     if what.is_empty() { what.push("resting") }
-    let today = if s.budget.day == (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
+    let today = if s.budget.day >= (now() + me.rules.offset.to_i64() * 60_000) / harness.core.DAY { s.budget.spent } else { 0 }
     .{ name: name.clone(), what: std.text.join(what, ", "), questions, notes: [n.clone() for n in s.notes], due, today, limit: me.rules.daily_limit, total: s.budget.total }
 }
 
