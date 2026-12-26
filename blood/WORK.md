@@ -32,10 +32,10 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 | | State | Evidence | Next step |
 | --- | --- | --- | --- |
-| Verified completion | the slice works, for agents, coder and restarts | `core/proof.blood`, `core/proof_model_tests.blood`, `proof/test.py`, `docs/proof.md` | criteria from a request, owner's override, workers |
+| Verified completion | works for agents, coder and restarts, from settings and from a request, with a person's yes and an owner's override | `core/proof.blood`, `core/proof_model_tests.blood`, `proof/test.py`, `docs/proof.md` | workers, checks as parts |
 | Formal methods | a helper is on the induction proof and trace check | `lab/proofs` | ledger and CI lane |
-| Capability matrix | a helper reads upstream sources | `lab/parity` | review and merge |
-| Agents in Git | a helper compares designs | `agents-in-git-design` | choose, then build |
+| Capability matrix | done, 145 rows | `parity/`, `docs/parity.md` | keep it true as gaps close |
+| Agents in Git | the design is chosen | `docs/design/agents-in-git.md` | build it, slice by slice |
 | Two stalls of 660 | a helper looks for the cause | `lab/stall` | review and merge |
 | Benchmark project | not begun | | |
 | Extensions and registry | not begun | | |
@@ -52,7 +52,11 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | A failure for exactly this work stays, a check that couldn't answer may be asked again | Otherwise a flaky test is run until it passes |
 | The second repair of the same work isn't asked for | Nothing changed, so it can only cost money |
 
+| Agents in Git: `agent.md` with a head of settings lines, one rename as the whole transaction, a life with an id of its own | Five formats were compared on two real agents, and the core was tried in a prototype. `docs/design/agents-in-git.md` |
+
 ## Failures worth remembering
+
+- A turn without anything that had to hold was judged by what had to hold for the one before. A test of the whole program found it, and no search did, because the search always had a `must`.
 
 - The core state grew every program: `tiny` is 12.7 KB over its budget and `harness` about 27. See the proposal.
 - `host.call` gives a part an object where the tool answered with JSON. The coder parsed it again, its loop fell over, and the harness's own check still held the answer back.

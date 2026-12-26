@@ -205,6 +205,12 @@ pub enum Event {
     Checked { era: u64, found: Want }
     /// The host looked at the work again, and at what it has to pass.
     Looked { subject: str, policy: str }
+    /// The owner said what has to hold for what they ask next, each line as in the settings after `must`.
+    Required { lines: Vec<str> }
+    /// The owner looked at something themselves, because a check says that it is for them.
+    Judged { check: str, yes: bool, why: str }
+    /// The owner takes the work as it is, whatever was found. That stays as it was found.
+    Accepted { why: str }
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

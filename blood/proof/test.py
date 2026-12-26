@@ -2,7 +2,7 @@
 
     python3 proof/test.py [WORDS]        HARNESS_BIN is the folder of the programs, bin/small by itself
 """
-import os, pathlib, sys, time
+import json, os, pathlib, sys, time
 HERE = pathlib.Path(__file__).resolve().parent.parent
 os.environ.setdefault("HARNESS_BIN", str(HERE / "bin/small"))
 sys.path[:0] = [str(HERE / "consumers"), str(HERE / "proof")]
@@ -156,6 +156,54 @@ def test_a_harness_without_the_checker_says_no():
         for f in pathlib.Path(os.environ["HARNESS_BIN"]).iterdir():
             if f.is_file() and f.name != "harness-prove": os.link(f, f"{d}/{f.name}") if os.stat(d).st_dev == f.stat().st_dev else shutil.copy(f, d)
         with World(good, programs=d) as w: r = w.ask(); assert not told(r) and "not verified" in r, r
+
+def test_what_has_to_hold_can_come_with_a_question():
+    must = "tests run python3 -m unittest"
+    with World(good, "") as w:
+        w.c = w.h.start()
+        r = w.h.run("ask", "ada", "--must", must, "make add work")
+        assert r.returncode == 0 and told(r.stdout), (r.returncode, r.stdout, r.stderr)
+        assert must in w.h.provider.asked[-1].all, "whoever works on it knows"
+        # It was for that and not for what comes after.
+        w.h.provider.brain = lambda a: say("hello")
+        assert w.ask("hi") == "hello" and w.verdicts() == []
+    with World(bad, "") as w:
+        w.h.start(); r = w.h.run("ask", "ada", "--json", "--must", must, "make add work")
+        assert r.returncode == 4 and json.loads(r.stdout)["proof"] == "failed", (r.returncode, r.stdout, r.stderr)
+    with World(good, "") as w:
+        w.h.start(); r = w.h.run("ask", "ada", "--must", "tests walk", "make add work")
+        assert r.returncode == 4 and "couldn't be checked" in r.stdout, r.stdout
+    with World(good, "must rules same test_sums.py\n") as w:
+        w.h.start(); r = w.h.run("ask", "ada", "--must", must, "make add work"); assert "`rules` holds" in r.stdout and "`tests` holds" in r.stdout and told(r.stdout), r.stdout
+
+def test_some_things_only_a_person_can_say():
+    with World(good, UNITTEST + "must looks you is it nice to read?\n") as w:
+        r = w.ask(); assert not told(r) and "is for you to say: is it nice to read?" in r and w.verdicts() == ["waiting"], r
+        out = w.h.run("proof", "ada"); assert out.returncode == 1 and "waiting" in out.stdout and "is it nice to read?" in out.stdout, (out.stdout, out.stderr)
+        assert w.h.run("proof", "ada", "yes", "tests").returncode != 0, "that one isn't for a person"
+        out = w.h.run("proof", "ada", "yes", "looks"); assert out.returncode == 0, out.stderr
+        assert told(w.c.until("said")["said"])
+        out = w.h.run("proof", "ada"); assert out.returncode == 0 and out.stdout.startswith("verified\n"), out.stdout
+        # It was yes to that and to nothing else.
+        w.path("sums.py").write_text("def add(a, b): return b + a\n")
+        out = w.h.run("proof", "ada"); assert out.returncode == 1 and "changed since" in out.stdout, out.stdout
+
+def test_a_no_comes_back_to_the_agent_with_its_reason():
+    def brain(a): return say("I made it shorter.") if "too long" in newest(a) else good(a)
+    with World(brain, UNITTEST + "must looks you is it nice to read?\n") as w:
+        w.ask(); w.c.seen.clear()
+        assert "why" in w.h.run("proof", "ada", "no", "looks").stderr
+        assert w.h.run("proof", "ada", "no", "looks", "too", "long").returncode == 0
+        assert "I made it shorter." in w.c.until("said")["said"] or "I made it shorter." in w.c.until("said")["said"]
+        assert any("too long" in a.all for a in w.h.provider.asked)
+
+def test_the_owner_can_take_it_as_it_is_and_that_changes_no_finding():
+    with World(bad) as w:
+        assert w.h.start() and w.h.run("proof", "ada", "accept", "why").returncode != 0, "there is nothing yet"
+        assert not told(w.ask())
+        assert w.h.run("proof", "ada", "accept", "only", "a", "draft").returncode == 0
+        out = w.h.run("proof", "ada"); assert out.returncode == 1 and out.stdout.startswith("failed\n") and "only a draft" in out.stdout and "AssertionError" in out.stdout, out.stdout
+        assert not told(w.ask("and?"))
 
 def test_mistakes_in_the_settings_are_found_before_they_count():
     for line in ("must tests", "must tests walk python3", "must tests least x run true", "must a/b run true", "must tests run", "must tests within 9999 run true", UNITTEST + UNITTEST.strip()):

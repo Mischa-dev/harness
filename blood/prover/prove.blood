@@ -2,49 +2,60 @@
 /// and when it means to end. The harness starts it only for an agent whose owner has said what has to hold, so nobody else
 /// has any of this. What follows from what it sees isn't decided here, but in `core/proof.blood`.
 ///
-/// It is given the name of the agent, and on its standard input a line with the goal as the core has it, in base64, or an empty
-/// line when there is none yet. It answers with a line for each event that there is to write down. If it doesn't, for whatever
-/// reason, the work counts as not checked.
+/// `harness-prove aim ada` gets on its standard input what the owner asked for beyond their settings, and `harness-prove look ada`
+/// the goal as the core has it, both as a line of base64. It answers with a line for each event that there is to write down. If
+/// it doesn't, for whatever reason, the work counts as not checked. `harness proof` is in here too, see `show.blood`.
 ///
 /// Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on.
 namespace harness.prover
 
 /// Nothing in here is worth going on after.
-priv struct Cannot { why: str }
+struct Cannot { why: str }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, harness.agent.Door.Shut } {
         harness.hands.keep_files_here()
-        try { prove()?; 0 } catch {
+        try { prove()? } catch {
             Cannot { why } | harness.hands.Unseen { why } => { std.sys.Stdio.eprintln(why); 1 }
             harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+            _ => { std.sys.Stdio.eprintln("The harness didn't answer. See: harness doctor"); 1 }
         }
     }
 }
 
-priv fn prove() needs { Eyes, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
-    fails { std.sys.IoError, harness.settings.Problem, harness.hands.Unseen, Cannot } {
+priv fn prove() -> u8 needs { Eyes, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
+    fails { std.sys.IoError, harness.settings.Problem, harness.hands.Unseen, harness.child.Lost, Cannot } {
     let args = std.os.args()
-    if args.len() != 1 { fail Cannot { why: "`harness` starts this when an agent has a `must` in its settings. See docs/proof.md" } }
-    let root = std.sys.Env.var("HARNESS_HOME") ?? { fail Cannot { why: "HARNESS_HOME is missing" } }
+    let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+    if args.len() > 0 && args[0] == "proof" { return show(root, args)? }
+    if args.len() != 2 || args[0] != "aim" && args[0] != "look" { fail Cannot { why: "`harness` starts this when something has to hold. See docs/proof.md" } }
     let input = std.bytes.Bytes.new()
     while !input.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in(mut input)? > 0 {}
-    let goal = goal_in(input.view_range(0, std.num.max<u64>(input.len(), 1) - 1))?
+    let sent = input.view_range(0, std.num.max<u64>(input.len(), 1) - 1)
+    if args[0] == "aim" { let orders: Vec<str> = unpacked(sent)?; let l = look_of(root, args[1], orders)?; write_down(l.aim()?); return 0 }
+    let g: harness.core.Goal = unpacked(sent)?
+    look_of(root, args[1], g.orders)?.look(g)?
+    0
+}
+
+/// Everything there is to look with, for the agent of this name.
+fn look_of(root: str, name: str, orders: Vec<str>) -> Look needs { Eyes, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.settings.Problem } {
     let home = harness.home.Home.read(root)?
-    let me = home.agent(args[0], std.sys.Clock.wall().ns / 1_000_000)?
+    let me = home.agent(harness.core.boss_of(name), std.sys.Clock.wall().ns / 1_000_000)?
     std.sys.Fs.make_dir_all(me.policy.root)?
     let walls = harness.policy.Policy { root: std.sys.Fs.resolve(me.policy.root)?, ..me.policy.clone() }
     let l = Look.of(root, me, walls, harness.hands.Hands.new(walls, home.bwrap)?)?
-    if goal is .Some(g) { l.look(g)? } else { write_down(l.aim()?) }
+    for r in harness.home.rules_asked(orders) { l.rules.push(r.clone()) }
+    l.asked = !orders.is_empty()
+    l
 }
 
-priv fn goal_in(line: [u8]) -> Option<harness.core.Goal> fails { Cannot } {
-    if line.is_empty() { return .None }
+priv fn unpacked<T: bind.Pack>(line: [u8]) -> T fails { Cannot } {
     let wrong = Cannot { why: "that isn't a goal of this version. Restart the harness with: harness restart" }
     let bytes = std.enc.base64_decode_vec(line, .Standard) catch { _ => fail wrong }
     let r = bind.reader_with_limit(bytes, bytes.len()) catch { _ => fail wrong }
-    .Some(bind.Pack.unpack(bytes, mut r) catch { _ => fail wrong })
+    bind.Pack.unpack(bytes, mut r) catch { _ => fail wrong }
 }
 
 priv fn write_down(e: harness.core.Event) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${std.enc.base64_str(harness.agent.letter(e).view_of(), .Standard)}\n") ?? () }
@@ -53,13 +64,15 @@ priv fn write_down(e: harness.core.Event) needs { std.sys.Stdio } { std.sys.Stdi
 /// nothing can hide in there and change what a check finds.
 priv fn asides() -> Vec<str> { [".git", "target", "__pycache__", ".pytest_cache"] }
 
-priv struct Look {
+struct Look {
     walls: harness.policy.Policy
     hands: harness.hands.Hands
     aside: Vec<str>
     /// The owner's files, a folder for each check.
     checks: str
     rules: Vec<harness.home.Rule>
+    /// Some of them came with what the owner said.
+    asked: bool = false
     /// Where its copies go. A harness that was killed may leave one of these programs behind, so each has its own.
     place: str
 }
@@ -98,14 +111,14 @@ priv fn Look.of(root: str, me: harness.home.Agent, walls: harness.policy.Policy,
     l
 }
 
-priv bundle Eyes = { std.sys.Fs, std.os.Libc }
+bundle Eyes = { std.sys.Fs, std.os.Libc }
 
 /// Everything that decides what has to hold. The agent changes none of it.
-priv fn Look.policy(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen } {
+fn Look.policy(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen } {
     short("${std.text.join(l.aside, " ")}\n${std.text.join([l.mark(r)? for r in l.rules], "\n")}")
 }
 
-priv fn Look.subject(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen } { let t = harness.hands.Tally {}; l.hands.digest(l.aside, "", mut t)? }
+fn Look.subject(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen } { let t = harness.hands.Tally {}; l.hands.digest(l.aside, "", mut t)? }
 
 priv fn Look.aim(l: Look) -> harness.core.Event needs { Eyes } fails { harness.hands.Unseen } {
     let wants: Vec<harness.core.Want> = []
@@ -114,7 +127,7 @@ priv fn Look.aim(l: Look) -> harness.core.Event needs { Eyes } fails { harness.h
         if r.kind is .Same { mark.push(" ${l.kept(r)?}") }
         wants.push(.{ name: r.name.clone(), mark, must: r.must })
     }
-    .Wants { wants, policy: l.policy()?, subject: l.subject()?, asked: false }
+    .Wants { wants, policy: l.policy()?, subject: l.subject()?, asked: l.asked }
 }
 
 priv fn Look.look(l: Look, g: harness.core.Goal)
@@ -124,7 +137,7 @@ priv fn Look.look(l: Look, g: harness.core.Goal)
         clear_dead(l.place[..l.place.rfind("/") ?? 0])
         defer { let _ = try std.sys.Fs.remove_tree(l.place) }
         for r in l.rules { for w in g.wants {
-            if w.name != r.name || w.known(subject) is .Passed | .Failed { continue }
+            if w.name != r.name || !w.mark.starts_with(l.mark(r)?) || w.known(subject) is .Passed | .Failed { continue }
             let c = match r.kind {
                 .Run => l.run(r)?
                 .Same => told_if(w.mark.ends_with(" ${l.kept(r)?}"), "This was changed, and has to stay as it was before: ${std.text.join(r.words, ", ")}")
@@ -132,6 +145,8 @@ priv fn Look.look(l: Look, g: harness.core.Goal)
                     let missing = [p.clone() for p in r.words if is_nothing("${l.walls.root}/$p")]
                     told_if(missing.is_empty(), "This is missing, or has nothing in it: ${std.text.join(missing, ", ")}")
                 }
+                .You => harness.hands.Checked { outcome: .Waits, tests: 0, said: std.text.join(r.words, " ") }
+                .Wrong => harness.hands.Checked { outcome: .Unclear, tests: 0, said: r.words[0].clone() }
             }
             write_down(.Checked { era: g.era, found: .{ subject: if c.subject == "" { subject.clone() } else { c.subject.clone() }, outcome: c.outcome, tests: c.tests, said: c.said.clone(), ..w.clone() } })
         } }

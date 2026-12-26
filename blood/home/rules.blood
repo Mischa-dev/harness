@@ -7,12 +7,21 @@
 /// must tests least 12 within 300 run cargo test
 /// must rules same tests/contract .github
 /// must report file report.md
+/// must looks you does the page look right on a phone?
 /// should style run ruff check .
 /// aside build
 /// ```
 namespace harness.home
 
-pub enum Kind { Run, Same, File }
+pub enum Kind {
+    Run
+    Same
+    File
+    /// Only the owner can say. The words are the question.
+    You
+    /// It can't be understood, so it is never seen to hold. The words say why.
+    Wrong
+}
 
 /// One line of the settings.
 pub struct Rule {
@@ -27,7 +36,7 @@ pub struct Rule {
 }
 
 fn rule_of(s: harness.settings.Setting) -> Rule fails { harness.settings.Problem } {
-    let wrong = s.wrong("it looks like `${s.name} NAME run PROGRAM ARGUMENTS`, `${s.name} NAME same PATHS` or `${s.name} NAME file PATHS`, with `least TESTS` or `within SECONDS` after the name if you like")
+    let wrong = s.wrong("it looks like `${s.name} NAME run PROGRAM ARGUMENTS`, `${s.name} NAME same PATHS`, `${s.name} NAME file PATHS` or `${s.name} NAME you QUESTION`, with `least TESTS` or `within SECONDS` after the name if you like")
     let words = [w.clone() for w in s.value.split(" ") if w != ""]
     if words.len() < 3 { fail wrong }
     let r = Rule { name: words[0].clone(), must: s.name == "must", kind: .Run, words: [], line: "${s.name} ${s.value}" }
@@ -40,7 +49,7 @@ fn rule_of(s: harness.settings.Setting) -> Rule fails { harness.settings.Problem
         i += 2
     }
     if i >= words.len() { fail wrong }
-    r.kind = match words[i] { "run" => .Run, "same" => .Same, "file" => .File, _ => fail wrong }
+    r.kind = match words[i] { "run" => .Run, "same" => .Same, "file" => .File, "you" => .You, _ => fail wrong }
     r.words = [w.clone() for w in words[i + 1..]]
     // Arguments with spaces in them are a list, as in JSON.
     if r.words.len() > 0 && r.words[0].starts_with("[") {
@@ -50,6 +59,17 @@ fn rule_of(s: harness.settings.Setting) -> Rule fails { harness.settings.Problem
     }
     if r.words.is_empty() || r.words[0] == "" { fail wrong }
     r
+}
+
+/// What the owner asked for together with their words, each line as after `must`.
+pub fn rules_asked(lines: Vec<str>) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    for l in lines {
+        let r = rule_of(.{ file: "", line: 0, name: "must", value: l.trim().clone() }) catch { harness.settings.Problem { what, .. } =>
+            Rule { name: "request", must: true, kind: .Wrong, words: [what.clone()], line: l.clone() } }
+        out.push(r)
+    }
+    out
 }
 
 /// Reads them all, and says what is wrong with them.

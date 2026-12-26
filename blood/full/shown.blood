@@ -73,13 +73,14 @@ priv fn shown(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, what: st
         return
     }
     if what == "agent" { f.json("agent", one(home, of)?) }
+    if what == "proof" { proof_shown(harness.agent.peek(of)? ?? harness.core.State {}, mut f); return }
     let me = home.agent(of, now())?
     match what {
         "agent" => carries(home, me, known, mut f)?
         "life" => life(of, ask, mut f)?
         "found" => found(of, ask, mut f)?
         "parts" => { parts_shown(home, me, known, mut f)?; return }
-        _ => fail oops("`show` is agents, agent, life, entry, found, usage or parts")
+        _ => fail oops("`show` is agents, agent, life, entry, found, usage, parts or proof")
     }
     f.number("offset", me.rules.offset.to_i64())
 }

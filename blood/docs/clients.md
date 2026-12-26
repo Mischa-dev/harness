@@ -60,6 +60,7 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 | `{"new":"ada"}` | Watch ada from now on. Do this first. It is also right for an agent that was made just now |
 | `{"to":"ada","say":"hello"}` | Say something as the owner. In the middle of her work she hears it at once, and an unfinished reply is dropped |
 | `{"to":"ada","say":"hello","key":"mine 17"}` | The same, with a name for the message. Sent twice with one key it counts once, so send it again if the connection ended before `kept` came |
+| `{"to":"ada","say":"make add work","must":["tests run python3 -m unittest"]}` | The same, and what has to hold before this counts as done, each as in the settings after `must`. [When work counts as done](proof.md) |
 | `{"to":"ada","answer":7,"yes":true}` | Answer the question about call 7. The first answer counts |
 | `{"to":"ada","stop":true}` | End what she is doing. With a `key` it counts once, so what sends it again can't end something that she began since. `resume` too |
 | `{"to":"ada","resume":true}` | Go on after a pause. It allows what ran out once more |
@@ -79,6 +80,7 @@ What comes back always has `"from"`: the name of the agent or worker, or `""` if
 | `{"thinking":"model-id"}` | This model is asked now |
 | `{"words":"Hel"}` | More of a reply, as it is written. Several in a row belong together |
 | `{"said":"Hello."}` | A whole reply. The `words` before it are the same text, so show only one of the two. Some come without `words`. With `"files":[{"path":"/…","name":"report.pdf","type":"application/pdf","size":48211}]` she hands something over. Copy it if you want to keep it: `forget` and `harness remove` take it away |
+| `{"proof":"verified","work":"27fc…","found":"[Checked by …"}` | Her work was checked. The same words are in what she says next, unless it is `failed` and she goes on with it |
 | `{"calling":"look","call":7,"with":"{\"path\":\".\"}"}` | A tool is used. `with` is JSON as text, as the model wrote it |
 | `{"called":"look","call":7,"failed":false,"outside":false,"gave":"a.txt"}` | It is done. `gave` has the first 500 bytes. With `outside` it is what a stranger wrote |
 | `{"needs_yes":7,"tool":"bank__pay","with":"{…}","why":"…"}` | Call 7 waits for the owner. She can go on with other things meanwhile |
@@ -123,6 +125,8 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 
 **`usage`**, with or without `of`. `rows` have `agent`, `day`, `model`, `calls`, `input`, `output`, `cache_read`, `cache_write` and `cost`. Workers count for whoever hired them. `helper` is the model that reads and sorts, of which only calls and cost are known.
 
+**`proof`** is what was found when her work was looked at last: `verdict` ([what each means](proof.md#what-each-word-means), or empty if nobody looked yet), `work`, `checks` (each with `name`, `must`, `outcome`, `tests`, `said`), `stage` (`at work`, `being checked` or `done`), and `accepted` with your reason if you took it as it is. It can't say whether the work has changed since. `harness proof` looks at that too.
+
 **`parts`**. `parts` have `name`, `on`, `about`, `commands` and `tools`. Those that are off are only names, because their file wasn't read.
 
 ## Changing
@@ -136,6 +140,8 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"forget","key":"tea"` | Take a note or a reminder away. What was said stays in the log |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
 | `"change":"undo"` | Put back the files that she changed in her last turn, and the turn before that the next time. `"redo"` goes the other way. The answer has `files`, and in `left` those that somebody changed since, which stay. It is refused while she works |
+| `"change":"judge","check":"looks","yes":true` | Say that a check which is for the owner holds. With `"yes":false` it needs `"why"`, and she hears it. [When work counts as done](proof.md) |
+| `"change":"accept","why":"only a draft"` | Take her last work as it is, although it wasn't verified. What was found stays as it is |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
 | `"change":"begin","notes":[{"key":"tea","text":"likes it green"}]` | A new agent that knows this much. `harness import` uses it, and gets the folder ready first |

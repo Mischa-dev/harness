@@ -17,6 +17,7 @@ harness tell NAME FROM        tell it something from outside, given as standard 
 harness log [NAME] [LINES]    what happened. --follow, --search WORDS
 harness usage [NAME]          tokens and money, by day and model
 harness memory [NAME]         what it noted, to see, change or forget
+harness proof [NAME]          what was found when its work was checked. yes CHECK, no CHECK WHY, accept WHY
 harness export [NAME]         a whole life as Markdown, or --json
 harness model                 the models: offers, add, use, price, try
 harness set [NAME] KEY VALUE  one of its settings: quiet 22:00-08:00, daily_limit 5, run git. Alone it shows them
@@ -87,6 +88,7 @@ pub fn main() -> u8 {
                 "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
                 "copy" => become("harness-part", args.clone())?
                 "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
+                "proof" => become("harness-prove", args.clone())?
                 "check" if given == 1 => become("harness-part", ["check-home"])?
                 "up" if given == 1 => ensure_running(root)?
                 "start" if given == 1 => start(root)?

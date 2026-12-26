@@ -12,6 +12,15 @@ pub fn events_in(ask: std.json.Value, key: str, files: str = "") -> Vec<harness.
     let said = harness.own.text(ask, "say")
     // With both, they are what the news is about.
     let (mine, theirs) = if ask.get_view("news") is .Some(_) { ("", files.clone()) } else { (files.clone(), "") }
+    // What has to hold for this. It says so in the words too, because whoever works on it has to know.
+    let must: Vec<str> = []
+    if ask.get_view("must") is .Some(m) { if m.as_str() is .Some(one) { must.push(one.clone()) }; for i in 0..m.len() { if m.at_view(i) is .Some(x) { must.push(x.as_str() ?? "?") } } }
+    if (said != "" || mine != "") && !must.is_empty() {
+        said.push("\n\n(Before this counts as done, the harness checks:")
+        for m in must { said.push(" `$m`") }
+        said.push(")")
+        events.push(.Required { lines: must })
+    }
     if said != "" || mine != "" {
         events.push(.Heard { key: if own != "" { own.clone() } else { key.clone() }, from: "Your owner", text: with(said, mine), trust: .Owner, urgent: true, reply_to: "owner" })
     }

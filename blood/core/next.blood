@@ -154,7 +154,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
         return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
     }
     if s.tainted && !turn_open { return .Gather { fresh: true } }
-    if rules.proves && !turn_open && !s.aims() { return .Aim }
+    if s.has_orders() || rules.proves && !turn_open && !s.aims() { return .Aim }
     if rules.driven && !turn_open { return .Record(.Drove { offset: rules.offset }) }
     if rules.found > 0 && !turn_open && s.gathered is .None {
         let small = s.messages.len() == 0 || s.context < rules.fold && (now < s.replied + rules.cold_after || s.size() <= rules.keep * 2)

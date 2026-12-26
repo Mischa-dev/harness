@@ -260,7 +260,7 @@ def exact(bin):
     }
     if (bin / "chat").exists():
         # Each is a program of its own that runs only while someone uses it. The baseline has none of them.
-        apart = ("chat", "web", "harness-part", "telegram", "webhook")
+        apart = [n for n in ("chat", "web", "harness-part", "harness-prove", "telegram", "webhook") if (bin / n).exists()]
         jobs["apart"] = lambda: {f"{n.replace('-', '_')}_bytes": (bin / n).stat().st_size for n in apart} | {"installed_bytes": sum((bin / n).stat().st_size for n in ("harness", "broker", *apart))}
     return jobs
 

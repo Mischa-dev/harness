@@ -135,7 +135,8 @@ fn judged(command: Vec<str>, raw: str, least: u64) -> Checked {
     let how = raw[..end].clone()
     let said = raw[std.num.min<u64>(end + 1, raw.len())..].clone()
     let line = std.text.join(command, " ")
-    let counts = tells_how_many(line)
+    // A `make test` around one of them says it in its words.
+    let counts = tells_how_many(line) || ["Ran 0 tests", "no tests ran", "running 0 tests", "# tests 0", "no tests to run"].any({ w => said.contains(w) })
     let tests = tests_in(said)
     let words = most_telling(said)
     // A program that was stopped or ran out of memory hasn't said anything about the work. Five is how pytest says that it found none.

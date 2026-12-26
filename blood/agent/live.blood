@@ -170,12 +170,16 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
                 let text = a.recall(setup) ?? (try { harness.past.gather(a.last, a.state, setup.rules, fresh, now())? } catch { _ => "" })
                 a.note(.Gathered { fresh, keep: setup.rules.keep, notes: setup.rules.notes, text })
             }
-            .Aim | .Prove => {
+            .Aim => {
+                a.confirm(mut heard)?
+                for e in Judge.aim(a.state.orders()) { a.note(e.clone()) }
+            }
+            .Prove => {
                 // It can take long, so whoever wrote doesn't wait for that to know that they were heard.
                 a.confirm(mut heard)?
-                let goal: Option<harness.core.Goal> = if a.state.turn is .Some(_) { a.state.parts.goal.clone() } else { .None }
+                let .Some(goal) = a.state.parts.goal.clone() else { continue }
                 for e in Judge.look(goal) { a.note(e.clone()) }
-                if goal is .Some(_) && a.state.parts.goal is .Some(g) && g.claim is .None && !(g.last is .Open) {
+                if a.state.parts.goal is .Some(g) && g.claim is .None && !(g.last is .Open) {
                     let subject = if g.subject == "" { g.refused.clone() } else { g.subject.clone() }
                     Door.show(.Proved { verdict: g.last, told: g.told(subject), subject })
                 }

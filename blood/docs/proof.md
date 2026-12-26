@@ -25,10 +25,25 @@ Without such a line nothing is checked, nothing is claimed, and it costs nothing
 | `must NAME within 300 run …` | in so many seconds, 600 by itself and 3600 at most |
 | `must NAME same PATHS` | these are as they were when the turn began |
 | `must NAME file PATHS` | these are there and not empty |
+| `must NAME you QUESTION` | you look, and say so with `harness proof ada yes NAME` or `no NAME WHY`. A no goes back to her with its reason |
 | `should …` | the same, but it is only told, and decides nothing |
 | `aside NAMES` | folders and files of these names aren't part of the work, such as `aside build`. `.git`, `target`, `__pycache__` and `.pytest_cache` never are |
 
 Files in `agents/ada/checks/tests/` are laid over the copy that the check `tests` runs on. An agent can't reach them. So it can change its own tests as it likes, and yours still count.
+
+For one request only, it comes with the words. That works without any line in the settings, and adds to those that are there:
+
+```sh
+harness ask ada --must "tests run python3 -m unittest" "make add work"
+```
+
+It ends with 0 if the work is verified and with 4 if not, so a script needs to read nothing. A client sends `"must":["tests run …"]` beside `"say"`.
+
+## Afterwards
+
+`harness proof ada` shows what was found last, with what each check said, and whether the work is still the same. It ends with 0 only if the work that is there now is verified.
+
+`harness proof ada accept only a draft` says that you take it as it is. That is kept beside the finding and changes nothing about it: it goes on saying `failed`.
 
 ## What happens
 
@@ -48,6 +63,7 @@ If nothing was changed in a turn, nothing is checked, and an answer to "what tim
 | `verified` | the harness saw every `must` hold, for exactly the work that is there now and by the rules that count now |
 | `failed` | at least one doesn't hold. A failure isn't taken back by trying the same work again until it passes |
 | `unclear` | at least one couldn't be checked: the program is missing, it took too long, it was killed, or no test ran |
+| `waiting` | all else holds, and something is for you to say |
 | `stale` | the work or the rules changed while it was checked, more than three times |
 
 A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","found":"[Checked by …"}`, before `said`. A part with a loop of its own can ask beforehand with `host.call("checks")`, which decides nothing.
@@ -55,8 +71,8 @@ A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","fo
 ## Why you can rely on it
 
 - **The model has no way to say it.** Its own words are searched for that line, and it is taken out. The verdict comes from one function, `Goal.verdict` in [core/proof.blood](../core/proof.blood), and everything that ends a turn goes through it: our loop, one of your own, a restart, a stop.
-- **Every order of events was tried** in a model with two edits by the agent, one by somebody else, changed rules, a crash, a stop and a check that can't answer. That is closed: [core/proof_model_tests.blood](../core/proof_model_tests.blood) goes through all states there are, with the program's own functions, and fails if it had to leave any out.
-- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision in 20 ways, one at a time, and a test has to notice each.
+- **Every order of events was tried** in a model with two edits by the agent, one by somebody else, changed rules, a crash, a stop, a check that can't answer, more asked for in passing, and a yes or no of the owner. That is closed: [core/proof_model_tests.blood](../core/proof_model_tests.blood) goes through all states there are, with the program's own functions, and fails if it had to leave any out.
+- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision in 26 ways, one at a time, and a test has to notice each.
 - **It was tried on real programs.** `python3 proof/test.py` has the cases that got through before: a missing checker, a test that fails, no tests at all, and a pass from before the last change. `python3 proof/false_success.py` shows them on a harness without this.
 
 What isn't proved: that a check is a good one, that the work does what you meant, and that the programs which run it are right. Code that is tested runs in the same process as its test, so work that is made to deceive its own test can. Take checks that look from outside if that matters to you, and keep them in `checks/`.

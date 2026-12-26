@@ -240,7 +240,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
         .Put { .. } | .Added { .. } | .Nudged { .. } | .Began { .. } | .Thinks { .. } | .Wished { .. }
         | .Learned { .. } | .Parked { .. } | .Woke { .. } | .Settled { .. } | .Took { .. } => s.apply_part(entry.event)
-        .Wants { .. } | .Checked { .. } | .Looked { .. } => s.prove(entry.event)
+        .Wants { .. } | .Checked { .. } | .Looked { .. } | .Required { .. } | .Judged { .. } | .Accepted { .. } => s.prove(entry.event)
         .Trouble { .. } | .Did { .. } => {}
         .Model { id } => s.model = id.clone()
         .Attached { key, call, trust, about } => s.attach(key, call, trust, about)

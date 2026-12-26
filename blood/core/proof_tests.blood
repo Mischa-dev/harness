@@ -136,3 +136,82 @@ test "talk about the work is no work, unless it was asked for" {
     t.on(.Wants { wants: TESTS, policy: "p", subject: "b", asked: false })
     assert (if t.parts.goal is .Some(g) { g.base == "a" && g.era == 2 } else { false })
 }
+
+test "what the owner asks for with their words holds for that turn and no other" {
+    let s = State {}
+    s.on(.Required { lines: ["tests run true"] })
+    assert !(next(s, BY, 0) is .Aim) || s.has_orders()
+    s.on(.Heard { key: "k", from: "Owner", text: "do it", trust: .Owner, urgent: true, reply_to: "owner" })
+    let plainly = Rules { proves: false, ..BY.clone() }
+    assert next(s, plainly, 0) is .Aim
+    assert s.orders() == ["tests run true"].to_vec()
+    s.on(.Wants { wants: TESTS, policy: "p", subject: "a", asked: true })
+    assert !(next(s, plainly, 0) is .Aim) && s.orders().len() == 1
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(ends("done"))
+    // It was asked for, so it is shown although nothing was changed.
+    assert next(s, plainly, 0) is .Prove
+    s.on(found(.Passed, "a"))
+    s.on(.Looked { subject: "a", policy: "p" })
+    assert last(s) is .Verified && s.turn is .None
+    assert s.orders().is_empty()
+    s.on(.Wants { wants: [], policy: "q", subject: "a", asked: false })
+    if s.parts.goal is .Some(g) { assert g.orders.is_empty() && !g.asked }
+}
+
+test "orders that come in the middle count for the work that is under way" {
+    let s = State {}
+    s.on(.Wants { wants: TESTS, policy: "p", subject: "a", asked: false })
+    s.on(.Heard { key: "k", from: "Owner", text: "do it", trust: .Owner, urgent: true, reply_to: "owner" })
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(.Required { lines: ["looks you nice?"] })
+    s.on(ends("done"))
+    // The answer that is there already is about what was asked before.
+    assert next(s, BY, 0) is .Prove
+    let t = State {}
+    t.on(.Wants { wants: TESTS, policy: "p", subject: "a", asked: false })
+    t.on(.Heard { key: "k", from: "Owner", text: "do it", trust: .Owner, urgent: true, reply_to: "owner" })
+    t.on(.Asked { reserve: 0, offset: 0 })
+    t.on(.Replied { reply: .{ parts: [.Call { id: "a", name: "edit", arguments: "" }], usage: .{}, stop: .Calls }, cost: 0 })
+    t.on(.Finished { call: 1, text: "ok", failed: false })
+    t.on(.Required { lines: ["looks you nice?"] })
+    assert next(t, BY, 0) is .Aim
+    t.on(.Wants { wants: TESTS, policy: "p2", subject: "b", asked: true })
+    if t.parts.goal is .Some(g) { assert g.base == "a" && !g.waits && g.orders.len() == 1 }
+}
+
+test "only the owner's yes to exactly this work is a yes, and taking it as it is isn't one" {
+    let s = at_the_end([.{ name: "tests", mark: "m" }, .{ name: "looks", mark: "l" }], "done")
+    s.on(found(.Passed, "b"))
+    s.on(.Checked { era: 1, found: .{ name: "looks", mark: "l", subject: "b", outcome: .Waits, said: "nice?" } })
+    s.on(.Looked { subject: "b", policy: "p" })
+    assert last(s) is .Waits && said(s).contains("not verified") && said(s).contains("nice?")
+    let t = s.clone()
+    s.on(.Accepted { why: "good enough" })
+    assert last(s) is .Waits
+    s.on(.Judged { check: "tests", yes: true, why: "" })
+    assert last(s) is .Waits && !s.claims()
+    s.on(.Judged { check: "looks", yes: true, why: "" })
+    assert next(State { aside: [], ..s.clone() }, BY, 0) is .Prove
+    // Meanwhile somebody changed it.
+    let u = s.clone()
+    u.on(.Looked { subject: "c", policy: "p" })
+    assert last(u) is .Stale
+    s.on(.Looked { subject: "b", policy: "p" })
+    assert last(s) is .Verified && said(s).contains("harness: verified")
+    t.on(.Judged { check: "looks", yes: false, why: "too small" })
+    t.on(.Looked { subject: "b", policy: "p" })
+    assert last(t) is .Failed
+}
+
+test "what had to hold for one turn holds nothing back in the next" {
+    let s = at_the_end(TESTS, "done")
+    s.on(found(.Passed, "b"))
+    s.on(.Looked { subject: "b", policy: "p" })
+    s.on(.Heard { key: "k2", from: "Owner", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
+    s.on(.Asked { reserve: 0, offset: 0 })
+    s.on(ends("hello"))
+    assert s.turn is .None && !s.claims() && said(s).contains("hello") && !said(s).contains("Checked by")
+    // The owner can still see it.
+    assert last(s) is .Verified
+}

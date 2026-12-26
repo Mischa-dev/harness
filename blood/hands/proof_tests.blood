@@ -135,3 +135,13 @@ test "the owner's files win over what is there, also over links" {
         assert std.sys.Fs.read_text("${t.path()}/outside/a")? == "untouched"
     }
 }
+
+test "a good end isn't enough when nothing was tested" {
+    let make: Vec<str> = ["make", "test"]
+    let node: Vec<str> = ["node", "--test"]
+    for (command, raw, wants) in [
+        (node.clone(), "[exit 0]\n# tests 0\n# pass 0", "Unclear"), (node, "[exit 0]\n# tests 2\n# pass 2", "Passed"),
+        (make.clone(), "[exit 0]\nRan 0 tests in 0.000s\n\nOK", "Unclear"), (make.clone(), "[exit 0]\nRan 3 tests in 0.000s\n\nOK", "Passed"),
+        (make.clone(), "[exit 0]\nall is well", "Passed"), (make, "[stopped after 3 seconds]\nRan 3 tests in 0.000s\n\nOK", "Unclear"),
+    ] { assert "${harness.hands.judged(command, raw, 0).outcome}" == "Outcome.$wants" }
+}

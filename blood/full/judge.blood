@@ -15,43 +15,77 @@ priv fn checks_spec() -> harness.core.ToolSpec {
 /// The verdict there would be now. It decides nothing: when the turn ends, all is looked at again.
 fn checks_now() -> str needs { harness.agent.Judge } {
     let g = harness.core.Goal { era: 0, wants: [], policy: "", base: "" }
-    for e in harness.agent.Judge.look(.None) { if e is .Wants { wants, policy, .. } { g.wants = wants.clone(); g.policy = policy.clone() } }
-    let verdict = harness.core.Verdict.Unclear
-    let subject = ""
-    for e in harness.agent.Judge.look(.Some(g.clone())) {
+    for e in harness.agent.Judge.aim([]) { if e is .Wants { wants, policy, .. } { g.wants = wants.clone(); g.policy = policy.clone() } }
+    for e in harness.agent.Judge.look(g.clone()) {
         match e {
             .Checked { found, .. } => for w in mut g.wants { if w.name == found.name && w.mark == found.mark { w = found.clone() } }
-            .Looked { subject: s, policy } => { subject = s.clone(); verdict = g.verdict(s, policy) }
+            .Looked { subject, policy } => { g.subject = subject.clone(); g.last = g.verdict(subject, policy) }
             _ => {}
         }
     }
-    let all: Vec<str> = ["{\"name\":${quoted(w.name)},\"must\":${w.must},\"outcome\":\"${w.known(subject).name()}\",\"said\":${quoted(w.said)}}" for w in g.wants]
-    "{\"verdict\":\"${verdict.name()}\",\"work\":${quoted(subject)},\"checks\":[${std.text.join(all, ",")}]}"
+    let f = harness.agent.Fields {}
+    proof_of(g, mut f)
+    f.end()
 }
 
-layer harness.agent.Judge.Beside(root: str, name: str): harness.agent.Judge needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    fn look(goal: Option<harness.core.Goal>) -> Vec<harness.core.Event> {
-        let t = harness.child.Talk.none()
-        defer harness.child.Talk.drop(move t)
-        let late = std.sys.Clock.now() + LONGEST
-        // Without a goal there is nothing to say, and an empty line says so.
-        let ask = std.buf.new<u8>()
-        if goal is .Some(g) { bind.Pack.pack(g, mut ask) }
-        let out: Vec<harness.core.Event> = []
-        try {
-            t.start(beside("harness-prove")?, [name.clone()], ["HARNESS_HOME=$root"], "", false)?
-            t.write(std.enc.base64_str(ask.view_of(), .Standard), late)?
-            while std.sys.Clock.now() < late {
-                // Whatever comes next is that the owner said so.
-                if harness.agent.Door.stopped() { return out }
-                let .Some((a, b)) = t.line_within(std.sys.Clock.now() + GLANCE)? else { continue }
-                let .Some(e) = harness.agent.unpack_event(std.enc.base64_decode_vec(t.input.view_range(a, b), .Standard)?) else { break }
-                let last = !(e is .Checked { .. })
-                out.push(e)
-                if last { return out }
-            }
-        } catch { _ => {} }
-        // Nobody could look, and that is never taken for a yes.
-        [if goal is .None { .Wants { wants: [.{ name: "its checks", mark: "" }], policy: "", subject: "", asked: false } } else { .Looked { subject: "", policy: "" } }]
+/// What was found, for clients and for loops.
+fn proof_of(g: harness.core.Goal, mut f: harness.agent.Fields) {
+    let checks: Vec<str> = []
+    for w in g.wants {
+        let c = harness.agent.Fields {}
+        c.text("name", w.name)
+        c.yes("must", w.must)
+        c.text("outcome", w.known(g.subject).name())
+        c.number("tests", w.tests.to_i64())
+        c.text("said", w.said)
+        checks.push(c.end())
     }
+    f.text("verdict", g.last.name())
+    f.text("work", g.subject)
+    f.list("checks", checks)
+}
+
+/// The same for `{"show":"proof"}`, with where the work stands. That it is done says nothing about how it is.
+fn proof_shown(s: harness.core.State, mut f: harness.agent.Fields) {
+    let .Some(g) = s.parts.goal else { f.text("verdict", ""); return }
+    proof_of(g, mut f)
+    f.text("stage", if s.turn is .Some(_) { if g.claim is .Some(_) { "being checked" } else { "at work" } } else { "done" })
+    f.text("policy", g.policy)
+    f.list("orders", [quoted(o) for o in g.orders])
+    if g.accepted is .Some(why) { f.text("accepted", why) }
+}
+
+/// The program that looks, beside this one.
+layer harness.agent.Judge.Beside(root: str, name: str): harness.agent.Judge needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    fn aim(orders: Vec<str>) -> Vec<harness.core.Event> {
+        let ask = std.buf.new<u8>()
+        bind.Pack.pack(orders, mut ask)
+        looked(root, name, "aim", ask.view_of()) ?? [harness.agent.unseen(false, orders)]
+    }
+    fn look(goal: harness.core.Goal) -> Vec<harness.core.Event> {
+        let ask = std.buf.new<u8>()
+        bind.Pack.pack(goal, mut ask)
+        looked(root, name, "look", ask.view_of()) ?? [harness.agent.unseen(true, [])]
+    }
+}
+
+/// All it said. If the owner says stop, that is what it was, and what comes next is the stop itself.
+priv fn looked(root: str, name: str, what: str, ask: [u8]) -> Option<Vec<harness.core.Event>> needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let t = harness.child.Talk.none()
+    defer harness.child.Talk.drop(move t)
+    let late = std.sys.Clock.now() + LONGEST
+    let out: Vec<harness.core.Event> = []
+    try {
+        t.start(beside("harness-prove")?, [what.clone(), name.clone()], ["HARNESS_HOME=$root"], "", false)?
+        t.write(std.enc.base64_str(ask, .Standard), late)?
+        while std.sys.Clock.now() < late {
+            if harness.agent.Door.stopped() { return .Some(out) }
+            let .Some((a, b)) = t.line_within(std.sys.Clock.now() + GLANCE)? else { continue }
+            let .Some(e) = harness.agent.unpack_event(std.enc.base64_decode_vec(t.input.view_range(a, b), .Standard)?) else { break }
+            let last = !(e is .Checked { .. })
+            out.push(e)
+            if last { return .Some(out) }
+        }
+    } catch { _ => {} }
+    .None
 }

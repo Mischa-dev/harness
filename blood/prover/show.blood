@@ -1,0 +1,75 @@
+/// `harness proof`: what was found when the work of an agent was looked at last, and what the owner says about it.
+namespace harness.prover
+
+const HOW: str = "It goes like this:\n\nharness proof [NAME]                what was found last, and whether the work is still the same\nharness proof [NAME] yes CHECK      a check that is for you holds\nharness proof [NAME] no CHECK WHY   it doesn't, and the agent hears why\nharness proof [NAME] accept WHY     you take the work as it is. What was found stays as it is\n\nWithout a problem it ends with 0 if the work as it is now is verified, and with 1 if not."
+
+fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
+    fails { std.sys.IoError, harness.settings.Problem, harness.hands.Unseen, harness.child.Lost, Cannot } {
+    let args = given[1..].to_vec()
+    let name = ""
+    if args.len() > 0 && std.sys.Fs.exists("$root/agents/${args[0]}")? { name = args[0].clone(); let _ = args.try_remove(0) }
+    if name == "" {
+        for e in std.sys.Fs.list("$root/agents")? { if harness.core.is_agent(e.name) && (name == "" || e.name < name) { name = e.name.clone() } }
+        if name == "" { fail Cannot { why: "There is no agent yet. Make one with: harness new NAME" } }
+    }
+    if args.len() > 0 {
+        let why = if args.len() > 2 { std.text.join(args[2..].to_vec(), " ") } else { "" }
+        let change = match args[0] {
+            "yes" if args.len() == 2 => "\"judge\",\"check\":${quoted(args[1])},\"yes\":true"
+            "no" if args.len() > 2 => "\"judge\",\"check\":${quoted(args[1])},\"yes\":false,\"why\":${quoted(why)}"
+            "accept" if args.len() > 1 => "\"accept\",\"why\":${quoted(std.text.join(args[1..].to_vec(), " "))}"
+            _ => fail Cannot { why: HOW }
+        }
+        let _ = asked(root, "{\"of\":${quoted(name)},\"change\":$change}")?
+        say(if args[0] == "accept" { "You take it as it is. What was found stays on record.\n" } else { "Written down.\n" })
+        return 0
+    }
+    let v = asked(root, "{\"show\":\"proof\",\"of\":${quoted(name)}}")?
+    let verdict = text(v, "verdict")
+    if verdict == "" { say("Nothing of $name was looked at yet. What has to hold is a line in agents/$name/settings, such as\n\n  must tests run python3 -m unittest\n\nor comes with a question: harness ask $name --must \"tests run python3 -m unittest\" WORDS\n"); return 1 }
+    let orders: Vec<str> = [o.as_str() ?? "" for o in items(v, "orders")]
+    let l = look_of(root, name, orders)?
+    let now = l.subject()?
+    let same = now == text(v, "work") && l.policy()? == text(v, "policy")
+    let stage = text(v, "stage")
+    say("$verdict${if !same && stage == "done" { ", and changed since" } else { "" }}${if stage == "done" { "" } else { ". $name is ${stage}" }}\n\n")
+    for c in items(v, "checks") {
+        let tests = if c.get_view("tests") is .Some(n) { n.as_i64() ?? 0 } else { 0 }
+        let must = if c.get_view("must") is .Some(b) { b.as_bool() ?? true } else { true }
+        say("  ${text(c, "outcome")}  ${text(c, "name")}${if must { "" } else { " (only told)" }}${if tests > 0 { ", $tests tests" } else { "" }}\n")
+        for line in text(c, "said").lines() { say("      ${shown(line)}\n") }
+    }
+    if text(v, "accepted") != "" { say("\nYou took it as it is: ${shown(text(v, "accepted"))}\n") }
+    say("\nwork ${short_name(text(v, "work"))}${if same { "" } else { ", and now it is ${short_name(now)}" }}\n")
+    if same && verdict == "verified" && stage == "done" { 0 } else { 1 }
+}
+
+/// One line of the protocol, by way of the harness that lies beside this program. It starts one if none runs.
+priv fn asked(root: str, line: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.child.Lost, Cannot } {
+    let me = std.sys.Fs.resolve("/proc/self/exe")?
+    let t = harness.child.Talk.none()
+    defer harness.child.Talk.drop(move t)
+    t.start("${me[..me.rfind("/") ?? 0]}/harness", ["line", line.clone()], ["HARNESS_HOME=$root"], "", false)?
+    let (a, b) = t.next_line(std.sys.Clock.now() + 20_000_000_000)?
+    let v = std.json.Value.parse(std.text.from_utf8_lossy(t.input.view_range(a, b))) catch { _ => fail Cannot { why: "the harness said something that isn't JSON" } }
+    if text(v, "trouble") != "" { fail Cannot { why: text(v, "trouble") } }
+    v
+}
+
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+priv fn short_name(work: str) -> str { work[..work.floor_char_boundary(12)].clone() }
+priv fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(x) { out.push(x.to_owned()) } } }
+    out
+}
+
+/// What a program printed, without what could move the cursor.
+priv fn shown(line: str) -> str {
+    let out = ""
+    for c in line.chars() { let n = c.to_u64(); if n >= 32 && !(n >= 127 && n < 160) && !(n >= 0x200B && n <= 0x200F) && !(n >= 0x2028 && n <= 0x202E) && !(n >= 0x2060 && n <= 0x206F) && n != 0xFEFF { out.push(std.text.from_scalar(c)) } }
+    out
+}

@@ -53,9 +53,14 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: blood test
+      # The searches through all states need more than the usual 30 seconds.
+      - run: blood test --timeout=300
       - run: make
       - run: python3 full/e2e.py
+      # Nobody gets away with saying that work is done.
+      - run: python3 proof/test.py
+      # What the table of capabilities says about this program is held up by tests.
+      - run: python3 parity/make.py --check && python3 parity/test_make.py
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
       - run: python3 consumers/test.py
       - run: python3 sdk/tests/sdks.py
