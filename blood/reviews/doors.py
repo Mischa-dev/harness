@@ -1,5 +1,5 @@
 """Attacks of a review on the doors where others knock: WhatsApp, text messages, Google Chat, and the harness as an MCP server.
-Each fails until its hole is closed. Everything they talk to is pretended, and on this machine.
+Most failed until their hole was closed, and the others held from the start. Everything they talk to is pretended, and on this machine.
 `HARNESS_BIN=$PWD/bin python3 reviews/doors.py [WORDS]`"""
 import base64, hashlib, hmac, importlib.util, json, os, re, shutil, socket, sys, tempfile, threading, time, traceback
 sys.dont_write_bytecode = True; BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PACKS = BLOOD + "/packs"
@@ -178,6 +178,21 @@ def test_whatsapp_strangers_dont_push_out_whose_number_it_is():
         assert w.who({}, {"from": mia, "from_user_id": "US.777"}) != mia, "whoever has the number now is the owner"
     finally: k.close()
 
+def test_the_oldest_that_is_forgotten_isnt_heard_again():
+    """Where only so many are known by name, an older one is known by its time. The one that was forgotten last has just that time."""
+    k = T.OnWhatsApp(lambda a: say("x"), PEOPLE, setup=False); w = whatsapp.WhatsApp(k.home.path); w.notes.save = lambda: None; came, now = [], int(time.time()); w.one = lambda v, m: came.append(m["id"])
+    try:
+        w.notes["ids"] = {"pay the bill": now - 9, **{f"x{n}": now - 8 for n in range(whatsapp.REMEMBERS - 1)}}
+        for id, at in (("new", now), ("pay the bill", now - 9)): w.take({"messages": [{"id": id, "timestamp": str(at)}]})
+        assert came == ["new"], came
+    finally: k.close()
+    k = T.OnSms(lambda a: say("x"), PEOPLE, setup=False); s = sms.Sms(k.home.path); s.notes.save = lambda: None; came, sent = [], []; s.take = lambda m: came.append(m["sid"]); s.pages = lambda **_: iter([sent])
+    try:
+        s.notes.update(since=now - 99, seen={"pay the bill": now - 9, **{f"x{n}": now - 8 for n in range(sms.REMEMBERS - 1)}}); text = lambda sid, at: {"sid": sid, "direction": "inbound", "date_created": k.world.date(at)}
+        for some in ([text("new", now)], [text("new", now), text("pay the bill", now - 9)]): sent[:] = some; s.poll()
+        assert came == ["new"], came
+    finally: k.close()
+
 def test_whatsapp_somebody_who_writes_a_lot_doesnt_shut_her_ears():
     # docs/messengers.md: "she still hears. `/stop` works all the time". Something waits for Bo, the day's limit is reached, and Bo goes on writing.
     k = T.OnWhatsApp(lambda a: say("x"), PEOPLE, setup=False)
@@ -193,6 +208,21 @@ def test_google_what_cant_be_read_doesnt_keep_the_others():
     deep = base64.b64encode(b"[" * 200_000).decode()
     for m in ({"message": {"data": deep}}, {"message": None}, {"message": {"data": 7}}, {"message": {"data": "é"}}, {}): assert googlechat.event({"ackId": "1", **m}) == {}, str(m)[:60]
 
+
+def test_a_service_that_says_never_is_asked_again():
+    # `Retry-After` is somebody else's number. Taken as it is, one bad answer was the last one until a restart.
+    for said in ("inf", "1e999", "99999999999", "nan", "-5"): assert 0 < gateway.told_to_wait({"retry-after": said}, b"") <= 3600, said
+    assert 0 < gateway.told_to_wait({}, b'{"retry_after": Infinity}') <= 3600
+
+def test_whatsapp_one_wait_costs_one_template():
+    """Several messages turn out to be too late at the same moment, each in a thread of its own."""
+    k = T.OnWhatsApp(lambda a: say("x"), PEOPLE, settings="template knock en\n", setup=False); w = whatsapp.WhatsApp(k.home.path); w.warn = w.notes.save = lambda *_: None; went, bo = [], k.who[BO]
+    w.api = lambda *a, **k: (time.sleep(0.01), went.append(a), {"messages": [{"id": str(len(went))}]})[2]; switch = sys.getswitchinterval(); sys.setswitchinterval(1e-6)
+    try:
+        for n in range(1, 60):
+            w.notes.put("window", bo, {"at": n, "id": "x"}); w.notes.part("spent").clear(); ts = [threading.Thread(target=w.knock, args=(bo,)) for _ in range(8)]; [t.start() for t in ts]; [t.join() for t in ts]
+        assert len(went) == 59, f"{len(went)} templates for 59 waits"
+    finally: sys.setswitchinterval(switch); k.close()
 
 def test_google_a_talk_of_two_isnt_private():
     """Two people have a DIRECT_MESSAGE as well, and an app can be in it. JSON of Google leaves out what is false (chat v1, `Space.spaceType` and `singleUserBotDm`)."""
@@ -247,6 +277,17 @@ def test_mcp_words_of_every_kind_arrive():
         for words in ("a\ud800b", "nul \0 and \x1b[2J", "\U0001f600" * 200_000, "\x01" * 200_000):
             r = c.call("ask", words=words); assert r["structuredContent"].get("answer") == "ok" or r["structuredContent"]["state"] == "not taken", (ascii(words[:20]), r)
         c.close()
+    finally: h.close()
+
+def test_mcp_one_that_doesnt_listen_keeps_nobody_waiting():
+    """The first one carries the answers for all. It asks a lot, and never reads what it gets."""
+    h = P.Home(P.brain); P.know(h, "bo", "cy")
+    try:
+        h.start().close(); a = P.Mcp(h); a.call("ask", words="the first carries"); c = P.Mcp(h, "cy"); os.set_blocking(a.p.stdin.fileno(), False)
+        try:
+            for n in range(3000): a.begin("tools/list")
+        except (BlockingIOError, BrokenPipeError): pass
+        r = c.call("ask", words="and me?"); assert "and me?" in r["structuredContent"].get("answer", ""), r; c.close(); a.p.kill(); a.p.wait()
     finally: h.close()
 
 def test_mcp_one_that_starts_while_another_works():

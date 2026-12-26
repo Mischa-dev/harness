@@ -131,7 +131,7 @@ class WhatsApp(Paid):
         for m in sorted(v.get("messages") or [], key=lambda m: int(m.get("timestamp") or 0)):
             id, at = m["id"], int(m["timestamp"])
             # The harness knows the last thousand again. Whoever has a copy of an event, such as a proxy on its way, could bring an older one.
-            if id in self.notes.part("ids") or at < self.notes.get("floor", 0): continue
+            if id in self.notes.part("ids") or at <= self.notes.get("floor", 0): continue
             try:
                 if self.one(v, m) is False: continue          # Nobody reads them, so there is nothing to remember.
             except Later: raise

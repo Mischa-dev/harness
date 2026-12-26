@@ -87,7 +87,7 @@ class Sms(Paid):
 
     def poll(self):
         """Usually one page is enough. Now and then it looks further, because one could have been slow to appear."""
-        seen, deep = self.notes.part("seen"), time.monotonic() >= self.whole; since = max(self.notes["since"] - 60, self.notes.get("floor", 0), time.time() - BACK); new = []
+        seen, deep = self.notes.part("seen"), time.monotonic() >= self.whole; since = max(self.notes["since"] - 60, self.notes.get("floor", 0) + 1, time.time() - BACK); new = []
         for page in self.pages(To=self.here.setting("number")):
             fresh = [m for m in page if m.get("direction") == "inbound" and m["sid"] not in seen and when(m) >= since]; new += fresh
             if not page or when(page[-1]) < since or not fresh and not deep: break

@@ -570,8 +570,8 @@ class Stay(urllib.request.HTTPRedirectHandler):
 
 
 def told_to_wait(got, raw, otherwise=5):
-    """What a service says about when to come back, in seconds."""
-    try: return max(0.1, float(got.get("retry-after") or json.loads(raw)["retry_after"]))
+    """What a service says about when to come back, in seconds. After an hour it is asked again, whatever it said."""
+    try: return max(0.1, min(float(got.get("retry-after") or json.loads(raw)["retry_after"]), 3600))
     except (ValueError, KeyError, TypeError): return otherwise
 
 def ask(words, hidden=True):

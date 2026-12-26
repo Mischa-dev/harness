@@ -14,7 +14,7 @@ BREAKS = [
     ("what Meta refuses as too late is lost", W, 'if e.code == "131047": self.is_over(to); return self.hold(to, id, text, code)\n', "", "whatsapp after 24"),
     ("what Meta only later says was too late is lost", W, 'if late and one.get("text")', "if False", "whatsapp after 24"),
     ("whole numbers are in the log", O, "say(masked(str(what)))", "say(str(what))", "whatsapp after 24"),
-    ("an event from long ago counts again", W, ' or at < self.notes.get("floor", 0)', "", "whatsapp the same event"),
+    ("an event from long ago counts again", W, ' or at <= self.notes.get("floor", 0)', "", "whatsapp the same event"),
     ("it is sent again without a word", O, "doubt = ref is None", "doubt = False", "whatsapp when nobody knows"),
     ("nobody waits for Meta to say that it is there", W, 'if time.time() < max(was["at"], self.began) + self.patience: raise', "if False: raise", "whatsapp when nobody knows"),
     ("a number that somebody else has now is still them", W, "if had and had != id:", "if False:", "whatsapp people without"),
