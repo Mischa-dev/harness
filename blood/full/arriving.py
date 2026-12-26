@@ -121,6 +121,25 @@ def test_an_import_again_brings_only_what_is_new_and_an_undo_only_what_nobody_ch
         assert "Nothing in" in a.run(old, "hal"), "it knows again what it brought"; nothing_leaked(a)
     finally: a.close()
 
+def test_what_is_changed_while_an_import_asks_is_not_written_over():
+    a = Arrival(); h = a.h
+    def answered_late(args, change):
+        p = subprocess.Popen([h.bin + "/harness", "import", *args], env=h.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT); said = b""
+        while b"Type yes:" not in said:
+            more = os.read(p.stdout.fileno(), 65536); assert more, said
+            said += more
+        change(); rest = p.communicate(b"yes\n", timeout=60)[0]; assert p.returncode == 0, rest
+        return rest.decode()
+    try:
+        old = a.folder(profiles.hermes, "old"); a.run(old, "hal", yes=True); skill, there = h.path + "/agents/hal/skills/office/invoices/SKILL.md", old + "/skills/office/invoices/SKILL.md"
+        add = lambda path, words: open(path, "a").write(words)
+        add(there, "Twice.\n"); rest = answered_late([old, "hal"], lambda: add(skill, "Mine.\n"))
+        assert open(skill).read().endswith("Mine.\n") and "Twice." not in open(skill).read() and "SKILL.md" in rest, rest
+        assert "both        `skills/office/invoices/SKILL.md`" in a.run(old, "hal", "--preview")
+        script = os.path.dirname(skill) + "/scripts/sum.py"; rest = answered_late(["--undo", "hal"], lambda: add(script, "# mine\n"))
+        assert os.path.exists(script) and os.path.exists(skill) and "sum.py" in rest and not os.path.exists(h.path + "/agents/hal/skills/tea"), rest
+    finally: a.close()
+
 def test_an_import_that_was_cut_off_brings_the_rest_and_nothing_twice():
     a = Arrival(); h = a.h
     try:

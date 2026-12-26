@@ -355,22 +355,24 @@ priv fn again(root: str, name: str, from: str, plan: harness.moving.Plan, before
     taken.retain({ k => !things.any({ t => t.sort == .Note && t.key == "" && l.things.any({ o => o.id == t.id && o.key == k }) }) })
     name_notes(mut things, taken)
 
-    let (todo, told, quiet): (Vec<harness.moving.Thing>, Vec<str>, Vec<harness.moving.Thing>) = ([], [], [])
+    // With each: under which name it was looked for here, and what was there.
+    let (todo, told, quiet): (Vec<(harness.moving.Thing, str, str)>, Vec<str>, Vec<harness.moving.Thing>) = ([], [], [])
     for t in mut things {
         let sort = sort_name(t.sort)
         let old = l.things.find({ o => o.id == t.id && o.sort == sort })
         if old is .Some(o) { if t.sort != .Line && t.sort != .Note { t.key = o.key.clone() } }
-        else if t.sort == .Routine && now.of(home, sort, t.key) != as_it_comes(t) { let n: u64 = 1; while now.due.any({ d => d.0 == t.key }) || todo.any({ o => o.key == t.key }) { t.key = "routine $n"; n += 1 } }
-        let is = now.of(home, sort, if old is .Some(o) { o.key.clone() } else { t.key.clone() })
+        else if t.sort == .Routine && now.of(home, sort, t.key) != as_it_comes(t) { let n: u64 = 1; while now.due.any({ d => d.0 == t.key }) || todo.any({ o => o.0.key == t.key }) { t.key = "routine $n"; n += 1 } }
+        let at = if old is .Some(o) { o.key.clone() } else { t.key.clone() }
+        let is = now.of(home, sort, at)
         let what = "${match t.sort { .File => "", .Note => "the note ", .Routine => "the routine ", .Server => "the server ", .Line => "the line " }}`${t.key}`"
         match step(there_of(t), if old is .Some(o) { o.there.clone() } else { "" }, if old is .Some(o) { o.here.clone() } else { "" }, is) {
             .Same => {}
-            .New => { told.push("new         $what${if t.sort == .Note || t.sort == .Routine { ": ${harness.line.brief_in(t.text, 60)}" } else { "" }}"); todo.push(t.clone()) }
-            .Newer => { told.push("changed     $what${if t.sort == .Note || t.sort == .Routine { ": ${harness.line.brief_in(t.text, 60)}" } else { "" }}"); todo.push(t.clone()) }
+            .New => { told.push("new         $what${if t.sort == .Note || t.sort == .Routine { ": ${harness.line.brief_in(t.text, 60)}" } else { "" }}"); todo.push((t.clone(), at.clone(), is.clone())) }
+            .Newer => { told.push("changed     $what${if t.sort == .Note || t.sort == .Routine { ": ${harness.line.brief_in(t.text, 60)}" } else { "" }}"); todo.push((t.clone(), at.clone(), is.clone())) }
             .Both => { told.push("both        $what was changed there and here. It stays as it is here"); quiet.push(t.clone()) }
             .Gone => { told.push("taken away  $what was changed there, and somebody took it away here. It stays away"); quiet.push(t.clone()) }
             // If it was cut off right after it came, it is there and wasn't written down.
-            .Taken => { if is == as_it_comes(t) { todo.push(t.clone()); told.push("new         $what, which is there already") } else { told.push("in the way  there is $what of your own already. It stays as it is") } }
+            .Taken => { if is == as_it_comes(t) { todo.push((t.clone(), at.clone(), is.clone())); told.push("new         $what, which is there already") } else { told.push("in the way  there is $what of your own already. It stays as it is") } }
         }
     }
     for o in l.things { if !things.any({ t => t.id == o.id && sort_name(t.sort) == o.sort }) && o.id != "zone" { told.push("gone        `${o.key}` isn't there any more. Here it stays") } }
@@ -381,11 +383,16 @@ priv fn again(root: str, name: str, from: str, plan: harness.moving.Plan, before
     if !news.is_empty() { report(news, all) }
     if preview { say("\nThis was only a look, and nothing was changed.\n"); return 0 }
     if !todo.is_empty() { agreed("Give this to $name?")? }
-    for t in todo { let trouble = bring(root, name, home, plan.kind, t, mut l)?; if trouble != "" { say("`${t.key}` didn't come: ${plain(trouble)}\n") } }
+    // The question may have stood there for an hour.
+    let later = if todo.is_empty() { now } else { now_of(root, name)? }
+    for (t, at, was) in todo {
+        if later.of(home, sort_name(t.sort), at) != was { say("`${plain(at)}` was changed here while this asked. It stays as it is.\n"); continue }
+        let trouble = bring(root, name, home, plan.kind, t, mut l)?; if trouble != "" { say("`${t.key}` didn't come: ${plain(trouble)}\n") }
+    }
     // It is told once that both changed it.
     for t in quiet { let sort = sort_name(t.sort); for o in mut l.things { if o.id == t.id && o.sort == sort { o.there = there_of(t) } } }
     let there = [seen_of(r) for r in plan.rows]
-    l.things.retain({ o => things.any({ t => t.id == o.id && sort_name(t.sort) == o.sort }) || now.of(home, o.sort, o.key) != "" })
+    l.things.retain({ o => things.any({ t => t.id == o.id && sort_name(t.sort) == o.sort }) || later.of(home, o.sort, o.key) != "" })
     l.seen = there
     l.write(home)?
     say(if todo.is_empty() { "\nThere was nothing to take over.\n" } else { "\n$name has it. What comes by the clock is paused: harness reminders $name\n" })
@@ -433,10 +440,13 @@ priv fn take_back(root: str, name: str, preview: bool) -> u8 needs { Plain } fai
     say("\n$name itself stays, with all that was said since. To take it away too: harness remove $name\n")
     if preview { say("This was only a look, and nothing was changed.\n"); return 0 }
     if !goes.is_empty() { agreed("Take it back?")? }
+    let later = now_of(root, name)?
     let left = l.clone()
     left.seen = []
     left.things.retain({ t => !gone.any({ g => g.id == t.id && g.sort == t.sort }) })
+    let n = 0u64
     for t in goes {
+        if later.of(home, t.sort, t.key) != t.here { say("${fit(t.key)} was changed while this asked, and stays.\n"); continue }
         match t.sort {
             "file" => if t.key == "agent.md" { std.sys.Fs.write_atomic("$home/agent.md", std.bytes.of_str(BLANK))? } else {
                 std.sys.Fs.remove("$home/${t.key}")?
@@ -454,8 +464,9 @@ priv fn take_back(root: str, name: str, preview: bool) -> u8 needs { Plain } fai
         }
         left.things.retain({ o => !(o.id == t.id && o.sort == t.sort) })
         left.write(home)?
+        n += 1
     }
     left.write(home)?
-    say("\n${count_of(goes.len(), "thing")} taken back${if stays.is_empty() { "" } else { ", and ${stays.len()} stayed" }}. `harness import ${typed(l.from)} $name` brings it again.\n")
+    say("\n${count_of(n, "thing")} taken back${if stays.len() + goes.len() == n { "" } else { ", and ${stays.len() + goes.len() - n} stayed" }}. `harness import ${typed(l.from)} $name` brings it again.\n")
     0
 }

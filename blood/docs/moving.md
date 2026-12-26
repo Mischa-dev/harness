@@ -34,7 +34,7 @@ The folder is `~/.hermes`, `~/.openclaw`, `~/.codex`, `~/.claude`, or a project 
 
 **What it takes for a key**: words that begin as keys of well-known services do, what stands behind a name such as `token` or `password`, long mixed words in what a program is started with, and names with passwords in an address. A password that is a plain word in the middle of a note is taken for a word. So look at your notes before you say yes.
 
-**Again.** Beside the agent is a file `import` with what came, as checksums. The same line once more shows only what is new or was changed there since, and asks. What you or the agent changed here is never written over: if both changed it, it says so once, and yours stays. What you took away stays away. An agent comes from one folder.
+**Again.** Beside the agent is a file `import` with what came, as checksums. The same line once more shows only what is new or was changed there since, and asks. What you or the agent changed here is never written over: if both changed it, it says so once, and yours stays. What you took away stays away. It looks once more after your yes, so what changed while it asked stays too. An agent comes from one folder.
 
 **Back.** `harness import --undo hal` lists what goes and what stays before it asks. Whatever nobody changed since goes: words, notes, skills, reminders that are still paused, servers that are still off. The rest stays, each with its reason. hal itself and what was said since stay too, until `harness remove hal`. Do the undo first if you want both, as `remove` leaves `servers` alone.
 
