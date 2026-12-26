@@ -66,7 +66,15 @@ pub fn Broker.serves_others(b: Broker) -> bool { b.hub.settings.allowed_uids.len
 
 /// Starts listening where the settings say.
 pub fn Broker.listen(mut b: Broker) needs { std.os.Libc, std.os.EpollSys } fails { std.os.Errno } {
-    if b.hub.settings.socket is .Some(path) { b.open_door(std.os.unix_listen(path, 4_096)?, false) }
+    if b.hub.settings.socket is .Some(path) {
+        // Under another name until somebody listens, so whoever sees it can call. Nobody else does this here at the same time.
+        let first = "$path~"
+        if first.len() > std.os.UNIX_PATH_MAX { b.open_door(std.os.unix_listen(path, 4_096)?, false) } else {
+            std.os.unlink_bytes_quiet(first)
+            b.open_door(std.os.unix_listen(first, 4_096)?, false)
+            std.os.rename_bytes(first, path)?
+        }
+    }
     if b.hub.settings.tcp is .Some(address) {
         b.open_door(std.os.tcp_listen_with(address, std.sys.ListenOptions {})?, true)
     }
