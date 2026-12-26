@@ -264,20 +264,35 @@ MUTANTS = [
     ("what a newer harness means is passed over", "shelves/index.blood", "_ => p.odd = \"it says something that only a newer harness knows\"", "_ => {}"),
     ("a shelf may have two of the same version", "shelves/index.blood", "if !known.insert(p.called()) { fail", "if !known.insert(p.called()) && false { fail"),
     ("during an update nobody has the part", "full/parts.blood", "if harness.parts.agrees(m[..m.find(\"-\") ?? m.len()], mark) { agreed = m.clone() }", ""),
-    ("an update breaks off with the old mark", "full/part.blood", "{ change_settings(root, a, p.name, \"part ${p.name} $m ${p.agreed}\", false)? } }\n        std", "{} }\n        std"),
+    ("an update breaks off with the old mark", "full/part.blood", "{ mark_as(root, a, p.name, \"$m ${p.agreed}\")? } }\n        if", "{} }\n        if"),
     ("a package needn't be what its shelf says", "shelves/take.blood", "if sum != p.sum { fail wrong(\"$what isn't", "if false { fail wrong(\"$what isn't"),
-    ("a version may change", "shelves/take.blood", "if sum != p.sum { fail wrong(\"${p.called()} isn't", "if false { fail wrong(\"${p.called()} isn't"),
+    ("a version may change", "shelves/take.blood", "if !known.contains(\"${p.called()} ${p.sum}\") { fail", "if false { fail"),
     ("a package may say something else about itself", "shelves/take.blood", "f.path == ABOUT && f.bytes != std.bytes.of_str(p.block())", "false"),
     ("what lies in the cache is believed", "shelves/take.blood", "if is_whole(at, p) { return at }", "if true { return at }"),
     ("files that have no business in a package", "shelves/take.blood", "if !own { return", "if false { return"),
     ("the name of a stranger is as good", "shelves/main.blood", "if hits.len() > 1 { fail", "if false { fail"),
-    ("words of a stranger reach the terminal as they are", "shelves/get.blood", "say(\"${p.name}: ${harness.line.brief(p.about)}\\n\")", "say(\"${p.name}: ${p.about}\\n\")"),
+    ("words of a stranger reach the terminal as they are", "shelves/get.blood", "say(\"${p.name}: ${harness.line.brief(harness.line.spelled(p.about))}\\n\")", "say(\"${p.name}: ${p.about}\\n\")"),
     ("other content is published under the same version", "shelves/give.blood", "if version != \"\" { fail", "if false { fail"),
-    ("an earlier version that was changed comes back", "shelves/get.blood", ".mark() != e.mark { fail", ".mark() == \"\" { fail"),
+    ("an earlier version that was changed comes back", "shelves/get.blood", "if !harness.parts.alike(e.mark, (Thing", "if false && !harness.parts.alike(e.mark, (Thing"),
     ("a package runs before the yes", "full/part.blood", "if trust && written(real) is", "if false && written(real) is"),
     ("a part may say something else than its author wrote", "full/part.blood", "if real is .Some(s) {", "if real is .Some(s) && s.about == \"\\0\" {"),
-    ("going back never asks", "full/part.blood", "if more || !back { agreed", "if !back { agreed"),
-    ("an update that asks for nothing new isn't asked about", "full/part.blood", "if more || !back { agreed", "if more { agreed"),
+    ("going back never asks", "full/part.blood", "if ask || !back { agreed", "if !back { agreed"),
+    ("an update that asks for nothing new isn't asked about", "full/part.blood", "if ask || !back { agreed", "if ask { agreed"),
+    ("what one agent agreed to counts for all", "full/part.blood", "if harness.parts.alike(m, a.mark) { return a.clone() }", "if a.mark != \"\" { return a.clone() }"),
+    ("going back gives a part to whoever has its name in the settings", "full/part.blood", " && !(back && m == \"\")", ""),
+    ("a late yes counts, whatever happened meanwhile", "full/part.blood", "if state_of(root, p.name)? != seen {", "if false {"),
+    ("two marks stay after a kill", "full/part.blood", "if harness.parts.alike(m, here) { mark_as", "if false { mark_as"),
+    ("a part of somebody else gets what was set for the one before", "full/part.blood", "from != \"\" && is_same_place(from, came)", "true"),
+    ("the same files from somebody else make everything theirs", "full/part.blood", "{ from = b.from.clone() }", "{}"),
+    ("two write the same settings at the same time", "full/part.blood", "    let lock = harness.line.alone(root)?\n    defer std.sys.Fs.close_quiet(move lock)\n    let bytes = std.sys.Fs.read(file) catch { _ => fail oops(\"There is no agent", "    let bytes = std.sys.Fs.read(file) catch { _ => fail oops(\"There is no agent"),
+    ("a shelf is believed about old files under a new number", "shelves/take.blood", " && why_not(p, f) is .None", ""),
+    ("an import is believed about where it is from", "shelves/give.blood", "{ name = \"\" }", "{}"),
+    ("an import brings a shelf without a yes", "shelves/give.blood", "=> if agreed(", "=> if true || agreed("),
+    ("git goes on to wherever it is led", "shelves/place.blood", "\"http.followRedirects=false\", ", ""),
+    ("git may write as much as it likes", "shelves/place.blood", "ulimit -f \\\"$$0\\\" 2>/dev/null; ", ""),
+    ("git goes to this machine's own network", "shelves/place.blood", "if r.from.starts_with(\"https://\") { harness.page.way_to", "if r.from.starts_with(\"//\") { harness.page.way_to"),
+    ("a repository that has become too large stays", "shelves/place.blood", "if size >= MOST_GIT {", "if false {"),
+    ("a sign between two letters that joins nothing is shown as nothing", "line/words.blood", "!is_trick(c) && !joins_nothing(", "!is_trick(c) || false && !joins_nothing("),
     ("an import writes over what the owner changed", "full/import.blood", "if now == came { .Newer } else { .Both }", ".Newer"),
     ("an import takes what is the owner's own for its own", "full/import.blood", "return if now == \"\" { .New } else { .Taken }", "return .New"),
     ("an import brings back what was taken away here", "full/import.blood", "    if now == \"\" { return .Gone }\n", ""),
@@ -327,7 +342,7 @@ MUTANTS = [
 
 
 # What only real programs show, and the program that these are in.
-REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "full/part.blood": "harness-part",
+REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part",
         "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
 # The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
 TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
@@ -335,7 +350,7 @@ TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of op
 
 def run(mutant):
     what, name, old, new = mutant
-    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
+    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
@@ -366,7 +381,7 @@ def run_real(root, name):
     tests = [["checks/test.py"]]
     program = REAL.get(name)
     if name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
-    elif program: tests = [["full/e2e.py", TRIED[name]] if name in TRIED else ["full/shelves.py"]]
+    elif program: tests = [["full/e2e.py", TRIED[name]]] if name in TRIED else [["full/shelves.py"], ["reviews/shelf.py"]]
     if program:
         (bin / program).unlink()
         made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)

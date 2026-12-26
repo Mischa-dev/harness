@@ -26,6 +26,18 @@ fn Book.write(b: Book, root: str) needs { std.sys.Fs } fails { std.sys.IoError }
     std.sys.Fs.write_atomic("$root/shelf/list", std.bytes.of_str(out))?
 }
 
+/// Reads it, changes it and writes it, while nobody else does.
+fn Book.change(root: str, what: str, name: str, place: str) needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(root)?
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let b = Book.read(root)?
+    if what == "add" || what == "remove" { b.shelves.retain { s => s.name != name } } else { b.pins.retain { p => p != name } }
+    if what == "add" { b.shelves.push(Shelf { name: name.clone(), place: place.clone() }) }
+    if what == "pin" { b.pins.push(name.clone()) }
+    b.write(root)?
+}
+
 fn Book.shelf(b: Book, name: str) -> Option<Shelf> { for s in b.shelves { if s.name == name { return .Some(s.clone()) } }; .None }
 
 /// Where something came from: `shelf SHELF NAME VERSION MARK`, where the mark is the one of its files.
@@ -37,7 +49,10 @@ fn Came.read(note: str) -> Option<Came> {
     .Some(Came { shelf: w[1].clone(), version: Version.read(w[3])?, mark: w[4].clone() })
 }
 
-fn note_of(shelf: str, p: Package, mark: str) -> str { "shelf $shelf ${p.name} ${p.version.text()} $mark" }
+fn version_in(note: str) -> Version { if Came.read(note) is .Some(c) { c.version } else { Version {} } }
+
+/// Without a shelf it came with an import.
+fn note_of(shelf: str, p: Package, mark: str) -> str { if shelf == "" { IMPORTED } else { "shelf $shelf ${p.name} ${p.version.text()} $mark" } }
 
 /// Something that is in this home: a part, which is there once for everyone, or a skill or a check of one agent.
 struct Thing {
@@ -71,9 +86,10 @@ fn part_of(root: str, name: str) -> Option<Thing> needs { std.sys.Fs } {
     let folder = "$root/parts/$name"
     let path = if std.sys.Fs.exists("$folder/${harness.parts.MANIFEST}") ?? false { folder.clone() } else { "$folder.js" }
     if !(std.sys.Fs.exists(path) ?? false) { return .None }
-    let lines = lines_in("$folder.agreed")
-    let note = lines.try_remove(0) ?? ""
-    .Some(Thing { kind: "part", name: name.clone(), path, note, lines })
+    let t = Thing { kind: "part", name: name.clone(), path }
+    let all = harness.parts.agreed_in(text_of("$folder.agreed"))
+    let one = harness.parts.agreed_here(all, if all.len() > 1 { t.mark() } else { "" })
+    .Some(Thing { note: one.from.clone(), lines: one.lines.clone(), ..t })
 }
 
 fn first_in(path: str) -> str needs { std.sys.Fs } { let all = lines_in(path); all.try_remove(0) ?? "" }

@@ -184,3 +184,27 @@ package research
   api 1
   size 10752
   sum c8636cc56fc8fbebcf6435c6747e19faca6a6a2dd7909e759657deb1e82bd852
+package corrections
+  version 1.0.1
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle
+  size 14848
+  sum 58e3d4c71abac182c07d360f89529b83596d5d094b0d0749ac9ae12e4a71cc45
+package learning
+  version 1.0.1
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32768
+  sum bb5e5949fb28ac1eaf0a2cb955da41ffd46e125fa0f0ea94c9efe435f6179ccb
+package board
+  version 1.0.0
+  kind part
+  about The board of your crews: what they do, and what needs your yes
+  api 1
+  asks tools say
+  size 5120
+  sum e454e89c4dbba3c8bbad3d371668fd913b246e5f26ffbe971a462f36dd111c5d

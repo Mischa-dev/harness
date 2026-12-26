@@ -122,6 +122,19 @@ test "nothing from a model can move the cursor, hide words or turn them around" 
     assert harness.line.brief_in("猫猫猫猫", 7) == "猫猫..."
 }
 
+test "what no screen shows is spelled out for whoever decides, and what makes an emoji or a word isn't" {
+    // A family, a heart, the key 1, a flag, "books" and "I want" in Persian, and a letter of Hindi.
+    for good in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", "\u{2764}\u{fe0f}\u{200d}\u{1f525}", "1\u{fe0f}\u{20e3}", "\u{1f1eb}\u{1f1f7}", "کتاب\u{200c}ها", "می\u{200c}خواهم", "क्\u{200d}ष"] {
+        assert harness.line.spelled(good) == good && harness.line.plain(good) == good
+    }
+    for c in [0xADu32, 0x34F, 0x115F, 0x180E, 0x200B, 0x200C, 0x200D, 0x2060, 0x3164, 0xFE00, 0xFE0F, 0xFEFF, 0xFFA0, 0xE0041, 0xE0100] {
+        let sign = std.text.from_scalar(c)
+        for around in [("a", "b"), ("", ""), ("a", ""), ("猫", "猫"), ("か", "か")] { assert !harness.line.spelled("${around.0}$sign${around.1}").contains(sign) }
+        // One that is right in its place says nothing about the next.
+        assert !harness.line.spelled("x\u{1f468}$sign$sign${sign}y").contains("$sign$sign") && harness.line.spelled_line(" a\n$sign\tb ").contains("\\u{")
+    }
+}
+
 /// A terminal just good enough to tell what is on it: moves, clearing and new lines.
 struct Paper { rows: Vec<str> = [""], at: u64 = 0, column: u64 = 0 }
 

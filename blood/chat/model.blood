@@ -271,6 +271,8 @@ fn model_block(name: str, format: str, path: str, id: str, cost: (str, str)) -> 
 priv fn let_go(root: str, agent: str, model: str) needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
     let file = "$root/agents/$agent/settings"
     if !std.sys.Fs.exists(file)? { return }
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
     let out: Vec<str> = []
     let changed = false
     for l in std.text.from_utf8_lossy(std.sys.Fs.read(file)?).lines() {

@@ -138,6 +138,8 @@ fn tried(root: str, file: str, text: str) -> str needs { std.sys.Fs, std.sys.Clo
 
 /// Writes it, if it is right and if nobody else changed the file since `mark` was given out.
 fn saved(root: str, file: str, text: str, mark: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Wrong, std.sys.IoError } {
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
     let there = now_in(root, file)?
     if mark_of(there) != mark { return "{\"moved\":true,\"now\":${std.json.encode(there)},\"mark\":\"${mark_of(there)}\"}" }
     let found = new_in(root, file, text)

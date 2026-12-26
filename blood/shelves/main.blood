@@ -58,6 +58,7 @@ pub fn main() -> u8 {
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
 
 /// Has `harness-part` do it, in this terminal. It is the one that shows rights, asks, and gives them.
+@inline(never)
 fn hand_over(args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let command = std.sys.command(harness.line.beside("harness-part")?)
     for a in args { std.sys.arg(mut command, a) }
@@ -79,6 +80,7 @@ fn agreed(question: str) -> bool needs { std.sys.Stdio } {
 /// `SHELF/NAME@VERSION`, of which only the name has to be there.
 struct Named { shelf: str = "", name: str, version: Option<Version> = .None }
 
+@inline(never)
 fn named(text: str) -> Named fails { Wrong } {
     let n = Named { name: text.clone() }
     let at: Option<u64> = try n.name.find("@")
@@ -96,6 +98,7 @@ fn named(text: str) -> Named fails { Wrong } {
 const NO_SHELF: str = "You have no shelf yet. Add one:\n\n  harness part shelf add ADDRESS\n\nADDRESS is a folder, https://..., or a repository as https://....git//FOLDER at REVISION."
 
 /// The shelf that has it, and which one of it is meant: the version that was typed, or else the newest that can be used here.
+@inline(never)
 fn found(root: str, n: Named) -> (Stock, Package) needs { Machine } fails { Wrong } {
     let book = Book.read(root)?
     if book.shelves.is_empty() { fail wrong(NO_SHELF) }
@@ -118,6 +121,7 @@ fn found(root: str, n: Named) -> (Stock, Package) needs { Machine } fails { Wron
     hit
 }
 
+@inline(never)
 fn shelves(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let book = Book.read(root)?
     let what = if args.is_empty() { "list" } else { args[0].clone() }
@@ -141,14 +145,12 @@ fn shelves(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std
             // One that isn't there now is a mistake in the address.
             let stock = stock_of(root, shelf)?
             if stock.old != "" { fail wrong(stock.old) }
-            book.shelves.push(shelf)
-            book.write(root)?
+            Book.change(root, "add", name, shelf.place)?
             say("$name has ${stock.all.len()} on it. `harness part search` shows them.\n")
         }
         "remove" if args.len() == 2 => {
             if book.shelf(args[1]) is .None { fail wrong("you have no shelf called ${args[1]}") }
-            book.shelves.retain { s => s.name != args[1] }
-            book.write(root)?
+            Book.change(root, "remove", args[1], "")?
             // What it said is forgotten with it, so it can begin anew.
             std.sys.Fs.remove_tree("$root/shelf/seen/${args[1]}")?
             say("${args[1]} is gone. What came from it stays.\n")
@@ -158,15 +160,13 @@ fn shelves(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std
     0
 }
 
+@inline(never)
 fn pin(root: str, name: str, yes: bool) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let n = named(name)?
     let there = [t.clone() for t in things_in(root) if t.name == n.name && t.came() is .Some(_)]
     if there.is_empty() { fail wrong("there is nothing from a shelf here called ${n.name}") }
     if n.version is .Some(v) && there.any({ t => (if t.came() is .Some(c) { c.version } else { Version {} }) != v }) { fail wrong("${n.name} is at another version. Get that one first: harness part add $name") }
-    let book = Book.read(root)?
-    book.pins.retain { p => p != n.name }
-    if yes { book.pins.push(n.name.clone()) }
-    book.write(root)?
+    Book.change(root, if yes { "pin" } else { "unpin" }, n.name, "")?
     say(if yes { "${n.name} stays as it is until `harness part unpin ${n.name}`.\n" } else { "${n.name} can be updated again.\n" })
     0
 }

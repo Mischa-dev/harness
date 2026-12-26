@@ -78,6 +78,18 @@ What was tried to get it back: one path through the layers instead of three (−
 
 `harness`, `harness-part` and the sum were over their budgets before. No budget was changed. `harness-shelf` has its first one, 860,000 bytes.
 
+**After the review of shelves.** As they are shipped, before and after its nine repairs, each in a folder of its own:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness-part` | 1,569,528 | 1,587,200 | +17,672: a yes for each agent and mark, the lock, what a kill left, and whose settings a part gets |
+| `harness-shelf` | 768,344 | 770,368 | +2,024: the same signs spelled out, an import that proves where things are from, and limits for `git` |
+| `telegram`, `webhook` | 449,968, 463,928 | 452,536, 465,784 | signs that nobody sees in a question |
+| `harness` | 2,405,712 | 2,406,736 | +1,024: the lock |
+| `harness-desk`, `chat`, `web` | 725,512, 793,960, 335,912 | 727,072, 795,560, 336,216 | the lock, and the same signs on the page |
+
+`harness-keep`, `harness-agent` and `harness-prove` changed by less than that depends on the folder. To mark large functions of `harness-part` as `@inline(never)` won 9 KB of it, and 3 KB in `harness-shelf`, before what is told below. The compiler had put nearly all of them into one.
+
 **Operating several agents, not accepted yet.** `cost`, `health`, `trace`, `replay`, `report`, one agent alone from a backup, and OpenClaw's database, all in `harness-keep`:
 
 | File | Before | After | |

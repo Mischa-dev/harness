@@ -176,6 +176,14 @@ pub fn agrees(old: str, now: str) -> bool {
     true
 }
 
+/// Whether two marks are about the same files, and about the same words of them if both know any.
+pub fn alike(a: str, b: str) -> bool {
+    if a == "" || b == "" { return false }
+    let (x, y) = (a.split("-"), b.split("-"))
+    if x.len() != y.len() { return alike(x[0], y[0]) }
+    agrees(a, b) || agrees(b, a)
+}
+
 /// Nothing may be asked for while it only says what it is.
 const EARLY: str = "`host` works only inside the functions of a part, not while its file is read"
 

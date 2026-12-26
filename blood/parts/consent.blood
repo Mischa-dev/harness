@@ -64,3 +64,37 @@ pub fn Shape.consent(s: Shape) -> Vec<(str, Vec<str>)> {
 }
 
 priv fn place(host: str) -> str { if host == "*" { "any public address" } else { host.clone() } }
+
+/// What somebody said yes to: where the files with this mark came from, and each line that was shown, after its heading and a tab.
+pub struct Agreed { pub mark: str = "", pub from: str = "", pub lines: Vec<str> = [] }
+
+/// All of `NAME.agreed`, the newest first. Different agents may have said yes to different ones, so each ends with its mark. A file from before that
+/// has one, and no mark.
+pub fn agreed_in(text: str) -> Vec<Agreed> {
+    let out: Vec<Agreed> = []
+    if text == "" { return out }
+    let (now, begun) = (Agreed {}, false)
+    for l in text.trim_end().split("\n") {
+        if !begun { now.from = l.clone(); begun = true }
+        else if l.contains("\t") { now.lines.push(l.clone()) }
+        else { now.mark = l.clone(); out.push(now.clone()); now = Agreed {}; begun = false }
+    }
+    if begun { out.push(now) }
+    out
+}
+
+pub fn agreed_text(all: Vec<Agreed>) -> str {
+    let out = ""
+    for a in all {
+        out.push("${harness.small.swap(harness.small.swap(a.from, "\n", " "), "\t", " ")}\n")
+        for l in a.lines { out.push("$l\n") }
+        out.push("${a.mark}\n")
+    }
+    out
+}
+
+/// The one about the files with this mark, or else the newest: what is here was changed by hand since.
+pub fn agreed_here(all: Vec<Agreed>, mark: str) -> Agreed {
+    for a in all { if alike(a.mark, mark) { return a.clone() } }
+    if all.is_empty() { Agreed {} } else { all[0].clone() }
+}

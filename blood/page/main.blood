@@ -160,8 +160,7 @@ priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.C
     args.push(u.text.clone())
     let known = ask.named || setup.allowed.contains(u.host)
     if setup.proxy != "" {
-        // Behind a proxy, it is the proxy that finds the server and says which may be reached.
-        if !known && (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) && !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
+        if !known { only_public(u)? }
         for a in ["--proxytunnel", "--suppress-connect-headers", "--proxy", setup.proxy.clone()] { args.push(a.clone()) }
     } else {
         let to = destination(u, known)?
@@ -178,6 +177,20 @@ priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.C
     // It reads all of this before it does anything else.
     let _: Result<(), std.sys.IoError> = try { child.write_all(std.bytes.of_str(settings).view_of())?; child.close_stdin() }
     Going { child: move child, until, host: u.host.clone() }
+}
+
+/// For a program that connects by itself, such as `git`: where it may go for this address, as `HOST:PORT:ADDRESS`, so that the name can't change its
+/// mind in between. Behind a proxy nobody here can say, and it is empty.
+pub fn way_to(address: str, setup: Setup) -> str needs { std.sys.Dns } fails { NotThere } {
+    let u = plain_address(address)?
+    if setup.proxy == "" { let to = destination(u, false)?; return "${u.host}:${port_of(u)}:${if to.contains(":") { "[$to]" } else { to }}" }
+    only_public(u)?
+    ""
+}
+
+/// Behind a proxy, it is the proxy that finds the server and says which may be reached.
+priv fn only_public(u: std.url.Url) fails { NotThere } {
+    if (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) && !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
 }
 
 /// Waits for the answer.

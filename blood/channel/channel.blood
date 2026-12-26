@@ -51,14 +51,7 @@ pub fn Place.warn(p: Place, what: str) needs { std.sys.Stdio } { std.sys.Stdio.e
 pub fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
 
 /// Without what could move a terminal's cursor or turn the text around.
-pub fn plain(text: str) -> str {
-    let out = ""
-    for c in text.chars() {
-        let bad = c < ' ' && c != '\n' && c != '\t' || c >= 0x7F && c < 0xA0 || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069
-        if !bad { out.push(std.text.from_scalar(c)) }
-    }
-    out
-}
+pub fn plain(text: str) -> str { harness.line.plain(text) }
 
 /// Keeps a second one from sending everything twice. It holds for as long as this process lives.
 pub fn Place.only_one(p: Place) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError, Oops } {

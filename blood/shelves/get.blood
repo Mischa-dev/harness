@@ -4,9 +4,12 @@ namespace harness.shelves
 /// Below which nobody has to look at the words of a skill to be told that they aren't all there.
 const MOST_WORDS: u64 = 65_536
 
+/// A script or a folder.
+fn file_in(folder: str, name: str) -> str needs { std.sys.Fs } { if std.sys.Fs.exists("$folder/$name.js") ?? false { "$folder/$name.js" } else { "$folder/$name" } }
+
 /// A part as its author wrote it down. It isn't run.
 fn part_in(folder: str, name: str) -> harness.parts.Part needs { std.sys.Fs } fails { Wrong } {
-    let at = if std.sys.Fs.exists("$folder/$name.js") ?? false { "$folder/$name.js" } else { "$folder/$name" }
+    let at = file_in(folder, name)
     let says = std.text.from_utf8_lossy(std.sys.Fs.read("$folder/$name.says") catch { _ => fail wrong("$name doesn't say what it asks for") })
     try {
         let found = harness.parts.Found.at(at, true)?
@@ -15,7 +18,7 @@ fn part_in(folder: str, name: str) -> harness.parts.Part needs { std.sys.Fs } fa
 }
 
 /// The same lines that `harness-part` notes when somebody agreed.
-fn lines_of(p: harness.parts.Part) -> Vec<str> { ["${l.0}\t${harness.line.one_line(l.1)}" for l in p.lines()] }
+fn lines_of(p: harness.parts.Part) -> Vec<str> { ["${l.0}\t${harness.line.spelled_line(l.1)}" for l in p.lines()] }
 
 /// Each heading once, and what is under it.
 fn under_headings(lines: Vec<str>) -> str {
@@ -29,8 +32,9 @@ fn under_headings(lines: Vec<str>) -> str {
 }
 
 /// What is in a package, for whoever has to decide about it.
+@inline(never)
 fn tell(folder: str, p: Package) needs { Machine } fails { Wrong } {
-    say("${p.name}: ${harness.line.brief(p.about)}\n")
+    say("${p.name}: ${harness.line.brief(harness.line.spelled(p.about))}\n")
     if p.kind == "part" {
         let lines = lines_of(part_in(folder, p.name)?)
         say(under_headings(lines))
@@ -39,15 +43,16 @@ fn tell(folder: str, p: Package) needs { Machine } fails { Wrong } {
     }
     let files = files_in("$folder/${p.name}", true)?
     say("\nIts files\n")
-    for f in files { say("  ${harness.line.one_line(f.path)}, ${f.bytes.len()} bytes${if f.runs { ", a program" } else { "" }}\n") }
+    for f in files { say("  ${harness.line.spelled_line(f.path)}, ${f.bytes.len()} bytes${if f.runs { ", a program" } else { "" }}\n") }
     if p.kind == "check" { say("\nIt does nothing until you write its line into the settings of the agent. Then its programs run in the sandbox.\n"); return }
     for f in files { if f.path == "SKILL.md" {
         if f.bytes.len() > MOST_WORDS { fail wrong("its SKILL.md has more words than anybody would read") }
         say("\nThe agent reads this, and does what it says as far as it may\n")
-        for l in std.text.from_utf8_lossy(f.bytes.view_of()).lines() { say("  ${harness.line.plain(l)}\n") }
+        for l in std.text.from_utf8_lossy(f.bytes.view_of()).lines() { say("  ${harness.line.spelled(l)}\n") }
     } }
 }
 
+@inline(never)
 fn show(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let n = named(args[1])?
     // One that is here is shown as it is here.
@@ -63,6 +68,7 @@ fn show(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sy
 
 fn size_of(bytes: u64) -> str { if bytes < 10_240 { "$bytes bytes" } else { "${bytes / 1_024} KB" } }
 
+@inline(never)
 fn search(root: str, words: Vec<str>) -> u8 needs { Machine } fails { Wrong } {
     let book = Book.read(root)?
     if book.shelves.is_empty() { fail wrong(NO_SHELF) }
@@ -102,6 +108,7 @@ fn there(root: str, kind: str, name: str, agent: str) -> Option<Thing> needs { s
     if std.sys.Fs.exists(path) ?? false { .Some(Thing { kind: kind.clone(), name: name.clone(), agent: agent.clone(), path }) } else { .None }
 }
 
+@inline(never)
 fn add(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     // A file, a folder and an address go the way they always did, and so does what is here already and isn't on a shelf.
     let plain_name = harness.parts.is_name(args[1])
@@ -117,6 +124,7 @@ fn add(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys
 }
 
 /// Gets one with all it needs, for each of these agents.
+@inline(never)
 fn fetch_all(root: str, stock: Stock, wanted: Package, agents: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let pins = Book.read(root)?.pins
     for agent in agents {
@@ -147,6 +155,7 @@ fn fetch_all(root: str, stock: Stock, wanted: Package, agents: Vec<str>) -> u8 n
 }
 
 /// One that is in the cache now goes into the home. An empty `folder` stands for a part that is here, and is only given to one more agent.
+@inline(never)
 fn bring(root: str, shelf: str, p: Package, folder: str, agent: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     if p.kind != "part" {
         tell(folder, p)?
@@ -159,7 +168,7 @@ fn bring(root: str, shelf: str, p: Package, folder: str, agent: str) -> u8 needs
     }
     let gives = mark_in(root, agent, p.name) is .None
     if folder != "" {
-        let at = "$folder/${p.name}${if std.sys.Fs.exists("$folder/${p.name}.js")? { ".js" } else { "" }}"
+        let at = file_in(folder, p.name)
         let note = note_of(shelf, p, part_in(folder, p.name)?.mark)
         let now = part_of(root, p.name)
         if now is .Some(t) { keep(root, t)? }
@@ -178,8 +187,11 @@ fn marks_of(folder: str) -> Vec<str> needs { std.sys.Fs } fails { Wrong } {
 }
 
 /// Puts a skill or a check where its agent finds it, in one step. What its owner put into the same folder stays.
+@inline(never)
 priv fn place(root: str, now: Option<Thing>, to: Thing, from: str, shelf: str, p: Package) needs { std.sys.Fs, std.sys.Process } fails { Wrong, std.sys.IoError } {
     let marks = marks_of(from)?
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
     let draft = "$root/shelf/.new-${std.sys.Process.pid()}"
     std.sys.Fs.remove_tree(draft)?
     copy(from, draft)?
@@ -216,6 +228,7 @@ fn path_in(line: str) -> str { line[(line.find(" ") ?? return "") + 1..].clone()
 /// Those who have a part, switched on or not, or the agent whose skill it is.
 fn holders(root: str, t: Thing) -> Vec<str> needs { std.sys.Fs } { if t.agent != "" { [t.agent.clone()] } else { [a.clone() for a in agents_in(root) if mark_in(root, a, t.name) is .Some(_)] } }
 
+@inline(never)
 fn update(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let one = if args.len() > 1 { named(args[1])?.name } else { "" }
     if args.len() == 3 { if part_of(root, one) is .Some(t) { keep(root, t)?; let how = hand_over(args)?; if part_of(root, one) is .Some(t) { tidy(root, t)? }; return how } }
@@ -225,19 +238,21 @@ fn update(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.
     let (worst, stocks): (u8, Vec<Stock>) = (0, [])
     for t in all {
         let Option.Some(c) = t.came() else {
+            if t.note == IMPORTED { say("${t.called()} came with an import. If one of your shelves has it: harness part add SHELF/${t.name}\n"); continue }
             if one == "" { say("${t.name} isn't from a shelf. harness part update ${t.name} looks where it came from.\n"); continue }
             return hand_over(args)?
         }
         if book.pins.contains(t.name) { say("${t.called()} is pinned at ${c.version.text()}.\n"); continue }
         let Option.Some(shelf) = book.shelf(c.shelf) else { say("${t.called()} is from the shelf ${c.shelf}, which you don't have any more.\n"); worst = 1; continue }
         try {
-            if !stocks.any({ s => s.shelf.name == shelf.name }) { stocks.push(stock_of(root, shelf)?) }
-            let stock = stocks[stocks.find_index({ s => s.shelf.name == shelf.name }) ?? 0].clone()
+            let stock = stock_in(root, shelf, mut stocks)?
             if stock.old != "" { fail wrong("the shelf ${shelf.name} doesn't answer. ${stock.old}") }
             let near = [p.clone() for p in stock.all if p.version.major == c.version.major]
             let next = newest(near, t.name)
             if newest(stock.all, t.name) is .Some(p) && p.version.major > c.version.major { say("There is a ${p.called()}. Its first number is another, so it may not fit what you have. harness part add ${p.name}@${p.version.text()} takes it.\n") }
-            if next is .Some(p) && p.odd == "" && p.version > c.version { let how = fetch_all(root, stock, p, holders_or_nobody(root, t))?; if how != 0 { worst = how } } else { say("${t.called()} is up to date at ${c.version.text()}.\n") }
+            if next is .Some(p) && p.odd == "" && p.version > c.version { let how = fetch_all(root, stock, p, holders_or_nobody(root, t))?; if how != 0 { worst = how } }
+            // Two marks are left over from an update that was cut off after the files were here. It asks nothing about those.
+            else if t.agent == "" && agents_in(root).any({ a => mark_in(root, a, t.name) is .Some(m) && m.contains(" ") && !m.starts_with("off") }) { let how = hand_over(["update", t.name.clone(), t.path.clone(), t.note.clone()])?; if how != 0 { worst = how } } else { say("${t.called()} is up to date at ${c.version.text()}.\n") }
         } catch { Wrong { why, .. } => { std.sys.Stdio.eprintln("${t.called()}: ${harness.line.plain(why)}"); worst = 1 }, e => fail e }
     }
     worst
@@ -247,38 +262,39 @@ fn update(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.
 priv fn holders_or_nobody(root: str, t: Thing) -> Vec<str> needs { std.sys.Fs } { let who = holders(root, t); if who.is_empty() { [""] } else { who } }
 
 /// Back to an earlier one. It needs no shelf and no network.
+@inline(never)
 fn rollback(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let n = named(args[1])?
     let all = [t.clone() for t in things_in(root) if t.name == n.name && (args.len() < 3 || t.agent == args[2])]
     if all.is_empty() { fail wrong("there is nothing here called ${n.name}") }
     if all.len() > 1 { fail wrong("more than one agent has it. Say whose: harness part rollback ${args[1]} AGENT") }
     let t = all[0].clone()
-    let (mark, now) = (t.mark(), if t.came() is .Some(c) { c.version } else { Version {} })
-    let before = [e.clone() for e in earlier(root, t.key()) if e.mark != mark]
+    let (mark, now) = (t.mark(), version_in(t.note))
+    let before = [e.clone() for e in earlier(root, t.key()) if !harness.parts.alike(e.mark, mark)]
     let best: Option<Earlier> = .None
     for e in before {
-        let v = if Came.read(e.note) is .Some(c) { c.version } else { Version {} }
+        let v = version_in(e.note)
         if if n.version is .Some(w) { v == w } else { v < now || now == (Version {}) } { best = .Some(e.clone()) }
     }
     let Option.Some(e) = best else {
         let known = [c.version.text() for e in before if Came.read(e.note) is .Some(c)]
         fail wrong("there is no ${if n.version is .Some(v) { v.text() } else { "earlier version" }} of ${n.name} here${if known.is_empty() { "" } else { ". There is ${std.text.join(known, " and ")}: harness part rollback ${n.name}@${known[0]}" }}")
     }
-    let from = "${e.at}/${last_of(t.path)}"
     // It could be a script now and a folder before.
-    let at = if std.sys.Fs.exists(from)? { from } else if t.path.ends_with(".js") { "${e.at}/${t.name}" } else { "${e.at}/${t.name}.js" }
-    if (Thing { kind: t.kind.clone(), name: t.name.clone(), path: at.clone() }).mark() != e.mark { fail wrong("$at was changed since it was put there, so nobody agreed to it") }
-    let version = if Came.read(e.note) is .Some(c) { c.version.text() } else { "the one before" }
+    let at = file_in(e.at, t.name)
+    if !harness.parts.alike(e.mark, (Thing { kind: t.kind.clone(), name: t.name.clone(), path: at.clone() }).mark()) { fail wrong("$at was changed since it was put there, so nobody agreed to it") }
+    let (v, came) = (version_in(e.note), Came.read(e.note))
+    let version = if came is .None { "the one before" } else { v.text() }
     if t.agent != "" {
-        let p = Package { name: t.name.clone(), kind: t.kind.clone(), version: if Came.read(e.note) is .Some(c) { c.version } else { Version {} } }
+        let p = Package { name: t.name.clone(), kind: t.kind.clone(), version: v }
         let lines = lines_in("${e.at}/agreed")
         let _ = lines.try_remove(0) ?? ""
-        back_to(root, t, at, lines, if Came.read(e.note) is .Some(c) { c.shelf.clone() } else { "" }, p)?
+        back_to(root, t, at, lines, if came is .Some(c) { c.shelf.clone() } else { "" }, p)?
         say("${t.called()} is at $version again.\n")
         return 0
     }
     // Only what its owner agreed to comes back without a question, and not what somebody changed after that.
-    let sure = Came.read(e.note) is .Some(c) && c.mark == e.mark
+    let sure = came is .Some(c) && c.mark == e.mark
     keep(root, t)?
     let how = hand_over([if sure { "back" } else { "update" }, t.name.clone(), at, if e.note == "" { "the one before" } else { e.note.clone() }])?
     if how == 0 { say("It is at $version.\n") }
@@ -287,6 +303,7 @@ fn rollback(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, st
 }
 
 /// The files of the package as they were, and those of the owner as they are.
+@inline(never)
 priv fn back_to(root: str, t: Thing, at: str, lines: Vec<str>, shelf: str, p: Package) needs { std.sys.Fs, std.sys.Process } fails { Wrong, std.sys.IoError } {
     let clean = "$root/shelf/.back-${std.sys.Process.pid()}"
     std.sys.Fs.remove_tree(clean)?
@@ -300,6 +317,7 @@ priv fn back_to(root: str, t: Thing, at: str, lines: Vec<str>, shelf: str, p: Pa
 }
 
 /// Takes a part away with what was kept of it, or a skill or check that came from a shelf.
+@inline(never)
 fn remove(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
     let how: u8 = 0
     let here = [t.clone() for t in things_in(root) if t.name == args[1]]
@@ -315,7 +333,6 @@ fn remove(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.
         }
         std.sys.Fs.remove_tree("$root/shelf/earlier/${t.key()}")?
     }
-    let book = Book.read(root)?
-    if book.pins.contains(args[1]) { book.pins.retain { p => p != args[1] }; book.write(root)? }
+    if Book.read(root)?.pins.contains(args[1]) { Book.change(root, "unpin", args[1], "")? }
     how
 }
