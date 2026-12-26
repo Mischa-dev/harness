@@ -1,0 +1,34 @@
+namespace harness.ops
+
+test "every event has its name" {
+    assert kind_of(.Halted) == "Halted" && kind_of(.Spoke) == "Spoke" && kind_of(.Laid { due: .{ key: "", text: "", at: 0 } }) == "Laid"
+    assert kind_of(.Heard { key: "", from: "", text: "", trust: .Owner, urgent: false, reply_to: "" }) == "Heard" && kind_of(.Acts { call: 1, mark: 1, held_back: false }) == "Acts"
+}
+
+struct Tape { r: Again, places: Vec<Place> = [], at: i64 = NOON }
+
+fn Tape.note(mut t: Tape, move event: harness.core.Event) { t.at += 1; t.places.push(t.r.step(t.places.len().to_u32(), .{ at: t.at, event })) }
+
+/// A short life, by the rules that it is lived with.
+fn Tape.live(mut t: Tape) {
+    t.note(.Heard { key: "k", from: "Sam", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
+    t.note(.Asked { reserve: 10, offset: 0 })
+    t.note(.Replied { reply: .{ parts: [.Call { id: "a", name: "run", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 3 })
+    t.note(.Started { call: 1, messages: 0 })
+    t.note(.Finished { call: 1, text: "4", failed: false })
+    t.note(.Asked { reserve: 10, offset: 0 })
+    t.note(.Replied { reply: .{ parts: [.Text("done")], usage: .{}, stop: .Done }, cost: 3 })
+}
+
+test "decisions are the same with the same rules, and the first other one is found with others" {
+    let t = Tape { r: Again { rules: .{} } }
+    t.live()
+    assert t.places.all({ p => p.is_same() }) && t.r.broke is .None
+    assert [p.was.clone() for p in t.places[..7]] == ["", "ask", "", "run 1", "", "ask", ""]
+    // One step a turn: the second question isn't asked any more.
+    let u = Tape { r: Again { rules: .{ steps: 0 } } }
+    u.live()
+    assert u.places[1].is_same() && !u.places[5].is_same() && u.places[5].step.starts_with("note GaveUp") && u.places[5].was == "ask"
+    // The state is the same, as it is made of what was noted.
+    for i in 0..t.places.len() { assert t.places[i].hash == u.places[i].hash }
+}

@@ -132,7 +132,7 @@ priv fn otel(t: harness.ops.Tracer, below: Vec<Vec<u64>>, i: u64, agent: str, co
     "$ENVELOPE{\"resource\":{\"attributes\":[${std.text.join(about, ",")}]},\"scopeSpans\":[{\"scope\":{\"name\":\"harness\",\"version\":\"$VERSION\"},\"spans\":[${std.text.join(spans, ",")}],\"schemaUrl\":\"$CONVENTIONS\"}]}]}"
 }
 
-priv fn hex(n: u64) -> str { let b = std.bytes.Bytes.new(); b.push_u64_be(if n == 0 { 1 } else { n }); std.enc.hex_str(b.view_of()) }
+fn hex(n: u64) -> str { let b = std.bytes.Bytes.new(); b.push_u64_be(if n == 0 { 1 } else { n }); std.enc.hex_str(b.view_of()) }
 
 priv fn attribute(mut out: Vec<str>, key: str, value: str) { if value != "" { out.push("{\"key\":\"$key\",\"value\":{\"stringValue\":${quoted(value)}}}") } }
 /// Whole numbers are strings there, as JavaScript would round them.

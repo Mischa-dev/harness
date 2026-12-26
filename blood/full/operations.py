@@ -182,3 +182,38 @@ def test_a_turn_can_be_followed_as_a_tree_and_by_programs_that_show_traces():
         out = h.run("trace", "ada"); assert "lost in a restart" in out.stdout and "still goes on" not in out.stdout, out
         all_ = spans_in(h.run("trace", "ada", "--otel", "-").stdout.splitlines()); assert sum(x.get("harness.cost_microdollars", 0) for x in all_.values()) == totals(h)["ada"]; c.close()
     finally: h.close(); place.shutdown(); place.server_close()
+
+def test_a_life_is_gone_through_again_and_the_first_other_decision_is_named():
+    from e2e import with_server
+    h = Home(busy_brain, "gather 0\n")
+    try:
+        with_server(h, {"read": "read"}); h.run("new", "bob"); h.run("stop"); trail = h.path + "-trail"
+        c = h.start(); c.ask("hello SECRETWORD"); c.ask("read the page"); c.ask("have it dug")
+        once_there(lambda: show(h, show="agent", of="ada")["agent"]["workers"] == 0 and not show(h, show="agent", of="ada")["agent"]["busy"])
+        # Killed in the middle of a call, and someone stopped another.
+        h.provider.delay = 3; n = len(h.provider.asked); c.send(to="ada", say="slow"); once_there(lambda: len(h.provider.asked) > n); c.close(); h.kill(); h.provider.delay = 0
+        c = h.start(); c.send(to="ada"); c.until("said", "done"); time.sleep(0.5)
+        h.provider.delay = 3; n = len(h.provider.asked); c.send(to="ada", say="never mind"); once_there(lambda: len(h.provider.asked) > n); h.run("stop", "ada"); time.sleep(0.3); h.provider.delay = 0
+        c.ask("again"); time.sleep(0.5); asked = len(h.provider.asked); before = tree(h.path + "/store")
+        out = h.run("replay", "ada", "--trail", trail); assert out.returncode == 0 and "decides the same each time" in out.stdout and "changes nothing" in out.stdout, out
+        assert len(h.provider.asked) == asked and tree(h.path + "/store") == before
+        text = open(trail).read(); lines = text.splitlines(); assert "SECRETWORD" not in text and "page" not in text and stat.S_IMODE(os.stat(trail).st_mode) == 0o600, text[:800]
+        assert {" ask", " run 1"} <= {l[l.index(" ", l.index(" ", l.index(" ") + 1) + 1):] for l in lines[1:]}, lines[:20]
+        out = h.run("replay", "ada", "--against", trail); assert out.returncode == 0 and "no difference" in out.stdout, out
+        # A version that did something else somewhere, and one that came to another state.
+        at = [i for i, l in enumerate(lines) if l.endswith(" ask")][3]; w = lines[at].split(" ")
+        open(trail, "w").write("\n".join(lines[:at] + [" ".join(w[:3] + ["rest"])] + lines[at + 1:]) + "\n")
+        out = h.run("replay", "ada", "--against", trail); assert out.returncode == 1 and "Event %s," % w[0] in out.stdout and "would `rest`, and this one would `ask`" in out.stdout and "1 other decisions, and 0 other" in out.stdout, out
+        open(trail, "w").write("\n".join(lines[:at] + [" ".join(w[:2] + ["0" * 16] + w[3:])] + lines[at + 1:]) + "\n")
+        out = h.run("replay", "ada", "--against", trail); assert out.returncode == 1 and "After event %s," % w[0] in out.stdout and "0 other decisions, and 1 other" in out.stdout, out
+        # Another life, and what isn't a trail.
+        open(trail, "w").write(text); c.ask("hi bob", name="bob"); time.sleep(0.3)
+        assert h.run("replay", "bob").returncode == 0
+        for wrong in (("bob", "--against", trail), ("ada", "--against", h.path + "/settings"), ("nobody",), ()): out = h.run("replay", *wrong); assert out.returncode == 1 and out.stderr, (wrong, out)
+        # Other settings are a changed version too, and what they would have changed is named. That costs nothing and changes nothing.
+        out = h.run("set", "ada", "steps", "0"); assert out.returncode == 0, out
+        out = h.run("replay", "ada"); assert out.returncode == 1 and "The first other one is event" in out.stdout and "it was `ask`, and would be `note GaveUp" in out.stdout, out
+        assert out.stdout.count("it was `") == 1 < h.run("replay", "ada", "--all").stdout.count("it was `"), out
+    finally:
+        h.close()
+        if os.path.exists(trail): os.remove(trail)

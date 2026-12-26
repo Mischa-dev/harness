@@ -1,0 +1,119 @@
+/// Goes through a life again with the program as it is now, and says at each event what it would have done there.
+///
+/// What came from outside is taken as it was noted: words, what models and tools answered, a yes or a no, a stop, a restart.
+/// Everything else is a decision of [[harness.core.next]], and that can be made again.
+namespace harness.ops
+
+/// By the number that each has in the log. New ones are added at the end there, and so they are here.
+const KINDS: str = "Heard Digested Asked Replied Failed Started Fetched Finished Held Answered Planned Fired Unplanned Noted Forgot Slept Closing Halted Paused Resumed Spent Spoke Hired Returned Dismissed Again Sifted GaveUp Gathered Trimmed Struck Faded Wiped Put Added Nudged Drove Began Thinks Wished Learned Parked Woke Settled Trouble Took Model Attached Refused Cut Parted Acts Did Wants Checked Looked Required Judged Accepted Clocked Suspended Laid"
+
+/// What an event is called in the source.
+pub fn kind_of(e: harness.core.Event) -> str {
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(e, mut out)
+    let all = KINDS.split(" ")
+    let i = out.view_of()[0].to_u64()
+    if i < all.len() { all[i].clone() } else { "event $i" }
+}
+
+/// What one event was, next to what this program would do in the same place.
+pub struct Place {
+    pub n: u32
+    pub at: i64
+    pub kind: str
+    /// Of the state after it.
+    pub hash: u64
+    /// What this program would do before it, in our words and numbers alone.
+    pub step: str
+    /// What was done, if that was a decision, and "" for what came from outside.
+    pub was: str
+}
+
+pub fn Place.is_same(p: Place) -> bool { p.was == "" || p.was == p.step }
+
+pub struct Again {
+    pub s: harness.core.State = .{}
+    pub rules: harness.core.Rules
+    /// The state doesn't come through being packed and read again, as a restart does with it. The number of the event.
+    pub broke: Option<u32> = .None
+}
+
+pub fn Again.step(mut r: Again, n: u32, e: harness.core.Entry) -> Place {
+    // These two were noted with the call, so there is no need to believe what the settings say now.
+    match e.event {
+        .Asked { reserve, offset } | .Thinks { reserve, offset, .. } => { r.rules.reserve = reserve; r.rules.offset = offset }
+        .Spent { offset, .. } | .Clocked { offset } => r.rules.offset = offset
+        .Drove { offset } => { r.rules.offset = offset; r.rules.driven = true }
+        _ => {}
+    }
+    let next = harness.core.next(r.s, r.rules, e.at)
+    let step = said(next)
+    let was = decided(r.s, e.event, next, step)
+    let packed = std.buf.new<u8>()
+    bind.Pack.pack(r.s, mut packed)
+    let again = unpacked(packed.view_of()) ?? harness.core.State {}
+    r.s.apply(e)
+    again.apply(e)
+    if again != r.s && r.broke is .None { r.broke = .Some(n) }
+    packed.clear()
+    bind.Pack.pack(r.s, mut packed)
+    Place { n, at: e.at, kind: kind_of(e.event), hash: std.hash.xxh64(packed.view_of(), 0), step, was }
+}
+
+priv fn unpacked(bytes: [u8]) -> Option<harness.core.State> {
+    let r: Option<bind.Reader> = try bind.reader_with_limit(bytes, bytes.len())
+    let .Some(r) = r else { return .None }
+    try bind.Pack.unpack(bytes, mut r)
+}
+
+priv fn said(s: harness.core.Step) -> str {
+    match s {
+        .Rest { .. } => "rest"
+        .Ask => "ask"
+        .Read { .. } | .ReadResult { .. } => "have it read"
+        .Sift { .. } => "sort the news"
+        .Run { call, .. } => "run ${call.n}"
+        .Gather { fresh } => if fresh { "begin a new conversation" } else { "look up" }
+        .Drive { job } => "go on with job $job"
+        .Aim => "write down what has to hold"
+        .Prove => "check the work"
+        .Record(e) => noted(e)
+    }
+}
+
+/// The digest tells two of the same kind apart, such as reminders, without a word of theirs.
+priv fn noted(e: harness.core.Event) -> str {
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(e, mut out)
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le((std.hash.xxh64(out.view_of(), 0) & 0xffff_ffff).to_u32())
+    "note ${kind_of(e)} ${std.enc.hex_str(b.view_of())}"
+}
+
+priv fn phase_of(s: harness.core.State, n: u64) -> Option<harness.core.Phase> {
+    for c in s.calls { if c.n == n { return .Some(c.phase.clone()) } }
+    for c in s.aside { if c.n == n { return .Some(c.phase.clone()) } }
+    .None
+}
+
+/// What was decided here, in the same words, or "" if nothing was.
+priv fn decided(s: harness.core.State, e: harness.core.Event, next: harness.core.Step, step: str) -> str {
+    // Whatever this program would note itself is its decision, and so is what the same calls for.
+    let mine = noted(e)
+    if mine == step { return mine }
+    match e {
+        .Asked { .. } => "ask"
+        .Spent { cost, .. } => if cost <= 0 { "" } else if step == "have it read" || step == "sort the news" { step.clone() } else { "have it read" }
+        .Gathered { fresh, .. } => said(.Gather { fresh })
+        .Wants { .. } => "write down what has to hold"
+        .Checked { .. } | .Looked { .. } => "check the work"
+        .Thinks { job, .. } | .Wished { job, .. } | .Learned { job, .. } | .Parked { job, .. } | .Took { job, .. } | .Settled { job, .. } => "go on with job $job"
+        .Fired { .. } | .Closing | .GaveUp | .Trimmed | .Drove { .. } | .Woke { .. } | .Clocked { .. } => mine
+        .Started { call, .. } | .Held { call, .. } | .Acts { call, .. } | .Finished { call, .. } => {
+            let begins = match phase_of(s, call) { .Some(.Waiting) | .Some(.Allowed { .. }) => true, _ => false }
+            // Several that only read go at once, and end in any order.
+            if !begins { "" } else if next is .Run { .. } { step.clone() } else { "run $call" }
+        }
+        _ => ""
+    }
+}

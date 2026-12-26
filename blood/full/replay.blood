@@ -1,0 +1,90 @@
+/// `harness replay`: goes through a life again and says whether this program would decide the same. No model is asked and nothing
+/// runs: what they answered is in the log.
+namespace harness.full
+
+const REPLAY: str = """
+harness replay NAME          go through its life again: is the state right, and would this version decide the same
+  --trail FILE               write what it would do at each event, without a word of the life
+  --against FILE             compare with the trail of another version, and name the first event that differs
+  --all                      name every event that differs, and not only the first
+"""
+
+/// How the first line of a trail begins. The number is for this format. Then come how a state is kept, when the life began, and the version.
+const TRAIL: str = "harness trail 1 "
+
+fn replay_command(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoError, Oops, harness.settings.Problem, harness.agent.Unreadable, harness.store.Corrupt } {
+    let args = args.clone()
+    let all = take_flag(mut args, "--all")
+    let (file, other) = (take_value(mut args, "--trail")?, take_value(mut args, "--against")?)
+    if args.len() != 1 || args[0].starts_with("-") { fail oops(REPLAY.trim()) }
+    is_there(root, args[0])?
+    let r = replayed(root, args[0])?
+    if file != "" {
+        let lines: Vec<str> = ["$TRAIL${harness.agent.SHAPE} ${r.began()} $VERSION"]
+        for p in r.places { lines.push(trail_line(p)) }
+        harness.line.put_secret(file, "${std.text.join(lines, "\n")}\n")?
+        say("What this version does at ${r.places.len()} events is in $file.\n")
+    }
+    if other != "" { return compared(r, std.text.from_utf8_lossy(std.sys.Fs.read(other)?), other, all)? }
+    let here = r.places.count({ p => p.was != "" })
+    let differ = [p.clone() for p in r.places if !p.is_same()]
+    say("${r.places.len()} events. ${if r.is_right { "Gone through again, they give the state that the store has, and a restart at any of them changes nothing." } else if r.broke is .Some(n) { "The state doesn't come through a restart after event $n. That is a mistake in the harness." } else { "Gone through again, they give another state than the store has. That is a mistake in the harness." }}\n")
+    say("${r.places.len() - here} came from outside, such as words, answers of models, results of tools, a yes, a restart. They are taken as they were noted.\n")
+    say("$here were decided here. ${if differ.is_empty() { "This version decides the same each time" } else { "This version decides the same for ${here - differ.len()} of them" }}, by the settings as they are now.\n")
+    for i in 0..if all { differ.len() } else { std.num.min<u64>(differ.len(), 1) } {
+        let p = differ[i]
+        say("${if i == 0 { "The first other one is event" } else { "event" }} ${p.n}, ${harness.core.clock_text(p.at)} UTC, ${p.kind}: it was `${p.was}`, and would be `${p.step}`.\n")
+    }
+    if r.is_right && differ.is_empty() { 0 } else { 1 }
+}
+
+struct Replayed { places: Vec<harness.ops.Place> = [], broke: Option<u32> = .None, is_right: bool = false }
+
+priv fn Replayed.began(r: Replayed) -> i64 { if r.places.is_empty() { 0 } else { r.places[0].at } }
+
+/// By the settings as they are, since the log doesn't have those of then.
+fn replayed(root: str, name: str) -> Replayed needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.settings.Problem, harness.agent.Unreadable, harness.store.Corrupt } {
+    let me = harness.home.Home.read(root)?.agent(name, now())?
+    let a = harness.ops.Again { rules: me.rules }
+    let out = Replayed {}
+    go_through(root, name) { worker, n, e => if worker == 0 { out.places.push(a.step(n, e)) } }?
+    out.broke = a.broke
+    for (_, s) in states_of(root, [name.clone()])? { out.is_right = s == a.s && a.broke is .None }
+    out
+}
+
+priv fn trail_line(p: harness.ops.Place) -> str { "${p.n} ${p.kind} ${hex(p.hash)} ${p.step}" }
+
+/// The first that differs, by the state and by what would be done.
+priv fn compared(r: Replayed, text: str, file: str, all: bool) -> u8 needs { std.sys.Stdio } fails { Oops } {
+    let lines = [l.clone() for l in text.trim_end().split("\n")]
+    if !lines[0].starts_with(TRAIL) { fail oops("$file isn't a trail. `harness replay NAME --trail FILE` writes one.") }
+    let first = lines[0][TRAIL.len()..].clone()
+    let head = [w.clone() for w in first.split(" ")]
+    if head.len() < 2 || head[1] != "${r.began()}" { fail oops("$file is of another life.") }
+    // Another version may keep more in a state, and then none is the same though nothing else differs.
+    let same_shape = head[0] == "${harness.agent.SHAPE}"
+    let (steps, states): (u64, u64) = (0, 0)
+    let most = std.num.min<u64>(r.places.len(), lines.len() - 1)
+    for i in 0..most {
+        let p = r.places[i]
+        let l = lines[i + 1]
+        let w = [x.clone() for x in l.split(" ")]
+        if w.len() < 4 || w[0] != "${p.n}" || w[1] != p.kind { fail oops("$file is of another life: its event ${brief(w[0])} isn't the ${p.kind} that is ${p.n} here.") }
+        let step = std.text.join([x.clone() for x in w[3..]], " ")
+        let when = "${p.n}, ${harness.core.clock_text(p.at)} UTC, ${p.kind}"
+        if step != p.step {
+            steps += 1
+            if steps == 1 || all { say("Event $when: that version would `${plain(step)}`, and this one would `${p.step}`.\n") }
+        }
+        if same_shape && w[2] != hex(p.hash) {
+            states += 1
+            if states == 1 || all { say("After event $when the state isn't the same any more.\n") }
+        }
+    }
+    if !same_shape { say("That version keeps other things in a state, so only what would be done was compared.\n") }
+    if lines.len() - 1 != r.places.len() { say("The trail has ${lines.len() - 1} events, and the life ${r.places.len()}. The first $most were compared.\n") }
+    if steps == 0 && states == 0 { say("$most events, and no difference.\n"); return 0 }
+    say("$steps other decisions, and $states other states.\n")
+    1
+}
