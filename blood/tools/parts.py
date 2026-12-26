@@ -10,7 +10,10 @@ active      it is on and says something at each turn
 
 Apart from each other are finding them (the first turn after a start), what each further turn takes, the end, memory at rest, and what
 goes to the model. Instructions are counted and not timed, so a busy machine changes nothing. Times are the middle of
-five and are only as good as the machine is quiet; the load is in the answer."""
+five and are only as good as the machine is quiet; the load is in the answer.
+
+`--check` ends with 1 if one that is off or that nobody has costs anything, or if each of 100 costs more than three times what each of 10
+does. With 65 parts and more all of them were once read anew at each turn, a thousand times the work, and nothing said so."""
 import argparse, json, os, pathlib, re, shutil, signal, statistics, subprocess, sys, tempfile, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gate
@@ -45,7 +48,7 @@ def timed(bin, way, count):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("counts", nargs="*", type=int, default=[0, 1, 10, 100, 1000]); p.add_argument("--json"); p.add_argument("--bin", default=str(gate.NOW)); p.add_argument("--rounds", type=int, default=5)
+    p.add_argument("counts", nargs="*", type=int, default=[0, 1, 10, 100, 1000]); p.add_argument("--json"); p.add_argument("--bin", default=str(gate.NOW)); p.add_argument("--rounds", type=int, default=5); p.add_argument("--check", action="store_true")
     o = p.parse_args(); bin = pathlib.Path(o.bin).resolve(); rows = []
     print(f"{'':10}{'parts':>6}{'find Minstr':>13}{'turn Minstr':>13}{'request':>10}{'start ms':>10}{'first ms':>10}{'turn ms':>9}{'rest KB':>9}{'wakes':>7}{'stop ms':>9}")
     for count in o.counts:
@@ -59,6 +62,16 @@ def main():
             except Exception as e: row["failed"] = f"{type(e).__name__}: {e}"; print(f"{way:10}{count:>6}  failed: {row['failed'][:200]}", flush=True)
             rows.append(row)
     if o.json: pathlib.Path(o.json).write_text(json.dumps({"commit": gate.run("git", "-C", gate.HERE, "rev-parse", "--short", "HEAD").stdout.strip(), "load": os.getloadavg(), "rows": rows}, indent=1) + "\n")
-    sys.exit(any("failed" in r for r in rows))
+    bad = [f"{r['way']} {r['parts']}: {r['failed'][:80]}" for r in rows if "failed" in r]
+    if o.check and not bad:
+        turn = {(r["way"], r["parts"]): r["turn_instructions"] for r in rows}; none = turn["none", 0]
+        # Counting how a turn overlaps with rest is chance, up to some 0.2 million.
+        for way in ("available", "off"):
+            if (over := turn[way, 100] - none) > 2_000_000: bad.append(f"100 that are {way} add {over:,.0f} to a turn")
+        for way in ("idle", "active"):
+            ten, hundred = ((turn[way, n] - none) / n for n in (10, 100))
+            if hundred > 3 * max(ten, 100_000): bad.append(f"each of 100 that are {way} adds {hundred:,.0f} to a turn, and each of 10 adds {ten:,.0f}")
+    if bad: print("\n" + "\n".join(bad))
+    sys.exit(bool(bad))
 
 if __name__ == "__main__": main()

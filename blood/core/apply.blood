@@ -139,6 +139,11 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Unplanned { key } => s.drop_due(key)
         .Clocked { offset } => s.set_clock(offset)
         .Suspended { key, yes } => s.suspend(key, yes)
+        .Laid { due } => {
+            s.drop_due(due.key)
+            if !s.goes_by_clock() { s.parts.clock = .None }
+            s.parts.paused.push(due.clone())
+        }
         .Noted { key, text } => {
             s.notes.retain { n => n.key != key }
             s.notes.push(Note { key: key.clone(), text: text.clone(), at: s.at })

@@ -43,7 +43,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 let s = harness.agent.peek(of)? ?? harness.core.State {}
                 s.turn = .Some(.{ reply_to: harness.core.OWNER })
                 let out = harness.own.remind(ask, harness.policy.Caller { name: of.clone(), home: harness.host.home_of(root, of), state: s, now: now(), rules: me.rules })?
-                if harness.agent.is_true(ask, "paused") { out.events.push(.Suspended { key: harness.own.text(ask, "key"), yes: true }) }
+                if harness.agent.is_true(ask, "paused") { for e in mut out.events { if e is .Planned { due } { e = .Laid { due: due.clone() } } } }
                 leave(of, out.events.clone())
                 return "{\"changed\":\"plan\",\"of\":${quoted(of)},\"told\":${quoted(out.text)}$id}"
             }
@@ -114,7 +114,7 @@ priv fn leave(name: str, events: Vec<harness.core.Event>) needs { harness.host.O
     let before = harness.agent.count_of(name) ?? 0
     for e in events { let _ = harness.host.Office.post([name.clone()], e) }
     for _ in 0..500u64 {
-        if (harness.agent.count_of(name) ?? 0) > before { return }
+        if (harness.agent.count_of(name) ?? 0) >= before + events.len().to_u32() { return }
         std.sys.Clock.sleep(std.time.millis(2))
     }
 }

@@ -49,10 +49,9 @@ fn cut_off(state: harness.core.State, letters: Vec<harness.core.Event>, works: b
         if d.at > now { out.push(.Planned { due: d.clone() }); continue }
         if d.after(now, offset) is .Some(at) { out.push(.Planned { due: .{ at, ..d.clone() } }); continue }
         open.push("Its time was ${harness.core.clock_text(d.at + offset.to_i64() * 60_000)}, so it is paused now: ${harness.core.brief(d.text)} [${d.key}]")
-        out.push(.Planned { due: d.clone() })
-        out.push(.Suspended { key: d.key.clone(), yes: true })
+        out.push(.Laid { due: d.clone() })
     }
-    for d in s.parts.paused { out.push(.Planned { due: d.clone() }); out.push(.Suspended { key: d.key.clone(), yes: true }) }
+    for d in s.parts.paused { out.push(.Laid { due: d.clone() }) }
     let text = "You were brought back on ${harness.core.clock_text(now + offset.to_i64() * 60_000)} from a backup made on ${harness.core.clock_text(made + offset.to_i64() * 60_000)}. You know nothing of what happened in between, and what was open may have been done by now. Ask your owner before you go on with any of it, and before you do again what you may have done then."
     for o in open { text.push("\n- $o") }
     // It is told, and it still has the note when that conversation is put away.

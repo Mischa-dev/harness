@@ -135,6 +135,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Accepted { why } => "the owner takes it as it is: $why"
         .Clocked { offset } => "the owner's clock is $offset minutes east"
         .Suspended { key, yes } => if yes { "[$key] is paused" } else { "[$key] goes on" }
+        .Laid { due } => "planned and paused: ${due.text} [${due.key}]"
         .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
     }
     let mark = std.buf.new<u8>()
