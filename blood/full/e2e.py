@@ -804,6 +804,16 @@ def test_the_client_in_the_docs_works():
         assert paid() == ["rent"], paid()
     finally: c.close(); h.close()
 
+def test_what_only_the_owner_could_read_stays_so_when_it_is_changed():
+    h = Home(lambda a: say("ok"))
+    try:
+        for file, words in ((h.agent + "/settings", ("set", "ada", "daily_limit", "3")), (h.path + "/settings", ("model", "price", "main", "1", "2"))):
+            for mode in (0o600, 0o640, 0o644):
+                os.chmod(file, mode); before = open(file).read(); r = h.run(*words); assert r.returncode == 0, (r.stdout, r.stderr)
+                assert os.stat(file).st_mode & 0o777 == mode, (file, oct(mode), oct(os.stat(file).st_mode))
+        assert not [f for d, _, fs in os.walk(h.path) for f in fs if ".new" in f]
+    finally: h.close()
+
 def test_every_setting_is_in_the_docs_and_nothing_else():
     top = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); read = lambda *p: open(os.path.join(top, *p)).read()
     docs = read("docs", "settings.md"); part = lambda a, b: docs[docs.index("\n## `" + a):docs.index("\n## `" + b)] if b else docs[docs.index("\n## `" + a):]

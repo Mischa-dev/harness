@@ -34,7 +34,8 @@ def look(brain, *args, before=lambda h: None, ask="go", **more):
     """What was found, and in whose words."""
     h = world(brain, *args, **more)
     try:
-        before(h); c = h.start(); answer = c.ask(ask)
+        # A browser that starts for the first time takes its time, and nothing is said meanwhile.
+        before(h); c = h.start(); c.s.settimeout(150); answer = c.ask(ask)
         c.send(show="proof", of="ada", id=1); got = c.until("id")
         check = got["checks"][0]
         assert ("[Checked by the harness: verified." in answer) == (got["verdict"] == "verified"), (answer, got)
