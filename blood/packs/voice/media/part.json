@@ -1,0 +1,1 @@
+{ "api": 1, "run": ["python3", "-B", "main.py"], "seconds": 600, "megabytes": 4096 }
