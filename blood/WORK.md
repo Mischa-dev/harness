@@ -32,12 +32,15 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 | | State | Evidence | Next step |
 | --- | --- | --- | --- |
-| Verified completion | works for agents, coder and restarts, from settings and from a request, with a person's yes and an owner's override | `core/proof.blood`, `core/proof_model_tests.blood`, `proof/test.py`, `docs/proof.md` | workers, checks as parts |
-| Formal methods | a helper is on the induction proof and trace check | `lab/proofs` | ledger and CI lane |
+| Verified completion | works for agents, workers, coder and restarts, from settings and from a request, with a person's yes, an owner's override, the work as it was before, what was done, and parts that ask a server | `core/proof.blood`, `core/proof_model_tests.blood`, `proof/test.py` (28), `docs/proof.md` | what it costs in time, a cache of digests |
+| Verifier packs | code, pages, actions, research | `checks/`, `checks/test.py` (18) | agents in Git, delegation as a whole |
+| Formal methods | money and approvals proven in Lean for any length; seven false properties found and mended | `proofs/`, `make proofs` | `lab/proofs-2`: completion, ledger, gate in CI |
 | Capability matrix | done, 145 rows | `parity/`, `docs/parity.md` | keep it true as gaps close |
-| Agents in Git | the design is chosen | `docs/design/agents-in-git.md` | build it, slice by slice |
+| Agents in Git | the design is chosen, a helper builds it | `docs/design/agents-in-git.md`, `lab/agents` | review slice by slice |
 | Two stalls of 660 | a helper looks for the cause | `lab/stall` | review and merge |
-| Benchmark project | not begun | | |
+| Benchmark project | a helper builds it | `lab/bench` | review and merge |
+| Everyday gaps | a helper is on service, cron, backup | `lab/everyday` | review and merge |
+| Program size | a helper wins it back | `lab/size` | review and merge |
 | Extensions and registry | not begun | | |
 | Packs and profiles | not begun | | |
 | Two-reference gate | not begun | | `bin/phase1` is there and not built |
@@ -51,13 +54,15 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Checks run on a copy, and the work is looked at again afterwards | So a check can't change what is delivered, and a change during the check is noticed |
 | A failure for exactly this work stays, a check that couldn't answer may be asked again | Otherwise a flaky test is run until it passes |
 | The second repair of the same work isn't asked for | Nothing changed, so it can only cost money |
-
 | Agents in Git: `agent.md` with a head of settings lines, one rename as the whole transaction, a life with an id of its own | Five formats were compared on two real agents, and the core was tried in a prototype. `docs/design/agents-in-git.md` |
 
 ## Failures worth remembering
 
 - A turn without anything that had to hold was judged by what had to hold for the one before. A test of the whole program found it, and no search did, because the search always had a `must`.
 
+- `programs FOLDER` was said to reach `run` and never did. A pack that needed a browser found it.
+- The daily limit held nobody back after the clock had been ahead once. No test and no model had a clock that goes back; the proof had to say that it assumes one that doesn't.
+- A disk that is full looks like a compiler that is broken. `blood cache prune --max-gb 3` gives back most of it.
 - The core state grew every program: `tiny` is 12.7 KB over its budget and `harness` about 27. See the proposal.
 - `host.call` gives a part an object where the tool answered with JSON. The coder parsed it again, its loop fell over, and the harness's own check still held the answer back.
 

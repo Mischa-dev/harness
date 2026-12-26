@@ -1,5 +1,16 @@
 {
   "fixed": "fbd3f19",
+ "since": {
+  "commit": "42abb6d",
+  "why": "The end of phase one. What is counted repeats to within 0.01%, so a tenth of a percent is growth. What depends on chance has the width that it was seen to have.",
+  "counted": 1.001,
+  "noisy": {
+   "(rest|peak)_.*kb|.*_rest_.*kb|old_rest_own_kb": {"ratio": 1.02, "plus": 128},
+   "(one_part|own_loop|five_parts|assistant)_adds_instructions": {"ratio": 1.05},
+   ".*(wakeups|ticks).*": {"ratio": 1.0, "plus": 1},
+   "harness_(start|turn)_instructions|(old_turn|note_adds|pasted_kb|streamed_piece)_instructions": {"ratio": 1.02}
+  }
+ },
   "step": 1.01,
   "exact": {
     "tiny_bytes": {"ratio": 1.185, "why": "Was 1.02, then 1.09. Neither was kept. In the core that every agent shares are work that survives a restart step by step, files, and reads that go at the same time. What it costs to run is unchanged, and that is what the other budgets hold. docs/size.md has the list of what was tried. Then 1.13. Remembering what was done outside, and a reader for a file the agent asks something of: 16 KB. Of 20 promises 10 to 12 were kept before and 50 of 60 since, and of 108 cells from 36 letters 14% were right before and 97% since (docs/journal.md). Then 1.15. Promises: news of what it waits for, repeats that are meant, and what the owner asked for can't be dropped in passing: 14 KB. In recorded requests 20 of 20 acts that were too early are held back, a due reminder reached the owner 45 of 45 times instead of 31, and 54 of 66 promises for every time were kept instead of 9 of 18. Over all promises it changed nothing, 84% before and after (docs/journal.md). Then 1.175. What was cut off isn't taken for failed, half a list says so, a rule comes with its exception, what was done can be found, and only the owner drops what they asked for: 7 KB. A turn takes 2% fewer instructions than the baseline since."},
