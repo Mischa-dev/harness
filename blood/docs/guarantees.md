@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 24 | Tried with examples, some of them random |
-| **not covered** | 12 | Nothing here holds this |
+| **tests** | 26 | Tried with examples, some of them random |
+| **not covered** | 10 | Nothing here holds this |
 
 ## What is assumed
 
@@ -23,14 +23,14 @@ Nothing here is checked. If one of these isn't so, what rests on it says nothing
 | **prices** | The provider bills by the prices in the settings and takes no more tokens than it was allowed. A price for cached tokens that is left out counts as 0 there. A provider that was busy or refused took nothing. | W-MONEY, B-DAY, B-TOTAL, B-PRICES |
 | **times** | Times are from 1970 on, adding the time zone to them doesn't overflow, and no event is dated before the moment it was decided at. | S-CLOCK, W-MONEY, B-DAY, B-TOTAL |
 | **limit** | The daily limit is below 2^64 - 1 millionths of a dollar, and a worker's below 2^63. | W-MONEY, B-DAY, B-TOTAL |
-| **saved** | `agent/live.blood` saves what it is about to do before it does it, and the disk keeps what it was given. | S-ORDERS, W-MONEY, W-ONCE, W-WORK, A-YES, A-ONE, A-ASK, A-TWO, B-DAY, B-TOTAL, R-ONCE, V-VERIFIED, V-FAILED, V-SEARCH |
+| **saved** | `agent/live.blood` saves what it is about to do before it does it, and the disk keeps what it was given. R-LIVE tries that. | S-ORDERS, W-MONEY, W-ONCE, W-WORK, A-YES, A-ONE, A-ASK, A-TWO, B-DAY, B-TOTAL, R-ONCE, V-VERIFIED, V-FAILED, V-SEARCH |
 | **alone** | One program at a time runs an agent. | A-YES, A-ONE, A-ASK, A-TWO, B-DAY, B-TOTAL, V-VERIFIED, V-FAILED |
 | **looker** | Whoever looks at the work says truly what it is (its digest), what the checks found, and by which rules. That is `harness-prove` with the sandbox, or the owner. | W-WORK, V-VERIFIED, V-FAILED, V-LOOKED |
 | **looks** | Whoever is asked to look answers in the end. Without a checker the answer is that nobody knows. There are finitely many crashes, and the owner doesn't go on asking for more for ever. | V-ENDS |
 | **policy** | The rules that are written down have a digest. Without a checker they have none, and then nothing is verified either. | W-WORK |
 | **all_goes_well** | From then on whatever was started ends, the provider answers with words, time passes, an agent that rests until some time is woken then, and nothing dies. | S-ANSWER |
 | **blood** | Blood 0.0.19 and what comes after it, LLVM and the linker, translate rightly. | C-CHANGED, C-SPEND, C-TURN, C-DAY, C-MONEY, C-BROKE, C-HIRE, C-WITH, C-NEXT |
-| **machine** | The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given. | L-TORN, A-WALLS, A-LESS, V-DIGEST, K-ALONE, N-KEYS |
+| **machine** | The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given. | L-TORN, L-POWER, A-WALLS, A-LESS, R-LIVE, V-DIGEST, K-ALONE, N-KEYS |
 | **read_only** | A tool that is marked as one that only looks does only that. | R-ONCE |
 
 ## Event log and snapshots
@@ -43,7 +43,7 @@ A crash loses only what was being written, damage is refused, and the same log g
 | **L-DAMAGE** | Damage before the last write is refused and never skipped. | **tests**, log/ and store/ | Every bit of the files in these tests. Damage made on purpose, with the checksums made to fit, isn't noticed. *Next:* Nothing planned: it is a checksum and not a signature. |
 | **L-SAME** | However a life is read, from its events or from a saved state and the rest, it is the same agent. | **tests**, agent/ and core/ | The lives in these tests. *Next:* Compare the saved state with the replayed one in the traces, which already have thousands of lives. |
 | **L-OLD** | The bytes of every kind of event stay as they are, so older logs can be read. | **tests**, agent/ | Going back to an older program isn't covered. *Next:* Logs of each released version, kept and read again. |
-| **L-POWER** | A host that loses power in the middle of a write keeps all that was confirmed. | **not covered**, store/ | `fsync` is trusted. Only kills of the program were tried. *Next:* A disk that forgets what wasn't synced, such as `dm-flakey`, in a virtual machine. |
+| **L-POWER** | A host that loses power in the middle of a write keeps all that was confirmed. | **tests**, the real loop, core and store, on the disk of std.sim. 2,496 states | A disk in memory that keeps, loses or tears what wasn't flushed. No real disk lost its power. Assumes machine. *Next:* A real disk that forgets what wasn't flushed, such as `dm-flakey`, in a virtual machine. |
 
 ## State machine and time
 
@@ -72,7 +72,7 @@ A yes is for one call and its words, and nobody passes on more than they have.
 
 | | Claim | Held by | Limits |
 |---|---|---|---|
-| **A-YES** | A call that needs a yes runs only after one for its number and exactly its words, before that lapses, and once. | **proven**, the model | That the walls ask for a yes where one is needed is A-WALLS. Assumes saved, alone. *Next:* The order of saving, tried with the real `agent/live.blood` and a crash at every write. |
+| **A-YES** | A call that needs a yes runs only after one for its number and exactly its words, before that lapses, and once. | **proven**, the model | That the walls ask for a yes where one is needed is A-WALLS. Assumes saved, alone. *Next:* The order of saving in the model, and not only tried (R-LIVE). |
 | **A-ONE** | One answer of the owner's is a yes to one call at most. | **proven**, the model | Assumes saved, alone. |
 | **A-ASK** | The owner is asked once about each call, and a yes in time makes exactly that call ready. So asking comes to an end. | **proven**, the model | Assumes saved, alone. |
 | **A-TWO** | The same of the program itself, for two calls: they run only on a yes in time, and once, whatever is answered, stopped, lapses or crashes, for however long. | **all states**, the real `apply`, `next` and `recover`. 7,856 states | Two calls. Assumes saved, alone. |
@@ -107,7 +107,7 @@ What may have been done isn't blindly done again.
 |---|---|---|---|
 | **R-ONCE** | What was running in a crash doesn't run again by itself unless it only looks, and the agent is told that it may have happened. | **searched**, the real `apply`, `next` and `recover`. 405,923 states, 8 steps | 8 steps. Of calls with a yes it is proven for any length (A-YES). Assumes saved, read_only. |
 | **R-DOUBT** | An order that was given already isn't given again without a second look, and what was cut off counts as maybe done. | **tests**, core/ and agent/ | Only the exact same order is noticed, not the same in other words. *Next:* Nothing planned: it would need a judgement about meaning. |
-| **R-LIVE** | The loop saves before it acts, at every step and wherever it is killed. | **not covered**, agent/live.blood | The models have it as `saved`. `full/e2e.py` kills the real program at a few moments, and longer runs of `make stress` at random ones. *Next:* The real loop in memory with a crash at every write, compared with `step` of the models. |
+| **R-LIVE** | The loop saves before it acts. Wherever its power is cut, nothing with a yes is done twice, no answer of a model or a reader goes uncounted, and whoever wrote gets an answer after all. | **tests**, the real loop, core and store, on the disk of std.sim, with a model that is played. 2,496 states | One life, with a reader, a call that needs a yes, and a stranger. The power is cut before and after every write and every flush, with four ways to lose what wasn't flushed, and once more within 12 steps of recovering. No workers and no parts. Assumes machine. *Next:* Random lives, with workers and with checks of the work, and each step compared with `step` of the models. |
 
 ## Completion and evidence
 
@@ -224,6 +224,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **L-DAMAGE** | test in `log`: any flipped bit before the last batch is refused, never skipped<br>test in `store`: damage before the end is refused, never skipped<br>test in `store`: a history that is shorter than the table says is refused | 2 |
 | **L-SAME** | test in `agent`: however its life is read, it is the same life<br>test in `agent`: an agent comes back exactly as it was<br>test in `core`: a state with and without acts comes back as it was | 0 |
 | **L-OLD** | test in `agent`: the bytes of every kind of event never change<br>test in `agent`: an agent from before there was a store moves in with all of its life | 0 |
+| **L-POWER** | search in `agent`: whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer | 2 |
 | **S-ORDERS** | search in `core`: every order of events within reach keeps every promise<br>search in `core`: every order of events within reach keeps every promise, from the other starts<br>search in `core`: it keeps every promise when each conversation is put away<br>search in `core`: it keeps every promise when each conversation is put away, from the other starts<br>search in `core`: every order of events keeps every promise when a part runs the turns<br>search in `core`: every order of events keeps every promise when a part runs the turns, from the other starts | 4 |
 | **S-ANSWER** | search in `core`: whoever waits gets an answer, from every state within reach<br>search in `core`: whoever waits gets an answer, from every state within reach of the second starts<br>search in `core`: whoever waits gets an answer, from every state within reach of the third starts<br>search in `core`: whoever waits gets an answer, from every state within reach of the fourth starts<br>search in `core`: whoever waits gets an answer when each conversation is put away<br>search in `core`: whoever waits gets an answer when each conversation is put away, from the other starts<br>search in `core`: whoever waits gets an answer when a part runs the turns<br>search in `core`: whoever waits gets an answer when a part runs the turns, from the other starts<br>test in `core`: an agent that would never answer is seen | 1 |
 | **S-CLOCK** | test in `core`: eight in the morning stays eight in the morning when the clocks are changed<br>test in `core`: the hour that is left out loses nothing, and the one that comes twice brings nothing twice<br>test in `core`: a clock that was put back doesn't make the wait for a busy provider longer<br>test in `core`: what is paused doesn't come, and goes on with the next time | 1 |
@@ -249,6 +250,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **C-HIRE** | theorem `Harness.Compiled.short_for_is`<br>`check.py --code` | 0 |
 | **R-ONCE** | search in `core`: every order of events within reach keeps every promise<br>theorem `Harness.Approval.not_again`<br>traces of `calls restart`<br>`python3 full/e2e.py` | 3 |
 | **R-DOUBT** | test in `core`: what was cut off may have been done, so it isn't just done again, and what failed is<br>test in `agent`: what was done in an earlier conversation isn't done again without a second look | 1 |
+| **R-LIVE** | search in `agent`: whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer | 4 |
 | **V-VERIFIED** | theorem `Harness.Completion.verified_means`<br>theorem `Harness.Completion.good_path`<br>theorem `Harness.Completion.put_right`<br>theorem `Harness.Completion.nobody_knows`<br>theorem `Harness.Completion.changed_meanwhile`<br>theorem `Harness.Completion.owner_looks`<br>traces of `goal`<br>`python3 proof/test.py` | 10 |
 | **V-FAILED** | theorem `Harness.Completion.failure_stays`<br>theorem `Harness.Completion.tried_again`<br>theorem `Harness.Completion.worker_does_nothing`<br>traces of `goal`<br>test in `core`: a failure isn't taken back when the owner asks for more in the middle of the turn<br>test in `core`: a failure isn't taken back by handing the work to somebody in between | 6 |
 | **V-LOOKED** | theorem `Harness.Completion.only_looking_says`<br>theorem `Harness.Completion.not_yet`<br>traces of `goal` | 2 |

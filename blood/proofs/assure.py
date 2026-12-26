@@ -105,6 +105,11 @@ def there(ledger, root=ROOT, ci=None):
         elif kind == "ci" and rest not in ci:
             wrong.append(f"{id}: CI doesn't run `{rest}`")
     broken = {"model": {b[0] for b in check.BROKEN}, "core": {m[0] for m in mutants.MUTANTS}}
+    # One that no longer fits what it is meant to break tests nothing.
+    for what, name, old, _ in mutants.MUTANTS:
+        n = (root / (name if "/" in name else f"core/{name}")).read_text().count(old)
+        if n != 1:
+            wrong.append(f"tools/mutants.py: `{what}` fits {n} places in {name}, and has to fit one")
     for c in ledger["claims"]:
         for x in c["controls"]:
             kind, _, name = x.partition(":")

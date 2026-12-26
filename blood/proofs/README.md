@@ -42,7 +42,7 @@ A proof is about a model, and the model is in Lean. Three things tie it to the p
 
 And `traces/whole_tests.blood` needs no model: it visits all 7,856 states that the real core can be in with two calls that need a yes, so for those two calls the promise is proven of the core itself.
 
-**What isn't covered.** What lies around the core: that `agent/live.blood` saves before it acts, that the disk keeps what it was given, that whoever looks at the work says truly what was found. The models have that as `step` and as assumptions, written after reading the code, and no trace checks it. The machine code: LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
+**What isn't covered.** What lies around the core is in the models as `step` and as assumptions, written after reading the code: that the disk keeps what it was given, that whoever looks at the work says truly what was found, and that `agent/live.blood` saves before it acts. The last of these is tried: `agent/crash_tests.blood` has the real loop and store live on a disk of `std.sim` whose power is cut at every write and every flush, and looks at what the models promise. That is one life and not a proof. The machine code: LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
 
 What each theorem takes for granted is in `Given` and `fair` in `Budget.lean`, in `fair` in `Completion.lean`, and in words in the list.
 

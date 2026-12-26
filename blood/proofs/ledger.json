@@ -79,7 +79,7 @@
   "prices": "The provider bills by the prices in the settings and takes no more tokens than it was allowed. A price for cached tokens that is left out counts as 0 there. A provider that was busy or refused took nothing.",
   "times": "Times are from 1970 on, adding the time zone to them doesn't overflow, and no event is dated before the moment it was decided at.",
   "limit": "The daily limit is below 2^64 - 1 millionths of a dollar, and a worker's below 2^63.",
-  "saved": "`agent/live.blood` saves what it is about to do before it does it, and the disk keeps what it was given.",
+  "saved": "`agent/live.blood` saves what it is about to do before it does it, and the disk keeps what it was given. R-LIVE tries that.",
   "alone": "One program at a time runs an agent.",
   "looker": "Whoever looks at the work says truly what it is (its digest), what the checks found, and by which rules. That is `harness-prove` with the sandbox, or the owner.",
   "looks": "Whoever is asked to look answers in the end. Without a checker the answer is that nobody knows. There are finitely many crashes, and the owner doesn't go on asking for more for ever.",
@@ -181,18 +181,33 @@
   {
    "id": "L-POWER",
    "subsystem": "log",
-   "method": "not covered",
+   "method": "tests",
    "claim": "A host that loses power in the middle of a write keeps all that was confirmed.",
-   "about": "store/",
-   "checks": [],
-   "assumes": [],
-   "limits": "`fsync` is trusted. Only kills of the program were tried.",
-   "controls": [],
+   "about": "the real loop, core and store, on the disk of std.sim",
+   "checks": [
+    "search:agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "A disk in memory that keeps, loses or tears what wasn't flushed. No real disk lost its power.",
+   "controls": [
+    "core:a message is confirmed before it is on disk",
+    "core:a write isn't flushed"
+   ],
    "sources": [
-    "store/store.blood"
+    "store/store.blood",
+    "agent/agent.blood"
    ],
    "owner": "store/store.blood",
-   "next": "A disk that forgets what wasn't synced, such as `dm-flakey`, in a virtual machine"
+   "next": "A real disk that forgets what wasn't flushed, such as `dm-flakey`, in a virtual machine",
+   "searched": {
+    "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": {
+     "states": [
+      2496
+     ]
+    }
+   }
   },
   {
    "id": "S-ORDERS",
@@ -530,7 +545,7 @@
     "core/jobs.blood"
    ],
    "owner": "proofs/lean/ApprovalProof.lean",
-   "next": "The order of saving, tried with the real `agent/live.blood` and a crash at every write",
+   "next": "The order of saving in the model, and not only tried (R-LIVE)",
    "statements": {
     "Harness.Approval.promised": "be9e497acf99127c",
     "Harness.Approval.good_path": "bae4c1e30540384e",
@@ -1135,18 +1150,36 @@
   {
    "id": "R-LIVE",
    "subsystem": "recovery",
-   "method": "not covered",
-   "claim": "The loop saves before it acts, at every step and wherever it is killed.",
-   "about": "agent/live.blood",
-   "checks": [],
-   "assumes": [],
-   "limits": "The models have it as `saved`. `full/e2e.py` kills the real program at a few moments, and longer runs of `make stress` at random ones.",
-   "controls": [],
+   "method": "tests",
+   "claim": "The loop saves before it acts. Wherever its power is cut, nothing with a yes is done twice, no answer of a model or a reader goes uncounted, and whoever wrote gets an answer after all.",
+   "about": "the real loop, core and store, on the disk of std.sim, with a model that is played",
+   "checks": [
+    "search:agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "One life, with a reader, a call that needs a yes, and a stranger. The power is cut before and after every write and every flush, with four ways to lose what wasn't flushed, and once more within 12 steps of recovering. No workers and no parts.",
+   "controls": [
+    "core:a call begins before that is on disk",
+    "core:the model is asked before that is on disk",
+    "core:a reader is asked before that is on disk",
+    "core:a message is confirmed before it is on disk"
+   ],
    "sources": [
-    "agent/live.blood"
+    "agent/live.blood",
+    "agent/agent.blood",
+    "store/store.blood"
    ],
    "owner": "agent/live.blood",
-   "next": "The real loop in memory with a crash at every write, compared with `step` of the models"
+   "next": "Random lives, with workers and with checks of the work, and each step compared with `step` of the models",
+   "searched": {
+    "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": {
+     "states": [
+      2496
+     ]
+    }
+   }
   },
   {
    "id": "V-VERIFIED",

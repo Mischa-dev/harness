@@ -265,7 +265,7 @@ def one_broken(tool, i):
             some.writelines(thinned(line for line in all_ if line.split('"')[1] in LINES[about]))
         good, said = lean(tool, build, "--run", "Check.lean", Path(temp) / "traces.jsonl", cwd=source)
         # Only lines that differ count, and not that it didn't get as far as reading them.
-        if good is None or not re.search(r"^\d+ of \d+ lines differ|^  goal looked", said, re.M):
+        if good is None or not re.search(r"^\d+ of \d+ lines differ|^  .+: \d+ compared", said, re.M):
             return f"`{what}`: the traces weren't compared\n{said[-600:]}"
         if good == seen:
             return f"`{what}`: the traces {'don’t show it' if seen else 'show it, and the list says they can’t'}\n{said[-600:]}"
@@ -275,12 +275,16 @@ def one_broken(tool, i):
 def broken(tool, only=None):
     """Breaks the models, in all ways or in those named."""
     chosen = [i for i, b in enumerate(BROKEN) if only is None or b[0] in only]
+    missed = []
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for i, wrong in zip(chosen, pool.map(lambda i: one_broken(tool, i), chosen)):
-            if wrong:
-                fail(wrong)
             what, *_, seen = BROKEN[i]
-            print(f"  {what}: no proof, and a life that shows why{', and the traces differ' if seen else ''}")
+            if wrong:
+                missed.append(wrong)
+            else:
+                print(f"  {what}: no proof, and a life that shows why{', and the traces differ' if seen else ''}")
+    if missed:
+        fail("\n".join(missed))
     print(f"broken: {len(chosen)} of {len(chosen)} noticed")
 
 

@@ -62,7 +62,7 @@ def test_a_claim_says_all_that_it_has_to():
     noticed(assure.sound(changed(lambda l: of(l, "B-DAY").update(checks=["test:core:x"]))), "no check of that kind")
     noticed(assure.sound(changed(lambda l: of(l, "B-DAY")["assumes"].append("luck"))), "nothing says what that is")
     noticed(assure.sound(changed(lambda l: l["claims"].append(l["claims"][0]))), "there twice")
-    noticed(assure.sound(changed(lambda l: of(l, "L-POWER").update(next=""))), "isn't covered")
+    noticed(assure.sound(changed(lambda l: of(l, "G-ALL").update(next=""))), "isn't covered")
     noticed(assure.sound(changed(lambda l: l.update(claims=[c for c in l["claims"] if c["subsystem"] != "git"]))), "nothing is said about Git")
 
 

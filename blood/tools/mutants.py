@@ -182,6 +182,11 @@ MUTANTS = [
     ("nobody hears that there are more receipts", "agent/past.blood", "{ out[i].others = true; continue }", "{ continue }"),
     ("what was cut off is taken for failed", "core/acts.blood", "failed && text != UNKNOWN", "failed"),
     ("what was done is found by words that were wiped", "agent/past.blood", ".Heard { text, .. } | .Did { what: text, .. } | .Digested", ".Heard { text, .. } | .Digested"),
+    ("a call begins before that is on disk", "agent/live.blood", "cleared.messages() } })\n                a.save()?\n", "cleared.messages() } })\n"),
+    ("a write isn't flushed", "store/store.blood", "    std.sys.Fs.sync(f.pen, .Ordered)?\n", ""),
+    ("the model is asked before that is on disk", "agent/live.blood", "    a.confirm(mut heard)?\n    a.send(setup)?\n", "    a.send(setup)?\n    a.confirm(mut heard)?\n"),
+    ("a reader is asked before that is on disk", "agent/live.blood", "    a.note(.Spent { cost: most, offset: setup.rules.offset })\n    a.save()?\n", "    a.note(.Spent { cost: most, offset: setup.rules.offset })\n"),
+    ("a message is confirmed before it is on disk", "agent/live.blood", "    a.save()?\n    for key in std.mem.take(mut heard)", "    for key in std.mem.take(mut heard)"),
     ("a failure is taken back by another try", "proof.blood", "if w.failed.contains(subject) { .Failed } else if", "if false { .Failed } else if"),
     ("a failure is forgotten when the owner asks for more", "proof.blood", "{ w.failed = x.failed.clone() }", "{}"),
     ("a failure is forgotten when a worker had the work in between", "proof.blood", "if open || o.goes_on() {", "if open {"),
@@ -243,13 +248,13 @@ MUTANTS = [
     ("a clock that was changed moves nothing", "next.blood", "{ d.at + by } }", "{ d.at } }"),
     ("a change of the clock moves what comes every so many minutes", "next.blood", "d.at != NEWS && !(d.repeat is .Every { .. })", "d.at != NEWS"),
     ("nobody wakes for a change of the clock", "next.blood", "if rules.turns_at != 0 && d.is_by_clock()", "if false && d.is_by_clock()"),
-    ("a clock from long ago moves what is planned now", "apply.blood", "if !s.goes_by_clock() { s.parts.clock = .None }", ""),
+    ("a clock from long ago moves what is planned now", "apply.blood", "// Nothing goes by what the clock was before, and this goes by what it is.\n            if !s.goes_by_clock() { s.parts.clock = .None }", ""),
     ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "false"),
     ("cron takes both days instead of either", "cron.blood", "{ a && b } else { a || b }", "{ a && b } else { a && b }"),
     ("cron comes every minute", "cron.blood", "    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }\n", ""),
     ("a pause makes up for what was missed", "next.blood", "let at = if !yes && d.at <= s.at", "let at = if false"),
     ("a pause survives being called off", "next.blood", "    s.parts.paused.retain { d => d.key != key }\n", ""),
-    ("what came due since the backup comes at once", "agent/revive.blood", "        out.push(.Planned { due: d.clone() })\n        out.push(.Suspended { key: d.key.clone(), yes: true })\n", "        out.push(.Planned { due: d.clone() })\n"),
+    ("what came due since the backup comes at once", "agent/revive.blood", "so it is paused now: ${harness.core.brief(d.text)} [${d.key}]\")\n        out.push(.Laid {", "so it is paused now: ${harness.core.brief(d.text)} [${d.key}]\")\n        out.push(.Planned {"),
     ("a life from a backup goes on with what it had begun", "agent/revive.blood", "    out.push(.Parted { from: \"\" })\n", ""),
     ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
     ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
@@ -261,7 +266,7 @@ MUTANTS = [
 
 def run(mutant):
     what, name, old, new = mutant
-    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else pathlib.Path(name).parent.name or "core"
+    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else pathlib.Path(name).parent.name or "core"
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
