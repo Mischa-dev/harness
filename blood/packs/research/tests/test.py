@@ -32,7 +32,7 @@ class Owner:
         for d, ds, fs in os.walk(self.h.path):
             for f in [*fs, *[x for x in ds if os.path.islink(f"{d}/{x}")]]:
                 p = f"{d}/{f}"
-                if "/store" not in d and (os.path.islink(p) or os.path.isfile(p)) and not f.endswith((".sock", ".log", ".pid", ".lock")): out[os.path.relpath(p, self.h.path)] = os.readlink(p) if os.path.islink(p) else (open(p, "rb").read(), os.stat(p).st_mode)
+                if "/store" not in d and (os.path.islink(p) or os.path.isfile(p)) and not f.endswith((".sock", ".log", ".pid", ".lock", "/life")): out[os.path.relpath(p, self.h.path)] = os.readlink(p) if os.path.islink(p) else (open(p, "rb").read(), os.stat(p).st_mode)
             if not fs and not ds: out[os.path.relpath(d, self.h.path) + "/"] = "empty"
         return out
     def reads(self, a): self.raw.append(a.all); return say(self.claims(a))
