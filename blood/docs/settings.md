@@ -47,7 +47,7 @@ An empty file is fine.
 | | If it isn't there | |
 | --- | --- | --- |
 | `owner Sam` | your owner | what the agent calls you |
-| `zone Europe/Paris` | UTC | your time zone |
+| `zone Europe/Paris` | UTC | your time zone. What is planned for eight stays at eight when the clocks change, and when you change this |
 | `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
 | `also NAME` | | a model that only a part asks for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |

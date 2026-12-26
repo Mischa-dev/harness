@@ -163,7 +163,7 @@ Any other word there is a mistake, and is refused.
 
 **A command** is for the owner, who types `/name words`. No model is asked. What it gives back is the answer.
 
-**A routine** runs by the clock: `every("weekdays 08:00", "name", run)`. The time is `"08:00"`, `"weekdays 08:00"`, `"monday 08:00"` or a number of minutes, at least 5. It is the owner's local time. What it gives back is sent to the owner, and nothing means nothing is said. No model is asked unless the routine asks one.
+**A routine** runs by the clock: `every("weekdays 08:00", "name", run)`. The time is `"08:00"`, `"weekdays 08:00"`, `"monday 08:00"`, a number of minutes, at least 5, or a line of cron such as `"0 9 1 * *"` for the first of the month and `"0 9 * * mon#1"` for its first Monday. It is the owner's local time. What it gives back is sent to the owner, and nothing means nothing is said. No model is asked unless the routine asks one.
 
 **A section** is a text that the agent always knows. Each request pays for it, so keep it short.
 

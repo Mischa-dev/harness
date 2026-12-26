@@ -1,0 +1,210 @@
+/// What comes by the clock of the owner: lines of cron, both changes of the clock, and what is paused.
+namespace harness.core
+
+priv fn utc(text: str) -> i64 fails { std.Malformed } { std.time.parse_rfc3339("${text.replace(" ", "T")}:00Z")?.ns / 1_000_000 }
+
+/// The next times of a line after `now`, on a clock that is `offset` minutes ahead.
+priv fn times(line: str, now: str, offset: i32, n: u64) -> str fails { std.Malformed } {
+    let .Some(c) = Cron.read(line) else { return "none" }
+    let (out, t): (Vec<str>, i64) = ([], utc(now)?)
+    for _ in 0..n { t = c.after(t, offset) ?? 0; out.push(clock_text(t + offset.to_i64() * 60_000)) }
+    std.text.join(out, ", ")
+}
+
+test "a line of cron comes when it says" {
+    assert times("0 9 1 * *", "2026-12-26 12:00", 60, 2)? == "Fri 2027-01-01 09:00, Mon 2027-02-01 09:00"
+    assert times("30 8 * * 1-5", "2026-12-25 07:29", 60, 3)? == "Fri 2026-12-25 08:30, Mon 2026-12-28 08:30, Tue 2026-12-29 08:30"
+    assert times("30 8 * * mon-fri", "2026-12-25 07:30", 60, 1)? == "Mon 2026-12-28 08:30"
+    assert times("*/15 9-10 * * *", "2026-01-01 09:40", 0, 4)? == "Thu 2026-01-01 09:45, Thu 2026-01-01 10:00, Thu 2026-01-01 10:15, Thu 2026-01-01 10:30"
+    assert times("0 0 29 2 *", "2096-03-01 00:00", 0, 1)? == "Fri 2104-02-29 00:00"
+    assert times("0 7 31 * *", "2026-01-31 07:00", 0, 2)? == "Tue 2026-03-31 07:00, Sun 2026-05-31 07:00"
+    assert times("5 4 * jan,JUL 7", "2026-02-01 00:00", 0, 1)? == "Sun 2026-07-05 04:05"
+    // Either of the two days, as cron has always done it.
+    assert times("0 12 13 * 5", "2026-02-01 00:00", 0, 4)? == "Fri 2026-02-06 12:00, Fri 2026-02-13 12:00, Fri 2026-02-20 12:00, Fri 2026-02-27 12:00"
+    assert times("0 12 14 * 5", "2026-02-07 00:00", 0, 2)? == "Fri 2026-02-13 12:00, Sat 2026-02-14 12:00"
+    assert times("0 9 * * mon#1", "2026-12-26 12:00", 60, 3)? == "Mon 2027-01-04 09:00, Mon 2027-02-01 09:00, Mon 2027-03-01 09:00"
+    assert times("0 9 * * 7#5,fri#2", "2026-12-26 12:00", 0, 3)? == "Fri 2027-01-08 09:00, Sun 2027-01-31 09:00, Fri 2027-02-12 09:00"
+    assert times("0 18 L * *", "2028-01-31 18:00", 0, 3)? == "Tue 2028-02-29 18:00, Fri 2028-03-31 18:00, Sun 2028-04-30 18:00"
+    // West of UTC the first begins later, and east of it earlier.
+    let .Some(first) = Cron.read("0 0 1 * *") else { assert false; return }
+    assert first.after(utc("2026-05-31 23:00")?, 60) == .Some(utc("2026-06-30 23:00")?)
+    assert first.after(utc("2026-06-01 03:00")?, -240) == .Some(utc("2026-06-01 04:00")?)
+    assert times("10/20 6 */10 * *", "2026-01-01 00:00", 0, 4)? == "Thu 2026-01-01 06:10, Thu 2026-01-01 06:30, Thu 2026-01-01 06:50, Sun 2026-01-11 06:10"
+}
+
+test "what isn't a line of cron, never comes or comes all the time is refused" {
+    for line in ["", "0 9 1 *", "0 9 1 * * *", "60 9 1 * *", "0 24 * * *", "0 9 0 * *", "0 9 32 * *", "0 9 * 13 *", "0 9 * 0 *", "0 9 * * 8", "0 9 30 2 *", "0 9 31 4,6 *",
+        "* * * * *", "*/4 * * * *", "0,3 9 * * *", "a 9 * * *", "0 9 * * mo", "0 9 * mon *", "0 9 * --- *", "0 9 * * unm", "5-1 9 * * *", "*/0 9 * * *", "*/x 9 * * *", "-1 9 * * *", "1- 9 * * *", ", 9 * * *",
+        "99999999999999999999 9 * * *", "@daily", "0 9 * * 1#6", "0 9 * * 1#0", "0 9 * * #1", "0 9 * * 1#1#1", "0 9 1#1 * *", "L 9 * * *"] {
+        if Cron.read(line) is .Some(c) { assert "$line became ${c.line()}" == "nothing" }
+    }
+    assert Cron.read("*/5 * * * *") is .Some(_) && Cron.read("0 9 * * */99") is .Some(_)
+}
+
+test "a line can be written again from what was kept of it" {
+    for (line, again) in [("0 9 1 * *", "0 9 1 * *"), ("*/20 0-3 * jan-mar 7", "0,20,40 0,1,2,3 * 1,2,3 0"), ("0 9 1-31 1-12 0-6", "0 9 * * *"), ("5 4 */15 * 5-7", "5 4 1,16,31 * 0,5,6, on either of these days"), ("0 9 L * sun#1", "0 9 L * 0#1, on either of these days"), ("0 9 * * sat#5", "0 9 * * 6#5")] {
+        let .Some(c) = Cron.read(line) else { assert false; return }
+        assert c.line() == again && Cron.read(again[..again.find(", on") ?? again.len()]) == .Some(c)
+    }
+}
+
+/// An agent in Amsterdam, and what comes when, as the runtime goes from one thing to the next. The clocks are set forward on
+/// 29 March 2026 at 01:00 UTC and back on 25 October 2026 at 01:00 UTC.
+priv fn amsterdam(now: i64) -> Rules fails { std.Malformed } {
+    let (spring, autumn, after_that) = (utc("2026-03-29 01:00")?, utc("2026-10-25 01:00")?, utc("2027-03-28 01:00")?)
+    let r = Rules { turns_per_hour: 0, offset: 60, turns_at: spring, turns_by: 60 }
+    if now >= spring { r.offset = 120; r.turns_at = autumn; r.turns_by = -60 }
+    if now >= autumn { r.offset = 60; r.turns_at = after_that; r.turns_by = 60 }
+    r
+}
+
+/// Lets time pass, and tells when something came, in UTC. It wakes only when it asked to be woken.
+priv fn lives(mut s: State, from: str, to: str) -> str fails { std.Malformed } {
+    let (now, end, out): (i64, i64, Vec<str>) = (utc(from)?, utc(to)?, [])
+    while now < end {
+        match next(s, amsterdam(now)?, now) {
+            .Record(e) => {
+                if e is .Fired { key, .. } { out.push("$key ${clock_text(now)[4..]}") }
+                s.apply(.{ at: now, event: e.clone() })
+                s.inbox.clear()
+            }
+            .Rest { until } => { now = std.num.max<i64>(until ?? end, now + 1) }
+            _ => { assert false }
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn plans(now: str, when: str, repeat: Repeat) -> State fails { std.Malformed } {
+    let s = State {}
+    s.apply(.{ at: utc(now)?, event: .Planned { due: .{ key: "k", text: "t", at: utc(when)?, repeat } } })
+    s
+}
+
+test "eight in the morning stays eight in the morning when the clocks are changed" {
+    for (repeat, days) in [(Repeat.Daily, true), (Repeat.Cron(Cron.read("0 8 * * *") ?? { assert false; return }), true)] {
+        let s = plans("2026-03-27 12:00", "2026-03-28 07:00", repeat)?
+        assert lives(mut s, "2026-03-27 12:00", "2026-03-31 00:00")? == "k 2026-03-28 07:00, k 2026-03-29 06:00, k 2026-03-30 06:00" && days
+        s = plans("2026-10-23 12:00", "2026-10-24 06:00", repeat)?
+        assert lives(mut s, "2026-10-23 12:00", "2026-10-27 00:00")? == "k 2026-10-24 06:00, k 2026-10-25 07:00, k 2026-10-26 07:00"
+    }
+    // For good, and once every half year it wakes without anything to do.
+    let s = plans("2026-03-01 12:00", "2026-03-02 07:00", .Weekly)?
+    let _ = lives(mut s, "2026-03-01 12:00", "2026-12-01 00:00")?
+    assert clock_text(s.due[0].at) == "Mon 2026-12-07 07:00"
+}
+
+test "what is planned for the other half of the year comes at its time" {
+    // The first of July at nine, said in winter.
+    let s = plans("2026-01-05 12:00", "2026-07-01 08:00", .Once)?
+    assert lives(mut s, "2026-01-05 12:00", "2026-08-01 00:00")? == "k 2026-07-01 07:00"
+    let first = Repeat.Cron(Cron.read("0 9 1 * *") ?? { assert false; return })
+    s = plans("2026-02-05 12:00", "2026-03-01 08:00", first)?
+    assert lives(mut s, "2026-02-05 12:00", "2026-05-02 00:00")? == "k 2026-03-01 08:00, k 2026-04-01 07:00, k 2026-05-01 07:00"
+}
+
+test "the hour that is left out loses nothing, and the one that comes twice brings nothing twice" {
+    let half_past_two = Repeat.Cron(Cron.read("30 2 * * *") ?? { assert false; return })
+    for repeat in [Repeat.Daily, half_past_two] {
+        let s = plans("2026-03-27 12:00", "2026-03-28 01:30", repeat)?
+        assert lives(mut s, "2026-03-27 12:00", "2026-03-30 12:00")? == "k 2026-03-28 01:30, k 2026-03-29 01:00, k 2026-03-30 00:30"
+        s = plans("2026-10-23 12:00", "2026-10-24 00:30", repeat)?
+        assert lives(mut s, "2026-10-23 12:00", "2026-10-26 12:00")? == "k 2026-10-24 00:30, k 2026-10-25 00:30, k 2026-10-26 01:30"
+    }
+}
+
+test "what comes every hour goes on every hour" {
+    let hourly = Repeat.Cron(Cron.read("0 * * * *") ?? { assert false; return })
+    let s = plans("2026-10-24 23:10", "2026-10-25 00:00", hourly)?
+    assert lives(mut s, "2026-10-24 23:10", "2026-10-25 03:30")? == "k 2026-10-25 00:00, k 2026-10-25 01:00, k 2026-10-25 02:00, k 2026-10-25 03:00"
+    s = plans("2026-03-28 23:10", "2026-03-29 00:00", hourly)?
+    assert lives(mut s, "2026-03-28 23:10", "2026-03-29 03:30")? == "k 2026-03-29 00:00, k 2026-03-29 01:00, k 2026-03-29 02:00, k 2026-03-29 03:00"
+    // And so many minutes are so many minutes.
+    s = plans("2026-10-24 23:10", "2026-10-25 00:10", .Every { ms: 5_400_000 })?
+    assert lives(mut s, "2026-10-24 23:10", "2026-10-25 03:30")? == "k 2026-10-25 00:10, k 2026-10-25 01:40, k 2026-10-25 03:10"
+}
+
+test "a clock that changed while nothing ran is right again before anything comes" {
+    let s = plans("2026-03-27 12:00", "2026-03-28 07:00", .Daily)?
+    let _ = lives(mut s, "2026-03-27 12:00", "2026-03-28 12:00")?
+    // Off for the night of the change and until June: once now, and then at eight again.
+    assert lives(mut s, "2026-06-01 12:00", "2026-06-03 00:00")? == "k 2026-06-01 12:00, k 2026-06-02 06:00"
+}
+
+test "whoever has no zone and nothing by the clock pays nothing for this" {
+    let s = plans("2026-01-01 00:00", "2026-01-02 00:00", .Daily)?
+    assert next(s, Rules {}, utc("2026-01-01 00:00")?) is .Rest { until: .Some(_) } && s.parts == Parts {}
+    s = plans("2026-01-01 00:00", "2026-01-01 01:00", .Every { ms: 600_000 })?
+    assert next(s, amsterdam(utc("2026-01-01 00:00")?)?, utc("2026-01-01 00:00")?) is .Rest { .. }
+    s = State {}
+    assert next(s, amsterdam(0)?, 0) is .Rest { until: .None }
+}
+
+test "what is paused doesn't come, and goes on with the next time" {
+    let s = plans("2026-06-01 12:00", "2026-06-02 06:00", .Daily)?
+    s.apply(.{ at: utc("2026-06-01 13:00")?, event: .Suspended { key: "k", yes: true } })
+    s.apply(.{ at: utc("2026-06-01 13:00")?, event: .Suspended { key: "k", yes: true } })
+    assert s.due.is_empty() && s.parts.paused.len() == 1
+    assert lives(mut s, "2026-06-01 13:00", "2026-06-20 00:00")? == ""
+    assert next(s, amsterdam(utc("2026-06-05 00:00")?)?, utc("2026-06-05 00:00")?) is .Rest { until: .None }
+    s.apply(.{ at: utc("2026-06-20 13:00")?, event: .Suspended { key: "k", yes: false } })
+    assert s.parts.paused.is_empty() && lives(mut s, "2026-06-20 13:00", "2026-06-22 00:00")? == "k 2026-06-21 06:00"
+    // The clocks changed meanwhile.
+    s.apply(.{ at: utc("2026-10-01 13:00")?, event: .Suspended { key: "k", yes: true } })
+    assert lives(mut s, "2026-10-01 13:00", "2026-11-02 00:00")? == ""
+    s.apply(.{ at: utc("2026-11-02 13:00")?, event: .Suspended { key: "k", yes: false } })
+    assert lives(mut s, "2026-11-02 13:00", "2026-11-04 00:00")? == "k 2026-11-03 07:00"
+}
+
+test "something for once whose time passed while it was paused is due when it goes on" {
+    let s = plans("2026-06-01 12:00", "2026-06-02 06:00", .Once)?
+    s.apply(.{ at: utc("2026-06-01 13:00")?, event: .Suspended { key: "k", yes: true } })
+    assert lives(mut s, "2026-06-01 13:00", "2026-06-10 00:00")? == ""
+    s.apply(.{ at: utc("2026-06-10 13:00")?, event: .Suspended { key: "k", yes: false } })
+    assert lives(mut s, "2026-06-10 13:00", "2026-06-11 00:00")? == "k 2026-06-10 13:00"
+}
+
+test "what is paused can be planned anew, called off and wiped, and the agent sees it" {
+    let s = plans("2026-06-01 12:00", "2026-06-02 06:00", .Daily)?
+    s.apply(.{ at: 0, event: .Suspended { key: "nobody", yes: true } })
+    assert s.due.len() == 1
+    s.apply(.{ at: 0, event: .Suspended { key: "k", yes: true } })
+    let whole = s.clone()
+    s.apply(.{ at: 0, event: .Asked { reserve: 0, offset: 120 } })
+    let seen = ""
+    for m in s.messages { for p in m.parts { if p is .Text(t) { seen.push(t) } } }
+    assert seen.contains("Paused by your owner, so it doesn't come:\n- t [k]") && !seen.contains("Coming up")
+    s = whole.clone()
+    s.apply(.{ at: 0, event: .Planned { due: .{ key: "k", text: "new", at: 5 } } })
+    assert s.parts.paused.is_empty() && s.due.len() == 1 && s.due[0].text == "new"
+    s = whole.clone()
+    s.apply(.{ at: 0, event: .Unplanned { key: "k" } })
+    assert s.parts.paused.is_empty() && s.due.is_empty()
+    s = whole.clone()
+    s.apply(.{ at: 0, event: .Wiped { words: "t" } })
+    assert s.parts.paused[0].text == "[wiped]"
+    s = whole.clone()
+    s.apply(.{ at: 0, event: .Parted { from: "ada" } })
+    assert s.parts.paused.is_empty() && s.notes.len() == 1
+    // Back from a backup it is the same one, so nothing says that it is a copy.
+    s = whole.clone()
+    s.apply(.{ at: 0, event: .Parted { from: "" } })
+    assert s.parts.paused.is_empty() && s.notes.is_empty()
+}
+
+test "a state with a clock and something paused is read again as it was, and one from before too" {
+    let s = plans("2026-06-01 12:00", "2026-06-02 06:00", .Cron(Cron.read("0 9 1 * *") ?? { assert false; return }))?
+    for e in [Event.Clocked { offset: -300 }, Event.Suspended { key: "k", yes: true }, Event.Noted { key: "a", text: "b" }] {
+        s.apply(.{ at: 0, event: e.clone() })
+        let out = std.buf.new<u8>()
+        bind.Pack.pack(s, mut out)
+        let r = bind.reader_with_limit(out.view_of(), out.len())?
+        let again: State = bind.Pack.unpack(out.view_of(), mut r)?
+        assert again == s
+    }
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(Parts { begun: 3, acts: [.{ call: 1, at: 2, mark: 3, what: "w" }], goal: .Some(Goal { era: 4, wants: [], policy: "p", base: "b" }) }, mut out)
+    assert std.enc.hex_str(out.view_of()) == PARTS_BEFORE
+}
+/// As the program wrote it before there was a clock.
+const PARTS_BEFORE: str = "01000000008380808080808080c001000101040301770000000004000170016200000000000000010000000000"
