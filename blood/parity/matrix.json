@@ -10093,15 +10093,20 @@
     "status": "fixture-only",
     "path": [
      "packs/assistant/parts/calendar.js",
-     "packs/office/diary/main.py"
+     "packs/office/diary/main.py",
+     "packs/office/diary/on_google.py",
+     "packs/office/diary/on_graph.py"
     ],
-    "interface": "harness part add calendar.js; the secret address of the calendar. Or packs/office/setup.py calendar AGENT",
+    "interface": "packs/office/setup.py calendar AGENT, over CalDAV, or for Google and Outlook after `harness sign in`. Or harness part add calendar.js, with the secret address of the calendar",
     "test": [
      "packs/assistant/parts/calendar.tests.json::a week with everything in it",
      "packs/assistant/parts/calendar.tests.json::another provider",
-     "packs/office/tests/test.py::test_an_event_with_orders_in_it"
+     "packs/office/tests/test.py::test_an_event_with_orders_in_it",
+     "packs/office/tests/test_signed.py::test_from_the_sign_in_to_a_change",
+     "packs/office/tests/test_signed.py::test_an_event_with_orders_in_it",
+     "packs/office/tests/test_clouds.py::test_when_nothing_is_on"
     ],
-    "limits": "From an address in the iCal format, with written examples. Or over CalDAV. Never tried with a provider's calendar. New entries can take hours to show up there, depending on the provider.",
+    "limits": "From Google or Outlook after a sign-in, tried only with pretended ones. Or over CalDAV. Or from an address in the iCal format, with written examples, where new entries can take hours to show up. Never tried with a provider's calendar. One calendar for each harness.",
     "setup": [
      "find the secret address of your calendar",
      "put it into a file",
@@ -10110,7 +10115,7 @@
      "type yes"
     ],
     "needs": [
-     "a calendar with an address in the iCal format"
+     "a calendar at Google or Outlook and a client that you register there, or one over CalDAV with a password, or one with an address in the iCal format"
     ]
    },
    "competitors": {
@@ -10246,17 +10251,22 @@
     "status": "fixture-only",
     "path": [
      "packs/office/diary/main.py",
-     "packs/office/README.md"
+     "packs/office/README.md",
+     "packs/office/diary/on_google.py",
+     "packs/office/diary/on_graph.py"
     ],
-    "interface": "packs/office/setup.py calendar AGENT",
+    "interface": "packs/office/setup.py calendar AGENT; for Google and Outlook after harness sign in google --change, or microsoft",
     "test": [
      "packs/office/tests/test.py::test_a_question_about_the_calendar_has_the_owners_time_in_words",
      "packs/office/tests/test.py::test_one_occurrence_is_cancelled",
      "packs/office/tests/test.py::test_two_changes_at_once",
      "packs/office/tests/test.py::test_a_change_of_the_calendar_whose_answer_got_lost",
-     "packs/office/tests/test_diary.py::test_a_meeting_keeps_its_hour_when_the_clocks_change"
+     "packs/office/tests/test_diary.py::test_a_meeting_keeps_its_hour_when_the_clocks_change",
+     "packs/office/tests/test_signed.py::test_no_invitation_without_a_yes",
+     "packs/office/tests/test_signed.py::test_a_harness_that_is_killed_while_it_adds",
+     "packs/office/tests/test_clouds.py::test_what_somebody_changed_meanwhile_isnt_written_over"
     ],
-    "limits": "Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones."
+    "limits": "Over CalDAV with a password, tried with servers on this machine, some pretended and some real. At Google and Outlook after a sign-in, tried only with pretended ones. Never with a provider. It can't change one event and all later ones."
    },
    "competitors": {
     "hermes": {
@@ -10668,7 +10678,7 @@
      "full/signin.py::test_a_renewal_that_is_killed_anywhere_loses_nothing",
      "full/signin.py::test_a_machine_without_a_browser"
     ],
-    "limits": "Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key. The packs for mail and calendar don't yet.",
+    "limits": "Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key, and the calendar of the office does. Its mail doesn't yet.",
     "setup": [
      "register a client at the service, unless it is an MCP server",
      "harness sign in NAME"

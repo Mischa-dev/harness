@@ -130,7 +130,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | It is in Teams, Google Chat, Feishu or the like (reach-work-chat) | 5 | a Google Workspace account; a Google Cloud project with billing; Python |  |  |
 | It reaches me by text message or by phone (reach-sms-call) | 5 | an account at Twilio; money for the number and each message; Python |  |  |
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
-| It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
+| It knows what is in my calendar (office-calendar-read) | 5 | a calendar at Google or Outlook and a client that you register there, or one over CalDAV with a password, or one with an address in the iCal format |  | as for mail |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
 | Several agents work through one list of tasks, and I see how far they are (team-board) | 5 |  |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
@@ -414,11 +414,11 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 - `office-mail-read` fixture-only. Use: packs/office/setup.py mail AGENT. 5 tests. Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.
 - `office-mail-send` fixture-only. Use: packs/office/setup.py mail AGENT; or a mailbox of its own. 6 tests. From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real, and never with a provider. No files with it.
-- `office-calendar-read` fixture-only. Use: harness part add calendar.js; the secret address of the calendar. Or packs/office/setup.py calendar AGENT. 3 tests. From an address in the iCal format, with written examples. Or over CalDAV. Never tried with a provider's calendar. New entries can take hours to show up there, depending on the provider.
-- `office-calendar-write` fixture-only. Use: packs/office/setup.py calendar AGENT. 5 tests. Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones.
+- `office-calendar-read` fixture-only. Use: packs/office/setup.py calendar AGENT, over CalDAV, or for Google and Outlook after `harness sign in`. Or harness part add calendar.js, with the secret address of the calendar. 6 tests. From Google or Outlook after a sign-in, tried only with pretended ones. Or over CalDAV. Or from an address in the iCal format, with written examples, where new entries can take hours to show up. Never tried with a provider's calendar. One calendar for each harness.
+- `office-calendar-write` fixture-only. Use: packs/office/setup.py calendar AGENT; for Google and Outlook after harness sign in google --change, or microsoft. 8 tests. Over CalDAV with a password, tried with servers on this machine, some pretended and some real. At Google and Outlook after a sign-in, tried only with pretended ones. Never with a provider. It can't change one event and all later ones.
 - `office-docs` partial. Use: attach a file; look; the skill `documents`. 3 tests. Reads and changes Word, Excel and CSV files, and the text of PDFs, if pdftotext is there. No PowerPoint, no scans, no .doc or .xls. Never opened in Word or Excel itself.
 - `office-notes` possible through existing interfaces. Use: files FOLDER for Obsidian; server NAME for Notion. No test. Obsidian is a folder of Markdown, so its file tools do. Notion has a server of its own. Neither was tried.
-- `office-connect` fixture-only. Use: harness sign in NAME; harness sign out NAME. 4 tests. Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key. The packs for mail and calendar don't yet.
+- `office-connect` fixture-only. Use: harness sign in NAME; harness sign out NAME. 4 tests. Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key, and the calendar of the office does. Its mail doesn't yet.
 - `office-home` possible through existing interfaces. Use: server NAME; a route and a part. No test. Home Assistant has a server for it. Not tried.
 
 ## Pictures, sound and files
