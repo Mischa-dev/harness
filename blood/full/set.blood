@@ -15,6 +15,7 @@ priv fn repeats(name: str) -> bool {
     all.contains(name)
 }
 
+@inline(never)
 fn set_command(root: str, given: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     let args = given.clone()
     let here = harness.host.agents_in(root)?
@@ -35,6 +36,9 @@ fn set_command(root: str, given: Vec<str>) needs { std.sys.Fs, std.sys.Clock, st
     let away = args[1] == "-"
     let which = if away { std.text.join(args[2..].to_vec(), " ") } else { "" }
     if away && which == "" && repeats(what) { fail oops("Say which: harness set $name $what - VALUE") }
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
+    before = text_in(file)
     let out: Vec<str> = []
     let done = false
     for l in before.lines() {

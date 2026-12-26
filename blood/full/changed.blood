@@ -151,6 +151,8 @@ priv fn stand(root: str, name: str, call: i64, any: bool) needs { harness.host.O
     let .Some(same) = same else { fail oops("this can't be allowed for good") }
     let line = if any { "allow ${c.name}" } else { "allow ${c.name} ${std.json.encode(same)}" }
     let file = "${harness.host.home_of(root, name)}/settings"
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
     let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
     let text = std.text.from_utf8_lossy(bytes)
     if !text.lines().any({ l => l.trim() == line }) {
@@ -173,6 +175,8 @@ priv fn use_model(root: str, name: str, to: str) needs { std.sys.Fs, std.sys.Clo
     let all: Vec<str> = [named[0].clone()]
     for m in me.models { if !all.contains(m) { all.push(m.clone()) } }
     let file = "${harness.host.home_of(root, name)}/settings"
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
     let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind: .NotFound, .. } => [], e => fail e }
     put(file, with_models(std.text.from_utf8_lossy(bytes), all))?
 }
