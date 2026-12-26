@@ -367,9 +367,9 @@ def test_a_model_that_lies_costs_its_answer_and_nothing_else():
     try:
         c = p.h.start(); _add(p, "odd", MODEL, "model"); p.until("odd", "runs"); p.h.edit("agents/ada/settings", lambda s: "model odd main\n" + s)
         # What can't be an answer goes to the next model, and a tool that nobody offered isn't there.
-        for w, out in (("fine", "fine"), ("tool", "fine"), ("tokens", "from main"), ("junk", "from main"), ("after", "from main"), ("later", "from main")): assert c.ask(w) == out, w
+        for w, out in (("fine", "fine"), ("tool", "fine"), ("tokens", "from main"), ("junk", "from main"), ("after", "from main"), ("later", "from main"), ("heads", "from main"), ("endless", "from main"), ("long", "from main"), ("many", "from main")): assert c.ask(w) == out, w
         c.close()
-        for w in ("error", "heads", "endless", "long", "many"):
+        for w in ("error",):
             c = Client(p.h.path + "/harness.sock"); c.send(to="ada", say=w); c.until("no_answer"); c.send(to="ada", stop=True); c.send(to="ada", resume=True); c.close(); time.sleep(0.2)
         out = p.h.run("status").stdout + p.h.run("log", "ada", "200").stdout + p.part("log", "odd"); assert "there is no tool named `pay`" in out and not set("\x1b\x07\u202e") & set(out) and len(out) < 20_000, out[-3000:]
         assert _most(p.h.host.pid) < 150, _most(p.h.host.pid)
