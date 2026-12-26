@@ -46,156 +46,156 @@ def changed (arg0 : BitVec 64) (arg1 : BitVec 64) : End (BitVec 64) :=
               .is ((arg0 - arg0))
 
 /-- `harness.core.Budget.spend` -/
-def spend (arg0_48 : BitVec 64) (arg0_56 : BitVec 64) (arg0_64 : BitVec 64) (arg0_96 : BitVec 64) (arg1 : BitVec 64) : End (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :=
-  bif (BitVec.ofBool ((arg0_56 + arg1).ult arg0_56)).getLsbD 0 then
-    bif (BitVec.ofBool ((arg0_64 + arg1).ult arg0_64)).getLsbD 0 then
-      .is (arg0_48, 18446744073709551615#64, 18446744073709551615#64, 0#64, arg0_96)
+def spend (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg0_d : BitVec 64) (arg1 : BitVec 64) : End (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :=
+  bif (BitVec.ofBool ((arg0_b + arg1).ult arg0_b)).getLsbD 0 then
+    bif (BitVec.ofBool ((arg0_c + arg1).ult arg0_c)).getLsbD 0 then
+      .is (arg0_a, 18446744073709551615#64, 18446744073709551615#64, 0#64, arg0_d)
     else
-      .is (arg0_48, 18446744073709551615#64, (arg0_64 + arg1), 0#64, arg0_96)
+      .is (arg0_a, 18446744073709551615#64, (arg0_c + arg1), 0#64, arg0_d)
   else
-    bif (BitVec.ofBool ((arg0_64 + arg1).ult arg0_64)).getLsbD 0 then
-      .is (arg0_48, (arg0_56 + arg1), 18446744073709551615#64, 0#64, arg0_96)
+    bif (BitVec.ofBool ((arg0_c + arg1).ult arg0_c)).getLsbD 0 then
+      .is (arg0_a, (arg0_b + arg1), 18446744073709551615#64, 0#64, arg0_d)
     else
-      .is (arg0_48, (arg0_56 + arg1), (arg0_64 + arg1), 0#64, arg0_96)
+      .is (arg0_a, (arg0_b + arg1), (arg0_c + arg1), 0#64, arg0_d)
 
 /-- `harness.core.Budget.turn_to` -/
-def turn_to (arg0_48 : BitVec 64) (arg0_56 : BitVec 64) (arg0_64 : BitVec 64) (arg0_72 : BitVec 64) (arg0_96 : BitVec 64) (arg1 : BitVec 64) : End (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :=
-  bif (BitVec.ofBool ((arg1.sdiv (86400000#64)) == arg0_48)).getLsbD 0 then
-    .is (arg0_48, arg0_56, arg0_64, arg0_72, arg0_96)
+def turn_to (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg0_d : BitVec 64) (arg0_e : BitVec 64) (arg1 : BitVec 64) : End (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :=
+  bif (BitVec.ofBool ((arg1.sdiv (86400000#64)) == arg0_a)).getLsbD 0 then
+    .is (arg0_a, arg0_b, arg0_c, arg0_d, arg0_e)
   else
-    .is ((arg1.sdiv (86400000#64)), 0#64, arg0_64, arg0_72, 0#64)
+    .is ((arg1.sdiv (86400000#64)), 0#64, arg0_c, arg0_d, 0#64)
 
 /-- `harness.core.day_of` -/
-def day_of (arg1_168 : BitVec 32) (arg0 : BitVec 64) : End (BitVec 64) :=
-  bif (BitVec.ofBool ((arg1_168.signExtend 64).smulOverflow (60000#64))).getLsbD 0 then
+def day_of (arg1_a : BitVec 32) (arg0 : BitVec 64) : End (BitVec 64) :=
+  bif (BitVec.ofBool ((arg1_a.signExtend 64).smulOverflow (60000#64))).getLsbD 0 then
     .poison
   else
-    bif (BitVec.ofBool (arg0.saddOverflow ((arg1_168.signExtend 64) * (60000#64)))).getLsbD 0 then
+    bif (BitVec.ofBool (arg0.saddOverflow ((arg1_a.signExtend 64) * (60000#64)))).getLsbD 0 then
       .trap
     else
-      .is (((arg0 + ((arg1_168.signExtend 64) * (60000#64))).sdiv (86400000#64)))
+      .is (((arg0 + ((arg1_a.signExtend 64) * (60000#64))).sdiv (86400000#64)))
 
 /-- `harness.core.State.money` -/
-def money (arg0_424 : BitVec 64) (arg0_432 : BitVec 64) (arg0_448 : BitVec 64) (arg1_0 : BitVec 64) (arg1_168 : BitVec 32) (arg2 : BitVec 64) : End (BitVec 64) :=
-  bif (BitVec.ofBool ((arg1_168.signExtend 64).smulOverflow (60000#64))).getLsbD 0 then
+def money (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg1_a : BitVec 64) (arg1_b : BitVec 32) (arg2 : BitVec 64) : End (BitVec 64) :=
+  bif (BitVec.ofBool ((arg1_b.signExtend 64).smulOverflow (60000#64))).getLsbD 0 then
     .poison
   else
-    bif (BitVec.ofBool (arg2.saddOverflow ((arg1_168.signExtend 64) * (60000#64)))).getLsbD 0 then
+    bif (BitVec.ofBool (arg2.saddOverflow ((arg1_b.signExtend 64) * (60000#64)))).getLsbD 0 then
       .trap
     else
-      bif (BitVec.ofBool (arg0_424 == ((arg2 + ((arg1_168.signExtend 64) * (60000#64))).sdiv (86400000#64)))).getLsbD 0 then
-        bif (BitVec.ofBool ((arg0_432 + arg0_448).ult arg0_432)).getLsbD 0 then
-          bif (BitVec.ofBool (arg1_0.ult (18446744073709551615#64))).getLsbD 0 then
-            bif (BitVec.ofBool (arg1_0.usubOverflow arg1_0)).getLsbD 0 then
+      bif (BitVec.ofBool (arg0_a == ((arg2 + ((arg1_b.signExtend 64) * (60000#64))).sdiv (86400000#64)))).getLsbD 0 then
+        bif (BitVec.ofBool ((arg0_b + arg0_c).ult arg0_b)).getLsbD 0 then
+          bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow arg1_a)).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - arg1_0))
+              .is ((arg1_a - arg1_a))
           else
-            bif (BitVec.ofBool (arg1_0.usubOverflow (18446744073709551615#64))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow (18446744073709551615#64))).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - (18446744073709551615#64)))
+              .is ((arg1_a - (18446744073709551615#64)))
         else
-          bif (BitVec.ofBool (arg1_0.ult (arg0_432 + arg0_448))).getLsbD 0 then
-            bif (BitVec.ofBool (arg1_0.usubOverflow arg1_0)).getLsbD 0 then
+          bif (BitVec.ofBool (arg1_a.ult (arg0_b + arg0_c))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow arg1_a)).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - arg1_0))
+              .is ((arg1_a - arg1_a))
           else
-            bif (BitVec.ofBool (arg1_0.usubOverflow (arg0_432 + arg0_448))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow (arg0_b + arg0_c))).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - (arg0_432 + arg0_448)))
+              .is ((arg1_a - (arg0_b + arg0_c)))
       else
-        bif (BitVec.ofBool (((0#64) + arg0_448).ult (0#64))).getLsbD 0 then
-          bif (BitVec.ofBool (arg1_0.ult (18446744073709551615#64))).getLsbD 0 then
-            bif (BitVec.ofBool (arg1_0.usubOverflow arg1_0)).getLsbD 0 then
+        bif (BitVec.ofBool (((0#64) + arg0_c).ult (0#64))).getLsbD 0 then
+          bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow arg1_a)).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - arg1_0))
+              .is ((arg1_a - arg1_a))
           else
-            bif (BitVec.ofBool (arg1_0.usubOverflow (18446744073709551615#64))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow (18446744073709551615#64))).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - (18446744073709551615#64)))
+              .is ((arg1_a - (18446744073709551615#64)))
         else
-          bif (BitVec.ofBool (arg1_0.ult ((0#64) + arg0_448))).getLsbD 0 then
-            bif (BitVec.ofBool (arg1_0.usubOverflow arg1_0)).getLsbD 0 then
+          bif (BitVec.ofBool (arg1_a.ult ((0#64) + arg0_c))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow arg1_a)).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - arg1_0))
+              .is ((arg1_a - arg1_a))
           else
-            bif (BitVec.ofBool (arg1_0.usubOverflow ((0#64) + arg0_448))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_a.usubOverflow ((0#64) + arg0_c))).getLsbD 0 then
               .poison
             else
-              .is ((arg1_0 - ((0#64) + arg0_448)))
+              .is ((arg1_a - ((0#64) + arg0_c)))
 
 /-- `harness.core.broke` -/
-def broke (arg0_424 : BitVec 64) (arg0_432 : BitVec 64) (arg0_440 : BitVec 64) (arg0_880 : BitVec 64) (arg1_0 : BitVec 64) (arg1_8 : BitVec 64) (arg1_72 : BitVec 64) (arg1_168 : BitVec 32) (arg2 : BitVec 64) : End (BitVec 64) :=
-  bif (BitVec.ofBool ((4#64).ule arg0_880)).getLsbD 0 then
+def broke (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg0_d : BitVec 64) (arg1_a : BitVec 64) (arg1_b : BitVec 64) (arg1_c : BitVec 64) (arg1_d : BitVec 32) (arg2 : BitVec 64) : End (BitVec 64) :=
+  bif (BitVec.ofBool ((4#64).ule arg0_d)).getLsbD 0 then
     .other
   else
-    bif (BitVec.ofBool ((arg1_168.signExtend 64).smulOverflow (60000#64))).getLsbD 0 then
+    bif (BitVec.ofBool ((arg1_d.signExtend 64).smulOverflow (60000#64))).getLsbD 0 then
       .poison
     else
-      bif (BitVec.ofBool (arg2.saddOverflow ((arg1_168.signExtend 64) * (60000#64)))).getLsbD 0 then
+      bif (BitVec.ofBool (arg2.saddOverflow ((arg1_d.signExtend 64) * (60000#64)))).getLsbD 0 then
         .trap
       else
-        bif (BitVec.ofBool (arg0_424 == ((arg2 + ((arg1_168.signExtend 64) * (60000#64))).sdiv (86400000#64)))).getLsbD 0 then
-          bif (BitVec.ofBool ((arg0_440 + arg1_8).ult arg0_440)).getLsbD 0 then
-            bif (BitVec.ofBool (arg1_72.ult (18446744073709551615#64))).getLsbD 0 then
+        bif (BitVec.ofBool (arg0_a == ((arg2 + ((arg1_d.signExtend 64) * (60000#64))).sdiv (86400000#64)))).getLsbD 0 then
+          bif (BitVec.ofBool ((arg0_c + arg1_b).ult arg0_c)).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_c.ult (18446744073709551615#64))).getLsbD 0 then
               .is (0#64)
             else
-              bif (BitVec.ofBool ((arg0_432 + arg1_8).ult arg0_432)).getLsbD 0 then
-                bif (BitVec.ofBool (arg1_0.ult (18446744073709551615#64))).getLsbD 0 then
+              bif (BitVec.ofBool ((arg0_b + arg1_b).ult arg0_b)).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
               else
-                bif (BitVec.ofBool (arg1_0.ult (arg0_432 + arg1_8))).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult (arg0_b + arg1_b))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
           else
-            bif (BitVec.ofBool (arg1_72.ult (arg0_440 + arg1_8))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_c.ult (arg0_c + arg1_b))).getLsbD 0 then
               .is (0#64)
             else
-              bif (BitVec.ofBool ((arg0_432 + arg1_8).ult arg0_432)).getLsbD 0 then
-                bif (BitVec.ofBool (arg1_0.ult (18446744073709551615#64))).getLsbD 0 then
+              bif (BitVec.ofBool ((arg0_b + arg1_b).ult arg0_b)).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
               else
-                bif (BitVec.ofBool (arg1_0.ult (arg0_432 + arg1_8))).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult (arg0_b + arg1_b))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
         else
-          bif (BitVec.ofBool ((arg0_440 + arg1_8).ult arg0_440)).getLsbD 0 then
-            bif (BitVec.ofBool (arg1_72.ult (18446744073709551615#64))).getLsbD 0 then
+          bif (BitVec.ofBool ((arg0_c + arg1_b).ult arg0_c)).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_c.ult (18446744073709551615#64))).getLsbD 0 then
               .is (0#64)
             else
-              bif (BitVec.ofBool (((0#64) + arg1_8).ult (0#64))).getLsbD 0 then
-                bif (BitVec.ofBool (arg1_0.ult (18446744073709551615#64))).getLsbD 0 then
+              bif (BitVec.ofBool (((0#64) + arg1_b).ult (0#64))).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
               else
-                bif (BitVec.ofBool (arg1_0.ult ((0#64) + arg1_8))).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult ((0#64) + arg1_b))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
           else
-            bif (BitVec.ofBool (arg1_72.ult (arg0_440 + arg1_8))).getLsbD 0 then
+            bif (BitVec.ofBool (arg1_c.ult (arg0_c + arg1_b))).getLsbD 0 then
               .is (0#64)
             else
-              bif (BitVec.ofBool (((0#64) + arg1_8).ult (0#64))).getLsbD 0 then
-                bif (BitVec.ofBool (arg1_0.ult (18446744073709551615#64))).getLsbD 0 then
+              bif (BitVec.ofBool (((0#64) + arg1_b).ult (0#64))).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)
               else
-                bif (BitVec.ofBool (arg1_0.ult ((0#64) + arg1_8))).getLsbD 0 then
+                bif (BitVec.ofBool (arg1_a.ult ((0#64) + arg1_b))).getLsbD 0 then
                   .is (0#64)
                 else
                   .is (13835058055282163712#64)

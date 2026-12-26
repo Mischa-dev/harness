@@ -10,6 +10,7 @@ skipped in silence: the proof has to say when that happens.
 """
 
 import re
+import string
 import sys
 from pathlib import Path
 
@@ -388,7 +389,15 @@ def translate(folder):
             print(f"{name}: a path ends in `other`: {x}", file=sys.stderr)
         w = " × ".join(["BitVec 64"] * len(look))
         body = shown(tree, 1)
-        inputs = "".join(f" ({n} : BitVec {b})" for n, b in [*((x, 8 * v[2]) for x, v in sorted(m.names.items(), key=lambda x: x[1]) if re.search(rf"\b{x}\b", body)), *scalars])
+        # Fields are lettered as they lie in memory, or else each new field elsewhere in a struct would give all of them other names.
+        letters, places = {}, []
+        for old, (place, _, size) in sorted(m.names.items(), key=lambda x: x[1]):
+            if re.search(rf"\b{old}\b", body):
+                letters[place] = letters.get(place, -1) + 1
+                new = f"{place}_{string.ascii_lowercase[letters[place]]}"
+                body = re.sub(rf"\b{old}\b", new, body)
+                places.append((new, 8 * size))
+        inputs = "".join(f" ({n} : BitVec {b})" for n, b in [*places, *scalars])
         out += [f"/-- `{full.split('_', 1)[1]}` -/", f"def {name}{inputs} : End ({w}) :=", body, ""]
     return "\n".join([*out, "end Harness.Core", ""])
 

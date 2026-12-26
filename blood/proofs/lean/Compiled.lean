@@ -3,7 +3,7 @@ The arithmetic of Budget.lean is what the compiler made of core/. Core.lean has 
 LLVM when it builds `harness` for shipping, and here they are the same as those of Machine.lean and Budget.lean, for
 every input. So these can't drift apart: `check.py --code` makes Core.lean again from the code there is now.
 
-`arg0_56` is what is at byte 56 of the first argument. Which field that is, nobody has to say: the equations
+`arg0_b` is the second of the fields of the first argument that are read, as they lie in memory. Which one that is, nobody has to say: the equations
 hold only if it is the right one, since each field is used in its own way.
 -/
 import Machine
@@ -35,7 +35,7 @@ theorem smax_far (x : W) : smax x (0#64 - 9223372036854775807#64) = if x.slt 922
       simp only [BitVec.slt_eq_decide, k, decide_eq_true_eq] at h g
       exact BitVec.eq_of_toInt_eq (by omega)
 
-/-- PC-1. Never traps, and what LLVM was promised holds. -/
+/-- **C-CHANGED.** Never traps, and what LLVM was promised holds. -/
 theorem changed_is (t x : W) : Core.changed (arg0 := t) (arg1 := x) = .is (changed t x) := by
   unfold Core.changed changed satAdd
   rw [smax_far]
@@ -72,17 +72,17 @@ theorem changed_is (t x : W) : Core.changed (arg0 := t) (arg1 := x) = .is (chang
         · have : 0#64 - x = t := by apply BitVec.eq_of_toNat_eq; simp only [BitVec.lt_def] at *; omega
           simp only [this, decide_false, Bool.false_eq_true, if_false, BitVec.lt_def, Nat.lt_irrefl]
 
-/-- PC-2. `Budget.spend`: both sums stop at the most there is, nothing stays set aside, and the rest stays. -/
+/-- **C-SPEND.** `Budget.spend`: both sums stop at the most there is, nothing stays set aside, and the rest stays. -/
 theorem spend_is (day spent total unasked x : W) :
-    Core.spend (arg0_48 := day) (arg0_56 := spent) (arg0_64 := total) (arg0_96 := unasked) (arg1 := x)
+    Core.spend (arg0_a := day) (arg0_b := spent) (arg0_c := total) (arg0_d := unasked) (arg1 := x)
       = .is (day, satAdd spent x, satAdd total x, 0#64, unasked) := by
   unfold Core.spend satAdd most
   simp only [bit, Bool.cond_eq_ite, ult_is]
   by_cases h : spent + x < spent <;> by_cases g : total + x < total <;> simp [h, g]
 
-/-- PC-3. `Budget.turn_to`, given a time in the owner's zone. -/
+/-- **C-TURN.** `Budget.turn_to`, given a time in the owner's zone. -/
 theorem turn_to_is (day spent total reserved unasked at_ : W) :
-    Core.turn_to (arg0_48 := day) (arg0_56 := spent) (arg0_64 := total) (arg0_72 := reserved) (arg0_96 := unasked) (arg1 := at_)
+    Core.turn_to (arg0_a := day) (arg0_b := spent) (arg0_c := total) (arg0_d := reserved) (arg0_e := unasked) (arg1 := at_)
       = .is (if at_.sdiv Harness.day = day then (day, spent, total, reserved, unasked) else (at_.sdiv Harness.day, 0#64, total, reserved, 0#64)) := by
   unfold Core.turn_to Harness.day
   simp only [bit, Bool.cond_eq_ite]
@@ -95,9 +95,9 @@ theorem zone_fits (o : BitVec 32) : (o.signExtend 64).smulOverflow 60000#64 = fa
   have e : (60000#64 : W).toInt = 60000 := by decide
   rw [e]; simp; constructor <;> omega
 
-/-- PC-4. `day_of` is `dayOf`, or the sum is too large and the program stops. -/
+/-- **C-DAY.** `day_of` is `dayOf`, or the sum is too large and the program stops. -/
 theorem day_of_is (now : W) (offset : BitVec 32) :
-    Core.day_of (arg1_168 := offset) (arg0 := now)
+    Core.day_of (arg1_a := offset) (arg0 := now)
       = if now.saddOverflow (ahead offset) then .trap else .is (dayOf now offset) := by
   unfold Core.day_of dayOf ahead day
   simp only [bit, Bool.cond_eq_ite, zone_fits]; simp
@@ -116,22 +116,22 @@ theorem rest_is (limit x : W) : (if limit < x then (if limit.usubOverflow limit 
     · have : x = limit := by apply BitVec.eq_of_toNat_eq; simp only [BitVec.lt_def] at *; omega
       simp [this]
 
-/-- PC-5. `State.money` is `left`. -/
+/-- **C-MONEY.** `State.money` is `left`. -/
 theorem money_is (s : Budget.S) (r : Budget.Rules) (now : W) (fits : now.saddOverflow (ahead r.offset) = false) :
-    Core.money (arg0_424 := s.day) (arg0_432 := s.spent) (arg0_448 := s.reserved)
-      (arg1_0 := r.daily) (arg1_168 := r.offset) (arg2 := now) = .is (Budget.left {} s r now) := by
+    Core.money (arg0_a := s.day) (arg0_b := s.spent) (arg0_c := s.reserved)
+      (arg1_a := r.daily) (arg1_b := r.offset) (arg2 := now) = .is (Budget.left {} s r now) := by
   unfold ahead at fits
   unfold Core.money Budget.left Budget.today dayOf ahead day
   simp only [bit, Bool.cond_eq_ite, zone_fits, fits, ult_is, Bool.false_eq_true, if_false, decide_eq_true_eq, rest_is]
   unfold satAdd most
   split <;> split <;> simp_all
 
-/-- PC-6. `broke` says nothing (`None`, the large number) exactly where `admits` holds. Whether the provider refused
+/-- **C-BROKE.** `broke` says nothing (`None`, the large number) exactly where `admits` holds. Whether the provider refused
 too often comes first, and then it says so without looking at the money. -/
 theorem broke_is (s : Budget.S) (r : Budget.Rules) (now refused : W) (few : refused < 4#64)
     (fits : now.saddOverflow (ahead r.offset) = false) :
-    Core.broke (arg0_424 := s.day) (arg0_432 := s.spent) (arg0_440 := s.total) (arg0_880 := refused)
-      (arg1_0 := r.daily) (arg1_8 := r.reserve) (arg1_72 := r.total) (arg1_168 := r.offset) (arg2 := now)
+    Core.broke (arg0_a := s.day) (arg0_b := s.spent) (arg0_c := s.total) (arg0_d := refused)
+      (arg1_a := r.daily) (arg1_b := r.reserve) (arg1_c := r.total) (arg1_d := r.offset) (arg2 := now)
       = .is (if Budget.admits {} s r now r.reserve then 13835058055282163712#64 else 0#64) := by
   unfold ahead at fits
   have few : (4#64).ule refused = false := by simp only [BitVec.ule, BitVec.lt_def] at *; simpa using few

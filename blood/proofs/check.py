@@ -173,7 +173,7 @@ def traces(tool):
             fail("the traces ended early. `proofs/.build/traces` says why")
     good, said = lean(tool, BUILD, "--run", "Check.lean", BUILD / "traces.jsonl")
     if not good:
-        fail(f"the core does something else than the model. One more line of proofs/.build/traces.jsonl:\n{said[:6000]}")
+        fail(f"the core does something else than the model. Lines of proofs/.build/traces.jsonl, each a whole counterexample:\n{said[:6000]}")
     print("traces: the model does what the core does\n" + said.rstrip())
     env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}"}
     done = subprocess.run(["blood", "test", "proofs/traces"], cwd=HERE.parent, env=env, capture_output=True, text=True)
@@ -224,9 +224,9 @@ def code():
     with tempfile.TemporaryDirectory(dir=BUILD) as temp:
         catch = Path(temp) / "catch"
         catch.mkdir()
-        # In a folder of its own, or else Blood would only link what it has compiled before.
-        blood(HERE.parent / "full", "harness.full.main", Path(temp) / "harness", "--release", "--opt", "z", "--lto", "full",
-              BLOOD_CC=str(HERE / "catch-clang"), CATCH=str(catch))
+        # Without what Blood remembers of earlier builds, or else it only hands on what is new.
+        blood(HERE.parent / "full", "harness.full.main", Path(temp) / "harness", "--release", "--opt", "z", "--lto", "full", "--db", str(Path(temp) / "store"),
+              BLOOD_CC=str(HERE / "catch-clang"), CATCH=str(catch), BLOOD_OBJ_CACHE="0")
         made = subprocess.run([sys.executable, HERE / "ir2lean.py", catch], capture_output=True, text=True)
         if made.returncode:
             fail(f"ir2lean.py doesn't know something in the code there is now\n{made.stderr[-3000:]}")
