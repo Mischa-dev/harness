@@ -54,12 +54,10 @@ pub fn Agent.count(a: Agent) -> u32 { a.count }
 /// The agent called `name`, or a new one. Whatever was running when the runtime last stopped is
 /// recorded as having no known end.
 pub fn Agent.open(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
-    let a = match read(name, false)? {
-        .Some(a) => a
-        .None => {
-            let _ = harness.store.Shelf.born(name, 0, [], [])?
-            read(name, false)? ?? { fail std.sys.IoError { kind: .NotFound, path: name.clone() } }
-        }
+    let a = blank(name)
+    if !a.fill(false)? {
+        let _ = harness.store.Shelf.born(name, 0, [], [])?
+        if !a.fill(false)? { fail std.sys.IoError { kind: .NotFound, path: name.clone() } }
     }
     for e in a.state.recover() { a.note(e.clone()) }
     a
@@ -90,11 +88,23 @@ pub fn relive(name: str) -> Option<harness.core.State> needs { harness.store.She
 }
 
 priv fn read(name: str, whole: bool) -> Option<Agent> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
-    let .Some(k) = harness.store.Shelf.find(name, whole)? else { return .None }
-    let a = Agent { name: name.clone(), state: .{}, last: k.last, count: 0, took: k.last.head.took, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0, unmarked: 0 }
+    let a = blank(name)
+    if a.fill(whole)? { .Some(a) } else { .None }
+}
+
+/// Nothing is known of it yet.
+priv fn blank(name: str) -> Agent {
+    let last = harness.store.Last { at: 0, head: .{ kind: .Born, key: 0, prev: 0, jump: 0, due: 0, took: 0, first: 0, nth: 0 } }
+    Agent { name: name.clone(), state: .{}, last, count: 0, took: 0, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0, unmarked: 0 }
+}
+
+/// Reads what is on disk into a blank one, right where it is, because a state is large to move. False if there is no such agent.
+priv fn Agent.fill(mut a: Agent, whole: bool) -> bool needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
+    let .Some(k) = harness.store.Shelf.find(a.name, whole)? else { return false }
+    a.last = k.last; a.took = k.last.head.took
     if k.state is .Some(b) {
         // Another version of this program kept it, so everything has to be read once more.
-        if b.len() < 8 || std.bytes.load_u32_le(b, 0) != SHAPE { return read(name, true)? }
+        if b.len() < 8 || std.bytes.load_u32_le(b, 0) != SHAPE { return a.fill(true)? }
         a.count = std.bytes.load_u32_le(b, 4)
         a.kept = b.len()
         let r = bind.Reader.at_for(b.view_of(), 8)?
@@ -109,7 +119,7 @@ priv fn read(name: str, whole: bool) -> Option<Agent> needs { harness.store.Shel
     a.marked = a.count
     // Without a state it may be a life from a backup, which has no marks either.
     if k.state is .None { a.unmarked = a.tail }
-    .Some(a)
+    true
 }
 
 /// Something happened. It counts at once, and is on disk after [[Agent.save]].
