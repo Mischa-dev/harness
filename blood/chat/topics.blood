@@ -89,6 +89,8 @@ harness key                 type another one. It isn't shown
 harness key < FILE          or take it from a file or a pipe
 harness doctor              see if the provider takes it
 
+Google, GitHub or an MCP server that wants you to say yes in a browser: harness sign in. docs/signin.md
+
 A second provider is another `route` in ~/.harness/broker.settings, with a key file of its own.
 """
 
@@ -192,7 +194,7 @@ harness report FILE          for a bug report: numbers and times, and nothing of
 harness backup FILE [--only NAME]
 """
 
-const NAMES: str = "chat status ask tell web desk phone log usage cost memory proof reminders export model set key part servers new import copy backup restore service rename remove check doctor health report trace replay up start stop restart init help completion"
+const NAMES: str = "chat status sign ask tell web desk phone log usage cost memory proof reminders export model set key part servers new import copy backup restore service rename remove check doctor health report trace replay up start stop restart init help completion"
 const WITH_AGENT: str = "chat ask tell log usage cost trace replay memory proof reminders export servers remove set"
 
 fn completion(shell: str) -> str {

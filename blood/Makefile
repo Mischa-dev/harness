@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-beside harness-prove harness-desk harness-agent
+PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-beside harness-prove harness-desk harness-agent harness-sign
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -12,7 +12,7 @@ all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/sdk $(OUT)/shop $(OUT)/telegram $(OUT)/webhoo
 ifneq ($(findstring --opt z,$(FLAGS)),)
 # No turn of a plain agent waits for these, so they are made smaller still, at the cost of some speed. The setting for that is in a
 # copy of the compiler, because Blood keeps what it compiled for as long as the compiler is the same file.
-RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-beside harness-desk harness-prove harness-agent telegram webhook)
+RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-beside harness-desk harness-prove harness-agent harness-sign telegram webhook)
 $(RARE): export BLOOD_CC := $(abspath $(OUT))/.rare-clang
 $(RARE): $(OUT)/.rare-clang
 $(OUT)/.rare-clang: tools/small-clang
@@ -84,6 +84,10 @@ $(OUT)/harness-shelf: FORCE
 # What looks after channels and models that somebody packed. `harness` starts it in a home that has one.
 $(OUT)/harness-beside: FORCE
 	@mkdir -p $(OUT) && cd beside && blood build harness.beside.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+
+# Gets keys by a sign-in. `harness sign` starts it, and `harness` in a home that has such a key.
+$(OUT)/harness-sign: FORCE
+	@mkdir -p $(OUT) && cd signin && blood build harness.signin.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 $(OUT)/harness-keep: FORCE
 	@mkdir -p $(OUT) && cd keep && blood build harness.keep.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@

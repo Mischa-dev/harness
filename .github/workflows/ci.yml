@@ -71,6 +71,8 @@ jobs:
       - run: python3 full/desk.py
       # Channels and models that somebody packed: what they can't do, and what is left when any of it is killed at any moment.
       - run: python3 full/beside.py
+      # Keys that come by a sign-in: who is believed, who can see one, and what is left when a renewal is killed. The service is pretended.
+      - run: python3 full/signin.py
       - run: python3 tools/shelf.py --check
       # Nobody gets away with saying that work is done.
       - run: python3 proof/test.py

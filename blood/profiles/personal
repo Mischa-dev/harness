@@ -1,7 +1,7 @@
 about    An assistant for your days: reminders, goals, answers that should have come, quiet nights, your phone
 with     minimal
-program  web telegram
-take     packs/execution packs/assistant packs/learning packs/research packs/office packs/voice checks/research sdk/python docs/channels.md docs/parts.md
+program  web telegram harness-sign
+take     packs/execution packs/assistant packs/learning packs/research packs/office packs/voice checks/research sdk/python docs/channels.md docs/signin.md docs/parts.md
 
 do       packs/assistant/setup.py add {agent}
   gives  the words of an assistant, the skills `morning`, `meeting` and `plan`, goals, and coming back to answers that are missing

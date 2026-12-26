@@ -127,7 +127,7 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
             _ => ?
         }
     }
-    fn chores() -> i64 { chores() }
+    fn chores() -> i64 { chores(root) }
     fn quiet() { harness.parts.Programs.tidy(true) }
     fn leaving(name: str) -> str { leaving(root, name) }
     fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") == "beside" { Broker.beside(false); "{\"changed\":\"beside\"}" } else if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
@@ -238,8 +238,15 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     }
 }
 
-/// Ends servers nobody uses. Without any there is nothing to do, and it isn't called again.
-priv fn chores() -> i64 needs { harness.mcp.Servers, std.sys.Clock } {
+/// Ends servers nobody uses, and gets the next key for one that ends soon. Without any there is nothing to do, and it isn't called again.
+priv fn chores(root: str) -> i64 needs { harness.mcp.Servers, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     harness.mcp.Servers.tidy()
-    if harness.mcp.Servers.all().is_empty() { 0 } else { now() + 300_000 }
+    let soon = now()
+    let next: i64 = if harness.mcp.Servers.all().is_empty() { 0 } else { soon + 300_000 }
+    // The time of this file is when.
+    let file = std.sys.Fs.stat("$root/keys/signin/due") catch { _ => return next }
+    let due = file.modified.ns / 1_000_000
+    // When the one after that is due is looked up in a minute.
+    if due <= soon { let _ = sign("renew"); due = soon + 60_000 }
+    if next == 0 { due } else { std.num.min<i64>(due, next) }
 }
