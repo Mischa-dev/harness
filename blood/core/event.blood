@@ -219,6 +219,8 @@ pub enum Event {
     Suspended { key: str, yes: bool }
     /// Something is planned that doesn't come until the owner says so. In one, since a kill between two would leave it running.
     Laid { due: Due }
+    /// What comes next is from one of ours who had words from outside, so it may rest on those.
+    Secondhand
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

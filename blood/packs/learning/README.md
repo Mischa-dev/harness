@@ -63,7 +63,7 @@ The model that proposes also writes four cases: three where the way should help,
 | **It is out of date** | Its date stands below it, with the advice to do what fits now. After 120 days without use it is switched off, and you are told |
 | **It is used where it doesn't fit** | `Not for` stands beside it, and one of the four cases tries just that |
 | **It goes wrong** | It counts as badly if half of the calls failed after it was read, at least two, or if your next message begins like a correction. After two of the last three it is switched off, and you are told |
-| **Somebody slips something in** | Words from outside that were read during the work are named in the proposal. So is an address or a long number that you never said. Neither is ever let on by `auto` |
+| **Somebody slips something in** | Words from outside that were read during the work are named in the proposal. So are those from before it, also when the conversation was made shorter since. So is an address or a long number that you never said. None of these is ever let on by `auto` |
 | **It claims rights** | It is a text and nothing else. The walls and your yes stand where they stood |
 | **The same thing twice** | A proposal with a name that is there is a new version. The old one stays on until your yes |
 
@@ -77,7 +77,7 @@ What it can't recognise: a text that is wrong in a way that no case shows, an an
 | --- | --- | --- |
 | `after` | 6 | calls in one piece of work before it is worth a look |
 | `try_for` | 0.25 | dollars for trying one proposal. 0 tries nothing, and says so |
-| `auto` | `no` | `yes` lets one on by itself if it got two cases more right, none worse, and nothing in it is from outside. You are told |
+| `auto` | `no` | `yes` lets one on by itself if it got two cases more right, none worse, and the agent has read nothing from outside, ever: what it knows from earlier may come from that. You are told |
 | `model` | the usual one | who proposes. It has to be one of the agent's models, or stand there as `also NAME` |
 | `rest_after` | 120 | days without use |
 

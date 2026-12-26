@@ -528,6 +528,12 @@ priv fn Run.keep(r: Run, what: str, op: std.json.Value, mut t: Trace) -> std.jso
 
 /// Only what was said before the newest message, without calls and their results, so that it can be put
 /// before anything a loop asks. It begins with somebody who isn't the agent.
+/// The first says if words from outside are in there, or in what it was made from.
+priv fn marked(all: Vec<str>, s: harness.core.State) -> str {
+    let list = list_of(all)
+    if s.parts.outside && !all.is_empty() { "[{\"outside\":true,${list[2..]}" } else { list }
+}
+
 priv fn earlier(all: Vec<harness.core.Message>, most: u64) -> Vec<harness.core.Message> {
     let out: Vec<harness.core.Message> = []
     let end = all.len()
@@ -558,9 +564,9 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
         "money" => json("{\"spent_today\":${s.budget.spent},\"left\":${s.money(r.me.rules, r.me.now)}}")
         "messages" => {
             let from = s.messages.len() - std.num.min<u64>(most, s.messages.len())
-            json("[${std.text.join([message_json(m) for m in s.messages.view_of()[from..]], ",")}]")
+            json(marked([message_json(m) for m in s.messages.view_of()[from..]], s))
         }
-        "earlier" => json("[${std.text.join([message_json(m) for m in earlier(s.messages, most)], ",")}]")
+        "earlier" => json(marked([message_json(m) for m in earlier(s.messages, most)], s))
         _ => fail wrong("`host.look` knows me, tools, models, notes, due, workers, money, messages and earlier")
     }
 }

@@ -12,8 +12,9 @@ priv enum Record {
 
 /// Change this whenever `State` or anything in it changes. States that were kept before are then
 /// ignored, and rebuilt from everything that happened. What is added so that states without it keep
-/// their bytes, like the files in [[harness.core.Parts]], doesn't change it.
-const SHAPE: u32 = 19
+/// their bytes, like the files in [[harness.core.Parts]], doesn't change it, unless not knowing it does harm: 20 is for whether words from
+/// outside were heard.
+const SHAPE: u32 = 20
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 
@@ -179,9 +180,11 @@ fn Agent.letters(mut a: Agent) -> Vec<harness.core.Event> needs { harness.store.
 }
 
 /// Sends something to an agent. Once this returns, it will arrive, and only once. False if there is no
-/// such agent.
-pub fn send(to: str, event: harness.core.Event) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
-    harness.store.Shelf.leave(to, std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64(), letter([event.clone()]))?
+/// such agent. `secondhand` is for whoever had words from outside.
+pub fn send(to: str, event: harness.core.Event, secondhand: bool = false) -> bool needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+    let all: Vec<harness.core.Event> = if secondhand { [.Secondhand] } else { [] }
+    all.push(event.clone())
+    harness.store.Shelf.leave(to, std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64(), letter(all))?
 }
 
 /// What belongs together goes into one letter, one after the other, so that nobody ever gets half of it.

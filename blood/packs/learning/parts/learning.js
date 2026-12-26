@@ -5,7 +5,7 @@
 //   part learning any
 //   set learning after 6         calls in one piece of work before it is worth a look back
 //   set learning try_for 0.25    dollars for trying out one proposal. 0 tries nothing
-//   set learning auto yes        lets one on by itself, if it clearly helped and nothing in it is from outside
+//   set learning auto yes        lets one on by itself, if it clearly helped and the agent has read nothing from outside
 //   set learning model NAME      who writes proposals, one of the agent's models
 //   set learning rest_after 120  days without use after which one is switched off
 part({ about: "Learns ways of working from finished work, tries them out, and keeps those you say yes to", needs: { look: true, model: true, tools: ["delegate", "write"] } });
@@ -35,7 +35,8 @@ const said = (messages, host) => {
   }
   // The names of these keys are times at which a tool brought words from outside. Reading only names keeps this part clean.
   const since = messages.length ? messages[0].at : 0;
-  return { own, outside: outside || host.keys().some(k => /^\d+$/.test(k) && Number(k) >= since) };
+  // What is left of earlier conversations in short has no such words to be known by, so the runtime says it.
+  return { own, outside: outside || messages.length > 0 && messages[0].outside === true || host.keys().some(k => /^\d+$/.test(k) && Number(k) >= since) };
 };
 // Addresses, numbers of accounts and the like that the owner never said. Whoever wants to slip something in needs one of those.
 const strange = (text, own) => { const has = plain(own), out = []; for (const w of String(text).split(/[\s"'`<>()\[\],;]+/)) { const x = w.replace(/[.:!?]+$/, ""); if ((/@|:\/\/|^www\./.test(x) || /\.[a-z]{2,}(\/|$)/i.test(x) && !/\.(md|txt|csv|js|py|json|pdf|docx|xlsx|html|toml|yml|yaml|sh|rs|ts)$/i.test(x) || /\d{6,}/.test(x) || /^[A-Z]{2}\d{2}[A-Z0-9]{8,}$/.test(x)) && !has.includes(plain(x)) && !out.includes(x)) out.push(x) } return out.slice(0, 5) };
