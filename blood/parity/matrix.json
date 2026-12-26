@@ -7276,14 +7276,42 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "hook/",
-     "docs/channels.md"
+     "packs/communication/whatsapp.py",
+     "packs/communication/outside.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md"
     ],
-    "interface": "harness hook with a service in between",
-    "test": [],
-    "limits": "Nobody has written it. Others use an unofficial way in that can cost you the account, or the business service with its own costs."
+    "interface": "python3 packs/communication/whatsapp.py",
+    "test": [
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_a_limit_for_each_day",
+     "packs/communication/test.py::test_whatsapp_only_hears_what_meta_signed",
+     "packs/communication/test.py::test_whatsapp_after_24_hours",
+     "packs/communication/test.py::test_whatsapp_the_same_event_for_ever",
+     "packs/communication/test.py::test_whatsapp_when_nobody_knows"
+    ],
+    "limits": "Never tried with the real WhatsApp. Meta's own Cloud API only. Its terms forbid general AI assistants, and Meta decides what is one, so it can close the number. It needs an address that Meta can reach. After 24 hours without a word from you she can't write freely. No groups. Each message costs after the first 1,000 a month.",
+    "setup": [
+     "make an app and a system user at Meta",
+     "take a number that is not on WhatsApp",
+     "get an address with TLS that leads to your machine",
+     "python3 packs/communication/whatsapp.py setup",
+     "start it",
+     "give Meta the address",
+     "send the number to it"
+    ],
+    "needs": [
+     "a business account at Meta",
+     "a phone number of its own",
+     "an address that others can reach",
+     "a way to pay",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7398,7 +7426,7 @@
     "score": 3,
     "why": "Much wanted and risky to run. An account that is closed is a harm we would have caused."
    },
-   "next": "Only the official business interface, through signed webhooks. Not the unofficial one."
+   "next": "Try it with Meta's test number, and ask Meta whether an assistant for one family is one that its terms forbid."
   },
   {
    "id": "reach-signal-imessage-matrix",
@@ -7569,17 +7597,36 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "hook/",
+     "packs/communication/googlechat.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md",
      "consumers/teammate/"
     ],
-    "interface": "harness hook",
+    "interface": "python3 packs/communication/googlechat.py",
     "test": [
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_google_who_is_of_the_house_and_what_the_key_does",
      "consumers/test.py::test_a_teammate_answers_where_it_was_asked",
      "consumers/test.py::test_a_teammate_leaves_what_it_has_nothing_to_say_to"
     ],
-    "limits": "Agent Workspace is there as an example, tried with a pretend one. None of the others."
+    "limits": "Google Chat, never tried with the real one. Not Teams: without an address that others can reach it only has a preview for development. Not Feishu. Agent Workspace is there as an example, tried with a pretend one.",
+    "setup": [
+     "make a Google Cloud project with a topic, a subscription and a service account",
+     "set up the Chat app",
+     "python3 packs/communication/googlechat.py setup",
+     "start it",
+     "send the number to the app"
+    ],
+    "needs": [
+     "a Google Workspace account",
+     "a Google Cloud project with billing",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7693,7 +7740,7 @@
     "score": 2,
     "why": "The example shows what a channel at work needs."
    },
-   "next": "Nothing until somebody asks. Webhooks reach most of them."
+   "next": "Try it with the real Google Chat, in a Workspace made for that. Teams when what is a preview now is finished."
   },
   {
    "id": "reach-mail",
@@ -7853,13 +7900,37 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
-     "hook/"
+     "packs/communication/sms.py",
+     "packs/communication/outside.py",
+     "packs/communication/gateway.py",
+     "docs/messengers.md"
     ],
-    "interface": "harness hook",
-    "test": [],
-    "limits": "Nobody has written it. It costs money for each message."
+    "interface": "python3 packs/communication/sms.py",
+    "test": [
+     "packs/communication/test.py::test_a_number_makes_an_account_yours",
+     "packs/communication/test.py::test_only_the_owner_allows_things",
+     "packs/communication/test.py::test_killed_before_each_step_of_a_delivery",
+     "packs/communication/test.py::test_the_service_has_a_bad_day",
+     "packs/communication/test.py::test_a_limit_for_each_day",
+     "packs/communication/test.py::test_sms_what_is_on_the_bill",
+     "packs/communication/test.py::test_sms_what_can_go_wrong",
+     "packs/communication/test.py::test_sms_a_picture_is_there_for_twilio_alone"
+    ],
+    "limits": "Text messages through Twilio, never tried with the real one. No calls. Who sent a text can be forged. Each part costs, both ways, and only what she sends has a limit. Pictures in the US and Canada only, and out only with an address that others can reach.",
+    "setup": [
+     "make an account at Twilio and rent a number",
+     "register it, in the US",
+     "python3 packs/communication/sms.py setup",
+     "start it",
+     "send the number to it"
+    ],
+    "needs": [
+     "an account at Twilio",
+     "money for the number and each message",
+     "Python"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -7975,7 +8046,7 @@
     "score": 1,
     "why": "Rarely needed, except as the last way to reach somebody."
    },
-   "next": "Leave it."
+   "next": "Try it with a real number. Calls only when somebody asks."
   },
   {
    "id": "reach-group",
@@ -17077,15 +17148,22 @@
     "complete"
    ],
    "ours": {
-    "status": "possible through existing interfaces",
+    "status": "fixture-only",
     "path": [
+     "packs/protocols/mcp_server.py",
+     "packs/protocols/README.md",
      "docs/clients.md"
     ],
-    "interface": "the socket; harness line JSON",
+    "interface": "packs/protocols/mcp_server.py NAME [AGENT], as an MCP server in the settings of the other program",
     "test": [
+     "packs/protocols/test.py::test_a_program_has_her_as_a_tool",
+     "packs/protocols/test.py::test_a_program_that_says_it_wrong",
+     "packs/protocols/test.py::test_a_program_never_counts_as_the_owner",
+     "packs/protocols/test.py::test_several_programs_at_once_and_what_is_killed",
+     "packs/protocols/test.py::test_real_the_library_of_mcp",
      "full/e2e.py::test_the_client_in_the_docs_works"
     ],
-    "limits": "It isn't a server for MCP. A program that knows the socket can do all of it."
+    "limits": "Tried with the official Python library of the protocol and with no program that people use. It can ask and look for the answer later, and nothing else: no recall of its own, no files, one open question for each name. The name isn't proved, so any program of yours can take it. A program that knows the socket can do all of it."
    },
    "competitors": {
     "hermes": {
@@ -17198,7 +17276,7 @@
     "score": 4,
     "why": "From Claude Code people would ask what they told it yesterday."
    },
-   "next": "`harness mcp`, with ask, recall and tell, and nothing that could say yes."
+   "next": "Try it from Claude Code and Codex."
   },
   {
    "id": "ext-openai-api",

@@ -26,7 +26,9 @@ sdk/tests/browser.py
 packs/together.py --orders 6
 packs/communication/test_websocket.py
 packs/communication/test.py
+packs/communication/controls.py
 packs/protocols/test.py
+packs/protocols/controls.py
 packs/office/tests/test.py
 packs/office/tests/test_mail.py
 packs/office/tests/test_diary.py

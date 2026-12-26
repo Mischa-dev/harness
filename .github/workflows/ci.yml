@@ -120,9 +120,9 @@ jobs:
       # Agents of other kinds, built on what anyone can use, and the same part in three languages.
       - run: python3 consumers/test.py
       # The messengers, with a stand-in for each service.
-      - run: python3 packs/communication/test_websocket.py && python3 packs/communication/test.py
+      - run: python3 packs/communication/test_websocket.py && python3 packs/communication/test.py && python3 packs/communication/controls.py
       # Editors, programs that expect a model, and agents of others.
-      - run: python3 packs/protocols/test.py
+      - run: python3 packs/protocols/test.py && python3 packs/protocols/controls.py
       - run: python3 sdk/tests/sdks.py
       - run: python3 sdk/tests/beside.py
       # Research and a browser, with sites and answers of our own. Those with the browser need a Chromium and say so where there is none.

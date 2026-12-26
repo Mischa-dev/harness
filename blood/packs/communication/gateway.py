@@ -21,7 +21,7 @@ from harness_channel import Broker, Channel, Later, Line, Never, Refused
 import websocket
 from websocket import is_here
 
-__all__ = ["Gateway", "Route", "Declined", "Gone", "Later", "Never", "Refused", "ask", "pieces_of", "put_file", "utf16"]
+__all__ = ["Gateway", "Route", "Declined", "Gone", "Later", "Unsure", "Never", "Refused", "ask", "pieces_of", "put_file", "utf16"]
 
 MOST_FILE = 20_000_000       # What the harness takes, in bytes.
 WORDS_FIRST = 24             # An answer that grows is only begun with this many letters, since that is what a phone shows of it.
@@ -32,6 +32,10 @@ Route = collections.namedtuple("Route", "name upstream header key")
 class Declined(Exception):
     """The service understood, and doesn't do it. `code` is its own word for why."""
     def __init__(self, status, code="", why=""): super().__init__(" ".join(str(w) for w in (status if status >= 400 else "", code, why) if w)[:300]); self.status, self.code = status, str(code)
+
+
+class Unsure(Later):
+    """It may have been done, and it may not. The others that are `Later` were surely not done."""
 
 
 class Gone(Exception):
@@ -166,29 +170,33 @@ class Gateway:
 
     # Asking the service, through the broker that has the key.
 
-    def call(self, method, path, body=None, *, kind="", headers=(), most=0, timeout=60, query=None):
-        """What it answers, from JSON, or with `most` up to that many bytes as they are. `Later` if it can't now, and `Declined`
-        if it doesn't want to."""
+    def call(self, method, path, body=None, *, kind="", headers=(), most=0, timeout=60, query=None, moved=False):
+        """What it answers, from JSON, or with `most` up to that many bytes as they are. `Later` if it can't now, `Unsure` if it may
+        have done it all the same, and `Declined` if it doesn't want to. With `moved` it is the address, if the service says that it is
+        somewhere else."""
         self.pace.wait(kind)
         if query: path += "?" + urllib.parse.urlencode(query)
-        line = Broker(self.folder + "/broker.sock", timeout)
+        line, asked = Broker(self.folder + "/broker.sock", timeout), False
         try:
+            line.connect(); asked = True
             data = None if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
             line.request(method, path, data, {"Content-Type": "application/json", "User-Agent": self.agent, **dict(headers)})
             r = line.getresponse(); raw = r.read(most + 1) if most else r.read(); status, got = r.status, r.headers
         # Its own words could have the path in them, and a path may hold a ticket.
-        except Exception as e: raise Later(f"{self.title} can't be reached: {type(e).__name__}") from None
+        except Exception as e: raise (Unsure if asked else Later)(f"{self.title} can't be reached: {type(e).__name__}") from None
         finally: line.close()
         self.told(kind, status, got)
         if status == 429:
             wait = told_to_wait(got, raw); self.pace.slow(kind, wait); raise Later(f"{self.title} says to slow down", wait)
-        if status >= 500: raise Later(f"{self.title} answered {status}", told_to_wait(got, raw, 0))
+        # The broker says of its own errors whether the service may have seen the question.
+        if status >= 500: raise (Later if got.get("x-broker-sent") == "no" else Unsure)(f"{self.title} answered {status}", told_to_wait(got, raw, 0))
         if status == 401: raise Later(f"{self.title} doesn't take the key. Put in another with `setup`", 60)
         if most and status < 300: return raw
+        if moved and status < 400: return got.get("location") or ""
         try: said = json.loads(raw) if raw.strip() else {}
         except ValueError:
             if status == 413: raise Declined(status, "", "too large") from None
-            raise Later(f"{self.title} answered {status} with something else than JSON") from None
+            raise Unsure(f"{self.title} answered {status} with something else than JSON") from None
         if status >= 300: raise Declined(status, *self.why(said if isinstance(said, dict) else {}))
         return said
 
@@ -284,13 +292,13 @@ class Gateway:
         """The same for an address that needs no key, if it is at one of `hosts`."""
         put_file(path, self.direct(url, hosts))
 
-    def direct(self, url, hosts, data=None):
+    def direct(self, url, hosts, data=None, kind="application/octet-stream"):
         """Past the broker, so without a key: gets what is there, or puts something there."""
         url = urllib.parse.quote(url, safe="%/:?#[]@!$&'()*+,;=~")      # Names of files are in it.
         u = urllib.parse.urlsplit(url)
         if not (u.scheme == "https" and u.hostname in hosts or u.scheme == "http" and is_here(u.hostname or "") and self.is_stand_in()): raise Declined(0, "", "it is somewhere else")
         try:
-            with urllib.request.build_opener(Stay).open(urllib.request.Request(url, data, {"User-Agent": self.agent, "Content-Type": "application/octet-stream"}), timeout=120) as r: return r.read(MOST_FILE + 1)
+            with urllib.request.build_opener(Stay).open(urllib.request.Request(url, data, {"User-Agent": self.agent, "Content-Type": kind}), timeout=120) as r: return r.read(MOST_FILE + 1)
         except urllib.error.HTTPError as e:
             if e.code < 500 and e.code != 429: raise Declined(e.code) from None
             raise Later(f"{self.title} answered {e.code}") from None

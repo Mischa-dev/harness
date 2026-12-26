@@ -66,11 +66,11 @@ class StandIn:
                 with it.turn: it.asked.append(asked)
                 try:
                     for i, (what, status, head, body) in enumerate(it.refuse):
-                        if what in f"{asked.method} {asked.path}": del it.refuse[i]; return self.answer(status, body, head)
+                        if what in it.named(asked): del it.refuse[i]; return self.answer(status, body, head)
                     got = it.do(asked)
                     # It was taken, and whoever asked doesn't hear that.
                     for i, what in enumerate(it.lose):
-                        if what in f"{asked.method} {asked.path}": del it.lose[i]; raise HangUp
+                        if what in it.named(asked): del it.lose[i]; raise HangUp
                     if callable(got): got(self); self.close_connection = True; return       # an answer that goes on
                     self.answer(*got)
                 except HangUp: self.close_connection = True; self.connection.close()
@@ -102,6 +102,9 @@ class StandIn:
             def handle_error(self, *_): pass      # Somebody hung up, which is what these are for.
         self.server = Server(("127.0.0.1", 0), Handler); self.port = self.server.server_address[1]; self.url = f"http://127.0.0.1:{self.port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    def named(self, asked):
+        """What `refuse` and `lose` are looked for in."""
+        return f"{asked.method} {asked.path}"
     def door(self, asked): return 0
     def do(self, asked): return 404, {}
     def talk(self, peer, asked): pass
