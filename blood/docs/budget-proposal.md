@@ -9,14 +9,14 @@ Measured on 26 December 2026 with `python3 tools/gate.py --exact`, as the progra
 | **1. Everything an installation can have** | 6,519,616 | 10,763,048 | 6,550,000 | a limit for each profile instead |
 | **2. `harness-keep`** | | 1,455,640 | 1,236,998 | 1,480,000 |
 | **3. Memory at rest after an old agent was opened** | 3,700 KB | 3,768 KB | 2,900 KB | 4,000 KB |
-| **4. Three programs without a limit** | | | | their first ones, below |
+| **4. Four programs without a limit** | | | | their first ones, below |
 | **5. The most memory at once, on GitHub's machines only** | | 6,976 KB | 6,832 KB | 7,140 KB there: 1.15 times the baseline in place of 1.1 |
 
 What isn't on the list, because it is inside its limit and mostly below phase one: all sizes of `tiny`, the library, `harness` and `broker`, a turn, a late turn, a new agent, starting, opening, searching, requests, what parts add, and what is written.
 
 ## 1. Everything together
 
-There were 7 programs when the limit was set, and there are 12. The five that came since are 4.5 MB.
+There were 7 programs when the limit was set, and there were 12 when this was written. The five that came since are 4.5 MB. `harness-sign` came later with 643,720 bytes, and isn't in the sums here.
 
 | | Bytes | Runs |
 | --- | --- | --- |
@@ -54,6 +54,7 @@ Each is what was measured and 2%, as for the others before. `harness-beside` was
 | `harness-beside` | 692,264 | 500,000 as it was meant, or 706,000 |
 | `harness-prove` | 625,424 | 638,000 |
 | `harness-agent` | 863,496 | 881,000 |
+| `harness-sign` | 643,720 | 657,000 |
 
 `harness-prove` was 516,000 before a reviewer's 34 ways to a false "verified" were closed.
 
