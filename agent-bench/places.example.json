@@ -1,0 +1,10 @@
+{
+ "minimal": {},
+ "harness": {"programs": "/where/harness/is/bin"},
+ "pi": {"node": "/opt/node24", "modules": "/where/node_modules", "package": "/where/pi-coding-agent"},
+ "opencode": {"program": "/where/opencode"},
+ "codex": {"vendor": "/where/codex-linux-x64/vendor/x86_64-unknown-linux-musl"},
+ "claude-code": {"program": "/where/claude"},
+ "hermes": {"code": "/where/hermes-agent", "venv": "/where/venv", "python": "/where/python", "node": "/opt/node24", "pycache": "/where/pycache"},
+ "openclaw": {"node": "/opt/node24", "modules": "/where/node_modules", "package": "/where/openclaw"}
+}

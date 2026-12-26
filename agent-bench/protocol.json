@@ -1,0 +1,21 @@
+{
+ "version": 1,
+ "families": ["finish", "repair", "across", "resume", "change", "promises", "orders", "lookup", "recall", "sources", "partial", "split"],
+ "level": 2,
+ "repeats": 1,
+ "development seeds": [1, 2, 3, 4, 5, 6],
+ "limits": {"dollars": 0.25, "calls": 80, "tokens": 3000000, "minutes": 20},
+ "window": 200000,
+ "output": 8192,
+ "alpha": 0.05,
+ "margin": 0.1,
+ "expected discord": 0.3,
+ "draws": 10000,
+ "dice": 20261226,
+ "void tries": 2,
+ "most void": 0.05,
+ "least blocks": 0.8,
+ "focus": "harness",
+ "control": "minimal",
+ "budgets": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+}
