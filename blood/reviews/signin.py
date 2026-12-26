@@ -152,8 +152,9 @@ def test_the_password_of_a_proxy_isnt_in_the_list_of_programs():
         try: assert "CONNECT mcp.example.com:443" in (asked := c.recv(4096).decode()) and "Proxy-Authorization: Basic" in asked, asked; kids = S._children(q.pid); assert kids and not any(b"a-password" in open(f"/proc/{k}/cmdline", "rb").read() for k in kids)
         finally: c.close(); q.kill(); q.wait()
         # `page`, which agents read pages with, had it there too.
-        q = subprocess.Popen([S.BIN + "/harness-part", "page", "https://pages.example.com/a"], env=e, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); c, _ = proxy.accept()
-        try: assert "CONNECT pages.example.com:443" in (asked := c.recv(4096).decode()) and "Proxy-Authorization: Basic" in asked, asked; kids = S._children(q.pid); assert kids and not any(b"a-password" in open(f"/proc/{k}/cmdline", "rb").read() for k in kids)
+        q = subprocess.Popen([S.BIN + "/harness", "page"], env=e, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+        q.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read", "arguments": {"address": "https://pages.example.com/a"}}}) + "\n"); q.stdin.flush(); c, _ = proxy.accept()
+        try: assert "CONNECT pages.example.com:443" in (asked := c.recv(4096).decode()) and "Proxy-Authorization: Basic" in asked, asked; kids = subprocess.run(["pgrep", "-P", str(q.pid)], capture_output=True, text=True).stdout.split(); assert kids and not any(b"a-password" in open(f"/proc/{k}/cmdline", "rb").read() for k in kids)
         finally: c.close(); q.kill(); q.wait()
 
 def test_a_backup_has_the_owners_own_services():
