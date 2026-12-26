@@ -128,7 +128,7 @@ priv fn own_effects(parts: Vec<Part>, walls: harness.policy.Policy, name: str, a
     for p in parts {
         if name == fetch_name(p.name) {
             let method = harness.own.text(arguments, "method").upper()
-            return .Some(if method == "" || method == "GET" { [] } else { [.Action { name: name.clone() }] })
+            return .Some(if only_looks(method) { [] } else { [.Action { name: name.clone() }] })
         }
     }
     let .Some((p, t)) = owner_of(parts, name) else { return .None }
