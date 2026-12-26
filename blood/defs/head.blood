@@ -197,13 +197,18 @@ priv fn check_value(l: harness.settings.Setting) fails { harness.settings.Proble
 /// `harness.home` reads these for good. This says what is wrong before anybody installs it.
 priv fn check_proof(l: harness.settings.Setting, words: Vec<str>) fails { harness.settings.Problem } {
     let i: u64 = 1
-    while i + 1 < words.len() && (words[i] == "least" || words[i] == "within") {
+    while i + 1 < words.len() && (words[i] == "least" || words[i] == "within" || words[i] == "with") {
+        if words[i] == "with" {
+            if words[i + 1] != "before" && words[i + 1] != "did" { fail l.wrong("it is `with before` or `with did`") }
+            i += 2
+            continue
+        }
         let n: Option<u64> = try words[i + 1].parse_u64()
         if !(n is .Some(n) && n > 0 && (words[i] == "least" || n <= 3_600)) { fail l.wrong("`least` needs a number of tests, and `within` one of seconds up to 3600") }
         i += 2
     }
-    if words.is_empty() || !is_name(words[0], 64) || i + 1 >= words.len() || !["run", "same", "file", "you"].any({ k => k == words[i] }) {
-        fail l.wrong("it looks like `${l.name} NAME run PROGRAM ARGUMENTS`, `${l.name} NAME same PATHS`, `${l.name} NAME file PATHS` or `${l.name} NAME you QUESTION`")
+    if words.is_empty() || !is_name(words[0], 64) || i + 1 >= words.len() || !["run", "same", "file", "part", "you"].any({ k => k == words[i] }) || words[i] == "part" && i + 2 >= words.len() {
+        fail l.wrong("it looks like `${l.name} NAME run PROGRAM ARGUMENTS`, `${l.name} NAME same PATHS`, `${l.name} NAME file PATHS`, `${l.name} NAME part PART TOOL` or `${l.name} NAME you QUESTION`")
     }
 }
 

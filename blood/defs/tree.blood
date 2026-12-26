@@ -9,18 +9,29 @@ pub const MOST_BYTES: u64 = 67_108_864
 /// Whether this name means the same on every disk and to every eye.
 pub fn is_plain(path: str) -> bool {
     if path == "" || path.len() > 240 { return false }
+    let checks = false
     for piece in path.split("/") {
-        if piece == "" || piece.starts_with(".") || piece.starts_with("-") || piece.starts_with(" ") || piece.ends_with(".") || piece.ends_with(" ") { return false }
+        if piece == "" || piece.starts_with(".") && !(checks && piece != "." && piece != ".." && piece.lower() != ".git") || piece.starts_with("-") || piece.starts_with(" ") || piece.ends_with(".") || piece.ends_with(" ") { return false }
         for b in std.bytes.of_str(piece) {
             let letter = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
             if !letter && !std.bytes.of_str("-_. +,()@=").contains(b) { return false }
         }
+        checks = checks || piece == "checks"
     }
     true
 }
 
 /// What a working folder has beside a definition, and what nobody means to give away.
-pub fn is_aside(path: str) -> bool { path.split("/").any({ p => p.starts_with(".") && p != ".." && p != "." || p == "__pycache__" || p == "target" || p == "node_modules" }) }
+pub fn is_aside(path: str) -> bool {
+    let checks = false
+    for p in path.split("/") {
+        // The files of a check begin with a dot so that they take the place of none of the work's.
+        let dot = p.starts_with(".") && p != ".." && p != "." && !(checks && p != ".git" && p != ".pytest_cache" && p != ".DS_Store")
+        if dot || p == "__pycache__" || p == "target" || p == "node_modules" { return true }
+        checks = checks || p == "checks"
+    }
+    false
+}
 
 /// What is wrong with a file, told so that its name can't do anything to whoever reads it.
 pub fn odd(path: str, what: str) -> harness.settings.Problem { .{ file: shown(path), line: 0, what: what.clone() } }

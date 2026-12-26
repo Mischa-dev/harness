@@ -6,7 +6,7 @@ Start with words. Add settings, skills, MCP servers and [parts](parts.md) when y
 
 `harness new bea` makes an agent. Write in `agents/bea/agent.md` who she is, what she looks after, what matters to you, and when she should speak without being asked. How she works, that she tells the truth and that outside words aren't orders are already in every agent.
 
-[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [Seven agents of other kinds](../consumers/README.md) show what else can be made.
+[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [packs/research](../packs/research/README.md) looks things up with sources that are checked, and has a browser. [packs/office](../packs/office/README.md) gives an agent your mail, your calendar and your documents. [Seven agents of other kinds](../consumers/README.md) show what else can be made.
 
 ## 2. Say what she may do
 
@@ -207,3 +207,24 @@ for did in agent(say="Is anything running out?"): print(did)
 - Calls for different agents can run at the same time. A second call for an agent that is awake fails and says so.
 - A message can't interrupt a call that is under way. For that, use the socket of `harness start`.
 - An agent in the library has your tools, its notes, reminders and history. Programs, MCP and workers are only in `harness`.
+
+## 8. Have it there every day
+
+`harness up` runs until the machine is off. A reminder for the morning after needs more than that:
+
+```sh
+harness service install     # shows what it will write, asks, and starts it
+loginctl enable-linger      # once, so that it runs without you being signed in
+harness service status
+```
+
+It writes a unit for the systemd of your user, `~/.config/systemd/user/harness.service`, and one for each channel that is set up: `harness-telegram.service` and `harness-webhook.service`. A running harness is handed over to systemd. From then on it starts with the machine, and again 10 seconds after it broke. Set up another channel later, and `install` shows and writes only what is new. If nothing is, it changes nothing.
+
+- `harness stop` stops it until you start it or the machine starts. `harness restart` leaves it with systemd.
+- `harness stop` and then `harness chat` runs it without systemd until the machine is off. `status` says so, and `harness restart` hands it over.
+- A unit has the folder of the home and your `PATH` in it, and no key. A variable that `servers` takes from your environment isn't there, and isn't with `harness up` either. Write its value into `servers`.
+- After you moved the programs or the home, `install` shows the difference and writes it.
+- `harness service remove` stops them and takes the units away. Agents and what they know stay.
+- A channel that is a program of yours needs a unit of its own. One of these shows how.
+
+There is one harness for each user this way. Without systemd nothing is written, and it says what to do instead. macOS isn't supported, because the harness itself isn't.

@@ -1,0 +1,265 @@
+/// Prints what the real core does, as lines of JSON: a state, an event, and the state after it. `../check.py` hands
+/// them to the proven models, which have to do the same. The state is only what the models know of.
+///
+///     traces            all of it: every short order of events, and random ones
+///     traces money 7    100 random lives about money, from seed 7
+///
+/// Each line can stand alone, so a line that differs is a whole counterexample.
+namespace harness.traces
+
+const EDGES: Vec<u64> = [0, 1, 9, 10, 11, 60, 1_000, 9_223_372_036_854_775_806, 9_223_372_036_854_775_807, 9_223_372_036_854_775_809,
+    18_446_744_073_709_551_604, 18_446_744_073_709_551_605, 18_446_744_073_709_551_614, 18_446_744_073_709_551_615]
+const OFFSETS: Vec<i32> = [0, 60, -300, 765, -720, 2_147_483_647, -2_147_483_648]
+
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
+
+struct Dice { x: u64 }
+
+/// Below `n`. The same seed always gives the same lives.
+fn Dice.roll(mut d: Dice, n: u64) -> u64 {
+    d.x = d.x ^ (d.x << 13)
+    d.x = d.x ^ (d.x >> 7)
+    d.x = d.x ^ (d.x << 17)
+    d.x % n
+}
+
+/// Small numbers half of the time, or else lives end at the first large one.
+fn Dice.sum(mut d: Dice) -> u64 { if d.roll(4) < 3 { EDGES[d.roll(7)] } else { EDGES[d.roll(EDGES.len())] } }
+
+fn Dice.offset(mut d: Dice) -> i32 { if d.roll(4) < 3 { OFFSETS[d.roll(2)] } else { OFFSETS[d.roll(OFFSETS.len())] } }
+
+// Money.
+
+fn budget(s: harness.core.State) -> str {
+    let b = s.budget
+    let workers = std.text.join(["[${w.n},${w.limit},${w.day}]" for w in s.workers], ",")
+    "[${s.at},${b.day},${b.spent},${b.total},${b.reserved},${s.asking},[$workers]]"
+}
+
+fn note(mut s: harness.core.State, at: i64, move event: harness.core.Event) { s.apply(.{ at, event }) }
+
+fn done() -> harness.core.Reply { .{ parts: [], usage: .{}, stop: .Done } }
+fn calling() -> harness.core.Reply { .{ parts: [.Call { id: "a", name: "look", arguments: "{}" }], usage: .{}, stop: .Calls } }
+fn someone(n: u64, limit: u64) -> harness.core.Worker { .{ n, task: "", changes: [], limit } }
+
+/// One event of each kind that is about money, as the core and as the model know it. The others are `other`.
+fn Dice.money_event(mut d: Dice, s: harness.core.State) -> (harness.core.Event, str) {
+    let busy = s.calls.len() > 0
+    let x = d.sum()
+    let o = d.offset()
+    let n = d.roll(4)
+    // While calls are open the model can't be asked, so they end soon.
+    if busy && n == 0 { return (.Finished { call: s.calls[0].n, text: "", failed: false }, "[\"other\"]") }
+    match d.roll(16) {
+        0 | 1 | 2 => (.Asked { reserve: x, offset: o }, "[\"asked\",$x,$o,$busy]")
+        3 => (.Drove { offset: o }, "[\"drove\",$o,${busy || s.turn is .Some(_)}]")
+        4 | 5 => (.Replied { reply: if n == 0 { calling() } else { done() }, cost: x }, "[\"replied\",$x]")
+        6 => {
+            let why: harness.core.Failure = if n == 0 { .Busy } else if n == 1 { .Rejected } else if n == 2 { .Lost } else { .Interrupted }
+            (.Failed { why, retry_after_ms: 0 }, "[\"failed\",${n < 2}]")
+        }
+        7 => if n == 0 { (.Halted, "[\"halted\"]") } else { (.Cut { cost: x }, "[\"cut\",$x]") }
+        8 => if n == 0 { (.Parted { from: "b" }, "[\"parted\"]") } else { (.Refused { said: "no" }, "[\"failed\",true]") }
+        9 => if n == 0 { (.Paused { why: harness.core.TOO_MANY_MESSAGES }, "[\"other\"]") } else {
+            let fresh = s.paused != .Some(harness.core.TOO_MANY_MESSAGES) && s.refused < harness.core.MOST_REFUSED
+            (.Resumed, "[\"resumed\",$fresh]")
+        }
+        10 | 11 => { let cost = if n < 2 { x.to_i64() } else { 0 - (x % 9_223_372_036_854_775_808).to_i64() }; (.Spent { cost, offset: o }, "[\"spent\",$cost,$o]") }
+        12 | 13 => { let id = s.hired + 1; (.Hired { worker: someone(id, x) }, "[\"hired\",$id,$x]") }
+        14 => { let id = if s.hired == 0 { 1 } else { s.hired - n % s.hired }; (.Returned { worker: id, text: "", cost: x }, "[\"returned\",$id,$x]") }
+        _ => if n == 0 { (.Dismissed { worker: s.hired }, "[\"dismissed\",${s.hired}]") } else { (.Spoke, "[\"other\"]") }
+    }
+}
+
+fn Dice.when(mut d: Dice, at: i64) -> i64 {
+    match d.roll(12) { 0 => at + 86_400_000, 1 => at + 80_000_000, 2 => at - 86_400_000, 3 => at - 1, 4 => 0 - at, _ => at + 1_000 }
+}
+
+/// What the core says about money now, and the same question for the model.
+fn Dice.judge(mut d: Dice, s: harness.core.State, at: i64) -> str {
+    let r = harness.core.Rules { daily_limit: d.sum(), total_limit: if d.roll(2) == 0 { std.u64.MAX } else { d.sum() }, reserve: d.sum(), offset: d.offset() }
+    let room = if s.refused < harness.core.MOST_REFUSED { "${s.can_pay(r, at, 1)}" } else { "null" }
+    "[\"room\",${budget(s)},$at,[${r.daily_limit},${r.total_limit},${r.reserve},${r.offset}],$room,${s.money(r, at)}]"
+}
+
+fn money_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let d = Dice { x: seed * 2_654_435_761 + 88_172_645_463_325_252 }
+    let s = harness.core.State {}
+    let now = 1_700_000_000_000i64
+    for _ in 0..steps {
+        now = d.when(now)
+        let (event, as_model) = d.money_event(s)
+        if event is .Returned { worker, cost, .. } && s.workers.any({ w => w.n == worker && w.limit > cost && w.limit - cost == 9_223_372_036_854_775_808 }) {
+            // The program ends there, since that has no opposite in an `i64`. It is nine million millions of dollars.
+            continue
+        }
+        let before = budget(s)
+        note(mut s, now, event)
+        say("[\"money\",$before,$now,$as_model,${budget(s)}]")?
+        say(d.judge(s, now))?
+        if d.roll(20) == 0 { restarts(s, now)? }
+        // What it said fills up, and is no matter here.
+        s.messages.clear(); s.inbox.clear(); s.aside.clear()
+    }
+}
+
+/// What a crash makes of this state. Both models are asked.
+fn restarts(s: harness.core.State, now: i64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let t = s.clone()
+    for e in s.recover() { note(mut t, now, e.clone()) }
+    say("[\"money restarts\",${budget(s)},$now,${budget(t)}]")?
+    say("[\"calls restart\",${s.parts.jobs.len() > 0},${calls(s)},${calls(t)}]")?
+}
+
+// Calls.
+
+fn phase(p: harness.core.Phase) -> str {
+    match p { .Waiting => "[\"waiting\"]", .Started => "[\"started\"]", .Unread(_) => "[\"unread\"]", .Done { .. } => "[\"done\"]", .Held { until } => "[\"held\",$until]", .Allowed { until } => "[\"allowed\",$until]" }
+}
+
+/// Its name and arguments as one number.
+fn what(c: harness.core.Call) -> u64 { std.hash.xxh64(c.arguments, std.hash.xxh64(c.name, 0)) }
+
+fn listed(all: Vec<harness.core.Call>) -> str {
+    let out = std.text.join(["[${c.n},${what(c)},${c.name == harness.core.SAY},${c.job()},${c.for_code()},${phase(c.phase)}]" for c in all], ",")
+    "[$out]"
+}
+
+fn calls(s: harness.core.State) -> str { "[${s.numbered},${listed(s.calls)},${listed(s.aside)}]" }
+
+fn wishes(all: Vec<harness.core.Call>, after: u64) -> str {
+    let out = std.text.join(["[${what(c)},${c.name == harness.core.SAY},${c.job()},${c.for_code()}]" for c in all if c.n > after], ",")
+    "[$out]"
+}
+
+/// Any event but those about one call. The model isn't told what it does: which calls came and which went is read off
+/// the outcome. What is checked is that it did nothing else to any call, and that new ones have new numbers.
+fn beside(before: harness.core.State, after: harness.core.State) -> str {
+    let gone: Vec<str> = []
+    for list in [(before.calls.view_of(), after.calls.view_of()), (before.aside.view_of(), after.aside.view_of())] {
+        for c in list.0 { if !list.1.any({ k => k.n == c.n }) { gone.push("${c.n}") } }
+    }
+    "[\"other\",${wishes(after.calls, before.numbered)},${wishes(after.aside, before.numbered)},[${std.text.join(gone, ",")}]]"
+}
+
+fn call(id: str, name: str) -> harness.core.Part { .Call { id: id.clone(), name: name.clone(), arguments: "{\"id\":\"$id\"}" } }
+
+fn asks_for(move parts: Vec<harness.core.Part>) -> harness.core.Event { .Replied { reply: .{ parts, usage: .{}, stop: .Calls }, cost: 1 } }
+
+/// The events of the search, for the calls numbered `n` and `n + 1`. Those that need a job have one from the start.
+fn events(n: u64, until: i64) -> Vec<harness.core.Event> {
+    let out: Vec<harness.core.Event> = [
+        .Asked { reserve: 1, offset: 0 }, asks_for([call("a", "say"), call("b", "buy")]), asks_for([call("a", "look")]),
+        .Wished { job: 1, calls: [.{ asked: 1, name: "buy", arguments: "{}" }, .{ asked: 2, name: "say", arguments: "{}", model: true }] },
+        .Fired { key: "tell", next: .None }, .Planned { due: .{ key: "tell", at: 0, text: "hi", tell: "lee" } },
+        .Halted, .Settled { job: 1, words: "", failed: false }, .Parted { from: "b" }, .GaveUp,
+    ]
+    for m in [n, n + 1] {
+        out.push(.Started { call: m, messages: 0 })
+        out.push(.Fetched { call: m, text: "x" })
+        out.push(.Again { call: m })
+        out.push(.Finished { call: m, text: "x", failed: false })
+        out.push(.Held { call: m, why: "", until })
+        out.push(.Answered { call: m, yes: true })
+        out.push(.Answered { call: m, yes: false })
+    }
+    out
+}
+
+/// One step of the core, and the line about it.
+fn stepped(s: harness.core.State, event: harness.core.Event, now: i64) -> (harness.core.State, str) {
+    let after = s.clone()
+    note(mut after, now, event.clone())
+    let named = match event {
+        .Started { call, .. } => "[\"started\",$call]"
+        .Fetched { call, .. } => "[\"fetched\",$call]"
+        .Again { call } => "[\"again\",$call]"
+        .Finished { call, .. } => "[\"finished\",$call]"
+        .Held { call, until, .. } => "[\"held\",$call,$until]"
+        .Answered { call, yes } => "[\"answered\",$call,$yes]"
+        .Halted => "[\"halted\",${if s.turn is .Some(t) { t.job } else { 0 }}]"
+        _ => beside(s, after)
+    }
+    let line = "[\"calls\",${s.parts.jobs.len() > 0},${calls(s)},$named,${calls(after)}]"
+    (move after, line)
+}
+
+/// What comes next, if that is to run a call. Then each call beside the turn by itself, where nothing else comes before
+/// it: whether it would run.
+fn chosen(s: harness.core.State, now: i64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let rules = harness.core.Rules { daily_limit: std.u64.MAX }
+    if harness.core.next(s, rules, now) is .Run { call, allowed } { say("[\"runs\",${calls(s)},$now,${call.n},${what(call)},$allowed]")? }
+    for c in s.aside {
+        let alone = harness.core.State { numbered: s.numbered, aside: [c.clone()] }
+        let runs = if harness.core.next(alone, rules, now) is .Run { call, allowed } { "[${what(call)},$allowed]" } else { "null" }
+        say("[\"alone\",${calls(alone)},$now,${c.n},$runs]")?
+    }
+}
+
+/// The start of a search: a turn, and a job if `job`.
+fn begun(job: bool) -> harness.core.State {
+    let s = harness.core.State {}
+    if job { note(mut s, 0, .Began { part: "p", entry: "e", input: "null", to: "owner" }) }
+    note(mut s, 0, .Heard { key: "k", from: "Sam", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
+    note(mut s, 0, .Asked { reserve: 1, offset: 0 })
+    s
+}
+
+/// Every order of events, `deep` of them, each state once. Prints each step that there is.
+fn every(job: bool, deep: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let seen: Set<str> = Set.new()
+    let edge: Vec<harness.core.State> = [begun(job)]
+    for _ in 0..deep {
+        let more: Vec<harness.core.State> = []
+        for s in edge {
+            let n = if s.calls.len() > 0 { s.calls[0].n } else if s.aside.len() > 0 { s.aside[0].n } else { std.num.max<u64>(s.numbered, 1) }
+            for e in events(n, 10) {
+                let (after, line) = stepped(s, e, 5)
+                say(line)?
+                // Two states that differ only in what the model doesn't know may still go on differently.
+                let id = "${calls(after)}${after.asking}${after.turn is .Some(_)}${after.parts.jobs.len()}${after.due.len()}"
+                if !seen.contains(id) {
+                    seen.insert(move id)
+                    for now in [9i64, 10] { chosen(after, now)? }
+                    restarts(after, 5)?
+                    more.push(move after)
+                }
+            }
+        }
+        edge = move more
+    }
+}
+
+fn calls_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let d = Dice { x: seed * 2_654_435_761 + 88_172_645_463_325_252 }
+    let s = begun(d.roll(2) == 0)
+    for i in 0..steps {
+        let now = i.to_i64()
+        let all = s.aside.clone()
+        all.append_cloned(s.calls)
+        let n = if all.len() > 0 { all[d.roll(all.len())].n } else { 1 }
+        let these = events(n, now + d.roll(6).to_i64())
+        let e = these[d.roll(these.len())].clone()
+        if d.roll(3) == 0 && !s.asking { e = .Asked { reserve: 1, offset: 0 } }
+        let (after, line) = stepped(s, e, now)
+        say(line)?
+        chosen(after, now)?
+        if d.roll(20) == 0 { restarts(after, now)? }
+        s = move after
+        s.messages.clear()
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } { print_all() catch { e => { std.sys.Stdio.eprintln("traces: $e"); return 1 } }; 0 }
+
+fn print_all() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() == 2 {
+        let seed = args[1].parse_u64() ?? 0
+        for i in 0..100u64 { if args[0] == "money" { money_life(seed * 1_000 + i, 200)? } else { calls_life(seed * 1_000 + i, 200)? } }
+        return
+    }
+    for i in 0..100u64 { money_life(i, 200)?; calls_life(i, 200)? }
+    every(false, 4)?
+    every(true, 4)?
+}

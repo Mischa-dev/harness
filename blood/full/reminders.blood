@@ -1,0 +1,140 @@
+/// What is planned, when each of it came last, and how that ended.
+namespace harness.full
+
+/// The last time that something was due.
+struct Ran { key: str, at: i64, ended: i64 = 0, how: str = "", by: By }
+
+/// What has to be over before it is.
+priv enum By { Turn { begun: bool }, Job { n: u64 }, Call { n: u64 }, Over }
+
+/// How many that won't come again are shown with those that will.
+const GONE: u64 = 10
+
+/// Goes through a whole life, as nothing is kept about this. The newest is last.
+fn runs(name: str) -> Vec<Ran> needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.core.State {}
+    let ran: Vec<Ran> = []
+    harness.agent.each_of(name, 0) { _, e => follow(mut s, mut ran, e) }?
+    ran
+}
+
+fn follow(mut s: harness.core.State, mut ran: Vec<Ran>, e: harness.core.Entry) {
+    let (begun, tell): (u64, Option<str>) = (s.parts.begun, .None)
+    if e.event is .Fired { key, .. } { for d in s.due { if d.key == key { tell = .Some(d.tell.clone()) } } }
+    s.apply(e.clone())
+    if e.event is .Fired { key, .. } && tell is .Some(to) {
+        ran.retain { r => r.key != key }
+        let r = Ran { key: key.clone(), at: e.at, by: if to.starts_with(harness.core.PART) { .Job { n: s.parts.begun } } else if to != "" { .Call { n: s.numbered } } else { .Turn { begun: false } } }
+        if r.by is .Job { .. } && s.parts.begun == begun { r.end(e.at, "the time before wasn't over yet") }
+        ran.push(r)
+        return
+    }
+    for r in mut ran {
+        match r.by {
+            .Over => {}
+            .Job { n } => if !s.parts.jobs.any({ j => j.n == n }) { r.end(e.at, if e.event is .Settled { failed: true, words, .. } { "failed: ${brief(words)}" } else if e.event is .Settled { .. } { "done" } else { "stopped" }) }
+            .Call { n } => if e.event is .Finished { call, failed, text } && call == n { r.end(e.at, if failed { "failed: ${brief(text)}" } else { "sent" }) }
+            .Turn { begun } => {
+                let waits = s.inbox.any({ a => a.key == r.key && a.from == harness.core.SCHEDULE })
+                if !begun && !waits && s.turn is .Some(_) { r.by = .Turn { begun: true } } else if !waits && s.turn is .None {
+                    r.end(e.at, match e.event { .Halted => "you stopped it", .GaveUp => "it gave up: too many steps", .Parted { .. } => "stopped", _ => "done" })
+                }
+            }
+        }
+    }
+}
+
+priv fn Ran.end(mut r: Ran, at: i64, how: str) { r.by = .Over; r.ended = at; r.how = how.clone() }
+
+fn reminders_shown(name: str, mut f: harness.agent.Fields) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.agent.peek(name)? ?? harness.core.State {}
+    let ran = runs(name)?
+    let all = [(d.clone(), false) for d in s.due]
+    harness.small.sort(mut all) { a, b => a.0.at < b.0.at || a.0.at == b.0.at && a.0.key < b.0.key }
+    for d in s.parts.paused { all.push((d.clone(), true)) }
+    let out: Vec<str> = []
+    for (d, paused) in all {
+        let g = harness.agent.Fields {}
+        g.text("key", d.key)
+        g.number("at", d.time())
+        g.text("again", harness.small.swap(d.repeat.words(), ", ", ""))
+        g.yes("paused", paused)
+        g.text("tell", d.tell)
+        g.text("text", d.text)
+        for r in ran { if r.key == d.key { r.tell(mut g) } }
+        out.push(g.end())
+    }
+    let gone = [r.clone() for r in ran if !all.any({ d => d.0.key == r.key })]
+    gone.reverse()
+    if gone.len() > GONE { gone.truncate(GONE) }
+    f.list("due", out)
+    f.list("gone", [{ let g = harness.agent.Fields {}; g.text("key", r.key); r.tell(mut g); g.end() } for r in gone])
+}
+
+/// `ended` is 0 while it goes on.
+priv fn Ran.tell(r: Ran, mut g: harness.agent.Fields) { g.number("ran", r.at); g.number("ended", r.ended); g.text("how", r.how) }
+
+const REMINDERS: str = """
+harness reminders [NAME]                       what is planned, and how it went the last time
+harness reminders [NAME] pause KEY             it doesn't come until you bring it back
+harness reminders [NAME] resume KEY            it comes again from its next time on
+harness reminders [NAME] drop KEY              take it away
+harness reminders [NAME] add KEY WHEN WORDS    WHEN is "2027-03-01 09:00", a line of cron such as "0 9 1 * *", or a number of minutes
+"""
+
+/// `harness reminders`. All of it goes through the harness, as from any other client.
+fn reminders_command(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    ensure_running(root)?
+    let names = harness.host.agents_in(root)?
+    if names.is_empty() { fail oops("There is no agent yet.") }
+    let name = names[0].clone()
+    if !args.is_empty() && !is_doing(args[0]) {
+        name = args[0].clone()
+        if !names.contains(name) { fail oops("There is no agent called ${plain(name)}.") }
+        let _ = args.try_remove(0)
+    }
+    let of = "\"of\":${std.json.encode(name)}"
+    if args.is_empty() {
+        let v = tell_harness(root, "{\"show\":\"reminders\",$of}")?
+        for l in reminder_lines(v) { say("$l\n") }
+        return
+    }
+    let word = args[0].clone()
+    if word == "add" && args.len() >= 4 {
+        let when = args[2].trim().clone()
+        let v = tell_harness(root, "{\"change\":\"plan\",$of,\"key\":${std.json.encode(args[1])},${if when.contains(":") { "\"at\"" } else { "\"repeat\"" }}:${std.json.encode(when)},\"text\":${std.json.encode(std.text.join(args[3..].to_vec(), " "))}}")?
+        say("${plain(harness.own.text(v, "told"))}\n")
+    } else if args.len() == 2 && is_doing(word) && word != "add" {
+        let _ = tell_harness(root, "{\"change\":\"${if word == "drop" { "forget" } else { word.clone() }}\",$of,\"key\":${std.json.encode(args[1])}}")?
+        say(match word { "pause" => "Paused. It doesn't come until you say: harness reminders $name resume ${typed(args[1])}\n", "resume" => "It comes again.\n", _ => "Gone.\n" })
+    } else { fail oops(REMINDERS.trim()) }
+}
+
+priv fn is_doing(word: str) -> bool { word == "pause" || word == "resume" || word == "drop" || word == "add" }
+
+/// What `harness reminders` prints, of what the harness said.
+fn reminder_lines(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let by = (harness.own.number(v, "offset") ?? 0) * 60_000
+    for d in harness.parts.items(v, "due") {
+        let at = harness.own.number(d, "at") ?? 0
+        let when = if at == 0 { "when it happens" } else { harness.core.clock_text(at + by) }
+        let again = harness.own.text(d, "again")
+        if again != "" { when = "$when, $again" }
+        out.push(if harness.agent.is_true(d, "paused") { "${plain(harness.own.text(d, "key"))}: paused${if again == "" { "" } else { " ($again)" }}" } else { "${plain(harness.own.text(d, "key"))}: ${plain(when)}" })
+        out.push("    ${harness.line.brief_in(harness.own.text(d, "text"), 100)}")
+        out.push("    ${last_time(d, by)}")
+    }
+    if out.is_empty() { out.push("Nothing is planned.") }
+    let gone = harness.parts.items(v, "gone")
+    if !gone.is_empty() { out.push(""); out.push("Not planned any more:") }
+    for g in gone { out.push("${plain(harness.own.text(g, "key"))}: ${last_time(g, by)}") }
+    out
+}
+
+priv fn last_time(d: std.json.Value, by: i64) -> str {
+    let (ran, ended) = (harness.own.number(d, "ran") ?? 0, harness.own.number(d, "ended") ?? 0)
+    if ran == 0 { return "hasn't come yet" }
+    "last came ${harness.core.clock_text(ran + by)}, ${if ended == 0 { "and isn't over yet" } else { plain(harness.own.text(d, "how")) }}"
+}

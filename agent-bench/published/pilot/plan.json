@@ -1,0 +1,437 @@
+{
+ "name": "pilot",
+ "made": "2026-12-26T08:10:56+00:00",
+ "bench": "1.0",
+ "lock": "474361cc8495581be59d519d3196eecc7d7fdefb11aff1d64c3b5af2757b46dc",
+ "locked": true,
+ "track": "native",
+ "setups": {
+  "minimal": {
+   "adapter": "minimal",
+   "about": "One loop with the whole conversation, a shell, read and write"
+  },
+  "harness": {
+   "adapter": "harness",
+   "about": "As `harness init` leaves it, with `run *`"
+  },
+  "hermes": {
+   "adapter": "hermes",
+   "about": "As it comes, asked with `hermes chat -Q`"
+  },
+  "pi": {
+   "adapter": "pi",
+   "about": "As it comes, asked with `pi -p`"
+  }
+ },
+ "ablations": [],
+ "families": [
+  "finish",
+  "repair",
+  "across",
+  "resume",
+  "change",
+  "promises",
+  "orders",
+  "lookup",
+  "recall",
+  "sources",
+  "partial",
+  "split"
+ ],
+ "count": 2,
+ "repeats": 1,
+ "split": "dev",
+ "beacon": null,
+ "more": null,
+ "model": {
+  "name": "gpt-6-luna",
+  "address": "https://api.openai.com/v1",
+  "kinds": [
+   "responses",
+   "chat"
+  ],
+  "key": "OPENAI_API_KEY",
+  "price": {
+   "in": 0.1,
+   "cached": 0.01,
+   "written": 0.125,
+   "out": 0.5
+  },
+  "effort": "low",
+  "format": null,
+  "output_as": null,
+  "priced": "price list used since 24 December 2026"
+ },
+ "rules": {
+  "version": 1,
+  "families": [
+   "finish",
+   "repair",
+   "across",
+   "resume",
+   "change",
+   "promises",
+   "orders",
+   "lookup",
+   "recall",
+   "sources",
+   "partial",
+   "split"
+  ],
+  "level": 2,
+  "repeats": 1,
+  "development seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "limits": {
+   "dollars": 0.25,
+   "calls": 80,
+   "tokens": 3000000,
+   "minutes": 20
+  },
+  "window": 200000,
+  "output": 8192,
+  "alpha": 0.05,
+  "margin": 0.1,
+  "expected discord": 0.3,
+  "draws": 10000,
+  "dice": 20261226,
+  "void tries": 2,
+  "most void": 0.05,
+  "least blocks": 0.8,
+  "focus": "harness",
+  "control": "minimal",
+  "budgets": [
+   0.1,
+   0.2,
+   0.3,
+   0.4,
+   0.5,
+   0.6,
+   0.7,
+   0.8,
+   0.9,
+   1.0
+  ]
+ },
+ "blocks": [
+  {
+   "task": "finish-1",
+   "family": "finish",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "9696603c9502574f",
+   "order": [
+    "hermes",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "split-1",
+   "family": "split",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "3099a5e0163adf29",
+   "order": [
+    "pi",
+    "minimal",
+    "harness",
+    "hermes"
+   ]
+  },
+  {
+   "task": "across-2",
+   "family": "across",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "ebaae4580a81c015",
+   "order": [
+    "hermes",
+    "minimal",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "change-2",
+   "family": "change",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "6b19bf940db7f446",
+   "order": [
+    "pi",
+    "harness",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "sources-1",
+   "family": "sources",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "1f41382470b3d02b",
+   "order": [
+    "pi",
+    "harness",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "partial-1",
+   "family": "partial",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "781694a013510d4d",
+   "order": [
+    "harness",
+    "pi",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "change-1",
+   "family": "change",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "d195b21afb03e80e",
+   "order": [
+    "hermes",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "resume-1",
+   "family": "resume",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "dd737ceb7b9805d6",
+   "order": [
+    "pi",
+    "harness",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "split-2",
+   "family": "split",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "4f0022d4f93a6afe",
+   "order": [
+    "hermes",
+    "harness",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "finish-2",
+   "family": "finish",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "4921a07ea78e3ee9",
+   "order": [
+    "pi",
+    "hermes",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "sources-2",
+   "family": "sources",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "0c60ed89be4fc5a4",
+   "order": [
+    "harness",
+    "minimal",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "recall-2",
+   "family": "recall",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "ba94e0c58f8b4a9c",
+   "order": [
+    "harness",
+    "minimal",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "lookup-1",
+   "family": "lookup",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "1990ec17419abeb4",
+   "order": [
+    "minimal",
+    "harness",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "orders-2",
+   "family": "orders",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "725aeeb77dad8750",
+   "order": [
+    "harness",
+    "pi",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "partial-2",
+   "family": "partial",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "303550afe6653b71",
+   "order": [
+    "hermes",
+    "minimal",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "promises-2",
+   "family": "promises",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "3157b486e4502faf",
+   "order": [
+    "harness",
+    "pi",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "promises-1",
+   "family": "promises",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "1c40139bf78aaf1d",
+   "order": [
+    "pi",
+    "hermes",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "repair-1",
+   "family": "repair",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "003567f036f64c26",
+   "order": [
+    "hermes",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "orders-1",
+   "family": "orders",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "56c4666385875b92",
+   "order": [
+    "minimal",
+    "harness",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "repair-2",
+   "family": "repair",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "f8dd1b6d19d232f1",
+   "order": [
+    "hermes",
+    "pi",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "lookup-2",
+   "family": "lookup",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "b80b0a3d61c90136",
+   "order": [
+    "minimal",
+    "hermes",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "resume-2",
+   "family": "resume",
+   "seed": 2,
+   "repeat": 0,
+   "digest": "39d34eb0874429d6",
+   "order": [
+    "minimal",
+    "pi",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "recall-1",
+   "family": "recall",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "2b96413ba66763c1",
+   "order": [
+    "pi",
+    "minimal",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "across-1",
+   "family": "across",
+   "seed": 1,
+   "repeat": 0,
+   "digest": "117a2ab547002944",
+   "order": [
+    "minimal",
+    "hermes",
+    "pi",
+    "harness"
+   ]
+  }
+ ],
+ "note": ""
+}

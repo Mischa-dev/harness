@@ -22,13 +22,13 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-memory": "storm_memory", "storm-final": "storm_final"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "repos-own": "repos", "repos-owner": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "storm": "storm", "storm-trial": "storm", "storm-memory": "storm_memory", "storm-final": "storm_final"}
 SEALED = ("final", "storm-final")   # what nobody may learn anything of but counts, also not from a report or a comparison
 DRAWS = 5000
 
 
 def tasks_of(split):
-    m = importlib.import_module(SPLITS[split]); return m.tasks(m.TRIAL) if split.endswith("-trial") else m.tasks() if hasattr(m, "tasks") else m.TASKS
+    m = importlib.import_module(SPLITS[split]); return m.tasks(m.TRIAL) if split.endswith("-trial") else m.tasks(split.removeprefix("repos-")) if split.startswith("repos-") else m.tasks() if hasattr(m, "tasks") else m.TASKS
 
 
 def seal(split):
@@ -62,6 +62,7 @@ def live(task, setup, model, price, minutes=10, quiet=0.5, stop=lambda: None):
         else: meter.close()
     r = meter.requests; of = {"family": task.family, "calm": task.calm, "apart": task.apart} if task.family else {}
     if task.family or end and end.share is not None: of["share"] = round(end.share, 4) if end and end.share is not None else 0.0
+    if task.checks: of["proof"] = next((e["proof"] for e in reversed(events) if "proof" in e), None)
     return {"task": task.name, "kind": task.kind, **of, "ok": not problems, "problems": problems, "ended": ended, "seconds": round(time.time() - began, 2), "yeses": yeses, "kills": kills,
             "workers": sum(e.get("called") == "delegate" and not e.get("failed") for e in events), "calls": len(r), "largest": max((x["bytes"] for x in r), default=0), "bytes": sum(x["bytes"] for x in r),
             **{k: sum(x.get(k, 0) for x in r) for k in ("input", "cached", "output")}, "dollars": sum(x.get("dollars", 0) for x in r), "requests": r, "events": events, "office": office}

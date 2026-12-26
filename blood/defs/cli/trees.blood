@@ -240,7 +240,7 @@ priv fn walk(top: str, path: str, deep: u64, mut sum: u64, mut out: Vec<harness.
             if !list.invalid.is_empty() { fail harness.defs.odd(path, "has a file in it whose name isn't text") }
             for e in list.entries {
                 let below = if path == "" { e.name.clone() } else { "$path/${e.name}" }
-                if !harness.defs.is_aside(e.name) { walk(top, below, deep + 1, mut sum, mut out)? }
+                if !harness.defs.is_aside(below) { walk(top, below, deep + 1, mut sum, mut out)? }
             }
         }
         .File => {

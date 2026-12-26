@@ -56,7 +56,17 @@ pub fn job_of(name: str) -> Option<harness.core.Worker> needs { harness.store.Sh
 fn hire(boss: str, w: harness.core.Worker) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
     let now = std.num.max<i64>(std.sys.Clock.wall().ns / 1_000_000, 1).to_u64()
     let task = harness.core.Event.Heard { key: "task", from: "agent:$boss", text: w.task.clone(), trust: .Team, urgent: true, reply_to: "" }
-    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(task)])?
+    // What has to hold for its work comes with the task, from whoever hired it.
+    let must = [l.trim()[5..].trim().clone() for l in w.task.split("\n") if is_must(l)]
+    let first: Vec<harness.core.Event> = if must.is_empty() { Vec.new() } else { [.Required { lines: must }] }
+    first.push(task)
+    let _ = harness.store.Shelf.born("$boss/${w.n}", now, [], [harness.agent.letter(e) for e in first])?
+}
+
+/// `must NAME run PROGRAM` and its like, and not a sentence that begins that way.
+priv fn is_must(line: str) -> bool {
+    let words = [w.clone() for w in line.trim().split(" ") if w != ""]
+    words.len() > 3 && words[0] == "must" && words.any({ w => w == "run" || w == "file" || w == "same" })
 }
 
 /// Tells whoever hired a worker how it went, once there is nothing left for it to do. It may say so
@@ -69,6 +79,9 @@ fn report(name: str, s: harness.core.State) needs { Office, harness.store.Shelf,
     if busy && s.paused is .None { return }
     let words = ""
     for m in s.messages { if m.role == .Agent { words = ""; for p in m.parts { if p is .Text(t) { words.push(t) } } } }
+    // What it says of its own work is one thing, and what was found is another.
+    words = harness.core.unsealed(words)
+    if s.parts.goal is .Some(g) && !(g.last is .Open) { words.push("\n\n${g.told(g.subject)}") }
     let text = if s.paused is .Some(why) { "It stopped before it was done, because $why. Its last words: $words" } else if words == "" { "It ended without a word." } else { words }
     let _ = harness.agent.send(name[..at].clone(), .Returned { worker, text, cost: s.budget.total + s.budget.reserved })?
     Office.ring(name[..at].clone(), false)

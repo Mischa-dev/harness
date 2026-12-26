@@ -116,7 +116,8 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     let heard: Vec<str> = []
     loop {
         let pressing = false
-        let mail = Door.take()
+        // What it was saying when it was killed comes before anything new, or it would pass for the answer to that.
+        let mail = if a.state.is_speaking(setup.rules, now()) { [] } else { Door.take() }
         for e in mail {
             if e is .Heard { key, .. } { heard.push(key.clone()); if a.state.has_heard(key) { continue } }
             if e is .Heard { urgent: true, .. } { pressing = true }
@@ -172,7 +173,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
             .Aim => {
                 a.confirm(mut heard)?
-                for e in Judge.aim(a.state.orders()) { a.note(e.clone()) }
+                for e in Judge.aim(a.state.base(), a.state.orders()) { a.note(e.clone()) }
             }
             .Prove => {
                 // It can take long, so whoever wrote doesn't wait for that to know that they were heard.
@@ -535,7 +536,8 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
                 a.note(.Acts { call: n, mark, held_back: false })
                 if !call.for_code() && call.job() == 0 { about = "${call.name} ${harness.core.brief(call.arguments)}" }
             }
-            if !cleared.repeatable() {
+            // One yes is for one time, so it is used up before anything runs, also where running twice would do no harm.
+            if allowed || !cleared.repeatable() {
                 a.note(.Started { call: n, messages: if reply { 0 } else { cleared.messages() } })
                 a.save()?
             }
@@ -547,7 +549,7 @@ priv fn Agent.run(mut a: Agent, setup: Setup, call: harness.core.Call, allowed: 
             let names = [(l.call, l.what.name().to_owned()) for l in me.along]
             let out: Result<harness.policy.Output, harness.policy.ToolFailed> = try harness.policy.Toolbox.run(cleared, me)
             a.state = std.mem.take(mut me.state)
-            let short = if out is .Ok(o) { !o.outside && !o.asked && o.text.len() < harness.past.FINDABLE } else { false }
+            let short = if out is .Ok(o) { (!o.outside || done_word(o) is .Some(_)) && !o.asked && o.text.len() < harness.past.FINDABLE } else { false }
             a.came(n, if reply { "" } else { call.name.clone() }, out)
             // What "Sent." was about can't be found again, and then the wish that led to it looks open for ever.
             if short && about != "" { a.note(.Did { call: n, what: about }) }
@@ -562,7 +564,7 @@ priv fn Agent.came(mut a: Agent, n: u64, name: str, out: Result<harness.policy.O
         .Ok(o) => {
             a.note_all(o.events)
             for e in o.events { if e is .Wiped { words } { for w in Album.erase(a.name, words) { a.note(w.clone()) } } }
-            (o.text.clone(), false, o.outside, o.asked)
+            if done_word(o) is .Some(w) { (w.clone(), false, false, o.asked) } else { (o.text.clone(), false, o.outside, o.asked) }
         }
         .Err(f) => (f.why.clone(), true, false, false)
     }
@@ -572,6 +574,19 @@ priv fn Agent.came(mut a: Agent, n: u64, name: str, out: Result<harness.policy.O
 
 priv fn Agent.also_came(mut a: Agent, along: Vec<harness.policy.Came>, names: Vec<(u64, str)>) needs { Album, Door, std.sys.Clock } {
     for c in along { for l in names { if l.0 == c.call { a.came(c.call, l.1, c.out) } } }
+}
+
+/// What a tool says that has nothing to tell but that it is done. A reader would cost a call and say it with less certainty.
+const DONE: Vec<str> = ["ok", "okay", "done", "sent", "saved", "created", "updated", "deleted", "removed", "added", "success", "successful", "true", "null", "{}", "[]", "{\"ok\":true}", "{\"success\":true}"]
+
+/// Where outside words are one of these and nothing else, the agent gets it as it stands here. So nothing of what was written outside
+/// comes in, only which one it was.
+priv fn done_word(o: harness.policy.Output) -> Option<str> {
+    if !o.outside || o.text.len() > 24 { return .None }
+    let said = harness.small.swap(o.text.trim().lower(), " ", "")
+    let said = said.strip_suffix(".") ?? said.strip_suffix("!") ?? said
+    for d in DONE { if d == said { return .Some(d.clone()) } }
+    .None
 }
 
 /// How many go together with the first.

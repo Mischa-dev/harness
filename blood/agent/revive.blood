@@ -1,0 +1,81 @@
+/// An agent brought back from a backup. It knows all it knew. What it had begun, and what came due since then, may have been done
+/// by now, and nothing here can know that. So none of it goes on by itself.
+namespace harness.agent
+
+/// A life as it comes out of a backup, with the letters that it hadn't opened.
+pub struct Saved { pub name: str, pub life: Vec<harness.store.Past>, pub letters: Vec<std.bytes.Bytes> }
+
+/// Reads one out of the store, also while the agent is alive.
+pub fn save_life(name: str) -> Option<Saved> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let .Some(k) = harness.store.Shelf.find(name, false)? else { return .None }
+    let out = Saved { name: name.clone(), life: [], letters: [l.1.clone() for l in harness.store.Shelf.letters(k.last.head.key, k.last.head.took)?] }
+    let places = harness.store.Shelf.places(k.last, 0)?
+    let i: u64 = 0
+    while i < places.len() {
+        for p in harness.store.Shelf.read(places.view_of()[i..std.num.min<u64>(i + PAGE, places.len())])? { out.life.push(.{ before: p.before, body: p.body.clone() }) }
+        i += PAGE
+    }
+    .Some(out)
+}
+
+/// Puts it into the store. `made` is when the backup was, and `offset` says how the clock of the owner stands now. Answers what was
+/// open, in words for the owner, or `.None` if there is somebody by that name.
+pub fn revive(saved: Saved, made: i64, now: i64, offset: i32) -> Option<Vec<str>> needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    let (s, count, long): (harness.core.State, u32, u64) = (.{}, 0, 0)
+    let life = [harness.store.Past { before: p.before, body: p.body.clone() } for p in saved.life]
+    for p in life { long += p.body.len(); each_entry(p.body.view_of()) { e => s.apply(e); count += 1 }? }
+    let letters: Vec<harness.core.Event> = []
+    for l in saved.letters { if unpack_event(l.view_of()) is .Some(e) { letters.push(e) } }
+    let (events, open) = cut_off(s, letters, harness.core.boss_of(saved.name) != saved.name, made, now, offset)
+    let body = std.bytes.Bytes.new()
+    for e in events { pack(.{ at: now, event: e.clone() }, mut body) }
+    life.push(.{ before: count, body })
+    if !harness.store.Shelf.born(saved.name, 1, life, [])? { return .None }
+    // As for a copy, its state is made now. And it is looked at once when the harness starts, to see what comes next.
+    if read(saved.name, true)? is .Some(a) { a.unmarked = long; a.rest(1) catch { _ => {} } }
+    .Some(open)
+}
+
+/// What has to be written into its life, and what was open. A worker has nobody left who waits for it.
+fn cut_off(state: harness.core.State, letters: Vec<harness.core.Event>, works: bool, made: i64, now: i64, offset: i32) -> (Vec<harness.core.Event>, Vec<str>) {
+    let s = state.clone()
+    let out: Vec<harness.core.Event> = []
+    // The clocks may have been changed since. Eight in the morning is still eight.
+    if s.parts.clock is .Some(was) && was != offset { s.apply(.{ at: now, event: .Clocked { offset } }); out.push(.Clocked { offset }) }
+    let open = what_is_open(s, letters)
+    out.push(.Parted { from: "" })
+    if works { return (out, []) }
+    for d in s.due {
+        if d.at > now { out.push(.Planned { due: d.clone() }); continue }
+        if d.after(now, offset) is .Some(at) { out.push(.Planned { due: .{ at, ..d.clone() } }); continue }
+        open.push("Its time was ${harness.core.clock_text(d.at + offset.to_i64() * 60_000)}, so it is paused now: ${harness.core.brief(d.text)} [${d.key}]")
+        out.push(.Laid { due: d.clone() })
+    }
+    for d in s.parts.paused { out.push(.Laid { due: d.clone() }) }
+    let text = "You were brought back on ${harness.core.clock_text(now + offset.to_i64() * 60_000)} from a backup made on ${harness.core.clock_text(made + offset.to_i64() * 60_000)}. You know nothing of what happened in between, and what was open may have been done by now. Ask your owner before you go on with any of it, and before you do again what you may have done then."
+    for o in open { text.push("\n- $o") }
+    // It is told, and it still has the note when that conversation is put away.
+    out.push(.Noted { key: "backup", text: text.clone() })
+    out.push(.Added { text })
+    (out, open)
+}
+
+/// What it was about to do, in words. What came from outside is only counted, since nobody has read it for the agent.
+priv fn what_is_open(s: harness.core.State, letters: Vec<harness.core.Event>) -> Vec<str> {
+    let out: Vec<str> = []
+    let outside: u64 = 0
+    if s.turn is .Some(t) { out.push(if t.owed is .Some(a) && a.trust != .Outside { "It was busy with what ${a.from} wrote: ${harness.core.brief(a.text)}" } else { "It was in the middle of a turn." }) }
+    for a in s.inbox { if a.trust == .Outside { outside += 1 } else if a.urgent && a.key != "" { out.push("Not answered yet, from ${a.from}: ${harness.core.brief(a.text)}") } }
+    for l in letters { if l is .Heard { from, text, trust, .. } { if trust == .Outside { outside += 1 } else { out.push("Not read yet, from $from: ${harness.core.brief(text)}") } } }
+    if outside > 0 { out.push("$outside messages from outside weren't dealt with.") }
+    for c in s.aside {
+        match c.phase {
+            .Held { .. } => out.push("It asked for a yes to `${c.name}`: ${harness.core.brief(c.arguments)}")
+            .Done { .. } => {}
+            _ => out.push("It may or may not have done `${c.name}`: ${harness.core.brief(c.arguments)}")
+        }
+    }
+    for w in s.workers { out.push("A worker was at this: ${harness.core.brief(w.task)}") }
+    for j in s.parts.jobs { if j.part != "" { out.push("The part ${j.part} wasn't done with `${j.entry}`.") } }
+    out
+}

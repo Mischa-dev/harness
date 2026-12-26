@@ -28,7 +28,7 @@ priv fn serve(p: harness.channel.Place, s: Settings, fd: std.os.Fd) -> u64 needs
 /// 202 once the agent has it, 503 for the service to try again, and 422 if that wouldn't help.
 priv fn hear(p: harness.channel.Place, main: str, id: str, v: std.json.Value) -> u64 needs { Machine } {
     let by = p.account(harness.own.text(v, "from"))
-    if harness.host.channel_of(by) == "" { return 422 }
+    if !harness.host.is_account(by) { return 422 }
     if harness.own.number(v, "answer") is .Some(call) {
         let agent = harness.own.text(v, "agent")
         // If the harness goes away right after this, the service hasn't heard that it arrived.

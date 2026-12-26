@@ -48,7 +48,7 @@ An empty file is fine.
 | | If it isn't there | |
 | --- | --- | --- |
 | `owner Sam` | your owner | what the agent calls you |
-| `zone Europe/Paris` | UTC | your time zone |
+| `zone Europe/Paris` | UTC | your time zone. What is planned for eight stays at eight when the clocks change, and when you change this |
 | `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
 | `also NAME` | | a model that only a part asks for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
@@ -80,7 +80,7 @@ All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines dis
 
 | Setting | By itself | |
 | --- | --- | --- |
-| `must NAME run PROGRAM` | nothing | what has to hold before its work is called verified. Also `same PATHS` and `file PATHS`, and `least 12` or `within 300` after the name |
+| `must NAME run PROGRAM` | nothing | what has to hold before its work is called verified. Also `same PATHS`, `file PATHS`, `part PART TOOL` and `you QUESTION`, and `least 12`, `within 300`, `with before` or `with did` after the name. [When work counts as done](proof.md) |
 | `should NAME run PROGRAM` | nothing | the same, only to be told |
 | `aside NAMES` | `.git`, `target`, `__pycache__`, `.pytest_cache` | what isn't part of its work |
 
@@ -96,6 +96,8 @@ All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines dis
 | `steps 100` | 100 | requests in one turn |
 
 ### When it leaves you alone
+
+`harness reminders ada` shows what is planned and how each went last. `harness reminders ada pause KEY` puts one away until `resume`, `drop` takes it away, and `add KEY WHEN WORDS` plans one without a model.
 
 | | If it isn't there | |
 | --- | --- | --- |
@@ -159,6 +161,8 @@ JSON, since `harness servers NAME` writes what it learns into it. A change needs
 | `name` | what `server NAME` in an agent's settings means |
 | `program`, `args`, `folder` | a program on this machine, by its full path |
 | `env` | variables it gets. `"NAME": "value"` as written, and `"NAME": ""` from your own environment. A list such as `["HOME", "MODE=quiet"]` says the same. Agents never see the values |
+| `seconds` | how long one use of a tool may take, at most 600. 60 if you say nothing. After that the program is ended, and the agent hears that it may or may not have happened |
+| `trusted` | `true` for a server whose words are only its own, and never those of a web page, a mail or anyone else: they reach the agent as they are, and no reader is paid. `false` if you say nothing. One entry of `tools` can have it too, for a tool that says only the server's own words where the others don't |
 | `idle` | minutes after which a program that nobody uses is ended. 5 if you say nothing, 0 for never |
 | `url` | a server on the web: a route of the broker, or `http://` on this machine |
 | `tools` | what `harness servers NAME` found. Change `"may"` to `read`, `act` or `ask` |

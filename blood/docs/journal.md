@@ -821,3 +821,77 @@ what was different about the machine we don't know. An interval from one session
 ones that decide.
 
 What we left as it is: the client's search reads the whole life (0.1 s after 9,900 turns), a turn waits for the disk three times, and a third of what a streamed piece costs is the standard library clearing 8 KB of memory for each wait. None of them is much beside a model.
+
+## The two lives that stopped answering
+
+In 2 of some 660 lives of the crash test an agent stopped answering until the test gave up. The same programs and the same test, run for 2,033 more lives, did it once more, and this time everything was kept. There are two causes, and both can now be made to happen at will.
+
+**It waited for the provider, and the test didn't wait for it.** The pretend provider is busy one time in ten, and the wait doubles each time: 2 s, 4, 8, 16. The test gave up after 40 tries. A kill is a try, so that could be 22 seconds. Four busy answers in a row are 30.
+In the life that was kept, there were five: one for the reader and four for the answer. When four in a row are put at one place on purpose, 5 of 8 lives fail. This is what most likely happened the first two times too, but nothing of those was kept.
+
+The harness made it worse. A reader that got through didn't end the outage, only an answer did, so the waits of both added up. Now it does. `harness status` says that it waits for the provider and for how long, and the test goes on only if it says so.
+
+**The harness ended by itself.** This is worse, because nobody starts it again. In 2 of the 2,033 lives it said "The broker didn't start" and ended, after it had let clients in. The test only survived it because it kills and starts so often. A harness was killed while its broker was starting, and that broker had
+its socket but didn't listen yet. To the next broker it looked like one that a dead broker had left, so it was removed. Then the first broker learned that its harness was gone, and on its way out it removed the socket at that place, which was the second one's. The second went on with no way to reach it. The same end comes when the harness finds the old broker answering, and it is gone when the harness looks once more. Both can be forced, and the log of the first two lives fits both.
+
+The first repair missed this. It only started the broker again when the place was taken, and 2 of 1,500 lives with it ended the same way. By then the test looked for it. Now a broker holds a lock from before it has a socket until it has ended. One that finds the lock taken says so, and the harness starts it again for 10 seconds. In 1,763 lives with that it didn't happen.
+And `harness up` waits until the harness answers. Before, it said that all was well when a mistake in the settings kept the broker from starting.
+
+Two more were found by reading, and not in a life. A call that was sent and cut at the same moment was not cut, so urgent words waited for the whole answer. A clock set back by an hour made the wait for a busy provider an hour longer.
+
+**A search for silence.** From every state that the model check reaches, a second one now goes on until whoever waits has an answer. It found no state without one. It does find four ways to break the core that the first search passes.
+
+## Tried and dropped: the whole conversation early in a life (26 December 2026)
+
+In the first month, sending everything once showed 38 of 42 answers and looking things up 29. So an agent whose conversation was never put away yet could simply go on seeing all of it, up to some size. That was built as a setting and tried on the three sets of questions that are open (`dev`, `held`, `second_dev`, 212 answers in all), with nothing, 8, 16, 24, 32 and 48 KB.
+
+| In sight up to | One day to a month | Longer lives | What goes in, in the price of new tokens (the first two sets, short lives) |
+| --- | --- | --- | --- |
+| nothing, as it is | 93 of 103 | 96 of 109 | 2,860 a turn |
+| 16 KB | 92 | 96 | 3,180 |
+| 32 KB | 93 | 96 | 3,930 |
+| 48 KB | 94 | 96 | 4,480 |
+
+**It buys nothing.** The better lookup of 24 December has closed most of that gap already: 93 of 103 now, where everything sent would have all of them. What is still missed is in conversations of more than 48 KB, and for those this would have to send four times as much. It went out again. `keep` is there for who wants to pay that.
+
+## A reminder on a laptop that was shut (26 December 2026)
+
+A harness at rest waited for so many seconds. Those stand still while the machine sleeps, so a reminder for nine came late by as long as the laptop had been shut, and nobody noticed when the clock was set. Now it waits for a time of day, with one timer of the kernel on the clock on the wall. The kernel also wakes it when the clock is set, so what is due is worked out anew. It doesn't wake more often than before: the timer takes the place of the wait.
+
+## What a check is worth, with a real model (26 December 2026)
+
+42 tasks in real libraries: a function is broken or missing, and the tests that would show it were taken out. The [plan](../evals/plan.md#does-it-help-that-the-harness-checks-the-work-written-down-on-26-december-2026-before-the-first-paid-call-of-it) was
+written before the first call. GPT-6 Luna thought a little, and all of it cost $0.69.
+
+| What has to hold before the turn may end as verified | Tests nobody told it of that pass | Everything passes | A task costs |
+| --- | --- | --- | --- |
+| nothing, 84 runs | 73.6% | 46% | 0.27 cents |
+| the tests it has, 42 runs | 75.3% | 50% | 0.34 cents |
+| also half of the tests that were taken out, 84 runs | 81.7% | 69% | 0.38 cents |
+
+- **A check that knows what is wanted helps, and less than we thought.** +8.1 points on the tests that it doesn't know (0.3 to 16.5). We had expected 15 at least. It costs 1.39 times as much and takes 1.75 times as long.
+  The jump from 46 to 69% says less, since half of those tests are what it was held to.
+- **The tests that are there already bring nothing** (+1.8, from -8.2 to 11.3), as we expected. They pass before the work begins, and it ran them anyway.
+- **"Verified" is worth what the check is worth.** With the owner's tests it stood on work that was right in 58 of 76 turns, and with the old tests alone in 20 of 40, a coin toss. "Failed" was right 8 of 8 times. So the word means that
+  these checks passed on these files, and it says which. It never means that the work is right.
+
+This compares one harness with itself. Any other could be given such a check too.
+
+## Everybody read the report about everybody (26 December 2026)
+
+We looked for things done twice in other words, in 66 recorded lives in the open Weeks. The plan was a guard that knows a similar call. **It would have done harm:** nearly everything that looks alike is honest work, such as five
+wall clocks a day after five soap refills. So there is none, and what is done twice in other words stays a mistake that a model can make: 47 of 1,320 promises in those lives, which were recorded while the repairs were being made.
+
+Something else came up. Whoever writes to the agent gets its last words of that turn as their answer. If it had answered them with `say` before, they got both, 87 times in 1,459 messages. And the last words are often a report of everything: "Paid Kestrel Couriers €641.80. I also
+sent Jonas the delivery note" went to Priya, whom neither concerns. Now `say` tells the agent that this was the answer, and what it writes at the end goes to nobody. For the owner nothing changes, since the report is for them.
+
+**Old words for a new question.** When the harness is killed it may not know whether its last words were heard, so it says them again. It did that after taking in new messages, so a client that asked at once could take the old answer for the new one.
+`harness ask` could. Now what it was saying comes first, and each answer has a `key` that stays the same, so a page that saw it already passes over it.
+
+## "Sent." went to a reader (26 December 2026)
+
+The [pilot](../../agent-bench/published/pilot/README.md) of the benchmark was the first time that this harness and others did the same tasks with a real model and tools of an MCP server. A quarter of our calls to the model (88 of 354), and 16% of the money, went to the reader
+without tools that sees what comes from outside first. Often all there was to read was "Sent.". Worse, its account was longer and less certain than that, and once the agent told its owner that it couldn't tell whether anything was sent.
+
+Now what a tool from outside says goes past the reader if the whole of it is one of 18 short answers such as `ok`, `sent` or `{"ok":true}`. The agent gets the word as it stands in our list, so no byte from outside comes in, only which one it was. "Sent to Eve" still goes to the reader.
+There is a second gain: a short result is noted together with what it was about, and that wasn't done for what a reader told.

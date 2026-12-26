@@ -129,7 +129,9 @@ test "the owner's files win over what is there, also over links" {
         put(t.path(), "outside/a", "untouched")?
         put(to, "b", "a file where a folder belongs")?
         std.sys.Fs.symlink("../outside", "$to/tests")?
+        std.sys.Fs.symlink("../outside/a", "$from/kept")?
         harness.hands.lay_over(from, to)?
+        assert std.sys.Fs.read_text("$to/kept")? == "untouched" && std.sys.Fs.stat("$to/kept")?.kind is .File
         assert std.sys.Fs.read_text("$to/tests/a")? == "mine"
         assert std.sys.Fs.read_text("$to/b/c")? == "mine"
         assert std.sys.Fs.read_text("${t.path()}/outside/a")? == "untouched"

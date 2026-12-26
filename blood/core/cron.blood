@@ -1,0 +1,117 @@
+/// "On the first of the month", as a line of cron: minute, hour, day of the month, month and day of the week, on the owner's clock.
+namespace harness.core
+
+/// `once`, `daily`, `weekdays`, `weekly`, a number of minutes or a line of cron.
+pub fn Repeat.read(text: str) -> Option<Repeat> {
+    .Some(match text {
+        "" | "once" => .Once
+        "daily" => .Daily
+        "weekdays" => .Weekdays
+        "weekly" => .Weekly
+        other => {
+            let minutes: Option<u64> = try other.parse_u64()
+            if minutes is .Some(m) { .Every { ms: std.num.clamp<u64>(m, 5, 525_600) * 60_000 } } else { .Cron(Cron.read(other)?) }
+        }
+    })
+}
+
+/// When something new comes first, if it was given the time `at`. The line of cron says what of that is right.
+pub fn Repeat.first(r: Repeat, at: i64, now: i64, offset: i32) -> i64 {
+    if r is .Cron(c) { c.after(std.num.max<i64>(at - 60_000, now), offset) ?? at } else { at }
+}
+
+/// Looking at something every few minutes is no reason to wake the owner at night.
+pub fn Repeat.is_often(r: Repeat) -> bool { r is .Every { .. } || (r is .Cron(c) && c.is_hourly()) }
+
+/// The five fields, a bit for each number that fits. Sunday is 0, and from bit 7 on there is a bit for the first Sunday of the
+/// month, the first Monday and so on until the fifth Saturday. Day 32 is the last of the month.
+@derive(Eq, Hash, Copy, Show, bind.Pack)
+pub struct Cron { pub minutes: u64, pub hours: u64, pub days: u64, pub months: u64, pub weekdays: u64 }
+
+/// What `*` stands for in each, which also says where a field begins and ends.
+const EVERY_MINUTE: u64 = 0xfff_ffff_ffff_ffff
+const EVERY_HOUR: u64 = 0xff_ffff
+const EVERY_DAY: u64 = 0xffff_fffe
+const EVERY_MONTH: u64 = 0x1ffe
+const EVERY_WEEKDAY: u64 = 0x7f
+const LAST_DAY: u64 = 32
+
+/// Nothing comes more often than every five minutes, and a day that never comes, such as 30 February, is a mistake.
+pub fn Cron.read(line: str) -> Option<Cron> {
+    let words = [w.clone() for w in line.lower().split(" ") if w != ""]
+    if words.len() != 5 { return .None }
+    let c = Cron {
+        minutes: field(words[0], EVERY_MINUTE, "")?, hours: field(words[1], EVERY_HOUR, "")?, days: field(words[2], EVERY_DAY, "")?,
+        months: field(words[3], EVERY_MONTH, "---janfebmaraprmayjunjulaugsepoctnovdec")?, weekdays: field(words[4], EVERY_WEEKDAY, "sunmontuewedthufrisat")?,
+    }
+    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }
+    let _ = c.after(0, 0)?
+    .Some(c)
+}
+
+priv fn fits(bits: u64, n: u64) -> bool { (bits >> n) & 1 == 1 }
+
+/// `*`, `5`, `mon`, `1-5`, `*/15`, `10-20/5`, `mon#1`, `L`, and several of these with commas.
+priv fn field(text: str, all: u64, names: str) -> Option<u64> {
+    let bits: u64 = 0
+    for piece in text.split(",") {
+        if piece == "l" && all == EVERY_DAY { bits |= 1u64 << LAST_DAY; continue }
+        if all == EVERY_WEEKDAY && piece.contains("#") {
+            // The first Monday is `mon#1`.
+            let two = piece.split("#")
+            let nth: Option<u64> = if two.len() == 2 { try two[1].parse_u64() } else { .None }
+            let nth = nth?
+            if nth < 1 || nth > 5 { return .None }
+            bits |= 1u64 << (nth * 7 + number_in(two[0], all, names)? % 7)
+            continue
+        }
+        let slash = piece.find("/") ?? piece.len()
+        let step: u64 = if slash == piece.len() { 1 } else { piece[slash + 1..].parse_u64() catch { _ => 0 } }
+        let range = piece[..slash].clone()
+        let dash = range.find("-") ?? range.len()
+        let (from, to) = if range == "*" { (0u64, 63u64) } else { (number_in(range[..dash], all, names)?, if dash < range.len() { number_in(range[dash + 1..], all, names)? } else if slash < piece.len() { 63 } else { number_in(range, all, names)? }) }
+        if step == 0 || from > to { return .None }
+        let n = from
+        // From the first number there is, since `*/2` of the days is 1, 3, 5.
+        while range == "*" && !fits(all, n) { n += 1 }
+        while n <= to { bits |= if n == 7 && all == EVERY_WEEKDAY && to == 7 { 1 } else { (1u64 << n) & all }; n += std.num.min<u64>(step, 64) }
+    }
+    .Some(bits)
+}
+
+priv fn number_in(word: str, all: u64, names: str) -> Option<u64> {
+    let named: Option<u64> = if word.len() == 3 { try names.find(word) } else { .None }
+    if named is .Some(i) && i % 3 == 0 && word != "---" { return .Some(i / 3) }
+    let n: Option<u64> = try word.parse_u64()
+    let n = n?
+    // Both 0 and 7 are Sunday.
+    if n < 64 && (fits(all, n) || n == 7 && all == EVERY_WEEKDAY) { .Some(n) } else { .None }
+}
+
+/// The first time after the minute of `now`. If both the day of the month and the day of the week are given, either will do.
+pub fn Cron.after(c: Cron, now: i64, offset: i32) -> Option<i64> {
+    let local = now / 60_000 + offset.to_i64()
+    let today = local / 1_440
+    // From one 29 February to the next it can be eight years.
+    for day in today..today + 3_000 {
+        let date = std.time.civil_from_days(day)
+        let (nth, weekday) = ((date.day.to_u64() - 1) / 7 + 1, ((day + 4) % 7).to_u64())
+        let a = fits(c.days, date.day.to_u64()) || fits(c.days, LAST_DAY) && std.time.civil_from_days(day + 1).day == 1
+        let b = fits(c.weekdays, weekday) || fits(c.weekdays, nth * 7 + weekday)
+        if !fits(c.months, date.month.to_u64()) || !(if c.days == EVERY_DAY || c.weekdays == EVERY_WEEKDAY { a && b } else { a || b }) { continue }
+        for m in (if day == today { local % 1_440 + 1 } else { 0 })..1_440 {
+            if fits(c.hours, (m / 60).to_u64()) && fits(c.minutes, (m % 60).to_u64()) { return .Some((day * 1_440 + m - offset.to_i64()) * 60_000) }
+        }
+    }
+    .None
+}
+
+/// Every hour of the day has one, so it goes by how much time has passed and not by the hands of the clock.
+pub fn Cron.is_hourly(c: Cron) -> bool { c.hours == EVERY_HOUR }
+
+/// The line again. What was a step or a range is a list now.
+pub fn Cron.line(c: Cron) -> str {
+    "${in_words(c.minutes, EVERY_MINUTE)} ${in_words(c.hours, EVERY_HOUR)} ${in_words(c.days, EVERY_DAY)} ${in_words(c.months, EVERY_MONTH)} ${in_words(c.weekdays, EVERY_WEEKDAY)}${if c.days == EVERY_DAY || c.weekdays == EVERY_WEEKDAY { "" } else { ", on either of these days" }}"
+}
+
+priv fn in_words(bits: u64, all: u64) -> str { if bits == all { "*" } else { std.text.join([if all == EVERY_WEEKDAY && n > 6 { "${n % 7}#${n / 7}" } else if all == EVERY_DAY && n == LAST_DAY { "L" } else { "$n" } for n in 0..60u64 if fits(bits, n)], ",") } }

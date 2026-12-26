@@ -242,7 +242,7 @@ priv fn fold(chain: Vec<Layer>, mut out: Whole) fails { harness.settings.Problem
         }
         // A part or a skill is there in place of another as a whole, and never half of each.
         out.files.retain { o => !(part_named(o.path) != "" && l.files.any({ f => part_named(f.path) == part_named(o.path) })) && !skills.any({ s => o.path.starts_with("$s/") }) }
-        for f in l.files { out.files.push(f.clone()) }
+        for f in l.files { if !is_aside(f.path) { out.files.push(f.clone()) } }
     }
     harness.small.sort(mut out.lines) { a, b => {
         let (x, y) = (place_of(a.name) ?? 0, place_of(b.name) ?? 0)

@@ -23,11 +23,14 @@ By model checking, up to a bound: every order of messages, replies, answers, cra
 - nobody who waits for an answer is forgotten, the owner least of all
 - the agent never goes quiet with work left
 
+Another search goes on from each of these states until whoever waits has an answer. That is 805,356 states, and none needs more than 50 steps. It takes for granted that whatever was started ends, that the provider answers with words, and that time passes.
+Nobody has to write, say yes or resume, and nothing dies any more. Four ways to break the core that the first search doesn't see are seen by this one.
+
 This is a bound and not a proof. Something that needs nine steps would be missed.
 
 ## Tested
 
-- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 138 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
+- **The tests notice.** The core, the store, the lookup and the host are broken on purpose in 144 ways, and the tests catch all of them. The first version of the model passed while an approved call could never run. Only these breakages showed it.
 - **The store.** Cut at every byte of a write, it loses only that write. With any bit flipped before the last write, it refuses to open instead of skipping. A disk that fails is noticed at once, and nothing after that counts as kept. Eight threads write into one store with a new history file every few frames, and every life comes back whole.
 - **Looking things up.** The quick way finds exactly what reading everything finds: compared over random lives at every stage, sorted and not, with things wiped, and with marks that are damaged, missing, cut short, or left by someone who had the name before.
 - **A million agents.** They were really made, on one disk and in one host, and then woken, flooded, killed and cleaned up. After a kill, 200 picked at random still knew what only they had been told. The host was a test host with a pretend model inside it and no broker. Kills were of the program, not the machine. [All results](scale-1000000.json).
@@ -54,7 +57,7 @@ This is a bound and not a proof. Something that needs nine steps would be missed
 
 ## Measured with a real model
 
-Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $30.63. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
+Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $31.32. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
 what was asked before each run and what would have spoken against us.
 
 | Question | Answer | Certain? |
@@ -65,6 +68,7 @@ what was asked before each run and what would have spoken against us.
 | Is it better than a plain loop with the same tools? | Yes: 72% against 56% of the 24 tasks, for two thirds of the money. Neither was thinking | Yes, 5.6 to 29.2 points |
 | Does it keep promises over weeks? | 81% on sealed lives, and 87% after repairs. An agent with one plain list keeps 82% | No difference that is certain. A life costs a quarter less |
 | Does it know what was said months ago? | 78% of 90 sealed questions. The version before this phase knew the same, tern's way 74% | No difference that is certain |
+| Does it help that the harness checks the work? | If the check knows what is wanted: 82% of the tests it was never told of pass, and 74% without. The tests that are there already bring nothing. "Verified" stood on work that was right in 58 of 76 turns | Just: 0.3 to 16.5 points |
 | Is a crew better than one agent? | No, neither for reading letters nor for code. One agent that looks at its work again is | For reading, yes |
 
 **What that doesn't say.** Made-up tasks with an answer to check aren't days of real work. The others were run as they come, with the tools that these tasks need, and somebody who knows them well could set them up better.

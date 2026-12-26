@@ -1,0 +1,48 @@
+{
+ "status": "ok",
+ "message-type": "work",
+ "message": {
+  "DOI": "10.5555/made.up.2024.17",
+  "type": "journal-article",
+  "title": [
+   "Heat pumps in old houses: <i>a field study</i> of 122 homes"
+  ],
+  "author": [
+   {
+    "given": "Ana",
+    "family": "Exemplo",
+    "sequence": "first"
+   },
+   {
+    "given": "Jörg",
+    "family": "Muster",
+    "sequence": "additional"
+   }
+  ],
+  "container-title": [
+   "Journal of Invented Results"
+  ],
+  "publisher": "Nobody & Sons",
+  "volume": "12",
+  "issue": "3",
+  "page": "101-118",
+  "published-print": {
+   "date-parts": [
+    [
+     2024,
+     3
+    ]
+   ]
+  },
+  "issued": {
+   "date-parts": [
+    [
+     2024,
+     3,
+     1
+    ]
+   ]
+  },
+  "abstract": "<jats:p>We measured 122 homes over two winters. The mean seasonal performance factor was 3.1. Homes used 38% less energy than before.</jats:p>"
+ }
+}

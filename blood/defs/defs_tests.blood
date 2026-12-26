@@ -150,6 +150,11 @@ test "a definition is put together from what it is based on" {
     assert w.bases.len() == 1
 }
 
+test "a check's own files may begin with a dot, and nothing else does" {
+    let w = right([("agents/news/agent.md", head("must code run python3 .coding.py\n", "")), ("agents/news/checks/code/.coding.py", "x"), ("agents/news/checks/code/.git/config", "x"), ("agents/news/skills/a/SKILL.md", "x"), ("agents/news/skills/a/.env", "x")])
+    assert std.text.join([f.path.clone() for f in w.files], " ") == "checks/code/.coding.py skills/a/SKILL.md"
+}
+
 test "nobody gives back what a base takes away" {
     let base = ("base/agent.md", head("forbid the forest\nmust tests run make\nrun git\n", ""))
     let check = ("base/checks/tests/t.py", "x")

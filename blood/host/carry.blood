@@ -3,7 +3,7 @@
 /// first, is in `people` and decided here.
 ///
 /// Where many people are in one place, `"at":"slack:C7"` is that place. An answer goes there and not to the
-/// one who wrote, and `in` is what it is called. With `"optional":true` it needs no answer,
+/// one who wrote, and `in` is what it is called. `"at":"telegram:456/7"` is a thread there. With `"optional":true` it needs no answer,
 /// and with `"urgent":true` besides, it is heard at once all the same.
 ///
 /// `name` is what a stranger or a colleague calls themselves, and `news` instead of `say` is what somebody passed on. The
@@ -22,7 +22,7 @@ fn Client.carry(mut c: Client, ask: std.json.Value, name: str, by: str) needs { 
 
 /// Answers why not, if so.
 priv fn Client.carried(mut c: Client, ask: std.json.Value, name: str, by: str) -> str needs { Office } fails { harness.settings.Problem } {
-    if channel_of(by) == "" { return "`by` looks like telegram:123" }
+    if !is_account(by) { return "`by` looks like telegram:123" }
     let people = Office.people()?
     let at = harness.own.text(ask, "at")
     if at != "" && channel_of(at) != channel_of(by) { return "`at` is a place of the same channel" }

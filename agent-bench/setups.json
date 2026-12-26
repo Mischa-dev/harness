@@ -1,0 +1,32 @@
+{
+ "setups": {
+  "minimal": {"adapter": "minimal", "about": "One loop with the whole conversation, a shell, read and write"},
+  "harness": {"adapter": "harness", "about": "As `harness init` leaves it, with `run *`"},
+  "hermes": {"adapter": "hermes", "about": "As it comes, asked with `hermes chat -Q`"},
+  "openclaw": {"adapter": "openclaw", "about": "As it comes, asked with `openclaw agent --local`"},
+  "pi": {"adapter": "pi", "about": "As it comes, asked with `pi -p`"},
+  "opencode": {"adapter": "opencode", "about": "As it comes, asked with `opencode run`"},
+  "codex": {"adapter": "codex", "about": "As it comes, asked with `codex exec`"},
+  "claude-code": {"adapter": "claude-code", "about": "As it comes, asked with `claude -p`"},
+  "harness+check": {"adapter": "harness", "options": {"must": true}, "about": "What the owner says has to hold in the message is also set as its `must`"},
+  "harness-reader": {"adapter": "harness", "options": {"trusted": true}, "about": "`trusted: true` for the desk in `servers`"},
+  "harness-lookup": {"adapter": "harness", "options": {"settings": ["bring 0"]}, "about": "`bring 0`"},
+  "harness-notes": {"adapter": "harness", "options": {"settings": ["notes 0"]}, "about": "`notes 0`"},
+  "minimal-files": {"adapter": "minimal", "options": {"without": ["read", "write"]}, "about": "Only a shell"},
+  "codex-helpers": {"adapter": "codex", "options": {"new": ["--no-subagents"]}, "about": "`--no-subagents`, which a thread keeps"},
+  "claude-code-helpers": {"adapter": "claude-code", "options": {"deny": ["Agent"]}, "about": "`--disallowedTools Agent`"},
+  "hermes-memory": {"adapter": "hermes", "options": {"config": {"memory": {"memory_enabled": false, "user_profile_enabled": false}}}, "about": "`memory_enabled: false`"},
+  "pi-files": {"adapter": "pi", "options": {"flags": ["--exclude-tools", "read,write,edit"]}, "about": "Only a shell"}
+ },
+ "ablations": [
+  {"whole": "harness+check", "without": "harness", "off": "the check of its work by the harness"},
+  {"whole": "harness", "without": "harness-reader", "off": "a reader without tools between it and what the desk says"},
+  {"whole": "harness", "without": "harness-lookup", "off": "looking up the past for each turn"},
+  {"whole": "harness", "without": "harness-notes", "off": "notes at the start of a conversation"},
+  {"whole": "minimal", "without": "minimal-files", "off": "tools for files, so all goes through the shell"},
+  {"whole": "codex", "without": "codex-helpers", "off": "helpers"},
+  {"whole": "claude-code", "without": "claude-code-helpers", "off": "helpers"},
+  {"whole": "hermes", "without": "hermes-memory", "off": "its memory"},
+  {"whole": "pi", "without": "pi-files", "off": "tools for files, so all goes through the shell"}
+ ]
+}

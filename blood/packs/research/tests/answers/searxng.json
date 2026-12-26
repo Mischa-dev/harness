@@ -1,0 +1,18 @@
+{
+ "query": "x",
+ "number_of_results": 0,
+ "results": [
+  {
+   "url": "https://example.org/pumps",
+   "title": "Pumps",
+   "content": "All about pumps",
+   "engine": "y",
+   "publishedDate": "2025-03-01T00:00:00"
+  },
+  {
+   "url": "javascript:alert(1)",
+   "title": "bad",
+   "content": ""
+  }
+ ]
+}
