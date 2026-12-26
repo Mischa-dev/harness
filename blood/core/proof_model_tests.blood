@@ -248,7 +248,7 @@ fn bad(move what: str) -> verify.FailureId { verify.FailureId.invariant("goal", 
 fn found_in(limits: Limits, mut states: u64) -> str {
     let r = verify.spec<Limits, World, Act>(limits).try_explore(.{ name: "goal" })
     match r.verdict {
-        .Proved { stats } => { if stats is .Graph { states: n, .. } { states = n }; "all" }
+        .Proved { stats } => { if stats is .Graph { states: n, .. } { states = n; dbg("search: $n states, all there are") }; "all" }
         .Violated { id, witness, .. } => {
             let out = "${id.text()} after"
             if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }
@@ -261,7 +261,6 @@ fn found_in(limits: Limits, mut states: u64) -> str {
 test "work is called verified only if the host saw exactly that work hold, whatever comes in between" {
     let states: u64 = 0
     assert found_in(.{}, mut states) == "all"
-    dbg(states)
     // The search really went somewhere, and it says so: a world in which nothing happens keeps every promise too.
     assert states > 100_000
 }
@@ -272,6 +271,5 @@ test "the same with what the owner asks for in passing, and wants to see for the
     assert states > 10_000
     let more: u64 = 0
     assert found_in(.{ orders: 1, talks: 1, edits: 1, meddles: 1, rules: 1, crashes: 0, stops: 1, unclear: 1 }, mut more) == "all"
-    dbg((states, more))
     assert more > 10_000
 }

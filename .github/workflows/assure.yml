@@ -1,0 +1,28 @@
+name: Assure
+
+# Everything that blood/proofs/ledger.json claims, from nothing: all named tests, every way to break the models and the
+# programs, and the code as it is shipped. ci.yml does what is quick for every change.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 3 * * 6"
+
+jobs:
+  heavy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap poppler-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: proofs/get-tools.sh
+      - run: blood pkg fetch
+      - run: make assure-heavy
+      # What is written down about the last time has to be what comes out now.
+      - run: git diff --exit-code proofs/evidence.json

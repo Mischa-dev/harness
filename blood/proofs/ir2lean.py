@@ -309,6 +309,13 @@ class Machine:
         return (a() if c[1] else b()) if c[0] == "const" else ("if", c, a(), b())
 
 
+def widths(end):
+    """Of what it ends with, wherever that is said first."""
+    if end[0] == "if":
+        return widths(end[2]) or widths(end[3])
+    return [width(v) for v in end[1]] if end[0] == "is" else []
+
+
 def shown(end, indent):
     pad = "  " * indent
     if end[0] == "if":
@@ -327,6 +334,9 @@ WANTED = [
     ("day_of", "core_harness.core.day_of", ["value"]),
     ("money", "core_harness.core.State.money", ["value"]),
     ("broke", "core_harness.core.broke", ["value:2"]),
+    ("verdict_with", "core_harness.core.Verdict.with", ["value"]),
+    ("verdict_next", "core_harness.core.Verdict.next", ["value"]),
+    ("short_for", "core_harness.core.State.short_for", ["value:2"]),
 ]
 
 
@@ -387,7 +397,7 @@ def translate(folder):
         tree = m.call(found[0], arguments, {}, end)
         for x in dict.fromkeys(m.unknown):
             print(f"{name}: a path ends in `other`: {x}", file=sys.stderr)
-        w = " × ".join(["BitVec 64"] * len(look))
+        w = " × ".join(f"BitVec {n}" for n in widths(tree))
         body = shown(tree, 1)
         # Fields are lettered as they lie in memory, or else each new field elsewhere in a struct would give all of them other names.
         letters, places = {}, []

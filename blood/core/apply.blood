@@ -394,7 +394,9 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
 }
 
 /// Queues words for somewhere else. They go out like any other call: through the walls, once.
-fn State.send(mut s: State, to: str, text: str, reply_to: str) {
+/// Whatever the runtime sends by itself goes through here, and most of it is an agent's words or a part's. `line` is the harness's own.
+fn State.send(mut s: State, to: str, text: str, reply_to: str, line: str = "") {
+    let text = "${unsealed(text)}$line"
     s.numbered += 1
     s.aside.push(Call {
         n: s.numbered, id: "", name: SAY, phase: .Waiting, reply_to: reply_to.clone(),

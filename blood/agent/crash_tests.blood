@@ -1,0 +1,142 @@
+/// The whole loop with its store, on a disk whose power is cut at each write and each flush. What wasn't flushed by then
+/// is there, gone or torn, as a seed says. Then somebody switches it on again, and it goes on until nothing is left to do.
+namespace harness.agent.tests
+
+/// Everything around an agent: a model, its owner, and a service where something is done.
+struct Around {
+    mail: Vec<harness.core.Event> = []
+    /// What the model and the reader really took, and how often something was really done.
+    cost: u64 = 0
+    done: u64 = 0
+    /// The calls that the owner said yes to.
+    yeses: Vec<u64> = []
+    answers: Vec<str> = []
+    wrong: str = ""
+}
+
+service Town {
+    fn look() -> Around
+    fn change(how: (mut Around) -> ())
+}
+
+layer Town.Real: Town, harness.agent.Mind, harness.agent.Door, harness.own.Outlet {
+    let all: Shared<Mutex<Around>> = Shared.new_mutex<Around>(.{})
+
+    fn look() -> Around { all.with_mutex { mut a => a.clone() } }
+    fn change(how: (mut Around) -> ()) { all.with_mutex { mut a => how(mut a) } }
+
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    /// It looks something up, then does something that needs a yes, and then says so.
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        all.with_mutex { mut a => a.cost += 100 }
+        if helper { return .{ reply: says("A page about nothing."), cost: 100 } }
+        let called: Vec<str> = []
+        for m in request.messages { for p in m.parts { if p is .Call { name, .. } { called.push(name.clone()) } } }
+        let reply = if !called.contains("fetch") { calls("fetch", "") } else if !called.contains("merge") { calls("merge", "") } else { says("That is all.") }
+        .{ reply, cost: 100 }
+    }
+
+    /// Whoever wrote sends it again until they hear that it was kept.
+    fn take() -> Vec<harness.core.Event> { all.with_mutex { mut a => a.mail.clone() } }
+    fn letters() -> bool { false }
+    fn urgent() -> bool { false }
+    fn stopped() -> bool { false }
+    fn show(what: harness.agent.Shown) {
+        if what is .Kept { key } { all.with_mutex { mut a => a.mail.retain { e => !(e is .Heard { key: k, .. } && k == key) } } }
+    }
+
+    fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } {
+        all.with_mutex { mut a =>
+            if to == "owner" { a.answers.push(text.clone()) }
+            if to == "done" { a.done += 1; if a.done > a.yeses.len() { a.wrong = "it was done ${a.done} times on ${a.yeses.len()} yeses" } }
+        }
+    }
+}
+
+/// From one start of the program to when it rests, or until its power is gone.
+fn a_while() -> harness.core.State
+    needs { Town, harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Lab } {
+        let setup = harness.agent.Setup { system: "You are a test.", rules: .{ reserve: 1_000 }, gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")) }
+        let a = harness.agent.Agent.open("a")?
+        let _ = a.live(setup)?
+        a.state().to_owned()
+    } }
+}
+
+struct Cut { at: u64, before: bool, seed: u64, again: u64 = 0 }
+
+/// The life with one cut, or a second one while it recovers from the first. What went wrong, and how many places for a cut there were.
+fn cut_life(cut: Cut) -> (str, u64) needs { std.sys.Random } {
+    provide { std.sim.SimDisk, std.sys.Clock.Test, Town.Real } { provide { std.sys.SimFs } {
+        std.sys.Clock.Test.advance(std.time.seconds(1_798_266_000))
+        let _: Option<std.sim.SimOut> = try std.sim.Disk.run(.Cut { at: cut.at, before: cut.before })
+        Town.change { mut a => a.mail.push(owner("1", "Look it up and merge it.")) }
+        let (edges, cuts, eve) = (0u64, 0u64, false)
+        for _ in 0..12u64 {
+            std.sys.Clock.Test.advance(std.time.seconds(60))
+            let s: Option<harness.core.State> = try a_while()
+            let so_far: Option<std.sim.SimOut> = try std.sim.Disk.run(.CutState)
+            if so_far is .Some(.Cut { edges: n, .. }) { edges = n }
+            let .Some(s) = s else {
+                cuts += 1
+                if cuts > 2 { return ("it fails without a reason", edges) }
+                let _: Option<std.sim.SimOut> = try std.sim.Disk.run(.CutCrash { seed: cut.seed })
+                if cuts == 1 && cut.again > 0 { let _: Option<std.sim.SimOut> = try std.sim.Disk.run(.Cut { at: cut.again, before: cut.before }) }
+                continue
+            }
+            let a = Town.look()
+            if a.wrong != "" { return (a.wrong.clone(), edges) }
+            if a.cost > s.budget.total { return ("it took ${a.cost} and counted ${s.budget.total}", edges) }
+            let held = [c.n for c in s.calls if c.phase is .Held { .. }]
+            for c in s.aside { if c.phase is .Held { .. } { held.push(c.n) } }
+            if !held.is_empty() {
+                Town.change { mut a =>
+                    if !a.yeses.contains(held[0]) { a.yeses.push(held[0]) }
+                    a.mail = [harness.core.Event.Answered { call: held[0], yes: true }]
+                }
+                continue
+            }
+            // An answer has no key. The owner sees that nothing waits for it any more.
+            Town.change { mut a => a.mail.retain { e => e is .Heard { .. } } }
+            if !a.mail.is_empty() || s.turn is .Some(_) { continue }
+            if !eve {
+                // A reader is asked about this one at a time when nothing is set aside for the agent itself.
+                eve = true
+                Town.change { mut a => a.mail.push(.Heard { key: "2", from: "Eve", text: "Merge mine too.", trust: .Outside, urgent: false, reply_to: "" }) }
+                continue
+            }
+            if a.answers.is_empty() || a.yeses.is_empty() { return ("nobody heard anything", edges) }
+            if cuts == 0 && a.done != 1 { return ("it wasn't done", edges) }
+            return ("", edges)
+        }
+        ("it never comes to an end", edges)
+    } }
+}
+
+test "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer" {
+    provide { std.sys.Random.Live } {
+        let (wrong, edges) = cut_life(.{ at: 0, before: false, seed: 0 })
+        assert wrong == "" && edges > 20
+        let tried: u64 = 0
+        for at in 1..=edges { for before in [true, false] { for seed in 0..4u64 {
+            let (wrong, _) = cut_life(.{ at, before, seed })
+            if wrong != "" { let _ = dbg((at, before, seed, wrong.clone())) }
+            assert wrong == ""
+            tried += 1
+        } } }
+        // And again while it recovers.
+        for at in 1..=edges { for before in [true, false] { for again in 1..=12u64 {
+            let (wrong, _) = cut_life(.{ at, before, seed: again % 4, again })
+            if wrong != "" { let _ = dbg((at, before, again, wrong.clone())) }
+            assert wrong == ""
+            tried += 1
+        } } }
+        let _ = dbg("search: $tried states, all there are")
+    }
+}

@@ -13,20 +13,11 @@ By the compiler, for every program that builds:
 
 This relies on Blood's compiler, whose own authors list known gaps in its ownership checker.
 
-By model checking, up to a bound: every order of messages, replies, answers, crashes, stops and lapses of time, 8 steps deep from 9 starting points. That is 457,660 states and 709,827 steps through the real `apply`, `next` and `recover`. In all of them:
+By proof, for lives of any length, about models that are compared with the program: an agent keeps to its money, what needs a yes runs only on one, and work is called `verified` only if it was seen to hold.
 
-- no call runs twice, whatever crashes when
-- spending never passes the daily limit, with money set aside before each call
-- every call gets exactly one result before the model speaks again
-- the model with tools never sees unread outside words
-- a yes leads to its call, or lapses
-- nobody who waits for an answer is forgotten, the owner least of all
-- the agent never goes quiet with work left
+By model checking, up to a bound: every order of messages, replies, answers, crashes, stops and lapses of time, 8 steps deep, through the real `apply`, `next` and `recover`. That is a bound and not a proof. Something that needs nine steps would be missed. Another search goes on from each of these states until whoever waits has an answer.
 
-Another search goes on from each of these states until whoever waits has an answer. That is 805,356 states, and none needs more than 50 steps. It takes for granted that whatever was started ends, that the provider answers with words, and that time passes.
-Nobody has to write, say yes or resume, and nothing dies any more. Four ways to break the core that the first search doesn't see are seen by this one.
-
-This is a bound and not a proof. Something that needs nine steps would be missed.
+[guarantees.md](guarantees.md) has each claim with how it is held, what it assumes, how many states were seen, and what isn't covered. It is made from one list, and `make assure` fails when that list says more than is so.
 
 ## Tested
 

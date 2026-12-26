@@ -181,6 +181,31 @@ jobs:
       # What is shipped goes through a script that changes its code. `make rewriting` looks at all programs, this at two.
       - run: proofs/small/get-z3.sh && python3 proofs/small/check.py --broken
 
+  # Everything that proofs/ledger.json claims is there, says what it said, went as far as it is said to, and was held
+  # against all it can be since its files changed. assure.yml does the rest once a week.
+  assure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: blood
+    env:
+      ASSURE_BASE: origin/${{ github.base_ref || 'main' }}
+    steps:
+      # All of the history, to compare with what was claimed before.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/harness-proofs
+          key: proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/proofs/get-tools.sh') }}
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: proofs/get-tools.sh
+      - run: blood pkg fetch
+      - run: python3 proofs/test_assure.py
+      - run: python3 proofs/assure.py
+
   # Instructions, bytes and calls against the fixed baseline, so nothing gets slower or larger by accident.
   # They are counted, not timed, so a busy runner doesn't matter. docs/size.md says what each budget is for.
   blood-gate:

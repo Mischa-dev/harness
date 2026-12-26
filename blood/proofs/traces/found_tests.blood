@@ -32,7 +32,7 @@ fn Life.turns(mut l: Life, at: i64, most: u64) -> u64 {
 
 /// Hires as full/crew.blood does: if there is enough for a day.
 fn Life.hire(mut l: Life, at: i64, limit: u64) -> bool {
-    if l.s.money(l.rules, at) < limit + l.rules.reserve || l.s.budget.total + limit + l.rules.reserve > l.rules.total_limit { return false }
+    if l.s.short_for(l.rules, at, limit) is .Some(_) { return false }
     for e in l.s.hiring(l.rules, at, .{ n: l.s.hired + 1, task: "", changes: [], limit }) { l.note(at, e.clone()) }
     true
 }

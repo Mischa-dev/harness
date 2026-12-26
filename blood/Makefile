@@ -95,7 +95,7 @@ test:
 	blood test
 
 # Whether the proofs hold, and are about the core as it is. proofs/get-tools.sh gets Lean first. No program needs it.
-.PHONY: proofs
+.PHONY: proofs assure assure-heavy
 proofs:
 	python3 proofs/check.py --all
 
@@ -103,6 +103,12 @@ proofs:
 .PHONY: rewriting
 rewriting:
 	python3 proofs/small/check.py --all --broken
+# Holds everything that proofs/ledger.json claims: what is quick for every change, or all of it. The second also breaks
+# models and programs on purpose, and writes down what the files were, so the first can say when it has to run again.
+assure:
+	@python3 proofs/test_assure.py && python3 proofs/assure.py
+assure-heavy: small-now
+	@python3 proofs/test_assure.py && python3 proofs/assure.py --heavy
 
 # Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
 bin/judge: FORCE

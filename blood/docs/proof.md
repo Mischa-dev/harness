@@ -97,7 +97,7 @@ A worker's own lines are checked once, when it is done. Nobody looks at them aga
 | | |
 | --- | --- |
 | `verified` | the harness saw every `must` hold, for exactly the work that is there now and by the rules that count now |
-| `failed` | at least one doesn't hold. A failure isn't taken back by trying the same work again until it passes |
+| `failed` | at least one doesn't hold. A failure isn't taken back by trying the same work again until it passes, by asking for more in between, or by handing it to a worker |
 | `unclear` | at least one couldn't be checked: the program is missing, it took too long, it was killed, or no test ran |
 | `waiting` | all else holds, and something is for you to say |
 | `stale` | the work or the rules changed while it was checked, more than three times |
@@ -108,7 +108,8 @@ A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","fo
 
 - **The model has no way to say it.** Its own words are searched for that line, and it is taken out. The verdict comes from one function, `Goal.verdict` in [core/proof.blood](../core/proof.blood), and everything that ends a turn goes through it: our loop, one of your own, a restart, a stop.
 - **Every order of events was tried** in a model with two edits by the agent, one by somebody else, changed rules, a crash, a stop, a check that can't answer, more asked for in passing, and a yes or no of the owner. That is closed: [core/proof_model_tests.blood](../core/proof_model_tests.blood) goes through all states there are, with the program's own functions, and fails if it had to leave any out.
-- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 51 ways, one at a time, and a test has to notice each.
+- **It is proven for turns and work of any length**, of a model in Lean that is compared with the program: [what exactly](guarantees.md#completion-and-evidence). The two functions that turn findings into a verdict, and the verdict into what happens next, are compared as compiled code.
+- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 56 ways, one at a time, and a test has to notice each.
 - **You can watch it.** `python3 demo/assurance.py` has a piece of work verified, then changes the work, the rules, the owner's test, the checker and a worker's branch, one at a time, and shows that the verdict is gone each time.
 - **It was tried on real programs.** `python3 proof/test.py` has the cases that got through before: a missing checker, a test that fails, no tests at all, and a pass from before the last change. `python3 proof/false_success.py` shows them on a harness without this.
 

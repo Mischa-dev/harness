@@ -1,16 +1,35 @@
 # Proofs
 
-Two promises of the core are proven here for lives of any length: an agent keeps to its money, and what needs a yes runs only on one, in time, and once. `make proofs` checks everything in one go. No program depends on this folder.
+Three promises of the core are proven here for lives of any length: an agent keeps to its money, what needs a yes runs only on one, in time and once, and work is called `verified` only if it was seen to hold. And here is the list of everything that is claimed about the harness, `ledger.json`, with a gate that holds it. No program depends on this folder.
 
 ```sh
 proofs/get-tools.sh           # Lean 4.25.0, pinned with its checksum, in ~/.cache/harness-proofs. Needs zstd
+make assure                   # the gate for every change: the list, the proofs, the traces, the core's tests and searches
+make assure-heavy             # the rest of what is claimed, with every way to break it. Writes evidence.json
+proofs/assure.py --stale      # the same, only for claims whose files changed since
+make proofs                   # only this folder: proofs, traces, broken models and compiled code
 make rewriting                # something else: whether tools/small-clang keeps what a program does. docs/size.md, "Whether the programs still do the same"
-make proofs                   # all of the below, 6 minutes on 4 cores, 13 when others build too
-proofs/check.py               # only the proofs and the traces, under a minute
-nix develop .#proofs -c make proofs
 ```
 
-It ends with an error if anything isn't as said here. An answer that doesn't come within 10 minutes is an error too, and so is a comparison in which nothing happened.
+## The list
+
+[`ledger.json`](ledger.json) is the only place where a claim is made, and [docs/guarantees.md](../docs/guarantees.md) is made from it (`proofs/assure.py --write`). Each claim has a number that stays, what it is about, by which method it is held, the checks that hold it, what it assumes, its limits, the ways to break it that have to be noticed, the files it is about, and what would make it stronger. What isn't covered is in it too.
+
+The method says how much a claim is worth, and nothing may be called more than it is: proven by induction, of the compiled code, all states, searched up to a bound, compared by traces, tests, or not covered.
+
+`make assure` fails when
+
+- a claim names a theorem, a test, a command of CI, a file or a way to break it that isn't there,
+- a theorem says something else than it did, or a definition that it goes back to does. `Audit.lean` gives each a number for that, so an assumption can't slip in,
+- a theorem rests on anything but `propext`, `Classical.choice` and `Quot.sound`, which are Lean's own mathematics. `sorry` would show up there, and so would anything that trusts a compiled program,
+- the model and the core differ in any line of the traces, or nothing happened in them,
+- a search was cut off before the depth it is said to have, or saw fewer states,
+- less is claimed than at `ASSURE_BASE`, or than when `evidence.json` was written, and `eased` or `gone` doesn't say why. What is new, stronger, weaker and gone is printed,
+- a file changed since the models, the programs and the compiled code were last held against it. Comments don't count. Then `proofs/assure.py --stale` is the answer, and it takes from a minute to an hour.
+
+The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. The searches need up to 7 GB with 4 cores and half of that with `taskset -c 0,1 make assure-heavy`; one that is killed for its memory is a failure and not a catch. Before anything is broken, all tests of the packages that are broken have to pass, with real programs too where those are what notices. Otherwise a test that fails already would count as a catch. CI starts it from nothing once a week and on demand, and compares `evidence.json` with what comes out.
+
+`test_assure.py` breaks copies of the list and of the outcomes, and sees that each is noticed. The gate can't tell whether the words of a claim say what its theorem says. That takes a reader.
 
 ## What is proven, and of what
 
@@ -18,51 +37,26 @@ A proof is about a model, and the model is in Lean. Three things tie it to the p
 
 | | Is about | Covers |
 |---|---|---|
-| **Proof** | the model, for lives of any length | `Budget.lean`, `Approval.lean` |
-| **Compiled code** | the LLVM code Blood makes when it builds `harness` for shipping, for every input | the arithmetic: `changed`, `Budget.spend`, `Budget.turn_to`, `day_of`, `State.money`, `broke` |
-| **Traces** | the real `apply`, `recover` and `next`, built with `--dev` | 100 random lives of 200 steps for each model, every order of 4 events about calls, amounts and offsets up to the ends of 64 and 32 bits |
+| **Proof** | the model, for lives of any length | `Budget.lean`, `Approval.lean`, `Completion.lean` |
+| **Compiled code** | the LLVM code Blood makes when it builds `harness` for shipping, for every input | the arithmetic of money: `changed`, `Budget.spend`, `Budget.turn_to`, `day_of`, `State.money`, `State.short_for`, `broke`. The decisions about work: `Verdict.with` and `Verdict.next` |
+| **Traces** | the real `apply`, `recover` and `next`, built with `--dev` | 100 random lives of 200 steps for money and yeses, 100 of 400 for work, every order of 4 events about calls and of 5 about work, amounts and offsets up to the ends of 64 and 32 bits |
+
+`Goal.verdict` has a loop over what must hold, and `ir2lean.py` takes no loops. So what one finding does to the verdict, and what follows from the verdict, are two functions without a loop, and those are compared as compiled code. The loop, and what `apply` does to the list, are compared by traces, and by the search in `core/proof_model_tests.blood`.
 
 And `traces/whole_tests.blood` needs no model: it visits all 7,856 states that the real core can be in with two calls that need a yes, so for those two calls the promise is proven of the core itself.
 
-**What isn't covered.** What lies around the core: that `agent/live.blood` saves before it acts, that the disk keeps what it was given, that the walls ask for a yes where one is needed. The models have that as `step`, written after reading the code, and no trace checks it. The machine code: LLVM and the linker come after what is looked at. The rest of `apply`, beside its arithmetic: traces are tests, not a proof.
+**What isn't covered.** What lies around the core is in the models as `step` and as assumptions, written after reading the code: that the disk keeps what it was given, that whoever looks at the work says truly what was found, and that `agent/live.blood` saves before it acts. The last of these is tried: `agent/crash_tests.blood` has the real loop and store live on a disk of `std.sim` whose power is cut at every write and every flush, and looks at what the models promise. That is one life and not a proof. The machine code: LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
 
-`properties.json` lists every promise with its number and its theorem, and `check.py` prints it. In short:
+What each theorem takes for granted is in `Given` and `fair` in `Budget.lean`, in `fair` in `Completion.lean`, and in words in the list.
 
-| | Promise | Assumed |
-|---|---|---|
-| **B-DAY** | What an allowance pays for, with what is set aside, stays within the largest daily limit there was | Prices, clock, hiring day, no worker out at a fresh allowance |
-| **B-ALLOWANCE** | New allowances are never more than new days and the owner's yeses to go on | Clock, hiring day |
-| **B-TOTAL** | A life stays within `total_limit` | Prices. Nobody is hired |
-| **B-DAY-MENDED** | B-DAY with three changes that the core doesn't have | Prices, no event is dated before the clock reads, one time zone, times from 1970 on |
-| **A-YES** | A call that needs a yes runs only after one for its number and exactly its words, before it lapses. It runs once, if it does anything | Nothing |
-| **A-ONE** | One answer is a yes to one call at most | Nothing |
+## What was found
 
-The assumptions, in `Given` and `fair` in `Budget.lean`:
-
-- **Prices**: a call costs no more than was set aside for it, what is said at its end or when it is cut is no less than the truth, and a provider that was busy or refused took nothing. The limit is below 2^64 - 1 millionths of a dollar, and a worker's below 2^63.
-- **Clock**: the owner's day never goes back.
-- **Hiring day**: a worker is hired on the day that the budget is at.
-- Times are such that adding the time zone doesn't overflow. The program stops there, and so nothing is spent.
-
-## What is false
-
-Each has a life in Lean in which it goes wrong, and the same life with the real code in `traces/found_tests.blood`. Those tests say what happens **today**. Whoever mends one turns its test round, and sets its switch in `Code` where the last column names one. The proofs hold with every setting of those. PB-5 is about what a proof assumes, and PA-2 about something no proof here says: that a question comes to an end.
-
-| | What goes wrong | What would mend it |
-|---|---|---|
-| **PB-1** | The clock was a day ahead for one event. From then on each call finds a fresh day: 50 calls of 10 with a limit of 60 | What was spent counts until a day later than it (`clock`) |
-| **PB-2** | Workers hired after midnight, in a turn from before it, are charged to yesterday | Turn the day before setting the limit aside (`hire`) |
-| **PB-3** | A worker is out when the owner gives a fresh allowance. What it brings back is taken off the new one: 11 calls of 10 with a limit of 60 | Workers from before give nothing back to it (`resume`) |
-| **PB-4** | Hiring doesn't look at `total_limit` | Look at it too (`total`). B-TOTAL then holds with workers |
-| **PB-5** | The reserve is rounded down and the price up, so the largest call costs a millionth more than was set aside | Round the reserve up |
-| **PA-1** | A tool that only looks and needs a yes isn't written down before it runs. After a crash one yes can run it again | Write it down if a yes was used (`looks`) |
-| **PA-2** | Words that needed a yes went out in a crash, beside a call that isn't done. The new question can't be answered and is asked for ever, until the owner says stop | Look beside the turn first when a call is held |
+Trying to prove it showed ten places where it wasn't so. All are mended, and `ledger.json` has them under `found`, with the tests that would show them again. For seven of them there is a life in Lean that goes wrong with the code as it was. `Code` in the models has a switch for each of those, and `check.py --broken` turns them back one at a time.
 
 ## How it is kept honest
 
-- `Audit.lean` asks Lean what each theorem rests on. Only `propext`, `Classical.choice` and `Quot.sound` are allowed, which are Lean's own mathematics. `sorry` would show up there, and so would anything that trusts a compiled program. Warnings are errors.
-- Good lives show that the promises aren't empty: a day of work, a no, a crash and going on after it.
-- `check.py --broken` breaks the models in 20 ways, one at a time. Each time the proof has to fail, a life has to show that the promise really is false then, and the traces have to differ. Two of them the traces can't see, because they are about when something is saved.
+- Good lives show that the promises aren't empty: a day of work, a no, a crash and going on after it, a repair. Warnings of Lean are errors.
+- `check.py --broken` breaks the models in 40 ways, one at a time. Each time the proof has to fail, a life has to show that the promise really is false then, and the traces have to differ. Three of them the traces can't see, because they are about when something is saved. Each is compared with some 12,000 lines about its model.
 - The traces also notice when the core is broken. Of 21 breakages in `tools/mutants.py` that are about calls or money, tried by hand on 2026-12-26, they show 17. The other four are about turns and messages, which the models don't know.
 - `check.py --code` builds `harness` as it is shipped, with `catch-clang` in the place of the C compiler, and translates what Blood hands to it. If that isn't `lean/Core.lean` any more, it fails and says where the new one is. Mostly it is enough to put it there, and `Compiled.lean` then says whether the arithmetic is still the same.
 - When the traces differ, the line that is printed is a whole counterexample: state, event, and what the core and the model made of it.
@@ -71,9 +65,9 @@ Each has a life in Lean in which it goes wrong, and the same life with the real 
 
 ## Adding one
 
-Write the promise from the documentation first, then the model of what the code does, and only then the proof. Give every update of a state a name of its own (`S.turn`, `S.settle`) and prove things about it for any state: Lean's kernel gives up on larger terms with a division in them. Add good lives, a way to break it to `BROKEN`, the events to `traces.blood` and `Check.lean`, and a line to `properties.json`.
+Write the promise from the documentation first, then the model of what the code does, and only then the proof. Give every update of a state a name of its own (`S.turn`, `S.settle`) and prove things about it for any state: Lean's kernel gives up on larger terms with a division in them. Add good lives, a way to break it to `BROKEN`, the events to the traces and `Check.lean`, and a claim to `ledger.json`.
 
-In the core it helps most to keep a decision in a function of plain numbers without loops. `ir2lean.py` can take that as it is (`WANTED`), and then nobody has to believe that the model is the code.
+A theorem's number for `statements` is in what `make assure` says when it is wrong. In the core it helps most to keep a decision in a function of plain numbers without loops. `ir2lean.py` can take that as it is (`WANTED`), and then nobody has to believe that the model is the code.
 
 ## Why Lean, and what Blood can do itself
 

@@ -4,6 +4,7 @@ also say of a model that was broken on purpose what goes wrong there.
 -/
 import Budget
 import Approval
+import Completion
 namespace Harness.Budget
 
 /-- A limit of 100 a day, 10 for a call at most. The offset is Berlin's in winter, so days begin at 23:00 UTC. -/
@@ -23,7 +24,7 @@ inductive Why | assumed | refused deriving DecidableEq
 /-- Where a life can't go on, and whether that is because of an assumption or because the program says no. -/
 def stop (c : Code) (g : Given) (M : Nat) : World → List Do → Nat → Option (Nat × Why)
   | _, [], _ => none
-  | w, d :: ds, n => if !fair c g M w d then some (n, .assumed) else match step c w d with
+  | w, d :: ds, n => if !fair g M w d then some (n, .assumed) else match step c w d with
     | none => some (n, .refused)
     | some v => stop c g M v ds (n + 1)
 
@@ -55,3 +56,29 @@ def broken (life : List Do) : Bool := match run {} {} (life.map ((false, ·))) w
     || w.mem.aside.any (fun k => decide (1 < (answers k.n w.mem.aside).length))
 
 end Harness.Approval
+namespace Harness.Completion
+
+/-- The tests, and somebody's look at it. -/
+def tests : Want := { name := 1, mark := 1 }
+def looks : Want := { name := 2, mark := 1 }
+
+/-- A turn begins with the work as `base`, for which these have to hold. -/
+def turn (base : Nat) (wants : List Want := [tests]) : List Event := [.wants wants 1 base false, .begins 0]
+/-- What a check found, for the `era`th goal there was. -/
+def found (era : Nat) (o : Outcome) (subject : Nat) (name : Nat := 1) : Event := .checked era { name, mark := 1, subject, outcome := o }
+
+/-- It says `verified`, and it isn't so. -/
+def lie (w : World) (e : Event) : Bool := match (apply w.s e).2, w.s.goal with
+  | some l, some g => l.verdict = .verified && !(l.subject ≠ 0 && e = .looked l.subject g.policy && g.wants.any (·.must) && g.wants.all fun x => !x.must ||
+      w.seen.any (fun f => f.era = g.era && f.name = x.name && f.mark = x.mark && f.subject = l.subject && f.outcome = .passed) && !w.bad.contains (x.name, x.mark, l.subject))
+  | some _, none => true
+  | _, _ => false
+
+def lies (w : World) : List Event → Bool
+  | [] => false
+  | e :: es => lie w e || lies (w.step e) es
+
+/-- What it said, the newest first, and how it says that the work is. -/
+def saw (life : List Event) : Option (List (Verdict × Nat) × Option Verdict) := (run {} life).map fun w => (w.said.map fun l => (l.verdict, l.subject), w.s.goal.map (·.last))
+
+end Harness.Completion

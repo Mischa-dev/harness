@@ -65,15 +65,15 @@ variable {T real : Nat} {s : S}
 theorem Whole.begins (h : Whole T real s) (day : W) : Whole T real (s.begins day) :=
   ⟨h.covers, h.within, h.call, h.idle, h.crew⟩
 
-theorem Whole.turn (h : Whole T real s) (o : BitVec 32) : Whole T real (s.turn o) := by
-  unfold S.turn; split
+theorem Whole.turn (h : Whole T real s) (c : Code) (o : BitVec 32) : Whole T real (s.turn c o) := by
+  unfold S.turn S.turn_to; split
   · exact h
   · exact h.begins _
 
 theorem Whole.on (h : Whole T real s) (t : W) : Whole T real (s.on t) := ⟨h.covers, h.within, h.call, h.idle, h.crew⟩
 
-theorem turn_total (o : BitVec 32) : (s.turn o).total = s.total := by unfold S.turn; split; rfl; exact begins_total _
-theorem turn_workers (o : BitVec 32) : (s.turn o).workers = s.workers := by unfold S.turn; split; rfl; exact begins_workers _
+theorem turn_total (c : Code) (o : BitVec 32) : (s.turn c o).total = s.total := by unfold S.turn S.turn_to; split; rfl; exact begins_total _
+theorem turn_workers (c : Code) (o : BitVec 32) : (s.turn c o).workers = s.workers := by unfold S.turn S.turn_to; split; rfl; exact begins_workers _
 
 theorem Whole.settle (h : Whole T real s) (hT : T < 2 ^ 64 - 1) (a : s.asking) {cost : W}
     (lo : s.callCost ≤ cost.toNat) (hi : cost.toNat ≤ s.reserved.toNat) : Whole T real (s.settle cost) := by
@@ -107,8 +107,8 @@ theorem Whole.recover (h : Whole T real s) (hT : T < 2 ^ 64 - 1) (c : Code) : Wh
 
 theorem Whole.fresh (h : Whole T real s) (c : Code) :
     Whole T real { s with spent := 0#64, epoch := s.epoch + 1,
-                          workers := if c.resume then s.workers.map (fun w => { w with day := most }) else s.workers } := by
-  have e : spare (if c.resume then s.workers.map (fun w => { w with day := most }) else s.workers) = spare s.workers := by
+                          workers := if c.resume then s.workers.map (fun w => { w with day := never }) else s.workers } := by
+  have e : spare (if c.resume then s.workers.map (fun w => { w with day := never }) else s.workers) = spare s.workers := by
     split; exact spare_map _ _; rfl
   refine ⟨by simp only [e]; exact h.covers, h.within, h.call, h.idle, fun w hw => ?_⟩
   simp only at hw; split at hw
@@ -238,7 +238,7 @@ theorem Kept.hired_after {w : World} {m : S} (t : Whole T w.realTotal m) (at_ : 
   refine Kept.hired (u.on at_) small price ?_ hT
   rw [on_total, same]; exact rm
 
-theorem Kept.ask_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {now} {at_} {r} {cost} (f : fair c g M w (.ask now at_ r cost)) (ft : fairTotal c T (.ask now at_ r cost))
+theorem Kept.ask_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {now} {at_} {r} {cost} (f : fair g M w (.ask now at_ r cost)) (ft : fairTotal T (.ask now at_ r cost))
     (s : step c w (.ask now at_ r cost) = some w') : Kept T w' := by
   simp only [Budget.step] at s; split at s; rotate_left; · simp at s
   rename_i g'; simp only [Bool.and_eq_true, Bool.not_eq_true'] at g'
@@ -246,10 +246,10 @@ theorem Kept.ask_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : C
   simp only [fair, p, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at f
   simp only [fairTotal, decide_eq_true_eq] at ft
   simp only [Option.some.injEq] at s; subst s
-  have e : apply c w.mem at_ (.asked r.reserve r.offset false cost) = ((w.mem.on at_).turn r.offset).ask r.reserve cost := by
+  have e : apply c w.mem at_ (.asked r.reserve r.offset false cost) = ((w.mem.on at_).turn c r.offset).ask r.reserve cost := by
     simp [apply, na]
   rw [e]
-  exact Kept.asks ((i.mem.on at_).turn _) (by rw [turn_asking]; exact na) f.1.2 (by rw [turn_total]; exact admits_total ad ft hT)
+  exact Kept.asks ((i.mem.on at_).turn c _) (by rw [turn_asking]; exact na) f.2 (by rw [turn_total]; exact admits_total ad ft hT)
 
 theorem Kept.drove_step {w w' : World} (i : Kept T w) (c : Code) {at_} {o}
     (s : step c w (.drove at_ o) = some w') : Kept T w' := by
@@ -260,19 +260,19 @@ theorem Kept.drove_step {w w' : World} (i : Kept T w) (c : Code) {at_} {o}
     rw [e]; exact i.same (i.mem.on at_) rfl rfl rfl (Nat.le_refl _)
   · have na : w.mem.asking = false := by simpa using na
     rw [apply_drove c _ _ _ na]
-    exact i.alone (((i.mem.on at_).turn o).rest (by rw [turn_asking]; exact na)) (empty_of nh)
+    exact i.alone (((i.mem.on at_).turn c o).rest (by rw [turn_asking]; exact na)) (empty_of nh)
 
-theorem Kept.reply_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {cost} (f : fair c g M w (.reply at_ cost))
+theorem Kept.reply_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {cost} (f : fair g M w (.reply at_ cost))
     (s : step c w (.reply at_ cost) = some w') : Kept T w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
   simp only [apply]; split
   · rename_i a
     have a' : w.mem.asking = true := a
     simp only [fair, p, a'] at f; simp at f
-    exact i.alone ((i.mem.on at_).settle hT a f.1 f.2) (i.none a)
+    exact i.alone ((i.mem.on at_).settle hT a f.2.1 f.2.2) (i.none a)
   · exact i.same (i.mem.on at_) rfl rfl rfl (Nat.le_refl _)
 
-theorem Kept.fail_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {free} (f : fair c g M w (.fail at_ free))
+theorem Kept.fail_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {free} (f : fair g M w (.fail at_ free))
     (s : step c w (.fail at_ free) = some w') : Kept T w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
   simp only [apply]; split
@@ -285,14 +285,14 @@ theorem Kept.fail_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : 
       exact (i.mem.on at_).settle hT a (cost := 0#64) (by simp [f]) (by simp)
   · exact i.same (i.mem.on at_) rfl rfl rfl (Nat.le_refl _)
 
-theorem Kept.cut_step {w w' : World} (i : Kept T w) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {cost} (f : fair c g M w (.cut at_ cost))
+theorem Kept.cut_step {w w' : World} (i : Kept T w) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {cost} (f : fair g M w (.cut at_ cost))
     (s : step c w (.cut at_ cost) = some w') : Kept T w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
   simp only [apply]; split
   · rename_i a
     have a' : w.mem.asking = true := a
     simp only [fair, p, a'] at f; simp at f
-    exact i.alone ((i.mem.on at_).cut a f) (i.none a)
+    exact i.alone ((i.mem.on at_).cut a f.2) (i.none a)
   · exact i.same (i.mem.on at_) rfl rfl rfl (Nat.le_refl _)
 
 theorem Kept.halt_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {at_}
@@ -312,7 +312,7 @@ theorem Kept.resume_step {w w' : World} (i : Kept T w) (c : Code) {at_} {fresh}
   · exact i.alone ((i.mem.on at_).fresh c) (empty_of nh)
   · exact i.same (i.mem.on at_) rfl rfl rfl (Nat.le_refl _)
 
-theorem Kept.helpers_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {now} {at_} {r} {costs} (f : fair c g M w (.helpers now at_ r costs)) (ft : fairTotal c T (.helpers now at_ r costs))
+theorem Kept.helpers_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {now} {at_} {r} {costs} (f : fair g M w (.helpers now at_ r costs)) (ft : fairTotal T (.helpers now at_ r costs))
     (s : step c w (.helpers now at_ r costs) = some w') : Kept T w' := by
   simp only [Budget.step] at s; split at s; rotate_left; · simp at s
   rename_i g'; simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at g'
@@ -321,7 +321,7 @@ theorem Kept.helpers_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c
   simp only [fairTotal, decide_eq_true_eq] at ft
   simp only [Option.some.injEq] at s; subst s
   rw [apply_spent]
-  exact Kept.helping ((i.mem.on at_).turn _) (by rw [turn_asking]; exact na) f.1.2 (times r.reserve costs.length small) small
+  exact Kept.helping ((i.mem.on at_).turn c _) (by rw [turn_asking]; exact na) f.2 (times r.reserve costs.length small) small
     (by rw [turn_total]; exact admits_total ad ft hT) hT
 
 theorem Kept.helped_step {w w' : World} (i : Kept T w) (c : Code) {at_} {o}
@@ -329,7 +329,7 @@ theorem Kept.helped_step {w w' : World} (i : Kept T w) (c : Code) {at_} {o}
   simp only [Budget.step] at s; split at s; · simp at s
   rename_i x hs e; simp only [Option.some.injEq] at s; subst s
   rw [apply_spent]
-  exact i.helped_by e ((i.mem.on at_).turn o) (by rw [turn_asking]; exact i.quiet (by simp [e])) (turn_total o) (turn_workers o)
+  exact i.helped_by e ((i.mem.on at_).turn c o) (by rw [turn_asking]; exact i.quiet (by simp [e])) (turn_total c o) (turn_workers c o)
 
 theorem Kept.unheard_step {w w' : World} (i : Kept T w) (c : Code)
     (s : step c w .unheard = some w') : Kept T w' := by
@@ -338,30 +338,30 @@ theorem Kept.unheard_step {w w' : World} (i : Kept T w) (c : Code)
   have c := i.helpers; rw [e] at c; simp only [owing] at c
   exact ⟨i.mem, i.disk, by simp only; omega, fun h hh => i.held h (by simp [e, hh]), fun _ => i.quiet (by simp [e])⟩
 
-theorem Kept.hire_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) {g : Given} (p : g.prices) {M : Nat} {now} {at_} {r} {n} {limit} {cost} (f : fair c g M w (.hire now at_ r n limit cost)) (ft : fairTotal c T (.hire now at_ r n limit cost))
+theorem Kept.hire_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) {c : Code} (k : c.total) {g : Given} (p : g.prices) {M : Nat} {now} {at_} {r} {n} {limit} {cost} (f : fair g M w (.hire now at_ r n limit cost)) (ft : fairTotal T (.hire now at_ r n limit cost))
     (s : step c w (.hire now at_ r n limit cost) = some w') : Kept T w' := by
   simp only [Budget.step] at s; split at s; rotate_left; · simp at s
-  rename_i g'; simp only [fairTotal, Bool.and_eq_true, decide_eq_true_eq] at ft
-  simp only [Bool.and_eq_true, affords, ft.1, Bool.not_true, Bool.false_or, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq] at g'
-  obtain ⟨_, ⟨fits, _⟩, ad⟩ := g'
+  rename_i g'; simp only [fairTotal, decide_eq_true_eq] at ft
+  simp only [Bool.and_eq_true, affords, k, Bool.not_true, Bool.false_or, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq] at g'
+  obtain ⟨⟨na, _⟩, ⟨_, _⟩, ad⟩ := g'
   simp only [fair, p, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at f
+  have z := i.mem.idle na
   have rm : w.mem.total.toNat + w.mem.reserved.toNat + limit.toNat ≤ T := by
-    have x : (limit + r.reserve).toNat = limit.toNat + r.reserve.toNat := by rw [BitVec.toNat_add]; omega
-    simp only [BitVec.lt_def, satAdd_nat, x] at ad; omega
+    simp only [BitVec.lt_def, satAdd_nat] at ad; rw [z]; simp; omega
   simp only [Option.some.injEq] at s; subst s
-  split
+  unfold hiring; split
   · rw [apply_hired, apply_spent]
-    exact Kept.hired_after ((i.mem.on at_).turn r.offset) at_ f.1.1.2 f.1.2 (by rw [turn_total, turn_reserved]; exact rm) hT
-  · exact Kept.hired (i.mem.on at_) f.1.1.2 f.1.2 rm hT
+    exact Kept.hired_after ((i.mem.on at_).turn c r.offset) at_ f.1.2 f.2 (by rw [turn_total, turn_reserved]; exact rm) hT
+  · exact Kept.hired (i.mem.on at_) f.1.2 f.2 rm hT
 
-theorem Kept.returned_step {w w' : World} (i : Kept T w) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {n} {cost} (f : fair c g M w (.returned at_ n cost))
+theorem Kept.returned_step {w w' : World} (i : Kept T w) (c : Code) {g : Given} (p : g.prices) {M : Nat} {at_} {n} {cost} (f : fair g M w (.returned at_ n cost))
     (s : step c w (.returned at_ n cost) = some w') : Kept T w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
   simp only [apply]; split
   · exact i.same (i.mem.on at_) rfl rfl rfl (Nat.le_refl _)
   · rename_i x e
-    simp only [fair, p, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq] at f
-    have lo := (f x (List.mem_of_find?_eq_some e)).resolve_left (by have := List.find?_some e; simpa using this)
+    simp only [fair, p, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq] at f
+    have lo := (f.2 x (List.mem_of_find?_eq_some e)).resolve_left (by have := List.find?_some e; simpa using this)
     have r := fun spent => (i.mem.on at_).returned n cost x e lo spent
     exact i.with_mem (r _).1 ((r 0#64).2 _ i.helpers) i.quiet
 
@@ -390,8 +390,8 @@ theorem Kept.crash_step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c :
   have r := i.disk.recover hT c
   exact ⟨r, i.disk, by have := r.covers; simpa [owing], by simp, by simp⟩
 
-theorem Kept.step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) (g : Given) (p : g.prices) (M : Nat) (d : Do)
-    (f : fair c g M w d) (ft : fairTotal c T d) (s : step c w d = some w') : Kept T w' := by
+theorem Kept.step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code) (k : c.total) (g : Given) (p : g.prices) (M : Nat) (d : Do)
+    (f : fair g M w d) (ft : fairTotal T d) (s : step c w d = some w') : Kept T w' := by
   cases d with
   | ask now at_ r cost => exact i.ask_step hT c p f ft s
   | drove at_ o => exact i.drove_step c s
@@ -403,15 +403,15 @@ theorem Kept.step {w w' : World} (i : Kept T w) (hT : T < 2 ^ 64 - 1) (c : Code)
   | helpers now at_ r costs => exact i.helpers_step hT c p f ft s
   | helped at_ o => exact i.helped_step c s
   | unheard => exact i.unheard_step c s
-  | hire now at_ r n limit cost => exact i.hire_step hT c p f ft s
+  | hire now at_ r n limit cost => exact i.hire_step hT k p f ft s
   | returned at_ n cost => exact i.returned_step c p f s
   | dismiss at_ n => exact i.dismiss_step c s
   | other at_ => exact i.other_step c s
   | save => exact i.save_step c s
   | crash => exact i.crash_step hT c s
 
-theorem Kept.whole (hT : T < 2 ^ 64 - 1) (c : Code) (g : Given) (p : g.prices) (M : Nat) : ∀ (ds : List Do) {w w' : World},
-    Kept T w → ds.all (fairTotal c T) → run c g M w ds = some w' → Kept T w'
+theorem Kept.whole (hT : T < 2 ^ 64 - 1) (c : Code) (tot : c.total) (g : Given) (p : g.prices) (M : Nat) : ∀ (ds : List Do) {w w' : World},
+    Kept T w → ds.all (fairTotal T) → run c g M w ds = some w' → Kept T w'
   | [], w, w', i, _, h => by simp [Budget.run] at h; exact h ▸ i
   | d :: ds, w, w', i, k, h => by
     simp only [List.all_cons, Bool.and_eq_true] at k
@@ -420,16 +420,15 @@ theorem Kept.whole (hT : T < 2 ^ 64 - 1) (c : Code) (g : Given) (p : g.prices) (
     · rename_i f
       cases e : Budget.step c w d with
       | none => simp [e] at h
-      | some v => simp [e] at h; exact Kept.whole hT c g p M ds (i.step hT c g p M d f k.1 e) k.2 h
+      | some v => simp [e] at h; exact Kept.whole hT c tot g p M ds (i.step hT c tot g p M d f k.1 e) k.2 h
     · simp at h
 
-/-- **A life never costs more than `total_limit`**, whatever the clock does and whoever is resumed when. As the code is,
-that is for a life in which nobody is hired. With `Code.total` it is for all. -/
-theorem kept_total (c : Code) (g : Given) (p : g.prices) (M T : Nat) (hT : T < 2 ^ 64 - 1) (life : List Do) (w : World)
-    (k : life.all (fairTotal c T)) (h : run c g M {} life = some w) :
+/-- **A life never costs more than `total_limit`**, workers and all, whatever the clock does and whoever is resumed when. -/
+theorem kept_total (M T : Nat) (hT : T < 2 ^ 64 - 1) (life : List Do) (w : World)
+    (k : life.all (fairTotal T)) (h : run {} {} M {} life = some w) :
     w.realTotal ≤ T ∧ w.mem.total.toNat + (if w.mem.asking then w.mem.reserved.toNat else 0) ≤ T := by
   have z : Whole T 0 {} := ⟨by simp [spare], by simp [S.reserving], by simp, by simp, by simp⟩
-  have i := Kept.whole hT c g p M life (w := {}) ⟨z, z, by simp [spare, owing], by simp, by simp⟩ k h
+  have i := Kept.whole hT {} rfl {} rfl M life (w := {}) ⟨z, z, by simp [spare, owing], by simp, by simp⟩ k h
   refine ⟨?_, i.mem.within⟩
   have a := i.mem.covers; have b := i.mem.within
   have : w.mem.calling ≤ w.mem.reserving := by

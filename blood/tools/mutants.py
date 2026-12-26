@@ -53,7 +53,7 @@ MUTANTS = [
     ("stopping leaves a call without a result", "apply.blood",
      "                if !(c.phase is .Done { .. }) { c.phase = .Done { text, failed: true } }", "                let _ = text"),
     ("a worker's budget isn't set aside", "apply.blood", "s.budget.spent = s.budget.spent.saturating_add(worker.limit)", ""),
-    ("a worker gets money that a model call needs", "next.blood", "spent.saturating_add(s.budget.reserved)", "spent"),
+    ("a worker gets money that a model call needs", "next.blood", "std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules", "std.num.min<u64>(spent, rules"),
     ("a worker's result counts again", "apply.blood", "let .Some(w) = s.let_go(worker) else { return }\n            let left",
      "let w = s.let_go(worker) ?? Worker { n: worker, task: \"\", changes: [], limit: 20, day: s.budget.day }\n            let left"),
     ("results arrive one at a time", "apply.blood",
@@ -182,23 +182,32 @@ MUTANTS = [
     ("nobody hears that there are more receipts", "agent/past.blood", "{ out[i].others = true; continue }", "{ continue }"),
     ("what was cut off is taken for failed", "core/acts.blood", "failed && text != UNKNOWN", "failed"),
     ("what was done is found by words that were wiped", "agent/past.blood", ".Heard { text, .. } | .Did { what: text, .. } | .Digested", ".Heard { text, .. } | .Digested"),
+    ("a call begins before that is on disk", "agent/live.blood", "cleared.messages() } })\n                a.save()?\n", "cleared.messages() } })\n"),
+    ("a write isn't flushed", "store/store.blood", "    std.sys.Fs.sync(f.pen, .Ordered)?\n", ""),
+    ("the model is asked before that is on disk", "agent/live.blood", "    a.confirm(mut heard)?\n    a.send(setup)?\n", "    a.send(setup)?\n    a.confirm(mut heard)?\n"),
+    ("a reader is asked before that is on disk", "agent/live.blood", "    a.note(.Spent { cost: most, offset: setup.rules.offset })\n    a.save()?\n", "    a.note(.Spent { cost: most, offset: setup.rules.offset })\n"),
+    ("a message is confirmed before it is on disk", "agent/live.blood", "    a.save()?\n    for key in std.mem.take(mut heard)", "    for key in std.mem.take(mut heard)"),
     ("a failure is taken back by another try", "proof.blood", "if w.failed.contains(subject) { .Failed } else if", "if false { .Failed } else if"),
-    ("a check that nobody could make counts as passed", "proof.blood", ".Unclear => all = .Unclear", ".Unclear => {}"),
-    ("what was never checked counts as passed", "proof.blood", ".Open => if !(all is .Unclear) { all = .Stale }", ".Open => {}"),
+    ("a failure is forgotten when the owner asks for more", "proof.blood", "{ w.failed = x.failed.clone() }", "{}"),
+    ("a failure is forgotten when a worker had the work in between", "proof.blood", "if open || o.goes_on() {", "if open {"),
+    ("the next turn ends with the words of one that was let go", "proof.blood", "if !(s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live) {", "if !(s.parts.goal is .Some(g) && g.live) {"),
+    ("a check that nobody could make counts as passed", "proof.blood", ".Unclear => .Unclear", ".Unclear => all"),
+    ("what was never checked counts as passed", "proof.blood", ".Open => if all is .Unclear { all } else { .Stale }", ".Open => all"),
     ("what was found about other work counts", "proof.blood", "else if w.subject == subject { w.outcome }", "else if true { w.outcome }"),
     ("what has to hold may change under a verdict", "proof.blood", "    if policy != g.policy { return .Stale }\n", ""),
     ("the checks of another turn count", "proof.blood", "=> if era == g.era {", "=> if era > 0 {"),
     ("what an older check found counts", "proof.blood", "w.name != found.name || w.mark != found.mark ||", "w.name != found.name ||"),
     ("nothing that has to hold is as good as all of it", "proof.blood", "    if !g.wants.any({ w => w.must }) { return .Unasked }\n", ""),
-    ("only one of them has to hold", "proof.blood", ".Failed => { return .Failed }", ".Failed => {}"),
-    ("words go out before anybody has looked", "proof.blood", "if s.parts.goal is .Some(g) && g.live {", "if s.parts.goal is .Some(g) && g.live && false {"),
+    ("only one of them has to hold", "proof.blood", ".Failed => .Failed\n        _ if", ".Failed => all\n        _ if"),
+    ("words go out before anybody has looked", "proof.blood", "if !(s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live) {", "if true {"),
     ("an agent can write the harness's verdict", "proof.blood", "pub fn unsealed(words: str) -> str { without(words, SEAL) }", "pub fn unsealed(words: str) -> str { words.clone() }"),
-    ("an agent is sent back for ever", "proof.blood", "g.refused != subject && g.returns < MOST_RETURNS && t.job == 0", "t.job == 0"),
+    ("an agent can have the runtime send the harness's verdict", "apply.blood", "${unsealed(text)}$line", "$text$line"),
+    ("an agent is sent back for ever", "proof.blood", ".Failed if may && returns < MOST_RETURNS => .Back", ".Failed => .Back"),
     ("work that a turn left behind is forgotten", "proof.blood", "if o.goes_on() { g.first", "if false { g.first"),
-    ("half of the work is looked at while workers do the rest", "proof.blood", "g.live && !s.workers.is_empty() {", "g.live && false {"),
+    ("half of the work is looked at while workers do the rest", "proof.blood", "else if !s.workers.is_empty() {", "else if false {"),
     ("what was asked for is forgotten once workers have it", "proof.blood", "open || g.waits || g.goes_on()", "open || g.waits"),
     ("work that couldn't be looked at counts as unchanged", "proof.blood", "subject == g.base && subject != \"\" && !g.asked", "subject == \"\" || subject == g.base && !g.asked"),
-    ("what waits for a person counts as a yes", "proof.blood", ".Waits => if all is .Verified { all = .Waits }", ".Waits => {}"),
+    ("what waits for a person counts as a yes", "proof.blood", ".Waits => if all is .Verified { .Waits } else { all }", ".Waits => all"),
     ("a person's yes is for any check", "proof.blood", "if w.name != check || !(w.known(g.subject) is .Waits) { continue }", "if w.name != check { continue }"),
     ("taking it as it is makes it verified", "proof.blood", "{ g.accepted = .Some(why.clone()) }", "{ g.accepted = .Some(why.clone()); g.last = .Verified }"),
     ("what had to hold for one turn holds back the next", "proof.blood", "g.live = std.mem.replace(mut g.waits, false)", "g.waits = false; g.live = true"),
@@ -249,6 +258,10 @@ MUTANTS = [
     ("a life from a backup goes on with what it had begun", "agent/revive.blood", "= [.Parted { from: \"\" }]", "= []"),
     ("a life from a backup misses a change of the clock", "agent/revive.blood", "    if s.parts.clock is .Some(_) { out.push(.Clocked { offset }) }\n", ""),
     ("only the first of what belongs together arrives", "agent/agent.blood", "        while r.at < bytes.len() {", "        if r.at < bytes.len() {"),
+    ("it is forgotten that a worker had words from outside", "apply.blood", ".Secondhand => s.parts.outside = true", ".Secondhand => {}"),
+    ("it is forgotten that a page was read", "apply.blood", "{ s.parts.outside = true; s.set_phase(call", "{ s.set_phase(call"),
+    ("no long message is made shorter", "apply.blood", "s.show(in_view(shown(a), LONG_MESSAGE))", "s.show(shown(a))"),
+    ("a refusal for length changes nothing", "apply.blood", "is_about_length(s.refusal.lower()) || s.refused + 2 >= MOST_REFUSED", "false"),
     ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
     ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
     ("a path can put a line of its own into a unit", "full/service.blood", "b < ' ' || b == 127 || ", ""),
@@ -350,11 +363,11 @@ TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of op
 
 def run(mutant):
     what, name, old, new = mutant
-    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
+    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
-        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", "bin", "target"))
+        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", ".build", "bin", "target"))
         path = root / (name if "/" in name else "core/" + name)
         text = path.read_text()
         if text.count(old) != 1:
@@ -362,14 +375,25 @@ def run(mutant):
         path.write_text(text.replace(old, new))
         if name.startswith(("prover/", "checks/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
             return what, run_real(root, name)
-        done = subprocess.run(["blood", "test", *tests.split(), "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        try:
+            done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            return what, "NO ANSWER in 900 s, which says nothing"
         out = done.stdout + done.stderr
         if "refused=0" not in out:
             return what, "doesn't compile: " + out[-600:]
         if done.returncode == 0:
             return what, "NOT CAUGHT"
         why = [line for line in out.splitlines() if "custom:" in line]
-        return what, "caught: " + (why[0].split("custom:")[1][:150] if why else "by another test")
+        failed = [line for line in out.splitlines() if "blood failure:" in line]
+        # A test that was killed or took too long has seen nothing.
+        if not why and not failed:
+            return what, "NO ANSWER, only this: " + out[-600:]
+        return what, "caught: " + (why[0].split("custom:")[1][:150] if why else failed[0].split("blood failure:")[1].strip()[:150])
+
+
+# What isn't broken, for the tests that use real programs.
+WHOLE_PROVER = ("prover/prove.blood", "namespace harness.prover")
 
 
 def run_real(root, name):
@@ -377,7 +401,8 @@ def run_real(root, name):
     bin, ours = root / "bin/small", HERE / "bin/small"
     bin.mkdir(parents=True)
     # A program finds the others beside itself, and a link would lead it back to the whole ones.
-    for p in ours.iterdir(): shutil.copy(p, bin) if p.name.startswith("harness") and name in REAL else (bin / p.name).symlink_to(p)
+    for p in ours.iterdir():
+        if p.is_file(): shutil.copy2(p, bin / p.name)
     tests = [["checks/test.py"]]
     program = REAL.get(name)
     if name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
@@ -386,9 +411,18 @@ def run_real(root, name):
         (bin / program).unlink()
         made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / program).exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
-    for t in tests:
-        done = subprocess.run([sys.executable, *t], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
-        if done.returncode: return "caught: " + next((l[6:150] for l in done.stdout.splitlines() if l.startswith("FAIL")), "it can't even start")
+    def play(*words): return subprocess.run([sys.executable, *words], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+    try:
+        for t in tests:
+            done = play(*t)
+            if not done.returncode: continue
+            failed = [l[4:].strip() for l in done.stdout.splitlines() if l.startswith("FAIL")]
+            if not failed: return "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
+            # They wait for seconds, so on a busy machine one may fail for nothing. It has noticed something if it fails alone, too.
+            for name in failed:
+                again = play(t[0], *name.split())
+                if again.returncode: return f"caught: {name}: " + " ".join(again.stdout.split("\n", 1)[-1].split())[:150]
+    except subprocess.TimeoutExpired: return "NO ANSWER in 900 s, which says nothing"
     return "NOT CAUGHT"
 
 
@@ -399,7 +433,8 @@ def main():
         if n != 1:
             sys.exit(f"{what}: {n} places in {name} have {old!r}")
     chosen = [m for m in MUTANTS if " ".join(sys.argv[1:]) in m[0]]
-    for name, line in (("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")):
+    whole = [("next.blood", "pub fn next("), ("agent/past.blood", "namespace harness.past"), ("store/states.blood", "namespace harness.store")]
+    for name, line in whole + ([WHOLE_PROVER] if any(m[1].startswith(("prover/", "checks/")) for m in chosen) else []):
         clean = run(("nothing", name, line, line))
         if clean[1] != "NOT CAUGHT":
             sys.exit(f"The tests must pass before anything is broken. {clean[1]}")

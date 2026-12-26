@@ -105,8 +105,11 @@ def apply (jobs : Bool) (s : S) : Event → S
     else { s with calls := put n .unread s.calls, aside := put n .unread s.aside }
   | .finished n => ({ s with calls := put n .done s.calls, aside := put n .done s.aside } : S).collect jobs
   | .held n u =>
-    match s.calls.find? (·.n == n) with
-    | none => { s with aside := s.aside.map fun c => if c.n == n && c.phase == .waiting then { c with phase := .held u } else c }
+    -- Words that a crash left beside the turn come first. There is never more than one with this number (`promised` needs that).
+    if s.aside.any (fun c => c.n == n && c.phase == .waiting) then
+      { s with aside := s.aside.map fun c => if c.n == n && c.phase == .waiting then { c with phase := .held u } else c }
+    else match s.calls.find? (·.n == n) with
+    | none => s
     | some c =>
       if c.phase == .done then s
       else if c.job != 0 then
@@ -137,7 +140,7 @@ structure Run where
   now : Int
   /-- The walls say that this needs a yes. -/
   needs : Bool
-  /-- It changes nothing, so it isn't written down before. -/
+  /-- It changes nothing, so without a yes it isn't written down before. -/
   looks : Bool
   say : Bool
   deriving Repr, DecidableEq
@@ -173,10 +176,10 @@ def ready (s : S) (n : Nat) (now : Int) : Option (Call × Bool) :=
     | _ => some (c, false)
   | none => (s.calls.find? (fun c => c.n == n && c.phase == .waiting)).map (·, false)
 
-/-- Which of the changes that this proof led to are in the code. -/
+/-- What the proof found missing in the code at 42abb6d. It is there now, so `{}` is the code as it is. -/
 structure Code where
   /-- A call that needed a yes is written down before it runs, also if it only looks. -/
-  looks : Bool := false
+  looks : Bool := true
   deriving Repr, DecidableEq
 
 /-- `jobs` is whether any job is there, which is no matter of this model and can be anything at any time. -/
@@ -205,7 +208,7 @@ def step (c : Code) (jobs : Bool) (w : World) : Do → Option World
 
 /-! ### What a run counts as -/
 
-/-- This run used up a yes. As the code is, one that only looks doesn't. -/
+/-- This run used up a yes. -/
 def Run.used (c : Code) (r : Run) (n : Nat) : Bool := r.n == n && r.needs && (c.looks || !r.looks)
 
 /-- This one must not happen again. -/

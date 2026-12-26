@@ -1,0 +1,2041 @@
+{
+ "about": "Written by `make assure-heavy` when all of it went well: what was claimed then, and what the files were.",
+ "blood": "0.0.19",
+ "lean": "4.25.0",
+ "files": {
+  "agent/agent.blood": "80b6744a03b655fd",
+  "agent/agent_tests.blood": "718dc701a7bd9f68",
+  "agent/album.blood": "85dc59979d26f753",
+  "agent/copy.blood": "498a0ca935f6580c",
+  "agent/crash_tests.blood": "10a24093b9a1a12c",
+  "agent/live.blood": "07e68dd5f45e020e",
+  "agent/live_tests.blood": "1d8dbab28f79e194",
+  "agent/marks.blood": "ad2a04b3e39ff057",
+  "agent/marks_tests.blood": "46827a20ef87447e",
+  "agent/moments.blood": "d6e469f8872e7ab2",
+  "agent/old.blood": "d398569199ce1e25",
+  "agent/own.blood": "81214fd3b60c8f5f",
+  "agent/package.blood": "eb0cca86e2f58cc2",
+  "agent/past.blood": "938087c911b6d33f",
+  "agent/past_tests.blood": "6d7f5adc190a6cd7",
+  "agent/revive.blood": "2a813eed25a474ef",
+  "agent/revive_tests.blood": "123979af2ca3d779",
+  "agent/sorted.blood": "ce41b38b0b0c38bc",
+  "agent/spoken.blood": "d2ea956c1cfc1e6a",
+  "core/acts.blood": "ae50757119bbce2e",
+  "core/acts_tests.blood": "b88887725c194542",
+  "core/apply.blood": "29d9016e6b3b2a2d",
+  "core/apply_tests.blood": "f752e74077349f4d",
+  "core/cron.blood": "415c879e87d28335",
+  "core/cron_tests.blood": "ccf6ebb78783c36a",
+  "core/event.blood": "08309de70abc98c0",
+  "core/files.blood": "b064ef632c7ee265",
+  "core/files_tests.blood": "40d3a22a6af3698e",
+  "core/fold.blood": "24e1c1537a6aa590",
+  "core/jobs.blood": "e830e027f3282e70",
+  "core/jobs_tests.blood": "fbfd3640194dc80d",
+  "core/message.blood": "108cf74ecfedb216",
+  "core/model_tests.blood": "c5d70218e15e8d49",
+  "core/name.blood": "c65e509d6713f1a4",
+  "core/next.blood": "50d00fa7535084e0",
+  "core/odd.blood": "0645c3508e6adbd4",
+  "core/odd_tests.blood": "6020e97dc9f90d57",
+  "core/package.blood": "1fdf870984c651b7",
+  "core/proof.blood": "774ca009b09aa6d9",
+  "core/proof_model_tests.blood": "03eee25e4a3feb8b",
+  "core/proof_tests.blood": "0b8e0ce9e37023cb",
+  "core/state.blood": "fd65c10a6d6bdd88",
+  "core/words.blood": "48d589ca0e90c049",
+  "full/crew.blood": "554b61432dab3b5f",
+  "hands/area.blood": "3ad0a0e6d939b34b",
+  "hands/area_tests.blood": "aa992029ea424caf",
+  "hands/attached.blood": "641677a41f572669",
+  "hands/attached_tests.blood": "4fe7a2467e22ff31",
+  "hands/back.blood": "8b2058c6467987b4",
+  "hands/change.blood": "6640caf97a49575c",
+  "hands/change_tests.blood": "367b55aacff352e0",
+  "hands/command.blood": "07a4643716847be9",
+  "hands/command_tests.blood": "768ca57f53fbf127",
+  "hands/copies.blood": "793d3bc3c87fb2fe",
+  "hands/files.blood": "f54f97678092ce24",
+  "hands/find_tests.blood": "cf2ccbfaac1fff53",
+  "hands/git.blood": "51a2eda99272bab1",
+  "hands/git_tests.blood": "16ad2c4dc936470a",
+  "hands/hands.blood": "43c6a0682a393d00",
+  "hands/lab_tests.blood": "af50173656734910",
+  "hands/look.blood": "46c456ed04b68f3c",
+  "hands/look_tests.blood": "ed461bf9aa68dcb2",
+  "hands/open_tests.blood": "77244ed94f335a1a",
+  "hands/package.blood": "2dafe764c52bdb34",
+  "hands/proof.blood": "f529ae794448834b",
+  "hands/proof_tests.blood": "44ecc713485c15b6",
+  "index/build.blood": "3b8671ece3b219c3",
+  "index/index.blood": "3d1fddc3fb0ddc5c",
+  "index/index_tests.blood": "01bdd5f356448d92",
+  "index/merge.blood": "a681da3b9859a371",
+  "index/package.blood": "a5a28e73dd432b8b",
+  "index/search.blood": "e11e244cd71158c1",
+  "index/segment.blood": "ebd2c72f2d3da312",
+  "index/words.blood": "0fc766b615acff3e",
+  "log/log.blood": "d19a212ed7518ea2",
+  "log/log_tests.blood": "322439324357b4d0",
+  "log/package.blood": "dd8ed08ec200f6ea",
+  "parts/clashes.blood": "db17ed9c8036216e",
+  "parts/consent.blood": "08b6aa70b384c4fd",
+  "parts/folder.blood": "263b403623365058",
+  "parts/host.blood": "217d2ff854358fe4",
+  "parts/moments.blood": "6384e33dd0b818c7",
+  "parts/package.blood": "b88eaac690862be2",
+  "parts/part.blood": "dec3771323c01368",
+  "parts/parts_tests.blood": "43865da0e44336c1",
+  "parts/prelude.blood": "e646529ce6b6ead0",
+  "parts/program.blood": "96771e9cdf40ace4",
+  "parts/program_tests.blood": "5bfd4d10b71f6d10",
+  "parts/sandbox.blood": "05cec2c45813f820",
+  "parts/talk.blood": "949f3ed854b3eb42",
+  "parts/toolbox.blood": "8160d62d0d8e6db5",
+  "parts/tryout.blood": "bed3dda5dbaf9bce",
+  "proofs/check.py": "425cac1277e3704e",
+  "proofs/ir2lean.py": "fc3c360509563378",
+  "proofs/lean/Approval.lean": "3309da7d8307169e",
+  "proofs/lean/ApprovalExamples.lean": "8fdc298dcc4ed484",
+  "proofs/lean/ApprovalProof.lean": "6b58421c732028da",
+  "proofs/lean/Asking.lean": "71c35b6c25749b9a",
+  "proofs/lean/Audit.lean": "e9011a340c2abbcc",
+  "proofs/lean/Budget.lean": "c2dcc74aa361ca5a",
+  "proofs/lean/BudgetExamples.lean": "c460aadea5c314e3",
+  "proofs/lean/BudgetProof.lean": "b7680a28954b5ee0",
+  "proofs/lean/Check.lean": "c884c0a1fb63087b",
+  "proofs/lean/Compiled.lean": "0ff4f9d34bdcaa33",
+  "proofs/lean/Completion.lean": "84bfe3946d3938da",
+  "proofs/lean/CompletionExamples.lean": "f6fd8e4be68854ab",
+  "proofs/lean/CompletionProof.lean": "bf53c2b44aa4448a",
+  "proofs/lean/Core.lean": "e8858ba66e851095",
+  "proofs/lean/Days.lean": "a5ec5c367b2d0f95",
+  "proofs/lean/Lives.lean": "e2b14d548cb8f091",
+  "proofs/lean/Machine.lean": "90e9364fd0e2dd03",
+  "proofs/lean/Prices.lean": "b72bcc50c02cd371",
+  "proofs/lean/Sums.lean": "38f5018242df79c5",
+  "proofs/lean/TotalProof.lean": "ddf2d5c4f183958c",
+  "proofs/traces/found_tests.blood": "0ac1ce19630945f3",
+  "proofs/traces/goal.blood": "04f6053608f3d76b",
+  "proofs/traces/package.blood": "67f13c1d5f72b168",
+  "proofs/traces/traces.blood": "e7395bf7b99ef861",
+  "proofs/traces/whole_tests.blood": "b4d7a7c9b33073de",
+  "prover/prove.blood": "25c59b7d18992a7e",
+  "store/agenda.blood": "2401e2903096341e",
+  "store/alone.blood": "be1e40824e5bb323",
+  "store/faults_tests.blood": "de05fed5983967fb",
+  "store/frame.blood": "9580dac4ad4d8026",
+  "store/marks.blood": "18ac70f4123aef82",
+  "store/package.blood": "b0607a59ba7d1d7c",
+  "store/shelf.blood": "563bcf05413f9453",
+  "store/shelf_tests.blood": "10d6d416a697a691",
+  "store/states.blood": "7741d038943224c7",
+  "store/store.blood": "620daccc768a3a11",
+  "store/store_tests.blood": "d104f5c842c0b03f",
+  "store/table.blood": "260b0603b0decd96",
+  "tools/mutants.py": "3f3fdd7fcf57452d"
+ },
+ "claims": [
+  {
+   "id": "L-TORN",
+   "subsystem": "log",
+   "method": "tests",
+   "claim": "A crash at any byte of a write loses that write and nothing before it.",
+   "about": "log/ and store/",
+   "checks": [
+    "test:log:a crash at any byte loses only the batch being written",
+    "test:store:a crash at any byte of a write loses that write and nothing else",
+    "test:store:what a crash left of a write is gone before the next write"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "Every byte of the writes in these tests. What a host does that loses its power is L-POWER.",
+   "controls": [
+    "core:half a frame is taken for part of the next one"
+   ],
+   "sources": [
+    "store/store.blood",
+    "log/log.blood"
+   ],
+   "owner": "store/store.blood",
+   "next": "The store alone against its reader, with all orders of a few writes"
+  },
+  {
+   "id": "L-DAMAGE",
+   "subsystem": "log",
+   "method": "tests",
+   "claim": "Damage before the last write is refused and never skipped.",
+   "about": "log/ and store/",
+   "checks": [
+    "test:log:any flipped bit before the last batch is refused, never skipped",
+    "test:store:damage before the end is refused, never skipped",
+    "test:store:a history that is shorter than the table says is refused"
+   ],
+   "assumes": [],
+   "limits": "Every bit of the files in these tests. Damage made on purpose, with the checksums made to fit, isn't noticed.",
+   "controls": [
+    "core:damage in the middle is skipped",
+    "core:damage in a life leaves a hole"
+   ],
+   "sources": [
+    "store/store.blood"
+   ],
+   "owner": "store/store.blood",
+   "next": "Nothing planned: it is a checksum and not a signature"
+  },
+  {
+   "id": "L-SAME",
+   "subsystem": "log",
+   "method": "tests",
+   "claim": "However a life is read, from its events or from a saved state and the rest, it is the same agent.",
+   "about": "agent/ and core/",
+   "checks": [
+    "test:agent:however its life is read, it is the same life",
+    "test:agent:an agent comes back exactly as it was",
+    "test:core:a state with and without acts comes back as it was"
+   ],
+   "assumes": [],
+   "limits": "The lives in these tests.",
+   "controls": [],
+   "sources": [
+    "agent/live.blood",
+    "core/state.blood"
+   ],
+   "owner": "agent/live.blood",
+   "next": "Compare the saved state with the replayed one in the traces, which already have thousands of lives"
+  },
+  {
+   "id": "L-OLD",
+   "subsystem": "log",
+   "method": "tests",
+   "claim": "The bytes of every kind of event stay as they are, so older logs can be read.",
+   "about": "agent/",
+   "checks": [
+    "test:agent:the bytes of every kind of event never change",
+    "test:agent:an agent from before there was a store moves in with all of its life"
+   ],
+   "assumes": [],
+   "limits": "Going back to an older program isn't covered.",
+   "controls": [],
+   "sources": [
+    "core/event.blood"
+   ],
+   "owner": "core/event.blood",
+   "next": "Logs of each released version, kept and read again"
+  },
+  {
+   "id": "L-POWER",
+   "subsystem": "log",
+   "method": "tests",
+   "claim": "A host that loses power in the middle of a write keeps all that was confirmed.",
+   "about": "the real loop, core and store, on the disk of std.sim",
+   "checks": [
+    "search:agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "A disk in memory that keeps, loses or tears what wasn't flushed. No real disk lost its power.",
+   "controls": [
+    "core:a message is confirmed before it is on disk",
+    "core:a write isn't flushed"
+   ],
+   "sources": [
+    "store/store.blood",
+    "agent/agent.blood"
+   ],
+   "owner": "store/store.blood",
+   "next": "A real disk that forgets what wasn't flushed, such as `dm-flakey`, in a virtual machine",
+   "searched": {
+    "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": {
+     "states": [
+      2496
+     ]
+    }
+   }
+  },
+  {
+   "id": "S-ORDERS",
+   "subsystem": "state",
+   "method": "bounded",
+   "claim": "In every order of messages, replies, answers, crashes, stops and lapses of time: no call runs twice, spending stays within the limit, every call has one result before the model speaks again, and nobody who waits is forgotten.",
+   "about": "the real `apply`, `next` and `recover`",
+   "checks": [
+    "search:core:every order of events within reach keeps every promise",
+    "search:core:every order of events within reach keeps every promise, from the other starts",
+    "search:core:it keeps every promise when each conversation is put away",
+    "search:core:it keeps every promise when each conversation is put away, from the other starts",
+    "search:core:every order of events keeps every promise when a part runs the turns",
+    "search:core:every order of events keeps every promise when a part runs the turns, from the other starts"
+   ],
+   "assumes": [
+    "saved"
+   ],
+   "limits": "8 steps from each start, 7 when conversations are put away. What needs more steps than that would be missed.",
+   "controls": [
+    "core:a started call is forgotten after a crash",
+    "core:a yes never lapses",
+    "core:spending is not counted",
+    "core:stopping doesn't stop"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "Invariants for lives of any length, one promise at a time, as was done for money, yeses and work",
+   "searched": {
+    "every order of events within reach keeps every promise": {
+     "states": [
+      405923
+     ],
+     "depth": 8
+    },
+    "every order of events within reach keeps every promise, from the other starts": {
+     "states": [
+      161158
+     ],
+     "depth": 8
+    },
+    "it keeps every promise when each conversation is put away": {
+     "states": [
+      116798
+     ],
+     "depth": 7
+    },
+    "it keeps every promise when each conversation is put away, from the other starts": {
+     "states": [
+      36266
+     ],
+     "depth": 7
+    },
+    "every order of events keeps every promise when a part runs the turns": {
+     "states": [
+      42008
+     ],
+     "depth": 8
+    },
+    "every order of events keeps every promise when a part runs the turns, from the other starts": {
+     "states": [
+      22756
+     ],
+     "depth": 8
+    }
+   }
+  },
+  {
+   "id": "S-ANSWER",
+   "subsystem": "state",
+   "method": "bounded",
+   "claim": "From every state within reach, whoever waits gets an answer, without the owner having to do anything.",
+   "about": "the real `apply`, `next` and `recover`",
+   "checks": [
+    "search:core:whoever waits gets an answer, from every state within reach",
+    "search:core:whoever waits gets an answer, from every state within reach of the second starts",
+    "search:core:whoever waits gets an answer, from every state within reach of the third starts",
+    "search:core:whoever waits gets an answer, from every state within reach of the fourth starts",
+    "search:core:whoever waits gets an answer when each conversation is put away",
+    "search:core:whoever waits gets an answer when each conversation is put away, from the other starts",
+    "search:core:whoever waits gets an answer when a part runs the turns",
+    "search:core:whoever waits gets an answer when a part runs the turns, from the other starts",
+    "test:core:an agent that would never answer is seen"
+   ],
+   "assumes": [
+    "all_goes_well"
+   ],
+   "limits": "The states within 8 steps, each followed for 50 more at most.",
+   "controls": [
+    "core:the reader is asked again and again in an outage"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "A measure that gets smaller with every step, for any state",
+   "searched": {
+    "whoever waits gets an answer, from every state within reach": {
+     "states": [
+      339544
+     ],
+     "depth": 8
+    },
+    "whoever waits gets an answer, from every state within reach of the second starts": {
+     "states": [
+      63956
+     ],
+     "depth": 8
+    },
+    "whoever waits gets an answer, from every state within reach of the third starts": {
+     "states": [
+      67733
+     ],
+     "depth": 8
+    },
+    "whoever waits gets an answer, from every state within reach of the fourth starts": {
+     "states": [
+      97202
+     ],
+     "depth": 8
+    },
+    "whoever waits gets an answer when each conversation is put away": {
+     "states": [
+      116798
+     ],
+     "depth": 7
+    },
+    "whoever waits gets an answer when each conversation is put away, from the other starts": {
+     "states": [
+      55359
+     ],
+     "depth": 7
+    },
+    "whoever waits gets an answer when a part runs the turns": {
+     "states": [
+      42008
+     ],
+     "depth": 8
+    },
+    "whoever waits gets an answer when a part runs the turns, from the other starts": {
+     "states": [
+      22756
+     ],
+     "depth": 8
+    }
+   }
+  },
+  {
+   "id": "S-CLOCK",
+   "subsystem": "state",
+   "method": "tests",
+   "claim": "Eight in the morning stays eight in the morning when the clocks change, nothing due is lost or comes twice, and a clock that was put back makes no wait longer.",
+   "about": "core/",
+   "checks": [
+    "test:core:eight in the morning stays eight in the morning when the clocks are changed",
+    "test:core:the hour that is left out loses nothing, and the one that comes twice brings nothing twice",
+    "test:core:a clock that was put back doesn't make the wait for a busy provider longer",
+    "test:core:what is paused doesn't come, and goes on with the next time"
+   ],
+   "assumes": [
+    "times"
+   ],
+   "limits": "A harness at rest doesn't notice that the clock was set forward, or that the machine slept.",
+   "controls": [
+    "core:a clock that was put back makes a wait longer"
+   ],
+   "sources": [
+    "core/next.blood",
+    "core/cron.blood"
+   ],
+   "owner": "core/next.blood",
+   "next": "All days of ten years in all zones against another library"
+  },
+  {
+   "id": "W-MONEY",
+   "subsystem": "workers",
+   "method": "induction",
+   "claim": "What is set aside for workers counts as spent on the day they are hired, and what one brings back goes to no day that didn't pay for it.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Budget.kept",
+    "lean:Harness.Budget.resume_with_worker_mended",
+    "traces:money",
+    "traces:hiring"
+   ],
+   "assumes": [
+    "prices",
+    "times",
+    "limit",
+    "saved"
+   ],
+   "limits": "A worker itself keeps to its limit, since it is an agent with that as `total_limit` (B-TOTAL).",
+   "controls": [
+    "model:PB-2: who is hired after midnight is yesterday's",
+    "model:PB-3: whom an old allowance paid gives back to a new one",
+    "model:a worker's limit isn't set aside",
+    "model:a worker gives back twice",
+    "model:a worker gives back to another day",
+    "core:a worker's budget isn't set aside",
+    "core:a worker hired after midnight is yesterday's"
+   ],
+   "sources": [
+    "proofs/lean/BudgetProof.lean",
+    "proofs/lean/Budget.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/BudgetProof.lean",
+   "next": "Tie `hired` and `returned` to the compiled code. They have a loop over the workers",
+   "statements": {
+    "Harness.Budget.kept": "2b01564b46dad348",
+    "Harness.Budget.resume_with_worker_mended": "c6555372677f6419"
+   }
+  },
+  {
+   "id": "W-ONCE",
+   "subsystem": "workers",
+   "method": "tests",
+   "claim": "A worker's report counts once, goes to whoever asked for it, and isn't lost with the job that wanted it.",
+   "about": "core/",
+   "checks": [
+    "test:core:a job that waits for a worker goes on when that one is done, or was dismissed",
+    "test:core:a worker's report isn't lost with the job that wanted it",
+    "test:core:what comes back late goes to whoever asked for it",
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [
+    "saved"
+   ],
+   "limits": "",
+   "controls": [
+    "core:a worker's result counts again",
+    "core:a worker's report forgets who asked for it"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "Workers in the search of S-ORDERS"
+  },
+  {
+   "id": "W-WORK",
+   "subsystem": "workers",
+   "method": "induction",
+   "claim": "What workers do is never outside of every goal: until somebody has looked at it, the work is compared with how it was before the turn that hired them, and what was asked for stays asked for.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.base_stays",
+    "lean:Harness.Completion.workers_do_it",
+    "traces:goal",
+    "test:core:what workers do belongs to the turn that hears from them, with all that was asked for"
+   ],
+   "assumes": [
+    "looker",
+    "policy",
+    "saved"
+   ],
+   "limits": "If a worker never reports, its work is never looked at, and nobody calls it verified. The owner's stop, and a copy of the agent, end the work.",
+   "controls": [
+    "model:what workers did is outside of every goal",
+    "core:what was asked for is forgotten once workers have it"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "That every worker reports in the end",
+   "statements": {
+    "Harness.Completion.base_stays": "96c73222d7e930bf",
+    "Harness.Completion.workers_do_it": "5637955fc4b80e02"
+   }
+  },
+  {
+   "id": "W-LEASE",
+   "subsystem": "workers",
+   "method": "not covered",
+   "claim": "Several programs share the work of one agent, and only one at a time has it.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "There is no such thing: one program runs an agent, and a lock on its folder keeps others out.",
+   "controls": [],
+   "sources": [
+    "agent/live.blood"
+   ],
+   "owner": "agent/live.blood",
+   "next": "Only if several hosts are to share agents"
+  },
+  {
+   "id": "A-YES",
+   "subsystem": "permissions",
+   "method": "induction",
+   "claim": "A call that needs a yes runs only after one for its number and exactly its words, before that lapses, and once.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Approval.promised",
+    "traces:calls",
+    "traces:runs",
+    "traces:alone",
+    "lean:Harness.Approval.good_path",
+    "lean:Harness.Approval.said_no",
+    "lean:Harness.Approval.too_late",
+    "lean:Harness.Approval.killed_before",
+    "lean:Harness.Approval.killed_within"
+   ],
+   "assumes": [
+    "saved",
+    "alone"
+   ],
+   "limits": "That the walls ask for a yes where one is needed is A-WALLS.",
+   "controls": [
+    "model:a call beside the turn counts as approved",
+    "model:PA-1: one yes for as many looks as there are crashes",
+    "model:a yes never lapses",
+    "model:a no is a yes",
+    "model:a yes is for whatever waits",
+    "model:numbers are given again",
+    "model:a call begins before that is saved",
+    "model:what ran in a crash runs again",
+    "core:held calls run without a yes",
+    "core:a no counts as a yes"
+   ],
+   "sources": [
+    "proofs/lean/ApprovalProof.lean",
+    "proofs/lean/Approval.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/ApprovalProof.lean",
+   "next": "The order of saving in the model, and not only tried (R-LIVE)",
+   "statements": {
+    "Harness.Approval.promised": "be9e497acf99127c",
+    "Harness.Approval.good_path": "bae4c1e30540384e",
+    "Harness.Approval.said_no": "989243f8f031ade9",
+    "Harness.Approval.too_late": "29e6785981364fc5",
+    "Harness.Approval.killed_before": "bf7be014bf923305",
+    "Harness.Approval.killed_within": "fc36a8a07002b1a6"
+   }
+  },
+  {
+   "id": "A-ONE",
+   "subsystem": "permissions",
+   "method": "induction",
+   "claim": "One answer of the owner's is a yes to one call at most.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Approval.one_yes",
+    "traces:calls"
+   ],
+   "assumes": [
+    "saved",
+    "alone"
+   ],
+   "limits": "",
+   "controls": [
+    "model:a call beside the turn counts as approved"
+   ],
+   "sources": [
+    "proofs/lean/ApprovalProof.lean",
+    "proofs/lean/Approval.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/ApprovalProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Approval.one_yes": "c607b2ffe517176e"
+   }
+  },
+  {
+   "id": "A-ASK",
+   "subsystem": "permissions",
+   "method": "induction",
+   "claim": "The owner is asked once about each call, and a yes in time makes exactly that call ready. So asking comes to an end.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Approval.asking_gets_somewhere",
+    "lean:Harness.Approval.held_waits",
+    "traces:calls"
+   ],
+   "assumes": [
+    "saved",
+    "alone"
+   ],
+   "limits": "",
+   "controls": [
+    "model:PA-2: words that a crash left can't be asked about",
+    "core:words that a crash left can't be asked about"
+   ],
+   "sources": [
+    "proofs/lean/Asking.lean",
+    "proofs/lean/Approval.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/Asking.lean",
+   "next": "",
+   "statements": {
+    "Harness.Approval.asking_gets_somewhere": "b6870edf01180649",
+    "Harness.Approval.held_waits": "dbf8c6fb4d7cb588"
+   }
+  },
+  {
+   "id": "A-TWO",
+   "subsystem": "permissions",
+   "method": "all states",
+   "claim": "The same of the program itself, for two calls: they run only on a yes in time, and once, whatever is answered, stopped, lapses or crashes, for however long.",
+   "about": "the real `apply`, `next` and `recover`",
+   "checks": [
+    "search:proofs/traces:two calls run only on a yes in time, and once, whatever happens and for however long",
+    "test:proofs/traces:that is noticed if calls begin before it is saved",
+    "test:proofs/traces:both calls can run"
+   ],
+   "assumes": [
+    "saved",
+    "alone"
+   ],
+   "limits": "Two calls.",
+   "controls": [],
+   "sources": [
+    "proofs/traces/whole_tests.blood",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/traces/whole_tests.blood",
+   "next": "",
+   "searched": {
+    "two calls run only on a yes in time, and once, whatever happens and for however long": {
+     "states": [
+      7856
+     ]
+    }
+   }
+  },
+  {
+   "id": "A-WALLS",
+   "subsystem": "permissions",
+   "method": "tests",
+   "claim": "Walled actions need a yes, protected files can't be written, and a yes opens no other wall.",
+   "about": "walls/, and the types: only `Gate.clear` can make the `Cleared` that a tool wants",
+   "checks": [
+    "test:walls:walled actions need approval",
+    "test:walls:a yes opens an approval and no other wall",
+    "test:walls:links cannot launder a protected or outside path",
+    "test:walls:a standing yes counts for what the owner said it for, and for nothing else",
+    "test:hands:every tool stops at the walls"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "Compared with the Rust walls on 250,000 random effects, by hand and not on every change.",
+   "controls": [],
+   "sources": [
+    "walls/gate.blood"
+   ],
+   "owner": "walls/gate.blood",
+   "next": "An exhaustive table of effects and rules against a specification in Lean"
+  },
+  {
+   "id": "A-LESS",
+   "subsystem": "permissions",
+   "method": "tests",
+   "claim": "Nobody passes on more than they have: a worker can change only what it was given, a part uses only what it was granted, and a worker's own wishes don't widen what is run.",
+   "about": "hands/, parts/ and prover/",
+   "checks": [
+    "test:hands:a worker can change only what it was given",
+    "test:parts:a part uses the agent's tools only as far as it was granted, and never past the walls",
+    "ci:python3 proof/test.py"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "",
+   "controls": [
+    "core:a worker says what its agent's programs may do"
+   ],
+   "sources": [
+    "parts/toolbox.blood",
+    "full/crew.blood"
+   ],
+   "owner": "parts/toolbox.blood",
+   "next": "Grants as sets, and a proof that each hand over makes them smaller"
+  },
+  {
+   "id": "A-REVOKE",
+   "subsystem": "permissions",
+   "method": "not covered",
+   "claim": "A right that is taken away while a call is on its way isn't used any more.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "A change of the settings counts from the next time the agent wakes. What was begun before goes on.",
+   "controls": [],
+   "sources": [
+    "full/changed.blood"
+   ],
+   "owner": "full/changed.blood",
+   "next": "Say which of the two comes first when they come together, and test it"
+  },
+  {
+   "id": "B-DAY",
+   "subsystem": "money",
+   "method": "induction",
+   "claim": "What an allowance really pays for, and what the program thinks it has spent and set aside, stay within the largest daily limit there was.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Budget.kept",
+    "traces:money",
+    "traces:money restarts",
+    "traces:room",
+    "traces:hiring",
+    "lean:Harness.Budget.good_day",
+    "lean:Harness.Budget.no_more",
+    "lean:Harness.Budget.no_worker",
+    "lean:Harness.Budget.next_day",
+    "lean:Harness.Budget.goes_on",
+    "lean:Harness.Budget.crash_in_a_call"
+   ],
+   "assumes": [
+    "prices",
+    "times",
+    "limit",
+    "saved",
+    "alone"
+   ],
+   "limits": "It says nothing about what a provider bills beside that. The clock may jump, and the owner may travel.",
+   "controls": [
+    "model:PB-1: a clock that was ahead gives every call a new day",
+    "model:a call begins without looking at today's money",
+    "model:what is set aside isn't looked at",
+    "model:sums begin again at nothing",
+    "model:a lost call is free",
+    "model:a stopped call is free",
+    "model:a crash forgets a running call",
+    "model:what a call took isn't counted",
+    "model:a call goes out before it is saved",
+    "core:spending is not counted",
+    "core:a crash hides what a call cost"
+   ],
+   "sources": [
+    "proofs/lean/BudgetProof.lean",
+    "proofs/lean/Budget.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/BudgetProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Budget.kept": "2b01564b46dad348",
+    "Harness.Budget.good_day": "67de8f1960c16be1",
+    "Harness.Budget.no_more": "5f95d2cf6d710d2",
+    "Harness.Budget.no_worker": "f2a6f7d40e68be4e",
+    "Harness.Budget.next_day": "c835afe5124073f3",
+    "Harness.Budget.goes_on": "d0bb2a2b504958c0",
+    "Harness.Budget.crash_in_a_call": "ec4d7947781b42e2"
+   }
+  },
+  {
+   "id": "B-ALLOWANCE",
+   "subsystem": "money",
+   "method": "induction",
+   "claim": "From any moment to a later one there are no more new allowances than new days and yeses of the owner to go on.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Budget.one_a_day",
+    "traces:money",
+    "test:proofs/traces:a journey to the west, into the day before, gives nobody a second allowance"
+   ],
+   "assumes": [],
+   "limits": "Nothing is assumed.",
+   "controls": [
+    "model:every call begins a new day",
+    "core:a clock that was ahead gives a second allowance"
+   ],
+   "sources": [
+    "proofs/lean/Days.lean",
+    "proofs/lean/Budget.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/Days.lean",
+   "next": "",
+   "statements": {
+    "Harness.Budget.one_a_day": "2fd417a8fb61b505"
+   }
+  },
+  {
+   "id": "B-TOTAL",
+   "subsystem": "money",
+   "method": "induction",
+   "claim": "What an agent costs in all of its life, with its workers, stays within `total_limit`.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Budget.kept_total",
+    "traces:money",
+    "traces:hiring",
+    "lean:Harness.Budget.hire_past_total_mended"
+   ],
+   "assumes": [
+    "prices",
+    "times",
+    "limit",
+    "saved",
+    "alone"
+   ],
+   "limits": "As long as `total_limit` itself stays the same or grows.",
+   "controls": [
+    "model:PB-4: a worker doesn't ask what is left for ever"
+   ],
+   "sources": [
+    "proofs/lean/TotalProof.lean",
+    "proofs/lean/Budget.lean",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "proofs/lean/TotalProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Budget.kept_total": "30ba8ea2cd2b09e4",
+    "Harness.Budget.hire_past_total_mended": "5bb8d4fb135fefb7"
+   }
+  },
+  {
+   "id": "B-PRICES",
+   "subsystem": "money",
+   "method": "induction",
+   "claim": "What is set aside for a call covers any call that the settings allow, whatever part of it was cached.",
+   "about": "the arithmetic of wire/profile.blood and home/home.blood, written again in Lean",
+   "checks": [
+    "lean:Harness.Budget.reserve_covers",
+    "traces:prices"
+   ],
+   "assumes": [
+    "prices"
+   ],
+   "limits": "Whole numbers without an end. In 64 bits it would need more than 10^19 millionths.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Prices.lean",
+    "wire/profile.blood",
+    "home/home.blood"
+   ],
+   "owner": "proofs/lean/Prices.lean",
+   "next": "The same of the compiled code. `cost` has no loop, but `Home.agent` does",
+   "statements": {
+    "Harness.Budget.reserve_covers": "f27473f7ad2bfec5"
+   }
+  },
+  {
+   "id": "C-CHANGED",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `changed`, which adds and takes off without going round, for all inputs. It never traps.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.changed_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.changed_is": "a5ea38c7232ceb3c"
+   }
+  },
+  {
+   "id": "C-SPEND",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `Budget.spend`, for all inputs. It never traps.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.spend_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.spend_is": "b73260eab2d37ca4"
+   }
+  },
+  {
+   "id": "C-TURN",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `Budget.turn_to`, for all inputs.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.turn_to_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.turn_to_is": "ae049210be8eb048"
+   }
+  },
+  {
+   "id": "C-DAY",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `day_of`, for all inputs, and exactly when it traps.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.day_of_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.day_of_is": "91c230324a2c674b"
+   }
+  },
+  {
+   "id": "C-MONEY",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `State.money`, wherever `day_of` doesn't trap.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.money_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.money_is": "f807a30cc400c3c2"
+   }
+  },
+  {
+   "id": "C-BROKE",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `broke`, wherever `day_of` doesn't trap and the provider didn't refuse four times: whether it says no, and not what it says.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.broke_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.broke_is": "49fe3043cbd308fd"
+   }
+  },
+  {
+   "id": "C-HIRE",
+   "subsystem": "money",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `State.short_for`, which says whether a worker can be paid, wherever `day_of` doesn't trap and the two sums fit.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.short_for_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/apply.blood",
+    "core/next.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.short_for_is": "48ee5d9d3f257bb1"
+   }
+  },
+  {
+   "id": "B-PROVIDER",
+   "subsystem": "money",
+   "method": "not covered",
+   "claim": "What the provider's bill says is what was counted.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "It can't be seen from here. A provider that got a request twice may bill twice.",
+   "controls": [],
+   "sources": [
+    "wire/profile.blood"
+   ],
+   "owner": "wire/profile.blood",
+   "next": "Compare with the bill where a provider has an interface for it"
+  },
+  {
+   "id": "R-ONCE",
+   "subsystem": "recovery",
+   "method": "bounded",
+   "claim": "What was running in a crash doesn't run again by itself unless it only looks, and the agent is told that it may have happened.",
+   "about": "the real `apply`, `next` and `recover`",
+   "checks": [
+    "search:core:every order of events within reach keeps every promise",
+    "lean:Harness.Approval.not_again",
+    "traces:calls restart",
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [
+    "saved",
+    "read_only"
+   ],
+   "limits": "8 steps. Of calls with a yes it is proven for any length (A-YES).",
+   "controls": [
+    "core:anything else that was interrupted runs again",
+    "core:a started call is forgotten after a crash",
+    "model:what ran in a crash runs again"
+   ],
+   "sources": [
+    "core/next.blood",
+    "core/apply.blood"
+   ],
+   "owner": "core/next.blood",
+   "next": "",
+   "searched": {
+    "every order of events within reach keeps every promise": {
+     "states": [
+      405923
+     ],
+     "depth": 8
+    }
+   },
+   "statements": {
+    "Harness.Approval.not_again": "f356fbc0829a5863"
+   }
+  },
+  {
+   "id": "R-DOUBT",
+   "subsystem": "recovery",
+   "method": "tests",
+   "claim": "An order that was given already isn't given again without a second look, and what was cut off counts as maybe done.",
+   "about": "core/ and agent/",
+   "checks": [
+    "test:core:what was cut off may have been done, so it isn't just done again, and what failed is",
+    "test:agent:what was done in an earlier conversation isn't done again without a second look"
+   ],
+   "assumes": [],
+   "limits": "Only the exact same order is noticed, not the same in other words.",
+   "controls": [
+    "core:what was cut off is taken for failed"
+   ],
+   "sources": [
+    "core/acts.blood"
+   ],
+   "owner": "core/acts.blood",
+   "next": "Nothing planned: it would need a judgement about meaning"
+  },
+  {
+   "id": "R-LIVE",
+   "subsystem": "recovery",
+   "method": "tests",
+   "claim": "The loop saves before it acts. Wherever its power is cut, nothing with a yes is done twice, no answer of a model or a reader goes uncounted, and whoever wrote gets an answer after all.",
+   "about": "the real loop, core and store, on the disk of std.sim, with a model that is played",
+   "checks": [
+    "search:agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "One life, with a reader, a call that needs a yes, and a stranger. The power is cut before and after every write and every flush, with four ways to lose what wasn't flushed, and once more within 12 steps of recovering. No workers and no parts.",
+   "controls": [
+    "core:a call begins before that is on disk",
+    "core:the model is asked before that is on disk",
+    "core:a reader is asked before that is on disk",
+    "core:a message is confirmed before it is on disk"
+   ],
+   "sources": [
+    "agent/live.blood",
+    "agent/agent.blood",
+    "store/store.blood"
+   ],
+   "owner": "agent/live.blood",
+   "next": "Random lives, with workers and with checks of the work, and each step compared with `step` of the models",
+   "searched": {
+    "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": {
+     "states": [
+      2496
+     ]
+    }
+   }
+  },
+  {
+   "id": "V-VERIFIED",
+   "subsystem": "completion",
+   "method": "induction",
+   "claim": "When the harness says `verified`, something had to hold, the rules are those of now, and each thing that must hold was seen to pass in this turn, on exactly the work that was just looked at, and hasn't failed on it.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.verified_means",
+    "lean:Harness.Completion.good_path",
+    "lean:Harness.Completion.put_right",
+    "lean:Harness.Completion.nobody_knows",
+    "lean:Harness.Completion.changed_meanwhile",
+    "lean:Harness.Completion.owner_looks",
+    "traces:goal",
+    "ci:python3 proof/test.py"
+   ],
+   "assumes": [
+    "looker",
+    "saved",
+    "alone"
+   ],
+   "limits": "It says nothing about whether the checks are good ones.",
+   "controls": [
+    "model:what nobody could check counts as passed",
+    "model:what nobody checked counts as passed",
+    "model:what waits for the owner counts as passed",
+    "model:one that fails is outvoted",
+    "model:what was found about other work counts",
+    "model:what has to hold may change under a verdict",
+    "model:the checks of another turn count",
+    "model:nothing that has to hold is as good as all of it",
+    "core:a check that nobody could make counts as passed",
+    "core:only one of them has to hold"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Completion.verified_means": "4e82f8c14be2ada6",
+    "Harness.Completion.good_path": "9a707fd9e8562b46",
+    "Harness.Completion.put_right": "24a91c6d95130544",
+    "Harness.Completion.nobody_knows": "357d710fce0f29e7",
+    "Harness.Completion.changed_meanwhile": "6abe49bd2174a67a",
+    "Harness.Completion.owner_looks": "3706e3c1bccdc916"
+   }
+  },
+  {
+   "id": "V-FAILED",
+   "subsystem": "completion",
+   "method": "induction",
+   "claim": "Once a check has failed on some work, that work isn't called `verified` as long as the check has to hold for it: not after another try, not if the owner asks for more in between, and not if workers had it.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.failure_stays",
+    "lean:Harness.Completion.tried_again",
+    "lean:Harness.Completion.worker_does_nothing",
+    "traces:goal",
+    "test:core:a failure isn't taken back when the owner asks for more in the middle of the turn",
+    "test:core:a failure isn't taken back by handing the work to somebody in between"
+   ],
+   "assumes": [
+    "looker",
+    "saved",
+    "alone"
+   ],
+   "limits": "In a new turn about work that is told already, it may be tried again. So it may after 64 failures of one check in one turn, but then nothing new is believed.",
+   "controls": [
+    "model:a failure is taken back by another try",
+    "model:a failure is forgotten when the owner asks for more",
+    "model:a failure is forgotten when a worker had the work in between",
+    "core:a failure is taken back by another try",
+    "core:a failure is forgotten when the owner asks for more",
+    "core:a failure is forgotten when a worker had the work in between"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Completion.failure_stays": "e82da86c525ad22d",
+    "Harness.Completion.tried_again": "9f94e8b46a40e65c",
+    "Harness.Completion.worker_does_nothing": "71034cee37226bcd"
+   }
+  },
+  {
+   "id": "V-LOOKED",
+   "subsystem": "completion",
+   "method": "induction",
+   "claim": "What the harness says of the work comes from a look at it that was just taken, and from nothing else. All it says without one is \"not yet\", while workers are at it.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.only_looking_says",
+    "lean:Harness.Completion.not_yet",
+    "traces:goal"
+   ],
+   "assumes": [
+    "looker"
+   ],
+   "limits": "",
+   "controls": [
+    "core:words go out before anybody has looked",
+    "core:half of the work is looked at while workers do the rest"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Completion.only_looking_says": "f44e722e152b2609",
+    "Harness.Completion.not_yet": "9a9dc9e703b3b90d"
+   }
+  },
+  {
+   "id": "V-WORDS",
+   "subsystem": "completion",
+   "method": "induction",
+   "claim": "Whatever words a turn ends with make no difference to the verdict.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.words_change_nothing",
+    "traces:goal",
+    "test:core:an agent can't write the harness's line, and what is wiped is wiped here too"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [
+    "core:an agent can write the harness's verdict"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Completion.words_change_nothing": "35763e501d2b3abb"
+   }
+  },
+  {
+   "id": "V-SEAL",
+   "subsystem": "completion",
+   "method": "tests",
+   "claim": "Nothing that an agent, a part or a reminder has the harness send has the harness's line in it, in large letters or small.",
+   "about": "core/ and agent/own.blood",
+   "checks": [
+    "test:core:nothing that the runtime sends for an agent has the harness's line in it",
+    "traces:goal",
+    "ci:python3 proof/test.py"
+   ],
+   "assumes": [],
+   "limits": "Words that only look like that line, with other letters or a picture of it, aren't noticed. Clients show the verdict from its own event.",
+   "controls": [
+    "core:an agent can have the runtime send the harness's verdict"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "core/proof.blood",
+    "agent/own.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "Nothing planned: whoever wants to be sure asks `harness proof`"
+  },
+  {
+   "id": "V-ACCEPTED",
+   "subsystem": "completion",
+   "method": "induction",
+   "claim": "Taking the work as it is changes no finding and no verdict.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.accepting_changes_nothing",
+    "lean:Harness.Completion.owner_accepts",
+    "traces:goal"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [
+    "model:taking it as it is makes it verified",
+    "core:taking it as it is makes it verified"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Completion.accepting_changes_nothing": "86d596f03f8bc794",
+    "Harness.Completion.owner_accepts": "da18da60be603c84"
+   }
+  },
+  {
+   "id": "V-ENDS",
+   "subsystem": "completion",
+   "method": "induction",
+   "claim": "From any moment somebody is asked to look at the work seven times at most before the turn ends: three times because it changed, three times because it was sent back, and once more.",
+   "about": "the model",
+   "checks": [
+    "lean:Harness.Completion.the_turn_ends",
+    "lean:Harness.Completion.looked_once",
+    "lean:Harness.Completion.seven_looks",
+    "traces:goal"
+   ],
+   "assumes": [
+    "looks"
+   ],
+   "limits": "Between two looks the agent works, and how long is a matter of its steps and its money.",
+   "controls": [
+    "model:an agent is sent back for ever",
+    "model:work that keeps changing is looked at for ever",
+    "core:an agent is sent back for ever"
+   ],
+   "sources": [
+    "proofs/lean/CompletionProof.lean",
+    "proofs/lean/Completion.lean",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/CompletionProof.lean",
+   "next": "",
+   "statements": {
+    "Harness.Completion.the_turn_ends": "bdb2939b8dd37863",
+    "Harness.Completion.looked_once": "778a1ba79ffd1594",
+    "Harness.Completion.seven_looks": "efff30cb68f59231"
+   }
+  },
+  {
+   "id": "V-SEARCH",
+   "subsystem": "completion",
+   "method": "all states",
+   "claim": "The same of the program itself, for a few edits, checks, crashes, stops and orders in every order.",
+   "about": "the real `apply`, `next` and `recover`",
+   "checks": [
+    "search:core:work is called verified only if the host saw exactly that work hold, whatever comes in between",
+    "search:core:the same with what the owner asks for in passing, and wants to see for themselves"
+   ],
+   "assumes": [
+    "saved"
+   ],
+   "limits": "So many of each as `Limits` says. No workers.",
+   "controls": [
+    "core:the checks of another turn count",
+    "core:what was found about other work counts"
+   ],
+   "sources": [
+    "core/proof_model_tests.blood",
+    "core/proof.blood"
+   ],
+   "owner": "core/proof_model_tests.blood",
+   "next": "Workers in this search",
+   "searched": {
+    "work is called verified only if the host saw exactly that work hold, whatever comes in between": {
+     "states": [
+      145670
+     ]
+    },
+    "the same with what the owner asks for in passing, and wants to see for themselves": {
+     "states": [
+      166850,
+      46190
+     ]
+    }
+   }
+  },
+  {
+   "id": "C-WITH",
+   "subsystem": "completion",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `Verdict.with`, how a finding changes what is said of all. It never traps.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.verdict_with_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "The loop over what must hold is in `Goal.verdict`, and is compared by traces.",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.verdict_with_is": "b6b6de29c01b5f37"
+   }
+  },
+  {
+   "id": "C-NEXT",
+   "subsystem": "completion",
+   "method": "compiled",
+   "claim": "The compiled code does what the model does: `Verdict.next`, whether the turn ends, the agent is sent back, or somebody looks again. For all numbers of looks.",
+   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "checks": [
+    "lean:Harness.Compiled.verdict_next_is",
+    "code"
+   ],
+   "assumes": [
+    "blood"
+   ],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "proofs/lean/Compiled.lean",
+    "proofs/lean/Core.lean",
+    "proofs/ir2lean.py",
+    "core/proof.blood"
+   ],
+   "owner": "proofs/lean/Compiled.lean",
+   "next": "",
+   "statements": {
+    "Harness.Compiled.verdict_next_is": "29dec1b44f408130"
+   }
+  },
+  {
+   "id": "V-DIGEST",
+   "subsystem": "completion",
+   "method": "tests",
+   "claim": "The digest of the work changes with everything that matters, the checks run on a copy of exactly that, and no tests at all are no yes.",
+   "about": "hands/proof.blood and prover/",
+   "checks": [
+    "test:hands:a digest changes with everything that matters, and with nothing else",
+    "test:hands:a copy is what was looked at, without what is kept from the agent",
+    "test:hands:a good end isn't enough when nothing was tested",
+    "ci:python3 proof/test.py",
+    "ci:python3 checks/test.py"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "",
+   "controls": [
+    "core:no tests count as passed",
+    "core:where a link leads doesn't count",
+    "core:a check that was stopped counts as a failure"
+   ],
+   "sources": [
+    "hands/proof.blood",
+    "prover/prove.blood"
+   ],
+   "owner": "hands/proof.blood",
+   "next": "Random trees against another implementation of the digest"
+  },
+  {
+   "id": "G-ALL",
+   "subsystem": "git",
+   "method": "not covered",
+   "claim": "Agents described in a repository come out the same everywhere, conflicts are said, and a review counts only for what was reviewed.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "Not looked at here. `flake.lock`, `package.lock` and `tools/get-blood.sh` pin what the programs are built from, and that is all that is held.",
+   "controls": [],
+   "sources": [
+    "home/home.blood"
+   ],
+   "owner": "home/home.blood",
+   "next": "State the promises first, once the format is settled. Resolving is a pure function, so it can be proven like money"
+  },
+  {
+   "id": "K-ALONE",
+   "subsystem": "packages",
+   "method": "tests",
+   "claim": "A part that hangs, dies, floods or talks nonsense fails that one use, says why, and leaves nothing hanging when it is taken off.",
+   "about": "parts/",
+   "checks": [
+    "test:parts:one that hangs, dies, floods or talks nonsense fails that play only, and says why",
+    "test:parts:a part that is taken off leaves nothing hanging",
+    "test:parts:a part that is never content sends the agent back a few times, and no more"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "parts/program.blood"
+   ],
+   "owner": "parts/program.blood",
+   "next": ""
+  },
+  {
+   "id": "K-AGREED",
+   "subsystem": "packages",
+   "method": "tests",
+   "claim": "What the owner agreed to is what runs: a part whose files changed since is refused.",
+   "about": "parts/ and mcp/",
+   "checks": [
+    "test:parts:the mark is of every file, and links and changes after a yes are refused",
+    "test:mcp:a tool that changed is off, also when the server only then says so"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "parts/part.blood",
+    "mcp/tools.blood"
+   ],
+   "owner": "parts/part.blood",
+   "next": ""
+  },
+  {
+   "id": "K-VERSIONS",
+   "subsystem": "packages",
+   "method": "not covered",
+   "claim": "Parts with other versions of the interface, that need each other, or in a circle, end in an answer or a clear no.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "Not looked at here.",
+   "controls": [],
+   "sources": [
+    "parts/part.blood"
+   ],
+   "owner": "parts/part.blood",
+   "next": "A table of versions and what each may expect, and a proof that ordering ends"
+  },
+  {
+   "id": "M-SAME",
+   "subsystem": "memory",
+   "method": "tests",
+   "claim": "Looking something up finds what reading everything finds, in the same order.",
+   "about": "index/ and agent/",
+   "checks": [
+    "test:index:a search finds what a plain one finds, in the same order, however the past is cut",
+    "test:agent:marks find what reading everything finds",
+    "test:agent:the same when they are sorted"
+   ],
+   "assumes": [],
+   "limits": "Random lives.",
+   "controls": [
+    "core:two words with one number count twice",
+    "core:a hole in the marks is passed over"
+   ],
+   "sources": [
+    "agent/marks.blood",
+    "index/index.blood"
+   ],
+   "owner": "agent/marks.blood",
+   "next": ""
+  },
+  {
+   "id": "M-WIPED",
+   "subsystem": "memory",
+   "method": "tests",
+   "claim": "What the owner wants wiped never comes up again, also not from notes, reminders, marks or helpers.",
+   "about": "core/ and agent/",
+   "checks": [
+    "test:core:wiped words leave everything an agent carries around",
+    "test:agent:what the owner wants wiped never comes up again, and a note about it goes too",
+    "test:agent:wiped words go from reminders, from what waits, and from what a helper sees"
+   ],
+   "assumes": [],
+   "limits": "In other words it can still be there.",
+   "controls": [
+    "core:wiped words stay in what an agent carries",
+    "core:wiped words are found by their marks"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "core/words.blood",
+    "agent/past.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "A search over all fields of the state for a secret, after every event"
+  },
+  {
+   "id": "M-APART",
+   "subsystem": "memory",
+   "method": "tests",
+   "claim": "Nobody finds what is another's, also not under the name of somebody who is gone.",
+   "about": "store/ and agent/",
+   "checks": [
+    "test:store:a state is only read as the one of whoever it is of",
+    "test:store:someone who is removed leaves nothing behind, even after a crash halfway",
+    "test:agent:whoever is gone leaves no marks, and the next one of that name finds nothing of theirs"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [
+    "core:the state of someone else is believed",
+    "core:marks of someone else are believed"
+   ],
+   "sources": [
+    "store/states.blood"
+   ],
+   "owner": "store/states.blood",
+   "next": ""
+  },
+  {
+   "id": "M-OUTSIDE",
+   "subsystem": "memory",
+   "method": "bounded",
+   "claim": "The model with tools never sees outside words that no reader has read.",
+   "about": "the real `apply` and `next`",
+   "checks": [
+    "search:core:every order of events within reach keeps every promise",
+    "test:core:unread outside words are never shown, even if the model is asked too early",
+    "test:parts:words from outside have no way around the reader: not as an error, a name, letters or numbers"
+   ],
+   "assumes": [],
+   "limits": "8 steps, and for parts and servers only tests.",
+   "controls": [
+    "core:outside words skip the reader",
+    "core:unread outside words are shown"
+   ],
+   "sources": [
+    "core/apply.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "Mark every text with where it comes from, and prove that the marks are never lost",
+   "searched": {
+    "every order of events within reach keeps every promise": {
+     "states": [
+      405923
+     ],
+     "depth": 8
+    }
+   }
+  },
+  {
+   "id": "M-ROOM",
+   "subsystem": "memory",
+   "method": "not covered",
+   "claim": "What is sent to the model fits what it can read, by the provider's own count, and the instructions are always in it.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "Lengths are estimated from bytes. No provider's way of counting was compared.",
+   "controls": [],
+   "sources": [
+    "core/fold.blood"
+   ],
+   "owner": "core/fold.blood",
+   "next": "Compare the estimate with counts that providers returned"
+  },
+  {
+   "id": "N-BYTES",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "Any bytes from a provider, a server or a page end in a sound answer or a failure, however they are cut.",
+   "about": "wire/, mcp/, broker/ and page/",
+   "checks": [
+    "test:wire:fuzz: a damaged answer gives a sound reply or a failure, however it is cut",
+    "test:wire:fuzz: a chunked body reads the same however it is cut",
+    "test:wire:where the bytes are cut never matters",
+    "test:mcp:any bytes are read as a message, a schema, arguments or a file without a trap",
+    "test:broker:whatever a provider sends, the caller gets one sound answer or none",
+    "test:page:nothing in a page breaks the reader"
+   ],
+   "assumes": [],
+   "limits": "Random bytes, some thousand of each.",
+   "controls": [],
+   "sources": [
+    "wire/http.blood",
+    "wire/answer.blood"
+   ],
+   "owner": "wire/http.blood",
+   "next": ""
+  },
+  {
+   "id": "N-ROUND",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "What was said comes back to each provider as it was, and nothing of one provider goes to another.",
+   "about": "wire/",
+   "checks": [
+    "test:wire:a reply can be sent back in the format it came in",
+    "test:wire:what one provider keeps to itself never goes to another",
+    "test:wire:fuzz: every request becomes valid JSON that keeps its text"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "wire/body.blood"
+   ],
+   "owner": "wire/body.blood",
+   "next": ""
+  },
+  {
+   "id": "N-KEYS",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "A key goes only to the provider it is for, and never comes back in an answer.",
+   "about": "broker/",
+   "checks": [
+    "test:broker:a request goes out with the route's key, and without the caller's",
+    "test:broker:a key that a server says back is hidden, however the answer is cut"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "A key that a provider says back in another form isn't noticed.",
+   "controls": [],
+   "sources": [
+    "broker/exchange.blood",
+    "broker/secret.blood"
+   ],
+   "owner": "broker/exchange.blood",
+   "next": ""
+  },
+  {
+   "id": "N-VERDICT",
+   "subsystem": "protocols",
+   "method": "not covered",
+   "claim": "Every client shows the same verdict for the same work.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "The event is one and the same for all, and only the terminal and the page were looked at by hand.",
+   "controls": [],
+   "sources": [
+    "agent/live.blood"
+   ],
+   "owner": "agent/live.blood",
+   "next": "One recorded life played to every client, and what each shows compared"
+  },
+  {
+   "id": "T-RIGHTS",
+   "subsystem": "learning",
+   "method": "not covered",
+   "claim": "An import, or a skill that an agent wrote for itself, gives nobody more rights than before.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "`docs/moving.md` says that nothing imported runs before the owner says so. No proof and no broken version of it is here.",
+   "controls": [],
+   "sources": [
+    "full/move.blood"
+   ],
+   "owner": "full/move.blood",
+   "next": "An import of every kind of file with rights in it, and the settings before and after compared"
+  },
+  {
+   "id": "T-BACKUP",
+   "subsystem": "learning",
+   "method": "tests",
+   "claim": "A life goes into a backup and comes out the same to the last entry, and what came due meanwhile doesn't come all at once.",
+   "about": "agent/ and full/archive.blood",
+   "checks": [
+    "test:agent:a life goes into a backup and out of it, and is the same to the last entry",
+    "test:agent:what came due since the backup doesn't come all at once",
+    "test:full:any byte that changed and any end that is missing is noticed",
+    "test:full:nothing gets out of the folder"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "agent/revive.blood",
+    "full/archive.blood"
+   ],
+   "owner": "agent/revive.blood",
+   "next": ""
+  },
+  {
+   "id": "U-YES",
+   "subsystem": "apps",
+   "method": "tests",
+   "claim": "A yes on the screen is for the call that was on the screen, and never for one that just came up.",
+   "about": "chat/",
+   "checks": [
+    "test:chat:a yes is for the call on the screen, and never for one that just came up",
+    "test:chat:a call that doesn't fit says so, and v shows all of it"
+   ],
+   "assumes": [],
+   "limits": "The page in the browser is tried in `full/e2e.py` and `sdk/tests/browser.py`, and not for this.",
+   "controls": [],
+   "sources": [
+    "chat/talk.blood"
+   ],
+   "owner": "chat/talk.blood",
+   "next": "The same test with the page"
+  },
+  {
+   "id": "U-SAFE",
+   "subsystem": "apps",
+   "method": "tests",
+   "claim": "Nothing from a model can move the cursor, hide words or turn them around, and a page for one browser is for no other.",
+   "about": "chat/ and web/",
+   "checks": [
+    "test:chat:nothing from a model can move the cursor, hide words or turn them around",
+    "test:web:the right browser gets everything, and the token works without a cookie",
+    "test:web:everyone else gets nothing"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "chat/talk.blood",
+    "web/ask.blood"
+   ],
+   "owner": "chat/talk.blood",
+   "next": ""
+  },
+  {
+   "id": "U-ALL",
+   "subsystem": "apps",
+   "method": "not covered",
+   "claim": "Whatever is pressed in whatever order, nothing is sent twice, old views say that they are old, and everybody can use it.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "No model of the screens, and no checks for people who don't see or don't use a mouse.",
+   "controls": [],
+   "sources": [
+    "web/ask.blood"
+   ],
+   "owner": "web/ask.blood",
+   "next": "The page's state as a pure function, every order of clicks and events up to a bound"
+  },
+  {
+   "id": "Q-SUMS",
+   "subsystem": "reports",
+   "method": "tests",
+   "claim": "The evaluations count what they say they count, on made-up runs with known results.",
+   "about": "evals/ and iq/",
+   "checks": [
+    "ci:python3 evals/test_evals.py",
+    "ci:bin/exam exam/scenarios"
+   ],
+   "assumes": [],
+   "limits": "",
+   "controls": [],
+   "sources": [
+    "evals/run.py"
+   ],
+   "owner": "evals/run.py",
+   "next": ""
+  },
+  {
+   "id": "Q-BENCH",
+   "subsystem": "reports",
+   "method": "tests",
+   "claim": "In the comparison with other agents, intervals and tests give what other ways to work them out give, repeats count as no new tasks, and ways to cheat are caught.",
+   "about": "agent-bench/",
+   "checks": [
+    "ci:agent-bench/bench test"
+   ],
+   "assumes": [],
+   "limits": "Worked out by hand, by full enumeration and by drawing, and not against another library.",
+   "controls": [],
+   "sources": [
+    "../agent-bench/agentbench/stats.py",
+    "../agent-bench/agentbench/gate.py"
+   ],
+   "owner": "../agent-bench/agentbench/stats.py",
+   "next": ""
+  },
+  {
+   "id": "Q-NUMBERS",
+   "subsystem": "reports",
+   "method": "not covered",
+   "claim": "Every number in the documents can be traced to a run.",
+   "about": "-",
+   "checks": [],
+   "assumes": [],
+   "limits": "Not looked at here. Many of them are older than the raw records that are kept.",
+   "controls": [],
+   "sources": [
+    "tools/report.py"
+   ],
+   "owner": "tools/report.py",
+   "next": "A list of the numbers with the file that each comes from, and a check that they agree"
+  },
+  {
+   "id": "Q-SELF",
+   "subsystem": "reports",
+   "method": "tests",
+   "claim": "This list itself is held: the gate notices what is said here and isn't so.",
+   "about": "proofs/",
+   "checks": [
+    "ci:python3 proofs/test_assure.py"
+   ],
+   "assumes": [],
+   "limits": "The gate can't tell whether a claim says what its reader takes it to say.",
+   "controls": [],
+   "sources": [
+    "proofs/assure.py",
+    "proofs/check.py"
+   ],
+   "owner": "proofs/assure.py",
+   "next": ""
+  }
+ ]
+}

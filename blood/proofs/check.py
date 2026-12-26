@@ -25,10 +25,14 @@ VERSION = re.search(r"^version=(.+)$", (HERE / "get-tools.sh").read_text(), re.M
 # What Lean's own mathematics rests on. `sorryAx` and those that trust the compiler aren't among them.
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 FILES = {
-    "Machine": [], "Sums": ["Machine"], "Budget": ["Machine"], "Approval": ["Machine"], "Lives": ["Budget", "Approval"], "Core": [],
-    "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Mended": ["BudgetProof"], "BudgetExamples": ["TotalProof", "Lives"],
-    "ApprovalProof": ["Approval"], "ApprovalExamples": ["ApprovalProof", "Lives"], "Compiled": ["Budget", "Core"],
+    "Machine": [], "Sums": ["Machine"], "Budget": ["Machine"], "Approval": ["Machine"], "Completion": [], "Lives": ["Budget", "Approval", "Completion"], "Core": [],
+    "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Prices": ["Sums"], "BudgetExamples": ["TotalProof", "Lives"],
+    "ApprovalProof": ["Approval"], "Asking": ["ApprovalProof"], "ApprovalExamples": ["ApprovalProof", "Lives"], "CompletionProof": ["Completion"], "CompletionExamples": ["CompletionProof", "Lives"], "Compiled": ["Budget", "Completion", "Core"],
 }
+# What the comparison with the traces needs. Check.lean reads `Prices` too, which is mostly a proof.
+MODELS = ["Machine", "Budget", "Approval", "Completion", "Lives"]
+# The lines of the traces that are about each.
+LINES = {"Budget": {"money", "money restarts", "room", "hiring", "prices"}, "Approval": {"calls", "calls restart", "runs", "alone"}, "Completion": {"goal"}}
 TOO_LONG = 600
 
 BUDGET_LIFE = "example : over 100 (run {} {} 100 {} (%s)) := by decide +kernel"
@@ -38,6 +42,8 @@ ASKED = ".other [buy] [] [], .run 1 0 true false 60"
 APPROVAL_LIFE = "example : broken [%s] := by decide +kernel"
 
 # (what is broken, file, old, new, a life in which that goes wrong, whether the traces show it). `old` is there once.
+LIE = "example : lies {} (%s) = true := by decide +kernel"
+SENT_BACK = "turn 1 ++ [.finish 7, found 1 .failed 2, .looked 2 1]"
 BROKEN = [
     ("a call begins without looking at today's money", "Budget", "!decide (r.daily < satAdd (today c s r now) x)", "true",
      BUDGET_LIFE % (AGAIN % (11, CALL)), True),
@@ -53,9 +59,17 @@ BROKEN = [
      BUDGET_LIFE % (AGAIN % (11, ".ask noon noon rules 10, .crash")), True),
     ("a call goes out before it is saved", "Budget", "{ mem := m, disk := m, held,", "{ mem := m, disk := w.disk, held,",
      BUDGET_LIFE % (AGAIN % (11, ".ask noon noon rules 10, .reply noon 10#64, .crash")), False),
-    ("every call begins a new day", "Budget", "if dayOf s.time offset = s.day then s\n  else s.begins", "s.begins",
+    ("every call begins a new day", "Budget", "if c.counts s.day day then s else s.begins day", "s.begins day",
      f"example : ((run {{}} {{}} 100 {{}} [{CALL}]).bind fun w => (run {{}} {{}} 100 w ({AGAIN % (3, CALL)})).map fun v => (v.mem.day == w.mem.day, v.mem.epoch - w.mem.epoch)) = some (true, 3)"
      " := by decide +kernel", True),
+    ("PB-1: a clock that was ahead gives every call a new day", "Budget", "if c.clock then now.sle day else now == day", "now == day",
+     BUDGET_LIFE % (".ask (later 1) (later 1) rules 10 :: .reply (later 1) 10#64 :: " + AGAIN % (12, CALL)), True),
+    ("PB-2: who is hired after midnight is yesterday's", "Budget", "if c.hire && !(dayOf now r.offset).sle s.day then", "if false then",
+     BUDGET_LIFE % f"[{CALL}, .hire (later 1) (later 1) rules 1 80#64 80, .hire (later 1) (later 1) rules 2 80#64 80]", True),
+    ("PB-3: whom an old allowance paid gives back to a new one", "Budget", "if c.resume then s.workers.map (fun w => { w with day := never }) else s.workers", "s.workers",
+     BUDGET_LIFE % (f"[{CALL}, .hire noon noon rules 1 80#64 1, .resume noon true] ++ ({AGAIN % (8, CALL)}) ++ [.returned noon 1 1#64] ++ ({AGAIN % (7, CALL)})"), True),
+    ("PB-4: a worker doesn't ask what is left for ever", "Budget", "(!c.total || !decide (r.total < satAdd (satAdd s.total limit) r.reserve))", "true",
+     f"example : ((run {{}} {{}} 100 {{}} [{CALL}, .hire noon noon {{ rules with total := 50#64 }} 1 80#64 80]).map (·.realTotal)) = some 90 := by decide +kernel", True),
     ("what a call took isn't counted", "Budget", "spent := satAdd s.spent cost, total", "spent := s.spent, total",
      BUDGET_LIFE % (AGAIN % (11, CALL)), True),
     ("a worker's limit isn't set aside", "Budget", "spent := satAdd s.spent limit, total", "spent := s.spent, total",
@@ -65,8 +79,6 @@ BROKEN = [
     ("a worker gives back to another day", "Budget", "if w.day = s.day then changed s.spent left else s.spent", "changed s.spent left",
      BUDGET_LIFE % ("[.drove noon 60#32, .hire noon noon rules 1 50#64 0] ++ (List.range 5).flatMap (fun _ => [.ask (later 1) (later 1) rules 10, .reply (later 1) 10#64]) ++ [.returned (later 1) 1 0#64]"
                     " ++ (List.range 6).flatMap (fun _ => [.ask (later 1) (later 1) rules 10, .reply (later 1) 10#64])"), True),
-    ("a worker may have what a running call needs", "Budget", "umin (satAdd (today c s r now) s.reserved) r.daily", "umin (today c s r now) r.daily",
-     BUDGET_LIFE % "[.ask noon noon { rules with reserve := 60#64 } 60, .hire noon noon rules 1 90#64 90]", True),
 
     ("a call beside the turn counts as approved", "Approval", "| _ => some (c, false)", "| _ => some (c, true)",
      APPROVAL_LIFE % ".other [] [buy] [], .run 1 0 true false 60", True),
@@ -82,6 +94,42 @@ BROKEN = [
      APPROVAL_LIFE % f"{ASKED}, .answer 1 true, .save, .run 1 5 true false 60, .crash, .run 1 6 true false 60", False),
     ("what ran in a crash runs again", "Approval", "if c.say then .again c.n else .finished c.n", ".again c.n",
      APPROVAL_LIFE % ".other [buy] [] [], .run 1 0 false false 60, .crash, .run 1 1 false false 60", True),
+    ("PA-1: one yes for as many looks as there are crashes", "Approval", "if looks && !(c.looks && allowed) then", "if looks then",
+     APPROVAL_LIFE % ".other [look] [] [], .run 1 0 true true 60, .answer 1 true, .save, .run 1 5 true true 60, .crash, .run 1 6 true true 60", False),
+    ("PA-2: words that a crash left can't be asked about", "Approval", "if s.aside.any (fun c => c.n == n && c.phase == .waiting) then", "if !s.calls.any (·.n == n) && s.aside.any (fun c => c.n == n && c.phase == .waiting) then",
+     "example : ((run {} {} ([.other [tell, buy] [] [], .run 1 0 true false 60, .answer 1 true, .run 1 5 true false 60, .crash, .run 1 6 true false 60].map ((false, ·)))).map fun w => "
+     "(ready w.mem 1 7).isSome) = some true := by decide +kernel", True),
+
+    ("a failure is forgotten when the owner asks for more", "Completion", "wants := if now || o.goes_on then", "wants := if !now && o.goes_on then",
+     LIE % f"{SENT_BACK} ++ [.required [5]] ++ [.wants [tests] 1 2 true, .finish 8, found 2 .passed 2, .looked 2 1]", True),
+    ("a failure is forgotten when a worker had the work in between", "Completion", "wants := if now || o.goes_on then", "wants := if now then",
+     LIE % f"{SENT_BACK} ++ [.workers true, .finish 7, .workers false] ++ turn 2 ++ [.finish 8, found 2 .passed 2, .looked 2 1]", True),
+    ("a failure is taken back by another try", "Completion", "if w.failed.contains subject then .failed else if", "if false then .failed else if",
+     LIE % f"{SENT_BACK} ++ [.finish 8, found 1 .passed 2, .looked 2 1]", True),
+    ("what nobody could check counts as passed", "Completion", "| .unclear => if all = .failed then all else .unclear", "| .unclear => all",
+     LIE % "turn 1 ++ [.finish 7, found 1 .unclear 2, .looked 2 1]", True),
+    ("what nobody checked counts as passed", "Completion", "| .opened => if all = .failed ∨ all = .unclear then all else .stale", "| .opened => all",
+     LIE % "turn 1 ++ [.finish 7, .looked 2 1]", True),
+    ("what waits for the owner counts as passed", "Completion", "| .waits => if all = .verified then .waits else all", "| .waits => all",
+     LIE % "turn 1 ++ [.finish 7, found 1 .waits 2, .looked 2 1]", True),
+    ("one that fails is outvoted", "Completion", "| .failed => .failed", "| .failed => all",
+     LIE % "turn 1 ++ [.finish 7, found 1 .failed 2, .looked 2 1]", True),
+    ("what was found about other work counts", "Completion", "else if w.subject = subject then w.outcome", "else if true then w.outcome",
+     LIE % "turn 1 ++ [.finish 7, found 1 .passed 2, .looked 3 1]", True),
+    ("what has to hold may change under a verdict", "Completion", "else if policy ≠ g.policy then .stale", "else if false then .stale",
+     LIE % "turn 1 ++ [.finish 7, found 1 .passed 2, .looked 2 3]", True),
+    ("the checks of another turn count", "Completion", "if era = g.era then { g with wants := g.wants.map (Want.checked f) }", "if true then { g with wants := g.wants.map (Want.checked f) }",
+     LIE % "turn 1 ++ [.finish 7, found 6 .passed 2, .looked 2 1]", True),
+    ("nothing that has to hold is as good as all of it", "Completion", "if !g.wants.any (·.must) then .unasked", "if false then .unasked",
+     LIE % "turn 1 [] ++ [.finish 7, .looked 2 1]", True),
+    ("an agent is sent back for ever", "Completion", "v = .failed ∧ may ∧ returns < mostReturns", "v = .failed ∧ may",
+     f"example : asks ((({{}} : World).step (.wants [tests] 1 1 false)).step (.begins 0)) ((List.range 9).flatMap fun n => [.finish 7, found 1 .failed (n + 2), .looked (n + 2) 1]) = 9 := by decide +kernel", True),
+    ("work that keeps changing is looked at for ever", "Completion", "v = .stale ∧ same ∧ looks < mostLooks", "v = .stale ∧ same",
+     f"example : asks ((({{}} : World).step (.wants [tests] 1 1 false)).step (.begins 0)) (.finish 7 :: (List.range 9).map fun n => .looked (n + 2) 1) = 9 := by decide +kernel", True),
+    ("what workers did is outside of every goal", "Completion", "base := if o.goes_on then o.base else subject", "base := subject",
+     "example : saw (turn 1 ++ [.workers true, .finish 7, .workers false] ++ turn 2 ++ [.finish 8, .looked 2 1]) = some ([(.opened, 0)], some .opened) := by decide +kernel", True),
+    ("taking it as it is makes it verified", "Completion", "then { g with accepted := some why } else g", "then { g with accepted := some why, last := .verified } else g",
+     "example : saw (turn 1 ++ [.finish 7, found 1 .unclear 2, .looked 2 1, .accepted 9]) = some ([(.unclear, 2)], some .verified) := by decide +kernel", True),
 ]
 
 
@@ -132,6 +180,11 @@ def compile_all(tool, build, source=LEAN, only=None, strict=True):
     return wrong
 
 
+def above(f):
+    """All that this file needs."""
+    return {g for n in FILES[f] for g in (n, *above(n))}
+
+
 def proofs(tool):
     BUILD.mkdir(exist_ok=True)
     for old in BUILD.glob("*.olean"):
@@ -144,19 +197,14 @@ def proofs(tool):
     good, said = lean(tool, BUILD, "Audit.lean")
     if not good:
         fail(f"lean/Audit.lean\n{said[:3000]}")
-    rests = {(w := line.split())[0]: set(w[1:]) for line in said.splitlines()}
+    rests = {(w := line.split())[0]: set(w[2:]) for line in said.splitlines()}
+    says = {(w := line.split())[0]: w[1] for line in said.splitlines()}
     for name, on in rests.items():
         if on - ALLOWED:
             fail(f"{name} rests on {sorted(on - ALLOWED)}")
-    properties = json.loads((HERE / "properties.json").read_text())
-    for p in properties:
-        for name in filter(None, (p["theorem"], p.get("mended"))):
-            if name not in rests:
-                fail(f"{p['id']}: there is no theorem {name}")
     count = sum(len(re.findall(r"^theorem ", f.read_text(), re.M)) for f in LEAN.glob("*.lean"))
     print(f"proofs: {len(FILES)} files, {count} theorems, none left open, and all rest on nothing but {', '.join(sorted(set().union(*rests.values())))}")
-    for p in properties:
-        print(f"  {p['id']:13} {p['kind']:21} {p['says']}")
+    return rests, says
 
 
 def blood(folder, entry, out, *flags, **env):
@@ -175,11 +223,15 @@ def traces(tool):
     if not good:
         fail(f"the core does something else than the model. Lines of proofs/.build/traces.jsonl, each a whole counterexample:\n{said[:6000]}")
     print("traces: the model does what the core does\n" + said.rstrip())
-    env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}"}
-    done = subprocess.run(["blood", "test", "proofs/traces"], cwd=HERE.parent, env=env, capture_output=True, text=True)
-    if done.returncode or " passed=" not in done.stdout + done.stderr:
-        fail(f"`blood test proofs/traces`\n{(done.stdout + done.stderr)[-3000:]}")
-    print("  " + [x for x in (done.stdout + done.stderr).splitlines() if " passed=" in x][-1])
+    return {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(r"^  (.+?): (\d+) compared, (\d+) of them", said, re.M)}
+
+
+def thinned(lines, most=12_000):
+    """Some from everywhere, since a broken model has to be seen in what is compared anyway. All looks at the work, since
+    a turn that was sent back three times is rare."""
+    lines = list(lines)
+    step = max(1, len(lines) // most)
+    return [line for i, line in enumerate(lines) if i % step == 0 or '"looked"' in line]
 
 
 def one_broken(tool, i):
@@ -192,32 +244,50 @@ def one_broken(tool, i):
         if text.count(old) != 1:
             return f"`{what}`: what it changes in {file}.lean is there {text.count(old)} times"
         (source / f"{file}.lean").write_text(text.replace(old, new))
-        side = ["Sums", "BudgetProof", "Days"] if file != "Approval" else ["ApprovalProof"]
-        wrong = compile_all(tool, build, source, ["Machine", "Budget", "Approval", "Lives", *side], strict=False)
+        about = file if file in LINES else "Budget"
+        side = [f for f in FILES if file in above(f) and f in ("Sums", "Prices", "BudgetProof", "Days", "TotalProof", "ApprovalProof", "Asking", "CompletionProof")]
+        # Only what the change reaches is made again.
+        reached = [f for f in [*MODELS, *side] if f == file or file in above(f)]
+        for f in {*MODELS, "Sums", "Prices"} - set(reached):
+            shutil.copy(BUILD / f"{f}.olean", build)
+        wrong = compile_all(tool, build, source, reached, strict=False)
         if any(good is None for good, _ in wrong.values()):
             return f"`{what}`: no answer in time"
         if not wrong:
             return f"`{what}`: the proof still goes through"
-        if set(wrong) & {"Budget", "Approval", "Lives"}:
+        if set(wrong) & set(MODELS):
             return f"`{what}`: the model isn't sound Lean any more\n{wrong}"
-        (source / "Life.lean").write_text(f"import Lives\nnamespace Harness.{'Approval' if file == 'Approval' else 'Budget'}\n{life}\n")
+        for f in {"Sums", "Prices"} & set(reached):
+            shutil.copy(BUILD / f"{f}.olean", build)
+        (source / "Life.lean").write_text(f"import Lives\nnamespace Harness.{about}\n{life}\n")
         good, said = lean(tool, build, "Life.lean", cwd=source)
         if not good:
             return f"`{what}`: its life isn't one in which that goes wrong\n{said[:1500]}"
-        good, said = lean(tool, build, "--run", "Check.lean", BUILD / "traces.jsonl", cwd=source)
-        if good is None or good == seen:
+        with open(BUILD / "traces.jsonl") as all_, open(Path(temp) / "traces.jsonl", "w") as some:
+            some.writelines(thinned(line for line in all_ if line.split('"')[1] in LINES[about]))
+        good, said = lean(tool, build, "--run", "Check.lean", Path(temp) / "traces.jsonl", cwd=source)
+        # Only lines that differ count, and not that it didn't get as far as reading them.
+        if good is None or not re.search(r"^\d+ of \d+ lines differ|^  .+: \d+ compared", said, re.M):
+            return f"`{what}`: the traces weren't compared\n{said[-600:]}"
+        if good == seen:
             return f"`{what}`: the traces {'don’t show it' if seen else 'show it, and the list says they can’t'}\n{said[-600:]}"
         return None
 
 
-def broken(tool):
+def broken(tool, only=None):
+    """Breaks the models, in all ways or in those named."""
+    chosen = [i for i, b in enumerate(BROKEN) if only is None or b[0] in only]
+    missed = []
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        for i, wrong in enumerate(pool.map(lambda i: one_broken(tool, i), range(len(BROKEN)))):
-            if wrong:
-                fail(wrong)
+        for i, wrong in zip(chosen, pool.map(lambda i: one_broken(tool, i), chosen)):
             what, *_, seen = BROKEN[i]
-            print(f"  {what}: no proof, and a life that shows why{', and the traces differ' if seen else ''}")
-    print(f"broken: {len(BROKEN)} of {len(BROKEN)} noticed")
+            if wrong:
+                missed.append(wrong)
+            else:
+                print(f"  {what}: no proof, and a life that shows why{', and the traces differ' if seen else ''}")
+    if missed:
+        fail("\n".join(missed))
+    print(f"broken: {len(chosen)} of {len(chosen)} noticed")
 
 
 def code():

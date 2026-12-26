@@ -2,7 +2,7 @@
 /// them to the proven models, which have to do the same. The state is only what the models know of.
 ///
 ///     traces            all of it: every short order of events, and random ones
-///     traces money 7    100 random lives about money, from seed 7
+///     traces money 7    100 random lives about money, from seed 7. Or `work`, or `calls`
 ///
 /// Each line can stand alone, so a line that differs is a whole counterexample.
 namespace harness.traces
@@ -82,6 +82,15 @@ fn Dice.judge(mut d: Dice, s: harness.core.State, at: i64) -> str {
     "[\"room\",${budget(s)},$at,[${r.daily_limit},${r.total_limit},${r.reserve},${r.offset}],$room,${s.money(r, at)}]"
 }
 
+/// Whether a worker could be hired now, and what the state is then. The sum of its limit and the reserve would trap if it were too large.
+fn Dice.hires(mut d: Dice, s: harness.core.State, at: i64) -> str {
+    let r = harness.core.Rules { daily_limit: d.sum(), total_limit: if d.roll(2) == 0 { std.u64.MAX } else { d.sum() }, reserve: EDGES[d.roll(6)], offset: d.offset() }
+    let limit = EDGES[d.roll(8)]
+    let after = s.clone()
+    for e in s.hiring(r, at, someone(s.hired + 1, limit)) { note(mut after, at, e.clone()) }
+    "[\"hiring\",${budget(s)},$at,[${r.daily_limit},${r.total_limit},${r.reserve},${r.offset}],${s.hired + 1},$limit,${s.short_for(r, at, limit) is .None},${budget(after)}]"
+}
+
 fn money_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
     let d = Dice { x: seed * 2_654_435_761 + 88_172_645_463_325_252 }
     let s = harness.core.State {}
@@ -97,10 +106,28 @@ fn money_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoE
         note(mut s, now, event)
         say("[\"money\",$before,$now,$as_model,${budget(s)}]")?
         say(d.judge(s, now))?
+        if !s.asking { say(d.hires(s, now))? }
         if d.roll(20) == 0 { restarts(s, now)? }
         // What it said fills up, and is no matter here.
         s.messages.clear(); s.inbox.clear(); s.aside.clear()
     }
+}
+
+fn dollars(x: u64) -> str { let part = "${1_000_000 + x % 1_000_000}"; "${x / 1_000_000}.${part[1..]}" }
+
+/// Prices and limits from a file of settings, what is set aside with them, and what the dearest or some other call costs.
+fn Dice.prices(mut d: Dice) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, harness.settings.Problem } {
+    let numbers: Vec<u64> = []
+    for _ in 0..4 { numbers.push(match d.roll(4) { 0 => 0, 1 => d.roll(20) * 1_000_000, 2 => d.roll(20) * 50_000, _ => d.roll(20_000_000) }) }
+    let (context, most) = (1_000 + d.roll(1_000_000), 1 + d.roll(100_000))
+    std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  path /v1/messages\n  id one\n  context $context\n  max_output $most\n  input ${dollars(numbers[0])}\n  output ${dollars(numbers[1])}\n  cache_read ${dollars(numbers[2])}\n  cache_write ${dollars(numbers[3])}\n"))?
+    let home = harness.home.Home.read("/h")?
+    let .Some(m) = home.model("main") else { return }
+    let p = m.profile.price
+    let all = context + most
+    let (cached, written): (u64, u64) = match d.roll(4) { 0 => (all, 0), 1 => (0, all), 2 => (0, 0), _ => { let a = d.roll(all + 1); (a, d.roll(all - a + 1)) } }
+    let u = harness.core.Usage { input: all - cached - written, output: if d.roll(2) == 0 { most } else { d.roll(most + 1) }, cache_read: cached, cache_write: written }
+    say("[\"prices\",[${p.input},${p.output},${p.cache_read},${p.cache_write}],$context,$most,[${u.input},${u.output},${u.cache_read},${u.cache_write}],${m.profile.cost(u)},${home.agent("ada", 0)?.rules.reserve}]")?
 }
 
 /// What a crash makes of this state. Both models are asked.
@@ -256,10 +283,18 @@ fn print_all() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
     let args = std.os.args()
     if args.len() == 2 {
         let seed = args[1].parse_u64() ?? 0
-        for i in 0..100u64 { if args[0] == "money" { money_life(seed * 1_000 + i, 200)? } else { calls_life(seed * 1_000 + i, 200)? } }
+        for i in 0..100u64 { match args[0] { "money" => money_life(seed * 1_000 + i, 200)?, "work" => goal_life(seed * 1_000 + i, 400)?, _ => calls_life(seed * 1_000 + i, 200)? } }
         return
     }
-    for i in 0..100u64 { money_life(i, 200)?; calls_life(i, 200)? }
+    for i in 0..100u64 { money_life(i, 200)?; calls_life(i, 200)?; goal_life(i, 400)? }
+    provide { std.sys.MemFs } {
+        for f in ["/h", "/h/agents", "/h/agents/ada"] { std.sys.Fs.create_dir(f)? }
+        let d = Dice { x: 88_172_645_463_325_252 }
+        for _ in 0..500 { d.prices() catch { harness.settings.Problem { what, .. } => { say("[\"$what\"]")? }, _ => ? } }
+    }
     every(false, 4)?
     every(true, 4)?
+    every_goal(5)?
+    never_right(true)?
+    never_right(false)?
 }
