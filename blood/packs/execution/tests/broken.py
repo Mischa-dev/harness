@@ -17,7 +17,7 @@ GUARDS = [      # what is taken out, where, what stands there, what is there ins
     ("a box has no network", S + "box.py", '"--unshare-all",', '"--unshare-all", "--share-net",', C, "no way out"),
     ("a container has no network of its own accord", S + "backends.py", '"--network", ', '"--net", ', C, "a container has only"),
     ("a job ends with the harness", S + "jobs.py", 'return "harness" if w and who(w[0]) != w else ""', 'return ""', C, "harness is gone"),
-    ("hooks of a repository don't run", P + "safe.py", '"core.hooksPath=/dev/null", "core.fsmonitor=false",', "", R, "breaks"),
+    ("hooks of a repository don't run", P + "safe.py", '"core.hooksPath=/dev/null", "core.fsmonitor=false",', "", R, "with hooks"),
     ("a secret stays out of checkpoints", P + "checkpoints.py", '":(top)", *unseen(secret)', '":(top)"', R, "hostile tree"),
     ("every byte is kept, whatever .gitattributes says", P + "checkpoints.py", "* -text -eol -ident -filter -working-tree-encoding", "* text=auto", R, "hostile tree"),
     ("a language server can't write", P + "lsp.py", "area.root, writes=False,", "area.root, writes=True,", R, "shut in"),

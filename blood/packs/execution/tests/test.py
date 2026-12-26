@@ -100,12 +100,12 @@ def test_the_template_for_the_cloud():
 # Walls
 
 def test_a_box_has_no_way_out():
-    w = World(files={"net.py": "import socket\ntry: socket.create_connection(('127.0.0.1', 22), 1)\nexcept OSError as e: print('no way:', e.strerror or e)\n"}, lines=["memory 300", "env MODE=quiet"])
+    import socket; s = socket.create_server(("127.0.0.1", 0)); w = World(files={"net.py": f"import socket\ntry: socket.create_connection(('127.0.0.1', {s.getsockname()[1]}), 1); print('IT GOT OUT')\nexcept OSError as e: print('no way:', e.strerror or e)\n"}, lines=["memory 300", "env MODE=quiet"])
     try:
         got = w.run("box", "python3", "net.py"); assert "no way" in got, got
         got = sh(w, "box", f"ls {w.top}/home {os.path.expanduser('~')} 2>&1; env; ls /proc | grep -c '^[0-9]'"); assert "No such file" in got and "MODE=quiet" in got and "HARNESS" not in got and "SSH" not in got, got
         got = w.run("box", "python3", "-c", "x = bytearray(900_000_000); print(len(x))"); assert "MemoryError" in got and "ended with 1" in got, got
-    finally: w.close()
+    finally: w.close(); s.close()
 
 def test_a_container_has_only_what_the_owner_gave():
     """What docker is told, in both cases, and with a real one also that it holds."""
@@ -198,6 +198,14 @@ def test_the_line_is_cut_while_it_runs():
         sh(w, "ssh", "echo begun; sleep 5; echo done > made.txt; echo late; exit 7", wait=0); w.until(lambda: "begun" in w.do("job", number=1)); w.lab.down(); got = w.do("job", number=1, wait=40)
         assert "NOBODY KNOWS" in got and "all, some or nothing" in got and "never ran" not in got and "may still be at `ssh`" in got, got; assert "is over" not in got
         w.lab.up(); got = w.do("job", number=1, wait=20); assert "ended with 7" in got and "late" in got and "new: made.txt" in got, got; gone("ssh", w)
+    finally: w.close()
+
+def test_a_box_on_the_other_machine():
+    """With `box yes` a program there sees its own work and not the home of the account. Always over the stand-in: the real sshd here is in a box itself, and none fits into it."""
+    was = os.environ.get("EXECUTION_STANDIN"); os.environ["EXECUTION_STANDIN"] = "1"
+    try: w = World(("ssh",), ["box yes"])
+    finally: os.environ.pop("EXECUTION_STANDIN") if was is None else None
+    try: open(w.lab.root + "/home/private", "w").write("of the account"); got = sh(w, "ssh", f"cat a.txt {w.lab.root}/home/private; ls ~"); assert "one" in got and "No such file" in got and "of the account" not in got, got
     finally: w.close()
 
 def test_the_line_was_never_there():

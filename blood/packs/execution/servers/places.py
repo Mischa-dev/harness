@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs programs where the owner allows it, for an agent: an MCP server with nothing but Python 3.9.
+"""Runs programs where the owner allows it, for an agent: an MCP server with nothing but Python 3.11.
 
     places.py FOLDER      with `places` in it. ../README.md says how it is set up, and what the lines are
 

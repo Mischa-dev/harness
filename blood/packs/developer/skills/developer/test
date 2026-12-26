@@ -5,7 +5,7 @@
 
 It prints one line in words and then JSON: for each runner how many tests ran, passed, failed and were skipped, and each failure with its
 file and line. It ends with 0 if at least one test ran and none failed, with 1 if something failed, and with 77 if it can't tell,
-such as when no test ran. Python 3.9 and nothing else."""
+such as when no test ran. Python 3.11 and nothing else."""
 import argparse, glob, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time, xml.etree.ElementTree as xml
 
 ASIDE = {".git", "node_modules", "target", "__pycache__", ".venv", "venv", "vendor", "dist", "build", ".tox", ".before"}

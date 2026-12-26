@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What a developer has beside files and programs: a language server, checkpoints, a push after a yes, and other coding programs as
-workers. An MCP server with nothing but Python 3.9 and git.
+workers. An MCP server with nothing but Python 3.11 and git.
 
     dev.py FOLDER      with `dev` in it. ../README.md says how it is set up, and what the lines are
 

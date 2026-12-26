@@ -89,12 +89,12 @@ def test_checkpoints_of_a_hostile_tree():
 class Service:
     """Git over HTTP as a git host speaks it, with a key, and with ways to break off."""
     def __init__(self, root):
-        me = self; self.keys, self.mode = [], ""
+        me = self; self.keys, self.paths, self.mode = [], [], ""
         class Handler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.0"
             def log_message(self, *_): pass
             def go(self):
-                auth = self.headers.get("authorization"); me.keys.append(auth); body = self.rfile.read(int(self.headers.get("content-length") or 0)); path, _, query = self.path.partition("?")
+                auth = self.headers.get("authorization"); me.keys.append(auth); me.paths.append(self.path); body = self.rfile.read(int(self.headers.get("content-length") or 0)); path, _, query = self.path.partition("?")
                 if me.mode == "elsewhere": self.send_response(302); self.send_header("location", f"http://localhost:{me.port}/stolen{self.path}"); self.end_headers(); return
                 if auth != "Basic " + base64.b64encode(b"oauth2:k-0123456789").decode(): self.send_response(401); self.send_header("www-authenticate", 'Basic realm="x"'); self.end_headers(); return
                 if me.mode == "gone": self.close_connection = True; self.connection.close(); return
@@ -116,11 +116,19 @@ def test_a_push_with_a_key_and_a_line_that_breaks():
         url = f"http://127.0.0.1:{s.port}/r.git"; w.kill(); w.set(f"checkpoints no\nremote host\n url {url}\n key {key}\n"); w.up(); sh(w.work, "branch", "-q", "ada/a"); c = sh(w.work, "rev-parse", "ada/a"); os.path.exists(w.top + "/RAN") and os.remove(w.top + "/RAN"); refs = lambda: sh(r, "for-each-ref", "--format=%(refname) %(objectname)")
         s.mode = "lost"; got = w.do("push", branch="ada/a", commit=c); assert "although the connection broke" in got and refs() == f"refs/heads/ada/a {c}", got
         sh(w.work, "branch", "-q", "ada/b"); s.mode = "lost for good"; got = w.do("push", branch="ada/b", commit=c); assert w.failed and "NOBODY KNOWS" in got and "refs/heads/ada/b" in refs(), got; s.mode = ""; assert "already" in w.do("push", branch="ada/b", commit=c)
-        n = len(s.keys); s.mode = "elsewhere"; got = w.do("push", branch="ada/c", commit=c); assert w.failed and "stolen" not in refs() and not any(k for k in s.keys[n:]), (got, s.keys[n:]); s.mode = ""
+        sh(w.work, "branch", "-q", "ada/c"); n = len(s.keys); s.mode = "elsewhere"; got = w.do("push", branch="ada/c", commit=c); assert w.failed and "can't be asked" in got and len(s.keys) > n and not any(k for k in s.keys[n:]) and not any(p.startswith("/stolen") for p in s.paths), (got, s.keys[n:], s.paths[n:]); s.mode = ""
         open(key, "w").write("wrong\n"); sh(w.work, "branch", "-q", "ada/d"); got = w.do("push", branch="ada/d", commit=c); assert w.failed and "ada/d" not in refs() and "wrong" not in got and "k-0123" not in got, got
         assert not os.path.exists(w.top + "/RAN"), open(w.top + "/RAN").read()
         kept = subprocess.run(["grep", "-rlE", "k-0123456789", w.at], capture_output=True, text=True).stdout; assert not kept, kept; p = json.loads(w.do("preview", branch="ada/a", commit=c)); assert p["to"] == url
     finally: s.close(); w.close()
+
+def test_the_owners_branches_come_into_a_repository_with_hooks():
+    """If the owner lets the agent work in a repository that was there already, that one may have hooks and settings of anybody."""
+    w = World(hostile=True); other = w.top + "/yours"; sh(w.top, "clone", "-q", w.work, other); sh(other, "commit", "-q", "--allow-empty", "-m", "yours")
+    try:
+        hook = w.work + "/.git/hooks/reference-transaction"; open(hook, "w").write("#!/bin/sh\ntouch \"$(dirname \"$0\")/../RAN\"\n"); os.chmod(hook, 0o755); sh(w.work, "config", "core.fsmonitor", hook); w.kill(); w.set(f"checkpoints no\norigin {other}/.git\n"); w.up(); got = w.do("update")
+        assert "main: new" in got and sh(w.work, "rev-parse", "refs/remotes/home/main") == sh(other, "rev-parse", "HEAD") and not os.path.exists(w.work + "/.git/RAN") and not os.path.exists(w.top + "/RAN"), got; assert "Nothing is new" in w.do("update")
+    finally: w.close()
 
 def test_a_lie_about_what_git_objects_there_are():
     """The agent's repository says it has everything, but a piece is gone. Then nothing goes out."""
