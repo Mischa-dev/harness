@@ -2,7 +2,7 @@
 
 ## What isn't Blood
 
-All of the runtime's own code is Blood: about 17,200 lines without blanks, comments and tests. Python is used for tests, measuring and the demo, and nothing that is installed needs it.
+All of the runtime's own code is Blood: about 45,000 lines without blanks, comments and tests, for all its programs together. Python is used for tests, measuring and the demo. The programs that are installed don't need it, and [some of the packs](../packs) do.
 
 A running harness also uses these:
 
@@ -25,12 +25,12 @@ A running harness also uses these:
 - **The C library is the small agent.** It has your tools, notes, reminders and history, but no programs, MCP or workers. A program can stop it, and has to wait to say something new. It still needs the broker beside it. There is no WASM build.
 - **No sound by itself.** A recording is kept, and nothing listens to it until you set up [Voice and media](../packs/voice/README.md), with a speech engine of yours or a service. No calls, and nothing live.
 - **A question to a file** (`look` with `ask`) reaches the first 200,000 bytes of it in one go. The agent is told where it stopped and can ask again from there. The answer is a model's, and may be wrong.
-- **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents can't be read.
+- **PDFs are read as text,** by `pdftotext` if it is installed. Scans and drawings in them are lost. Office documents need [the pack for them](../packs/office/README.md).
 - **Pictures were tried with one real model,** in both of OpenAI's formats, and with a stand-in for Anthropic's.
 - **The small programs and the C library take no files.**
 - **OpenAI's Responses was tried with one model,** GPT-6 Luna, for tasks, tools, pictures and cached conversations. What a model thought is sealed for the account it came from, so after a change of account or provider in the middle of a conversation, requests may be refused until that conversation is put away.
 - **Side by side:** what a model asks MCP servers to read in one step goes out at once, up to 16, and so do the readers of what strangers wrote and of files the agent asks something. So do tools of parts that say they only read. What changes something goes one after the other.
-- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, Agent Workspace as an example in Python, and any other you write. Mail has a channel in `consumers/mail`, tried with a pretend server only. Your own mail and calendar are in [packs/office](../packs/office/README.md), which says what it can't do. Files in Agent Workspace aren't carried.
+- **Channels:** the terminal, the browser, Telegram, webhooks both ways, scripts, [seven messengers from a pack](messengers.md) that were only tried with stand-ins, Agent Workspace as an example in Python, and any other you write. Mail has a channel in `consumers/mail`, tried with a pretend server only. Your own mail and calendar are in [packs/office](../packs/office/README.md), which says what it can't do. Files in Agent Workspace aren't carried.
 - **A channel or a model in a package reaches the world by HTTP only,** through its broker, which can't keep a WebSocket open and speaks no IMAP. Such a channel asks for news again and again, or lets the other side hold the request. Nobody can call it from outside. There is an SDK for Python, and for everything else the protocol in [channels.md](channels.md#the-narrow-socket-for-any-other-language). It was tried with two services that are only pretended.
 - **`harness phone` serves one agent**, and only in private chats. Albums come as a message each, and changes to a message are ignored. It was tested with a stand-in for Telegram and never with the real service.
 - **Pull requests** need [the part for GitHub](../sdk/examples/js/github.js). It sends text files through GitHub's API, as one commit each time, so the commits there aren't the ones here, and your own `main` moves only when you pull. It has been tried with a pretend GitHub on a real git repository, and not yet with the real one.
