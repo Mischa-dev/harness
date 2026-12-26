@@ -61,7 +61,7 @@ For a claim that others should believe, use a held-out set: `--split held --beac
 
 ### What a budget buys
 
-For GPT-6 Luna at the prices above. The requests were measured with a pretend model. How much longer a real one takes is a guess, and could be off by five times in either direction. A small pilot puts it right.
+For GPT-6 Luna at the prices above. The requests were measured with a pretend model. How much longer a real one takes is a guess, and could be off by five times in either direction. A small pilot puts it right. The requests of `recall` were measured before its history was made longer, so that family costs more than is counted here. `bench measure` measures all of them again.
 
 | Plan | Budget | Tasks, middle guess | Tasks, high guess | Shown at all | Four times in five |
 |---|---|---|---|---|---|
