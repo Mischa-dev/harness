@@ -219,8 +219,10 @@ class Ssh(Place):
             raw = p.stdout.readline()
             try: v = json.loads(raw)
             except ValueError:
-                p.kill(); p.wait(); said = shown(os.pread(err, 2000, 0).decode("utf-8", "replace").strip().replace("\n", " "), 200)
-                raise Unknown(f"{self.conf['host']} doesn't answer: {said or 'the connection broke'}") from None
+                p.kill(); p.wait(); said = shown(os.pread(err, 2000, 0).decode("utf-8", "replace").strip().replace("\n", " "), 200) or "the connection broke"
+                # The owner sees it when they set the place up. In news of a job it would be somebody else's words among ours.
+                if job and os.path.isdir(job.folder): open(job.path("ssh"), "w", encoding="utf-8").write(said + "\n"); said = f"what it said is in {job.path('ssh')}"
+                raise Unknown(f"{self.conf['host']} doesn't answer: {said}") from None
             out = take(p.stdout, v) if take else None; return v, out
         finally: late.cancel(); p.kill(); p.stdout.close(); p.wait(); os.close(err); self.busy = None
     def ready(self):
@@ -245,7 +247,10 @@ class Ssh(Place):
         if v["how"] == "nothing": return ("lost", "nothing of it is there any more", None), b""
         if v["how"] == "lost": return ("lost", "that machine started anew, or whoever looked after it there was ended", None), data
         if v["how"] == "new": return ("lost", "it never began there", None), data
-        return ("running", "", None) if v["more"] or v["how"] == "running" else (v["how"], v["why"], v["code"]), data
+        if v["more"] or v["how"] == "running": return ("running", "", None), data
+        # Without a box a program there can write this itself, so nothing but what we know is taken from it.
+        why = v["why"] if v["why"] in ("", "asked", "time", "output") else "it couldn't be started there"; code = v["code"] if type(v["code"]) is int else None
+        return (v["how"] if v["how"] in ("ended", "stopped", "failed") else "failed", why, code), data
     def stop(self, job):
         v, _ = self.ask(job, "stop", 40)
         if not v.get("ok"): raise Unknown("it doesn't end there")

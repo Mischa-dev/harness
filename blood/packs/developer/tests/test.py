@@ -60,6 +60,18 @@ def test_a_checkpoint_before_each_turn():
         got = o.c.ask("/back 2"); assert open(o.work + "/made.bin", "rb").read() == b"\x00\xff\r\n" and not os.path.exists(o.work + "/use.py"), got; assert o.git("for-each-ref") == head, "it left something in the agent's repository"
     finally: o.close()
 
+def test_the_question_before_a_push_knows_what_is_there():
+    """Others went on in `main`, and the agent hasn't heard of it. A file that was taken away again goes out all the same."""
+    o = Owner()
+    try:
+        r = remote_(o); o.setup("worktree", "ada", o.repo); o.setup("remote", "ada", r, "--name", "work"); o.start(); other = o.top + "/other"; sh(o.top, "clone", "-q", r, other); write(other, {"theirs.py": "x\n"}); sh(other, "add", "-A"); sh(other, "commit", "-qm", "from others"); sh(other, "push", "-q")
+        for t in ("1", None): (write(o.work, {"key.txt": t}) if t else os.unlink(o.work + "/key.txt")); o.git("add", "-A"); o.git("commit", "-qm", "with a key" if t else "without it")
+        c = o.git("rev-parse", "HEAD"); need = o.wants("dev__push", branch="ada/work", commit=c); said = json.dumps(need); assert "2 commits" in said and "with a key" in said and "AD key.txt" in said and "1 files" in said and "theirs" not in said and "first" not in said, said
+        o.answer(need, False); assert "ada/work" not in sh(r, "for-each-ref")
+        # The other side is gone: nobody is asked for a yes to something that can't be shown.
+        os.rename(r, r + ".gone"); got = o.do("dev__push", branch="ada/work", commit=c); assert "can't be asked" in got and "no such repository" in got and "fatal" not in got and "fatal" in open(o.h.path + "/developer/ada/said").read(), got
+    finally: o.close()
+
 def remote_(o): at = o.top + "/remote.git"; sh(o.top, "clone", "-q", "--bare", o.repo, at); return at
 
 def test_a_push_after_a_yes():

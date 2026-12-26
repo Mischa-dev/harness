@@ -62,11 +62,12 @@ packs/developer/setup.py forge dev gitlab https://gitlab.example.com team/shop -
 packs/developer/setup.py forge dev gitea https://git.example.com team/shop --key ~/keys/shop       # also Forgejo
 ```
 
-- The question shows the branch, the commit, and what goes out. The yes is for that commit. If the branch has moved since, nothing is pushed.
+- The question shows the branch, the commit, and what goes out: every commit that the other side doesn't have, also one of yours that you never pushed, and each file in them, also one that is gone again by the last. For that it asks the other side first. The yes is for that commit. If the branch has moved since, nothing is pushed.
 - Never `main`, `master` or the branch named with `into`, and never by force.
 - The key goes to the host you named and to no other, also if that one sends git elsewhere. The agent never sees it.
 - If the line breaks while it pushes, it looks what is there now. If it can't, it says that nobody knows. A merge request whose answer was lost isn't opened a second time.
-- What others say in a merge request goes to a reader first, and not to the agent as it is.
+- What others say in a merge request goes to a reader first, and not to the agent as it is. A merge request from somebody's copy of the project isn't taken for yours, whatever its branch is called.
+- If a push fails, the agent hears in our words which kind of failure it was. What the server said is in `developer/NAME/said`, for you.
 
 For GitHub, `remote` works the same, and [github.js](../../sdk/examples/js/github.js) opens the pull request.
 

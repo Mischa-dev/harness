@@ -39,7 +39,7 @@ def save(all_=None, **top):
         pack.made(skills + "/developer"); shutil.copytree(HERE + "/skills/developer", skills + "/developer", ignore=shutil.ignore_patterns("__pycache__")); print("  the skill", skills + "/developer")
     pack.lines("run /skills/developer/test", *[f"run {r}" for r in a.run])
     # Everything these say comes from the work area, and from programs that had no network. A coder's words are a model's, and are read as such.
-    pack.server("dev", HERE + "/servers/dev.py", MAY, trusted=("code", "checkpoint", "back", "update", "push", "preview", "bring"), idle=600, seconds=600, env={k: os.environ[k] for k in ("SSH_AUTH_SOCK", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "LD_LIBRARY_PATH") if os.environ.get(k)} | {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home})
+    pack.server("dev", HERE + "/servers/dev.py", MAY, trusted=("code", "checkpoint", "back", "update", "push", "preview"), idle=600, seconds=600, env={k: os.environ[k] for k in ("SSH_AUTH_SOCK", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "LD_LIBRARY_PATH") if os.environ.get(k)} | {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home})
     pack.part(HERE + "/parts/developer.js", has=",".join([*(["checkpoints"] if s.checkpoints else []), *(["code"] if s.languages else [])]) or "nothing", **({} if pack.called == "dev" else {"server": pack.called})); print(f"  {pack.at}/dev"); return s
 
 
@@ -208,7 +208,7 @@ def remove():
         for x in j.all(): x.over() or j.stop(x)
     was, to = pack.mine().get("was"), folder(); unforge(); pack.remove()
     if made and was: os.makedirs(to)
-    print("\nNow: harness restart")
+    print("\nNow: harness restart"); pack.failed()
 
 def one(what): return a.more[0] if a.more else stop(f"Name {what}: setup.py {a.what} {a.agent} …")
 def stop(why): raise SystemExit(why)
