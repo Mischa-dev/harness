@@ -1,0 +1,67 @@
+/// What a package may say about itself, what its owner reads of it, and what its broker gets.
+namespace harness.beside
+
+const LOFT: str = "{\"api\":1,\"kind\":\"channel\",\"about\":\"Letters\",\"version\":\"1.0.0\",\"run\":[\"python3\",\"main.py\"],\"hosts\":{\"loft\":{\"at\":\"https://api.loft.example\",\"key\":\"pass\",\"header\":\"x-loft-key\"},\"own\":{\"at\":\"{server}\"}},\"settings\":{\"server\":\"where yours is\"}}"
+const QUILL: str = "{\"api\":1,\"kind\":\"model\",\"about\":\"Quill\",\"run\":[\"python3\",\"main.py\"],\"hosts\":{\"quill\":{\"at\":\"http://127.0.0.1:9/v2\",\"key\":\"pass\"}},\"models\":{\"quill\":{\"id\":\"deep\",\"context\":200000,\"input\":3,\"output\":0.25}}}"
+
+fn bad(text: str) -> str { let got: Result<Manifest, Wrong> = try Manifest.read(text); match got { .Ok(_) => "", .Err(e) => e.why } }
+
+test "its owner reads all that it gets" {
+    let all = std.text.join(["${l.0}: ${l.1}" for l in Manifest.read(LOFT)?.lines("loft")], "\n")
+    assert all.contains("It may: send what it likes to api.loft.example, with your key `pass`, without seeing it")
+    assert all.contains("the address that you give as `server`")
+    assert all.contains("such as `loft:123` speaks here as that person")
+    let all = std.text.join(["${l.0}: ${l.1}" for l in Manifest.read(QUILL)?.lines("quill")], "\n")
+    assert all.contains("127.0.0.1:9, a program on this machine") && all.contains("reads everything") && all.contains("its answers are what they do")
+    assert all.contains("the model `quill`, which is its `deep`, with 200000 tokens, at $$3 and $$0.25")
+}
+
+test "a manifest that says more, or something odd, is refused" {
+    for (from, to) in [("\"api\":1", "\"api\":2"), ("\"api\":1", "\"api\":1,\"net\":true"), ("\"kind\":\"channel\"", "\"kind\":\"part\""), ("\"kind\":\"channel\"", "\"kind\":\"channel\",\"kind\":\"channel\""), ("Letters", "Let\\nters"), ("Letters", "Let\\u202eters"), ("Letters", ""),
+        ("[\"python3\",\"main.py\"]", "\"python3 main.py\""), ("[\"python3\",\"main.py\"]", "[]"), ("\"loft\":{", "\"lo ft\":{"), ("\"key\":\"pass\"", "\"key\":\"../../keys/main\""), ("\"key\":\"pass\"", "\"key\":7"), ("x-loft-key", "x-loft-key\\nupstream https://evil.example"),
+        ("https://api.loft.example", "https://api.loft.example\\nroute x"), ("https://api.loft.example", "http://api.loft.example"), ("https://api.loft.example", "https://me@api.loft.example"), ("https://api.loft.example", "http://127.0.0.1.evil.example"), ("https://api.loft.example", "http://localhost.evil.example/"), ("https://api.loft.example", "file:///etc"), ("https://api.loft.example", "{nothing}"),
+        ("\"server\":", "\"to\":"), ("where yours is", "where\\u0007")] {
+        let text = harness.small.swap(LOFT, from, to)
+        assert text != LOFT
+        assert bad(text) != ""
+    }
+    assert bad(LOFT) == "" && bad(QUILL) == ""
+    for (from, to) in [("\"input\":3", "\"input\":\"3\""), ("\"input\":3", "\"input\":-3"), ("200000", "0"), ("\"deep\"", "\"de ep\""), ("\"deep\"", "\"deep\\npath /anthropic\""), ("\"models\"", "\"offers\""), ("\"quill\":{\"id\"", "\"qu\\nill\":{\"id\"")] {
+        let text = harness.small.swap(QUILL, from, to)
+        assert text != QUILL && bad(text) != ""
+    }
+}
+
+test "its broker gets its own hosts and keys, and says what is missing" {
+    provide { std.sys.MemFs } {
+        let (p, m) = (Place { root: "/h", name: "loft" }, Manifest.read(LOFT)?)
+        let first: Result<str, Wrong> = try p.broker(m)
+        assert first is .Err(e) && e.why.contains("harness part key loft pass")
+        std.sys.Fs.make_dir_all("/h/keys/loft")?
+        std.sys.Fs.make_dir_all("/h/beside")?
+        std.sys.Fs.write("/h/keys/loft/pass", std.bytes.of_str("k"))?
+        let second: Result<str, Wrong> = try p.broker(m)
+        assert second is .Err(e) && e.why.contains("harness part set loft server")
+        std.sys.Fs.write("/h/beside/loft.settings", std.bytes.of_str("server https://loft.home.example\nother x\nto bo ada\n"))?
+        assert p.broker(m)? == "socket /h/beside/.run/loft/door/broker.sock\n\nroute loft\nupstream https://api.loft.example\nkey_header x-loft-key\nkey_file /h/keys/loft/pass\n\nroute own\nupstream https://loft.home.example\nkey_header x-no-key\nkey_file /h/beside/.run/loft/none\n"
+        assert std.text.join(["${v.0}=${v.1}" for v in p.values(m)], ",") == "server=https://loft.home.example,to=bo ada"
+        std.sys.Fs.write("/h/beside/loft.settings", std.bytes.of_str("server http://evil.example\n"))?
+        let third: Result<str, Wrong> = try p.broker(m)
+        assert third is .Err(_)
+    }
+}
+
+test "the section of a model comes and goes, and nothing else does" {
+    let old = "broker /b\nbeside quill abc\n\n# mine\nmodel main\nformat openai\npath /main/v1/chat/completions\nid x\n"
+    let new = "${old.trim_end()}\n\n${Manifest.read(QUILL)?.sections("quill")[0].1}"
+    assert new.ends_with("model quill\nformat openai\npath beside:quill/v1/chat/completions\nid deep\ncontext 200000\ninput 3\noutput 0.25\n")
+    assert models_of(new, "quill").len() == 1 && models_of(new, "quil").is_empty()
+    assert without_models(new, models_of(new, "quill")) == old
+    let more = "$new\n# the last\nmodel last\npath /l\nid y\n"
+    assert without_models(more, ["quill"]).contains("# the last\nmodel last\npath /l\nid y\n") && !without_models(more, ["quill"]).contains("deep")
+}
+
+test "a line of the settings is a name and a mark" {
+    let all = listed_in(["loft abc", "quill off def", "bare", "loft again", "../x abc"])
+    assert all.len() == 3 && all[0].mark == "abc" && !all[0].off && all[1].off && all[1].mark == "def" && all[2].mark == ""
+}

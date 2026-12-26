@@ -1,0 +1,118 @@
+/// Everyone who stays in one home.
+namespace harness.beside
+
+linear struct Yard { root: str, ear: Ear, watch: Option<Watch>, all: Vec<Kept>, told: str }
+
+/// After something was changed there is often more to come.
+const GATHERS: u64 = 300_000_000
+
+/// Until its standard input ends, which is when `harness` does, or until nobody is left to look after. Answers what it ends with.
+fn run(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/beside")?
+    if !std.sys.Fs.exists("$root/beside/.run")? { std.sys.Fs.create_dir_mode("$root/beside/.run", 0o700)? }
+    // One that was just killed may take a moment to be gone, and two would start everything twice.
+    let lock = std.sys.Fs.open("$root/beside/.run/lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let mine = false
+    for _ in 0..100u64 { if (try std.sys.Fs.lock(lock, .ExclusiveNonBlocking)) is .Ok(_) { mine = true; break }; std.sys.Clock.sleep(std.time.millis(50)) }
+    if !mine { return 3 }
+    let poller = std.sys.Poll.open()?
+    let ear = Ear { poller, last: 1 }
+    let watch = Watch.open(mut ear)
+    let y = Yard { root: root.clone(), ear, watch, all: Vec.new_linear<Kept>(), told: "" }
+    defer y.close()
+    std.sys.Poll.register(mut y.ear.poller, 0, .{ raw: 1 }, std.sys.Interest.of(.Readable))?
+    y.review()
+    let (events, look): (Vec<std.sys.PollEvent>, u64) = ([], 0)
+    while !y.all.is_empty() {
+        let next = look
+        for i in 0..y.all.len() { next = sooner(next, y.all[i].tick(mut y.ear)) }
+        y.tell()
+        let now = std.sys.Clock.now()
+        let _ = std.sys.Poll.wait(mut y.ear.poller, mut events, if next == 0 { .None } else { .Some(next.saturating_sub(now)) })?
+        for e in events {
+            if e.token.raw == 1 { if ended() { return 0 }; continue }
+            if y.watch is .Some(w) && w.token == e.token.raw { if w.heard() { look = std.sys.Clock.now() + GATHERS }; continue }
+            for i in 0..y.all.len() { if y.all[i].hear(e.token.raw, (e.hangup || e.error) && !e.readable, mut y.ear) { break } }
+        }
+        if look > 0 && std.sys.Clock.now() >= look { look = 0; y.review() }
+    }
+    0
+}
+
+fn Yard.close(move y: Yard) needs { Machine } {
+    let Yard { ear, watch, all, root, .. } = move y
+    all.drain_with { move k => k.close() }
+    if move watch is .Some(w) { w.close() }
+    let Ear { poller, .. } = move ear
+    let _ = try std.sys.Poll.close(mut poller)
+    let _ = try std.sys.Fs.remove("$root/beside/.run/state")
+}
+
+priv fn ended() -> bool needs { std.sys.Stdio } { let b = std.bytes.Bytes.new(); (std.sys.Stdio.read_in_max(mut b, 4_096) catch { _ => 0 }) == 0 }
+
+/// Looks at what the settings say, and at every file, and starts and stops accordingly.
+fn Yard.review(mut y: Yard) needs { Machine } {
+    let lines = listed(y.root)
+    let i: u64 = 0
+    while i < y.all.len() {
+        if lines.any({ l => l.name == y.all[i].place.name }) { i += 1; continue }
+        if y.all.try_remove(i) is .Some(k) {
+            let p = k.place.clone()
+            k.close()
+            let _ = try std.sys.Fs.remove_tree(p.run())
+        }
+    }
+    if y.watch is .Some(w) { for f in [y.root.clone(), "${y.root}/beside", "${y.root}/keys"] { w.add(f) } }
+    for l in lines {
+        let p = Place { root: y.root.clone(), name: l.name.clone() }
+        if y.watch is .Some(w) { w.add("${y.root}/keys/${l.name}"); watch_all(w, p.files(), 0) }
+        let i = y.all.find_index({ k => k.place.name == l.name }) ?? { y.all.push_linear(Kept.new(y.root, l.name)); y.all.len() - 1 }
+        if !y.all[i].is_as_before(l) { y.all[i].pause = 0; y.all[i].begin(l, mut y.ear) }
+    }
+}
+
+priv fn watch_all(w: Watch, folder: str, depth: u64) needs { Machine } {
+    w.add(folder)
+    if depth < 32 { for f in std.sys.Fs.list(folder) catch { _ => [] } { if f.kind is .Dir { watch_all(w, "$folder/${f.name}", depth + 1) } } }
+}
+
+/// Whether everything it was started with is still the same. What was stopped is always looked at anew.
+priv fn Kept.is_as_before(k: Kept, l: Listed) -> bool needs { Machine } {
+    if k.stage is .Stopped || l.off || k.mark != l.mark { return false }
+    let seen: Option<str> = try { harness.parts.Found.in_folder(k.place.files(), true)?.seen.clone() }
+    let text: Option<str> = try k.place.broker(k.manifest)
+    if (seen ?? "") != k.seen || text is .None || (text ?? "") != k.broker_text || k.place.key_times(k.manifest) != k.keys || as_lines(k.place.values(k.manifest)) != as_lines(k.values) { return false }
+    true
+}
+
+priv fn as_lines(values: Vec<(str, str)>) -> str { let out = ""; for v in values { out.push("${v.0} ${v.1}\n") }; out }
+
+/// Writes down how everyone is, for whoever asks. Only when it is something else than before.
+priv fn Yard.tell(mut y: Yard) needs { Machine } {
+    let out = ""
+    for k in y.all {
+        let state = match k.stage { .Stopped => "stopped", .Waits => "waits", .Opens => "starts", .Runs => if k.up { if k.late == "" { "runs" } else { "stuck" } } else { "starts" } }
+        out.push("${k.place.name}\t$state\t${k.ends}\t${harness.line.one_line(if k.late != "" { k.late } else { k.why })}\n")
+    }
+    if out == y.told { return }
+    y.told = out.clone()
+    let _ = try std.sys.Fs.write_atomic("${y.root}/beside/.run/state", std.bytes.of_str("${std.sys.Clock.wall().ns / 1_000_000}\n$out"))
+}
+
+/// Starts [[run]] and starts it again if it breaks, so that `harness` has nothing to look after.
+fn mind(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
+    let wait: u64 = 1
+    loop {
+        let from = std.sys.Clock.now()
+        let command = std.sys.command(std.sys.Fs.resolve("/proc/self/exe")?)
+        for a in ["run", root.clone()] { std.sys.arg(mut command, a) }
+        // It has the same standard input, so it ends with `harness` too, and not only when this one ends it.
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true })?
+        let how = std.sys.IoChild.wait(move child)?
+        if how is .Code(0) { return 0 }
+        std.sys.Stdio.eprintln("harness-beside ended${match how { .Code(n) => " (exit $n)", .Signal(n) => " (signal $n)", _ => "" }} and starts again")
+        wait = if std.sys.Clock.now() - from > 60_000_000_000 { 1 } else { std.num.min<u64>(wait * 2, 60) }
+        std.sys.Clock.sleep(std.time.seconds(wait.to_i64()))
+    }
+}

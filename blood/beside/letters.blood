@@ -1,0 +1,74 @@
+/// What agents have to say to somebody at a channel. It lies in `agents/NAME/out` until the channel says that it arrived, however often anyone is
+/// killed meanwhile. The channel never sees where.
+namespace harness.beside
+
+struct Letter { id: str, path: str, agent: str, at: i64 }
+
+const A_DAY: i64 = 86_400_000
+
+/// All that wait for this channel, in the order they were said.
+fn letters_for(root: str, name: str) -> Vec<Letter> needs { Machine } {
+    let (out, now): (Vec<Letter>, i64) = ([], std.sys.Clock.wall().ns / 1_000_000)
+    for a in std.sys.Fs.list("$root/agents") catch { _ => [] } {
+        let folder = "$root/agents/${a.name}/out"
+        for f in std.sys.Fs.list(folder) catch { _ => [] } {
+            let path = "$folder/${f.name}"
+            // The agent looks for this right after a crash. A day is long enough for that.
+            if f.name.ends_with(".sent") {
+                let s: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+                if s is .Some(s) && now - s.modified.ns / 1_000_000 > A_DAY { let _ = try std.sys.Fs.remove(path) }
+                continue
+            }
+            if !f.name.ends_with(".json") { continue }
+            let id = f.name[..f.name.len() - 5].clone()
+            let v = std.json.Value.parse(text_at(path)) catch { _ => continue }
+            if !is_id(id) || !is_own(name, harness.own.text(v, "for")) { continue }
+            let who = harness.own.text(v, "agent")
+            out.push(Letter { id, path, agent: if who == "" { a.name.clone() } else { who }, at: harness.own.number(v, "at") ?? 0 })
+        }
+    }
+    harness.small.sort(mut out) { a, b => a.at < b.at || a.at == b.at && a.id < b.id }
+    out
+}
+
+/// As the channel gets it: with the bytes of files, and no path. `.None` if it is gone. `first` is whether people here mean this agent if they name none.
+fn Letter.line(l: Letter, first: bool) -> Option<str> needs { Machine } {
+    let v = std.json.Value.parse(text_at(l.path)) catch { _ => return .None }
+    let f = harness.agent.Fields {}
+    f.text("id", l.id)
+    f.number("at", l.at)
+    f.text("for", harness.own.text(v, "for"))
+    f.text("agent", l.agent)
+    f.yes("first", first)
+    f.yes("may_approve", harness.agent.is_true(v, "may_approve"))
+    let .Some(line) = v.get_view("line") else { return .None }
+    let .Object { keys, values } = line else { return .None }
+    let said = harness.agent.Fields {}
+    for i in 0..keys.len() {
+        if keys.get(i) != "files" { said.json(keys.get(i), std.json.encode(values.get(i).clone())); continue }
+        let files: Vec<str> = []
+        for j in 0..values.get(i).len() { if values.get(i).at_view(j) is .Some(x) {
+            let one = harness.agent.Fields {}
+            for k in ["name", "type"] { one.text(k, harness.own.text(x, k)) }
+            let bytes = harness.kept.bytes_at(harness.own.text(x, "path"), harness.kept.LARGEST) catch { harness.kept.Unread { why } => { one.text("lost", why); files.push(one.end()); continue } }
+            one.number("size", bytes.len().to_i64())
+            one.text("data", std.enc.base64_str(bytes, .Standard))
+            files.push(one.end())
+        } }
+        said.list("files", files)
+    }
+    f.json("line", said.end())
+    .Some(f.end())
+}
+
+/// It is there. Its agent finds this if it was killed before it knew that it had said this, and then doesn't say it again.
+fn Letter.done(l: Letter) needs { Machine } { let _ = try std.sys.Fs.rename(l.path, "${l.path[..l.path.len() - 5]}.sent") }
+
+/// The agents that people reach through this channel, the first being the one they mean if they name none: `to` in its settings, or the only one
+/// there is.
+pub fn reached(root: str, to: str) -> Vec<str> needs { std.sys.Fs } {
+    let named = [w.clone() for w in to.split(" ") if w != ""]
+    if !named.is_empty() { return named }
+    let all = harness.host.agents_in(root) catch { _ => [] }
+    if all.len() == 1 { all } else { [] }
+}

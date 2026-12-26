@@ -1,0 +1,20 @@
+/// The program `harness-beside`: looks after programs that stay, which are channels and ways to a model that somebody packed. Each runs in the
+/// sandbox of parts, and what goes in and out of there is decided here. `harness` starts it only in a home that has one.
+Package {
+    name: "beside"
+    version: "0.1.0"
+    entry: "harness.beside.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "settings" },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "kept", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "parts", caps: [.Clock, .Fs, .Process, .Random, .Scheduler] },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi { symbols: ["inotify_init1", "inotify_add_watch", "mkfifo"] }
+}

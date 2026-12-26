@@ -88,7 +88,7 @@ pub fn main() -> u8 {
                 say("There is no harness here yet. Make one with\n\n  harness init PROVIDER MODEL\n\nPROVIDER is anthropic, openai, or the address of something that speaks like OpenAI. The key is read from\nstandard input. Without MODEL it lists what the provider has. Or type `harness` in a terminal, and it asks.\n")
                 return if given == 0 { 0 } else { 1 }
             }
-            if command == "new" && given == 3 { become("harness-part", args.clone())? }
+            if command == "new" && given == 3 { become("harness-part", ["pack", args[1].clone(), args[2].clone()])? }
             if FACE.contains(" $command ") {
                 if command == "chat" || command == "ask" || command == "talk" { ensure_running(root)? }
                 become("chat", if given == 0 { ["chat"] } else { args.clone() })?
@@ -160,7 +160,7 @@ priv fn commands() -> Vec<str> {
 priv fn usage_of(command: str) -> str { std.text.join([l.clone() for l in USAGE.lines() if l.starts_with("harness $command ")], "\n") }
 
 /// Goes on as another program of this harness, in this same process.
-priv fn become(name: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+fn become(name: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
     let path = beside(name) catch { _ => fail oops("The program `$name` isn't next to `harness`, where it belongs. Copy it there, or install the harness again.") }
     let words: Vec<str> = [name.clone()]
     for a in args { words.push(a.clone()) }

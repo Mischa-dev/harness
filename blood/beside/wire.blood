@@ -1,0 +1,150 @@
+/// Sockets and pipes that one thread looks after, all in the same poller. Nothing here waits.
+namespace harness.beside
+
+/// The kernel's word that something in a folder was changed, and pipes that have a name.
+pub extern service Kernel {
+    priv fn inotify_init1(flags: i32) -> i32 = "inotify_init1";
+    priv fn inotify_add_watch(fd: i32, path: std.ffi.CStr, what: u32) -> i32 = "inotify_add_watch";
+    priv fn mkfifo(path: std.ffi.CStr, mode: u32) -> i32 = "mkfifo";
+}
+
+pub bundle Plain = { std.sys.Host, std.os.Libc }
+pub bundle Machine = { Plain, Kernel }
+
+/// What everyone shares: who is told when something can be read, and the last number given to anyone.
+linear struct Ear { poller: std.sys.Poller, last: u64 }
+
+fn Ear.name(mut e: Ear) -> u64 { e.last += 1; e.last }
+
+/// One end of a socket, with what came and what still has to go.
+linear struct Wire {
+    fd: std.os.Fd
+    token: u64
+    input: std.bytes.Bytes
+    output: std.bytes.Bytes
+    reads: bool = true
+    writes: bool = false
+}
+
+fn Wire.of(move fd: std.os.Fd, mut e: Ear) -> Wire needs { Machine } fails { std.sys.IoError } {
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let token = e.name()
+    std.sys.Net.set_nonblocking(fd, true)?
+    std.sys.Poll.register_fd(mut e.poller, fd.borrow(), .{ raw: token }, std.sys.Interest.of(.Readable))?
+    Wire { fd, token, input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new() }
+}
+
+/// To a socket of somebody who may be busy, or not be there.
+fn Wire.to(path: str, mut e: Ear) -> Option<Wire> needs { Machine } {
+    let fd: Option<std.os.Fd> = try std.os.unix_connect_nonblocking(path)
+    match move fd { .Some(fd) => { let w: Option<Wire> = try Wire.of(move fd, mut e); w }, .None => .None }
+}
+
+fn Wire.close(move w: Wire) needs { Machine } { let Wire { fd, .. } = move w; std.sys.Fs.close_quiet(move fd) }
+
+/// Takes what came. False if there is nobody any more.
+fn Wire.fill(mut w: Wire) -> bool needs { Machine } {
+    match (try std.sys.Net.recv_upto(w.fd, mut w.input, 1_048_576)) { .Ok(n) => n > 0, .Err(e) => e.kind is .WouldBlock }
+}
+
+/// Sends what it can.
+fn Wire.flush(mut w: Wire) -> bool needs { Machine } {
+    let sent: u64 = 0
+    let good = true
+    while good && sent < w.output.len() {
+        match (try std.sys.Net.send_from(w.fd, w.output, sent)) { .Ok(n) => sent += n, .Err(e) => { good = e.kind is .WouldBlock; if good { break } } }
+    }
+    w.output.consume(sent)
+    good
+}
+
+/// Says what it waits for from now on. Whoever isn't read from can't fill our memory: what it writes stays in its own socket.
+fn Wire.wants(mut w: Wire, reads: bool, mut e: Ear) needs { Machine } {
+    let writes = w.output.len() > 0
+    if reads == w.reads && writes == w.writes { return }
+    let i = if reads { std.sys.Interest.of(.Readable) } else { std.sys.Interest.empty() }
+    if writes { i = i.with(.Writable) }
+    let _: Option<()> = try std.sys.Poll.modify_fd(mut e.poller, w.fd.borrow(), .{ raw: w.token }, i)
+    w.reads = reads
+    w.writes = writes
+}
+
+fn Wire.say(mut w: Wire, line: str) { w.output.push_str(line); w.output.push_str("\n") }
+
+/// The next whole line.
+fn Wire.line(mut w: Wire) -> Option<Vec<u8>> {
+    let end = std.bytes.find_byte_opt(w.input.view_of(), 10) ?? return .None
+    let out = w.input.view_range(0, end).to_vec()
+    w.input.consume(end + 1)
+    .Some(out)
+}
+
+/// What a program writes to its output. It is a pipe with a name, because that can be waited for together with everything else, and it ends when
+/// the last one who could write into it has ended.
+linear struct Pipe { fd: std.os.Fd, token: u64 }
+
+fn Pipe.make(path: str, mut e: Ear) -> Pipe needs { Machine } fails { std.sys.IoError, Wrong } {
+    std.sys.Fs.remove_tree(path)?
+    let made = provide { std.mem.Arena } {
+        let at: Option<std.ffi.CStr> = try std.ffi.CStr.from_str(path)
+        if at is .Some(p) { Kernel.mkfifo(p, 384) == 0 } else { false }
+    }
+    if !made { fail wrong("$path can't be made") }
+    let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    let token = e.name()
+    std.sys.Poll.register_fd(mut e.poller, fd.borrow(), .{ raw: token }, std.sys.Interest.of(.Readable))?
+    Pipe { fd, token }
+}
+
+fn Pipe.close(move p: Pipe) needs { Machine } { let Pipe { fd, .. } = move p; std.sys.Fs.close_quiet(move fd) }
+
+/// What it wrote, or `.None` if nobody can write any more.
+fn Pipe.read(p: Pipe) -> Option<std.bytes.Bytes> needs { Machine } {
+    let b = std.bytes.Bytes.new()
+    match (try std.sys.Fs.read_some(p.fd, mut b)) { .Ok(n) => if n == 0 { .None } else { .Some(b) }, .Err(e) => if e.kind is .WouldBlock { .Some(b) } else { .None } }
+}
+
+/// Hears when something in one of these folders is changed.
+linear struct Watch { fd: std.os.Fd, token: u64 }
+
+/// Written and closed, moved, made, removed.
+const CHANGES: u32 = 0x3C8
+/// Without waiting, and nobody that is started gets it.
+const ALONE: i32 = 0x80800
+
+fn Watch.open(mut e: Ear) -> Option<Watch> needs { Machine } {
+    let raw = Kernel.inotify_init1(ALONE)
+    if raw < 0 { return .None }
+    let w = Watch { fd: std.os.from_raw(raw), token: e.name() }
+    let _: Option<()> = try std.sys.Poll.register_fd(mut e.poller, w.fd.borrow(), .{ raw: w.token }, std.sys.Interest.of(.Readable))
+    .Some(w)
+}
+
+fn Watch.close(move w: Watch) needs { Machine } { let Watch { fd, .. } = move w; std.sys.Fs.close_quiet(move fd) }
+
+/// Once more is the same as once.
+fn Watch.add(w: Watch, folder: str) needs { Machine } {
+    provide { std.mem.Arena } {
+        let at: Option<std.ffi.CStr> = try std.ffi.CStr.from_str(folder)
+        if at is .Some(p) { let _ = Kernel.inotify_add_watch(w.fd.borrow().raw_fd(), p, CHANGES) }
+    }
+}
+
+/// Whether anything was changed but what we write ourselves.
+fn Watch.heard(w: Watch) -> bool needs { Machine } {
+    let (some, b) = (false, std.bytes.Bytes.new())
+    loop {
+        b.clear()
+        let n: Option<u64> = try std.sys.Fs.read_some(w.fd, mut b)
+        if (n ?? 0) == 0 { return some }
+        let (all, at) = (b.view_of(), 0u64)
+        while at + 16 <= all.len {
+            let long = all[at + 12].to_u64() | all[at + 13].to_u64() << 8 | all[at + 14].to_u64() << 16
+            let end = std.num.min<u64>(at + 16 + long, all.len)
+            let name = std.text.from_utf8_lossy(all[at + 16..std.bytes.find_byte(all, at + 16, end, 0)])
+            if !name.ends_with(".log") && !name.ends_with(".lock") && name != "harness.sock" { some = true }
+            at += 16 + long
+        }
+    }
+}

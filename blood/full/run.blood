@@ -9,6 +9,8 @@ fn answers(socket: str) -> bool needs { std.os.Libc, std.sys.Fs } { harness.line
 pub shareable service Broker {
     /// Starts it if it isn't running. Whoever calls next finds it.
     fn up() fails { std.sys.IoError, Oops }
+    /// The same for `harness-beside`, in a home whose settings name something that stays. With `again` only if there was one and it ended.
+    fn beside(again: bool)
 }
 
 priv fn no_child() -> Shared<Mutex<Vec<std.sys.IoChild>>> { Shared.new_mutex<Vec<std.sys.IoChild>>(Vec.new_linear<std.sys.IoChild>()) }
@@ -22,6 +24,19 @@ priv fn end_child(move child: Shared<Mutex<Vec<std.sys.IoChild>>>) needs { std.s
 layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let child: Shared<Mutex<Vec<std.sys.IoChild>>> = no_child()
     defer end_child(move child)
+    let other: Shared<Mutex<Vec<std.sys.IoChild>>> = no_child()
+    defer end_child(move other)
+
+    fn beside(again: bool) {
+        let _: Result<(), std.sys.IoError> = other.with_mutex { mut all => try {
+            if again && all.is_empty() || !all.is_empty() && all[0].try_wait()? is .None || !names_beside(root) { return .Ok(()) }
+            let dead = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
+            dead.drain_with { move c => std.sys.IoChild.abort(move c) }
+            let command = std.sys.command(beside("harness-beside")?)
+            for a in ["child", root.clone()] { std.sys.arg(mut command, a) }
+            all.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?)
+        } }
+    }
 
     fn up() fails { std.sys.IoError, Oops } {
         let settings = "$root/broker.settings"
@@ -35,6 +50,17 @@ layer Broker.Of(root: str): Broker needs { std.os.Libc, std.sys.Fs, std.sys.Proc
         }
         if !up? { fail oops("The broker didn't start, and said why.") }
     }
+}
+
+fn names_beside(root: str) -> bool needs { std.sys.Fs } { let text = "\n${std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings") catch { _ => return false })}"; text.contains("\nbeside ") }
+
+/// Has `harness-beside` say how those are that stay. True without any.
+fn ask_beside(root: str, word: str) -> bool needs { Plain } fails { std.sys.IoError } {
+    if !names_beside(root) { return true }
+    let command = std.sys.command(beside("harness-beside")?)
+    std.sys.arg(mut command, word)
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
+    std.sys.IoChild.wait(move child)? is .Code(0)
 }
 
 /// Answers whether one is there. A harness that was just killed leaves a broker that ends by itself a moment later. If it is
@@ -95,6 +121,7 @@ fn start(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, 
     defer Shared.release_mutex(move apart_of)
     provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(address_of(home), harness.page.Setup.of([]).proxy), harness.parts.Programs.Sandbox(root.clone()), Broker.Of(root.clone()) } {
         Broker.up()?
+        Broker.beside(false)
         provide { harness.mcp.Servers.Live(servers, values) } {
             provide { harness.store.Shelf.Open(store) } {
                 provide { harness.host.Office.Open(root.clone(), house.board, house.bell) } {

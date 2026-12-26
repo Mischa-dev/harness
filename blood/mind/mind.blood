@@ -39,7 +39,7 @@ pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harne
 fn ask_one(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request, aloud: bool) -> harness.agent.Thought
     needs { harness.agent.Door, Interrupt, harness.net.Host } fails { harness.agent.NoAnswer } {
     try {
-        let c = harness.net.Client.new(.{ address: broker.clone() })?
+        let c = harness.net.Client.new(.{ address: broker.toward(p) })?
         defer harness.net.Client.close(move c)
         let bell = c.waker()
         defer bell.release()

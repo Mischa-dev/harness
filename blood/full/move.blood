@@ -130,6 +130,13 @@ fn rename_agent(root: str, name: str, to: str) needs { Plain } fails { std.sys.I
         harness.line.put(file, new)?
         say("What comes through ${c.name} goes to $to from now on. Start that channel again, so that it knows.\n")
     }
+    for c in std.sys.Fs.list("$root/beside") catch { _ => [] } {
+        let file = "$root/beside/${c.name}"
+        if !c.name.ends_with(".settings") { continue }
+        let text = text_in(file)
+        let new = std.text.join([if l.starts_with("to ") { std.text.join([if w == name { to.clone() } else { w.clone() } for w in l.split(" ")], " ") } else { l.clone() } for l in text.lines()], "\n")
+        if new != text { harness.line.put(file, new)? }
+    }
     say("Other agents still know $to as $name, until you tell them. Programs of yours that write to $name don't reach anybody.\n")
 }
 
