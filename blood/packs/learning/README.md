@@ -38,9 +38,9 @@ Work counts if you asked for it and it took six calls or more, or three with one
 | `/learned show NAME` | the whole text, where words in it may be somebody else's, and the versions before |
 | `/learned yes NAME`, `no NAME` | takes a proposal or drops it |
 | `/learned off NAME`, `on NAME` | |
-| `/learned back NAME` | the version before, of which it keeps two |
+| `/learned back NAME` | the version before. It keeps two, or fewer if twelve long ones would need too much room |
 | `/learned change NAME TEXT` | write it yourself |
-| `/learned forget NAME` | away, with its versions. What was said about it is still in the log |
+| `/learned forget NAME` | away, with its versions. What was said about it is still in the log, and a file that `share` wrote stays |
 | `/learned case NAME TASK => ANSWER` | a case of your own |
 | `/learned try NAME 0.50` | tries it again, with your model, for at most about 50 cents |
 | `/learned share NAME` | writes it as a `SKILL.md` into the work area, for you to give away. Nothing else writes it into a file |
@@ -81,6 +81,8 @@ What it can't recognise: a text that is wrong in a way that no case shows, an an
 | `model` | the usual one | who proposes. It has to be one of the agent's models, or stand there as `also NAME` |
 | `rest_after` | 120 | days without use |
 
+A number that can't be read counts as if you had said nothing.
+
 This is another thing than `learns yes` in the agent's settings, with which it writes files into `skills/`. Their names and descriptions are in every request, and nothing tries them or counts how they went.
 
 ## Corrections and notes
@@ -91,6 +93,7 @@ They are the agent's ordinary notes, so `harness memory ada` shows them too, and
 - **A no** to a question becomes a note `no TOOL` with what it was about. Two different things that you said no to for the same tool share one note, and the later one counts.
 - **After a page or a mail**, and as long as that is in sight, a note waits: `/notes` shows it, `/notes yes KEY` keeps it. If it is a whole sentence of what you just said, word for word, it is kept at once. One word more or less can turn a rule around. Once the conversation was made shorter the page isn't in sight any more, but what is left may come from it: then a note is kept, and you are told in the evening. `harness part set corrections outside mark ada` does that always.
 - `/notes change KEY: TEXT` and `/notes forget KEY`.
+- **Words that you have the harness forget** go from what waits here too. A note that waits with them goes as a whole, and so does a way of working that has them in its name.
 
 A note that says something else than an older one under another key doesn't replace it. The agent sees both, with their dates.
 
@@ -107,7 +110,7 @@ It keeps what you said, what was answered and the notes. It doesn't keep what a 
 
 **To put another one there,** write an MCP server with the four tools of `shelf.py` and name it in `setup.py`. It has to be `trusted`, because what is looked up can't go through a reader. So it may only give back what was put in. A service on the web that others write to must not stand there. The harness has no way to use one, except as a tool that the agent asks by itself.
 
-- What you erase with `harness memory ada forget KEY` isn't shown from then on. The server erases it the next time it would have been found.
+- What you erase with `harness memory ada forget KEY` is erased there too. A note that you changed there is shown as it is now.
 - The agent's own tool `recall` still searches the log.
 - **It isn't better than what is built in.** Nobody has compared them. It is an example.
 
@@ -149,7 +152,7 @@ If the harness wasn't running, it runs after this, because it has to erase what 
 
 The files of the home are then what they were before, to the byte, unless you changed them since. What was learned and the other memory are erased. Notes stay. If another agent has the parts too, what ada learned stays in its log, out of its sight, until nobody has the part any more.
 
-`harness copy` and `harness backup` take along what an agent learned, because it is part of its life. The folder `agents/ada` has nothing of it, so whoever gets that as a pack gets nothing private. `harness agent export`, which [is planned](../../docs/design/agents-in-git.md), isn't there yet, so nobody could try it.
+`harness copy` and `harness backup` take along what an agent learned, because it is part of its life. The folder `agents/ada` has nothing of it, so whoever gets that as a pack gets nothing private. `harness agent export ada` takes none of it along either, also with `--learned`, which is about the skills in its folder.
 
 ## What was tried
 

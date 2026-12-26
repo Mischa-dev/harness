@@ -757,4 +757,54 @@ theorem kept (M : Nat) (hM : M < 2 ^ 64 - 1) (life : List Do) (w : World) (h : r
   have i := Inv.whole hM ⟨rfl, rfl, rfl⟩ life (Inv.first M) h
   exact ⟨i.all, i.mem.within⟩
 
+/-- **W-MONEY, when it goes out.** After somebody was hired, all of their limit counts on that day, on top of what counted
+already: on a new day too, where that is nothing. They belong to the day on which it counts. -/
+theorem hired_today (s : S) (now at_ : W) (r : Rules) (n : Nat) (limit : W) (cost : Nat) (h : after now at_) (t : Budget.real s.time) :
+    today {} (hiring {} s now at_ r n limit cost) r now = satAdd (today {} s r now) limit ∧
+    ∃ w ∈ (hiring {} s now at_ r n limit cost).workers, w.n = n ∧ w.limit = limit ∧ w.day = (hiring {} s now at_ r n limit cost).day := by
+  have d := day_after r.offset h t
+  have hire : ∀ v : S, (dayOf now r.offset).sle v.day →
+      today {} (apply {} v at_ (.hired n limit cost)) r now = satAdd v.spent limit ∧
+      ∃ w ∈ (apply {} v at_ (.hired n limit cost)).workers, w.n = n ∧ w.limit = limit ∧ w.day = (apply {} v at_ (.hired n limit cost)).day := fun v l => by
+    refine ⟨by simp [today, Code.counts, apply, S.hire, l], ⟨n, limit, v.day, cost, v.epoch⟩, by simp [apply, S.hire], rfl, rfl, rfl⟩
+  unfold hiring
+  cases l : (dayOf now r.offset).sle s.day with
+  | true =>
+    have a := hire s l
+    simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, if_false]
+    refine ⟨a.1.trans ?_, a.2⟩
+    simp [today, Code.counts, l]
+  | false =>
+    have new : (dayOf (smax at_ s.time) r.offset).sle s.day = false := by
+      cases e : (dayOf (smax at_ s.time) r.offset).sle s.day with
+      | false => rfl
+      | true => rw [sle_trans d e] at l; cases l
+    have day : (apply {} s at_ (.spent 0#64 r.offset)).day = dayOf (smax at_ s.time) r.offset := by
+      simp [apply, S.turn, S.turn_to, Code.counts, S.on, new, S.begins, S.add]
+    have spent : (apply {} s at_ (.spent 0#64 r.offset)).spent = 0#64 := by
+      simp [apply, S.turn, S.turn_to, Code.counts, S.on, new, S.begins, S.add]; decide
+    have a := hire (apply {} s at_ (.spent 0#64 r.offset)) (by rw [day]; exact d)
+    simp only [Bool.not_false, Bool.and_true, if_true]
+    refine ⟨a.1.trans ?_, a.2⟩
+    rw [spent]; simp [today, Code.counts, l]
+
+/-- **W-MONEY, when some of it comes back.** In every life: what a worker didn't use goes back to the allowance that paid for
+them, and if that isn't the one of now, then what counts as spent stays as it is. -/
+theorem brought_back (M : Nat) (hM : M < 2 ^ 64 - 1) (life : List Do) (w : World) (h : run {} {} M {} life = some w) (at_ : W) (n : Nat) (cost : W) :
+    (apply {} w.mem at_ (.returned n cost)).day = w.mem.day ∧
+    ((apply {} w.mem at_ (.returned n cost)).spent = w.mem.spent ∨
+      ∃ k ∈ w.mem.workers, k.n = n ∧ k.epoch = w.mem.epoch ∧
+        (apply {} w.mem at_ (.returned n cost)).spent = changed w.mem.spent (0#64 - (k.limit - umin cost k.limit))) := by
+  have i := Inv.whole hM ⟨rfl, rfl, rfl⟩ life (Inv.first M) h
+  simp only [apply, on_workers]
+  cases f : w.mem.workers.find? (·.n == n) with
+  | none => exact ⟨rfl, Or.inl rfl⟩
+  | some k =>
+    refine ⟨rfl, ?_⟩
+    have m := List.mem_of_find?_eq_some f
+    by_cases e : k.day = w.mem.day
+    · refine Or.inr ⟨k, m, by simpa using List.find?_some f, (i.mem.crew k m).2.2.2.2 e, ?_⟩
+      simp [e]
+    · left; simp [e]
+
 end Harness.Budget

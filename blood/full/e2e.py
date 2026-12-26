@@ -623,7 +623,9 @@ def test_words_that_are_said_again_after_a_kill_have_the_same_key():
     try:
         said, keys = [], {}
         c = h.start(); c.send(new="ada")
-        for i in range(40):
+        # Whether anything has to be said again is up to when the kill comes, and on some machines it takes longer until one hits.
+        for i in range(400):
+            if i >= 40 and len(said) > len({l["key"] for l in said}): break
             c.send(to="ada", say=f"question {i}", key=f"q{i}")
             while c.until("heard")["key"] != f"q{i}": pass
             # What it said before it was killed never passes for the answer to this.
@@ -801,6 +803,16 @@ def test_the_client_in_the_docs_works():
         while not paid() and time.time() < end: time.sleep(0.02)
         assert paid() == ["rent"], paid()
     finally: c.close(); h.close()
+
+def test_what_only_the_owner_could_read_stays_so_when_it_is_changed():
+    h = Home(lambda a: say("ok"))
+    try:
+        for file, words in ((h.agent + "/settings", ("set", "ada", "daily_limit", "3")), (h.path + "/settings", ("model", "price", "main", "1", "2"))):
+            for mode in (0o600, 0o640, 0o644):
+                os.chmod(file, mode); before = open(file).read(); r = h.run(*words); assert r.returncode == 0, (r.stdout, r.stderr)
+                assert os.stat(file).st_mode & 0o777 == mode, (file, oct(mode), oct(os.stat(file).st_mode))
+        assert not [f for d, _, fs in os.walk(h.path) for f in fs if ".new" in f]
+    finally: h.close()
 
 def test_every_setting_is_in_the_docs_and_nothing_else():
     top = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); read = lambda *p: open(os.path.join(top, *p)).read()

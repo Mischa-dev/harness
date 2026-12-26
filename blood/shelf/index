@@ -240,3 +240,51 @@ package plan-first
   asks stands at arrive turn call
   size 10752
   sum 3b55ecb74d435f98869220d4630446aba6fd4264db2c16cd933107d5e27a77ec
+package calendar
+  version 1.0.1
+  kind part
+  about Looks into your calendar
+  api 1
+  asks key calendar, read calendar.google.com, read outlook.office365.com, read outlook.live.com
+  size 23552
+  sum 771c91642cbcdaa60e7f2f5577ee0e6327d26355f0f536dd39d8bd83197c7c64
+package followup
+  version 1.0.2
+  kind part
+  about Comes back to what somebody hasn't answered
+  api 1
+  asks tools remind cancel, the conversation, stands at arrive turn
+  size 12288
+  sum 210be73efad701737d737f642450841ebf4b4ad9b247192990d0ebe83ff395d8
+package goals
+  version 1.0.1
+  kind part
+  about Keeps goals over days, and comes back to them until they are done
+  api 1
+  asks stands at turn
+  size 12800
+  sum 4f11eaf4f976c9d9edc8b30ed1863bff1686d5deaa5f9d5672ca0ac3d485f32e
+package urgent
+  version 1.0.1
+  kind part
+  about Lets only what you call urgent through in quiet hours, and shows what waits
+  api 1
+  asks tools cancel, the conversation, stands at arrive call
+  size 7680
+  sum 527fa0a3b14d2811519f85d0f2fe5ef5f0cfb123c56e1aac32497c2dd72ea684
+package corrections
+  version 1.0.2
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle forget
+  size 15360
+  sum 410d1cc2e1f4c331050156fe06ac901448cbb4f57c88279ec416fc1eb9514272
+package learning
+  version 1.0.3
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn forget
+  size 34304
+  sum 1b8af320cada4b154c0cc14aacfa51467c1657b0f3dd3bba697116d2c42a2b3a

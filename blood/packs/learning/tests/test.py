@@ -258,8 +258,10 @@ def test_what_is_forgotten_is_gone_from_the_other_memory_too(o):
     assert b"Otto" in raw_memory(o); assert o.h.run("memory", "ada", "forget", "cat").returncode == 0; assert "your note cat" not in o.ask("/recall cat called Otto"), o.ask("/recall Otto")
     said = o.h.run("line", json.dumps({"change": "forget", "of": "ada", "words": "4711"})); assert "changed" in said.stdout, said; assert "4711" not in o.ask("/recall safe opens")
     o.agent = o.obeys; o.do(("remember", {"key": "dog", "text": "The dog is called Bo"})); o.h.stop(); assert b"4711" not in raw_memory(o) and b"dog is called Bo" in raw_memory(o)
+    # A note that was changed where no part hears of it counts as it is now.
+    o.later(seconds=1); o.agent = lambda a: say("Yes."); assert "changed" in o.h.run("line", json.dumps({"change": "note", "of": "ada", "key": "dog", "text": "The dog is called Bo the Second"})).stdout; o.ask("How is the dog called?"); assert "your note dog:\n> The dog is called Bo\n" not in found(o) + "\n", found(o)
     # Whoever is erased leaves nothing there either.
-    o.later(seconds=1); o.c.close(); out = o.h.run("remove", "ada", stdin="ada\n"); assert out.returncode == 0, out; o.h.stop(); assert b"dog is called Bo" not in raw_memory(o)
+    o.c.close(); out = o.h.run("remove", "ada", stdin="ada\n"); assert out.returncode == 0, out; o.h.stop(); assert b"dog is called Bo" not in raw_memory(o)
 
 def test_without_its_server_it_looks_in_the_log(o):
     o.agent = lambda a: say("Fine."); o.ask("The boiler was repaired by Jansen"); setup(o, "memory", "ada"); o.h.edit("servers", lambda t: t.replace("shelf.py", "gone.py")); o.later(days=3)

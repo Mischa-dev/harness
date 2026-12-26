@@ -15,7 +15,7 @@ import hashlib, json, re
 
 NAME = r"[a-z0-9][a-z0-9-]{0,39}"
 # What a value may look like. Those of the second kind can be anybody's words, so only an owner gives them.
-SAFE = {"number": r"-?\d{1,15}(\.\d{1,9})?", "date": r"\d{4}-\d\d-\d\d", "version": r"v?\d{1,9}(\.\d{1,9}){0,4}", "id": r"([A-Z]{1,10}-)?[0-9a-f-]{1,64}"}
+SAFE = {"number": r"-?\d{1,15}(\.\d{1,9})?", "date": r"\d{4}-\d\d-\d\d", "version": r"v?\d{1,9}(\.\d{1,9}){0,4}", "id": r"([A-Z]{1,10}-)?[0-9a-f][0-9a-f-]{0,63}"}
 OWNERS = {"word": r"[A-Za-z0-9][A-Za-z0-9._/@:+-]{0,99}", "text": r"(?s).{1,4000}"}
 MOST_JOBS, MOST_TRIES, LONGEST = 40, 5, 30 * 86400
 SPAN = {"m": 60, "h": 3600, "d": 86400}
@@ -68,7 +68,7 @@ class Crew:
         what, rest = words[0], words[1].strip()
         if what == "about": self.about = rest
         elif what == "limit":
-            if not re.fullmatch(r"\d{1,5}(\.\d{1,4})?", rest): raise Wrong("`limit` is an amount in dollars, such as 2.50")
+            if not re.fullmatch(r"\d{1,5}(\.\d{1,4})?", rest) or not float(rest): raise Wrong("`limit` is an amount in dollars, such as 2.50")
             self.limit = float(rest)
         elif what == "every":
             if len(rest.split()) != 5: raise Wrong("`every` is a line of cron, such as 30 7 * * 1-5")

@@ -111,6 +111,12 @@ pub fn account_in(to: str) -> str {
     if channel_of(account) == "" { "" } else { account }
 }
 
+/// Whether this is an account of the owner's that isn't said to be: `telegram:7` and not `owner#telegram:7`. Nothing holds
+/// words back at night that go to it as to anybody.
+pub fn is_owners(root: str, to: str) -> bool needs { std.sys.Fs } {
+    !harness.core.is_owner(to) && channel_of(to) != "" && (people_in(root) ?? People {}).who(to) is .Some(p) && p.name == ME
+}
+
 /// What sending words there would need. Nobody but those in `people` hears anything without the owner's
 /// yes, and only their own accounts hear what is for the owner.
 pub fn reach(root: str, to: str) -> Option<harness.policy.Effect> needs { std.sys.Fs } {

@@ -115,9 +115,9 @@ A job with `yes` comes up in the chat as a question of the harness, with all its
 
 ## What starts a crew
 
-**The clock.** `teams.py clock morning on` puts a reminder into ada's plan, and the harness keeps the time, also over a restart and the change of clocks. Days that were missed are made up for once. It adds one line to ada's settings that lets out exactly these words to the board, and `off` takes it away.
+**The clock.** `teams.py clock morning on` puts a reminder into ada's plan, and the harness keeps the time, also over a restart and the change of clocks. Days that were missed are made up for once. It adds one line to ada's settings that lets out exactly these words to the board, and `off` takes it away. After a change to `every` say `on` again.
 
-**An event.** `teams.py event build --id 123 < event.json`. The same id starts a crew once. Values are only taken if they fit their kind.
+**An event.** `teams.py event build --id 123 < event.json`. The same id starts a crew once. Without `--id` the JSON is its own id, so the very same JSON starts it once and never again. `if:done=true` compares with what stands in the JSON. Values are only taken if they fit their kind.
 
 **A webhook.** `teams.py hook 8099` listens on this machine only. `teams/hooks` in the home says who may send, and [hook.py](hook.py) says at its top how it is written. Signatures of GitHub and of standardwebhooks.com are checked. You need a tunnel or proxy with TLS before it.
 
@@ -172,11 +172,12 @@ Whether a crew gets more right isn't known for this pack. [PLAN.md](PLAN.md) say
 
 | | |
 | --- | --- |
-| The harness is away | The board waits and tries again. Nothing counts as a try |
+| The harness is away | The board waits and tries again, and begins nothing meanwhile. But time goes on: a job that was under way for longer than its `within` when the harness is back, as after two days of sleep, is stopped, and that was a try |
 | `teams.py run` was stopped | Jobs that are under way go on, and are looked at when it is back |
 | "stuck behind 4 (failed)" | `teams.py again 4`, `finish 4 WORDS`, or `drop` what waits |
 | "the limit of its run is spent" | `teams.py more RUN DOLLARS` |
-| A claim on a task ran out | Whoever has it now keeps it, and the jobs of that crew are stopped |
+| A claim on a task ran out | Whoever has it now keeps it, and the jobs of that crew are stopped. If they were done already, nothing is written there and you are told |
+| A crew can't be read | The others start all the same. An event tells you which one it is |
 
 ## Take it away
 
@@ -189,10 +190,10 @@ harness restart
 
 The files of the home are then what they were before, to the byte, unless you changed them since. The lives of the jobs are erased from the harness's log. What was written into a common folder stays.
 
-`teams.py clear 30` forgets runs that ended 30 days ago or longer.
+`teams.py clear 30` forgets runs that ended 30 days ago or longer. The harness has to run for that too.
 
 ## What was tried
 
 `HARNESS_BIN=…/bin python3 packs/teams/tests/test.py`, with the whole harness, its sandbox, a pretend model and a clock that is moved on while the harness is stopped. `tests/controls.py` breaks one place at a time and looks whether the test for it fails.
 
-**Never tried:** a real model in any crew of this pack. The real Agent Workspace. A real webhook from GitHub or another service. A Mac. Hundreds of jobs on the board. A machine that loses its power.
+**Never tried:** a real model in any crew of this pack. The real Agent Workspace. A real webhook from GitHub or another service. A Mac. Hundreds of jobs with a harness behind them: 800 were on the board alone. A machine that loses its power.

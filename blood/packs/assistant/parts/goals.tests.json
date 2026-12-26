@@ -9,5 +9,5 @@
   { "name": "are in front of it", "on": "turn", "input": { "text": "hi" }, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [{ "text": "one", "done": true }, { "text": "two", "done": false }], "log": [], "look": 0 }] }, "gives": "Open goals:\n- a: x (1 of 2 steps, next: two)" },
   { "name": "cost nothing if there are none", "on": "turn", "input": { "text": "hi" }, "gives": null },
   { "name": "wait for their day", "every": "goals", "now": 1000, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] }, "gives": null, "keeps": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] } },
-  { "name": "come back", "every": "goals", "now": 100000000, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] }, "keeps": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 186400000 }] } }
+  { "name": "come back", "every": "goals", "now": 100000000, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] }, "keeps": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 216000000 }] } }
 ]

@@ -55,15 +55,22 @@ on("settle", (_, host) => {
   // What is held against it is only the call that the owner has seen, and only if the runtime says so.
   for (const t of texts(turn, "the runtime (")) {
     const no = /^Your earlier call to (\S+) \(([\s\S]*)\): The owner said no\./.exec(t);
-    if (no) { const day = new Date(host.now() + host.look("me").offset * 60000).toISOString().slice(0, 10); try { note("no " + no[1], `On ${day} your owner said no to ${no[1]} ${cut(no[2], 300)}. Don't ask for the same again unless they bring it up.`, host) } catch (e) { console.log(e.message) } }
+    if (no) { const day = new Date(host.now() + host.look("me").offset * 60000).toISOString().slice(0, 10); try { host.call("remember", { key: "no " + no[1], text: `On ${day} your owner said no to ${no[1]} ${cut(no[2], 300)}. Don't ask for the same again unless they bring it up.` }) } catch (e) { console.log(e.message) } }
   }
   if (!host.keys().includes("corrected")) return;
   host.remove("corrected");
-  if (host.config.insist !== "no" && !did.includes("remember")) return "Your owner may have corrected you, and you kept no note. If it holds for the next time too, keep it with `remember` now, under a key that begins with `rule`. Then give your answer again, whole. If it holds only this once, just give your answer again.";
+  if (String(host.config.insist).toLowerCase() !== "no" && !did.includes("remember")) return "Your owner may have corrected you, and you kept no note. If it holds for the next time too, keep it with `remember` now, under a key that begins with `rule`. Then give your answer again, whole. If it holds only this once, just give your answer again.";
 });
 
 // A command's call comes to the tool above too, which can't see that the owner has said yes.
-const note = (key, text, host) => { host.set("allowed", key); return host.call("remember", { key, text }) };
+const note = (key, text, host) => { host.set("allowed", key); try { return host.call("remember", { key, text }) } catch (e) { host.remove("allowed"); throw e } };
+
+// The harness takes forgotten words out of its log and out of what a part keeps, but not out of the names of keys, and it misses
+// words with quotes or line breaks in them, which look different there.
+on("forget", ({ key, words: gone }, host) => {
+  if (key) host.remove("told:" + key);
+  if (gone) for (const k of host.keys()) if (/^(held|told):/.test(k)) { const v = host.get(k); if (`${k}\n${v.key}\n${v.text}`.toLowerCase().includes(gone.toLowerCase())) host.remove(k) }
+});
 
 const held = host => host.keys().filter(k => k.startsWith("held:")).sort().map(k => host.get(k));
 every("20:30", "notes from outside", host => {

@@ -10,6 +10,7 @@
 Set ASSURE_BASE to a commit, such as origin/main, to compare with what was claimed there.
 """
 
+import ast
 import concurrent.futures
 import hashlib
 import json
@@ -26,12 +27,14 @@ import check
 import mutants
 
 LEDGER, EVIDENCE, REPORT = HERE / "ledger.json", HERE / "evidence.json", ROOT / "docs/guarantees.md"
+# Without these nothing that is named is run for a change, or nobody looks at the list.
+EVERY_CHANGE = ("blood test --timeout=300", "make proofs", "python3 proofs/assure.py", "python3 proofs/test_assure.py")
 CI = [ROOT.parent / ".github/workflows" / f for f in ("ci.yml", "agent-bench.yml")]
 
 # From the strongest to nothing: what each is called, what it means, and what kind of check it can't be without.
 METHODS = {
     "induction": ("proven", "For lives of any length, by induction, about a model in Lean. The traces and the compiled code tie the model to the program", "lean"),
-    "compiled": ("the compiled code", "For every input, about the LLVM code that is shipped", "code"),
+    "compiled": ("the compiled code", "For every input, about the LLVM code that Blood makes of the program, which `tools/small-clang` and LLVM then make smaller and translate", "code"),
     "all states": ("all states", "The program itself, in every state that there is within the numbers named", "search"),
     "bounded": ("searched", "The program itself, in every order of events up to a number of steps. What needs more steps would be missed", "search"),
     "traces": ("traces", "Compared over many lives, which is a test and not a proof", "traces"),
@@ -88,10 +91,94 @@ def all_checks(ledger):
     return [(c["id"], x) for c in [*ledger["claims"], *ledger["found"]] for x in c["checks"]]
 
 
+def ci_runs(text):
+    """The commands in workflows whose failure stops a change. What is a comment, runs only at times, or may fail doesn't count."""
+    lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.splitlines()]
+    deep = lambda line: len(line) - len(line.lstrip())
+    def below(i, n):
+        j = i + 1
+        while j < len(lines) and (not lines[j] or deep(lines[j]) > n):
+            j += 1
+        return lines[i + 1:j]
+    maybe = re.compile(r"\s*(- )?(if:|continue-on-error:(?!\s*false\s*$))")
+    out, each, job = set(), False, False
+    for i, line in enumerate(lines):
+        if line and not line[0].isspace():
+            top = line.split(":")[0].strip("\"'")
+            if top == "on":
+                each = "pull_request" in line or any(re.match(r"\s+(- )?pull_request\b(?!_)", x) for x in below(i, 0))
+        elif re.fullmatch(r"  [\w-]+:", line):
+            job = not any(deep(x) == 4 and maybe.match(x) for x in below(i, 2))
+        elif re.match(r"\s+- ", line) and each and job:
+            step = [line, *below(i, deep(line))]
+            if any(maybe.match(x) and (n == 0 or deep(x) == deep(line) + 2) for n, x in enumerate(step)):
+                continue
+            for n, x in enumerate(step):
+                run = re.match(r"\s+(?:- )?run:\s*(.*)$", x)
+                if run and (n == 0 or deep(x) == deep(line) + 2):
+                    script = [y.strip() for y in step[n + 1:] if y and deep(y) > deep(line) + 2] if re.fullmatch(r"[|>][+-]?", run[1]) else [run[1]]
+                    out |= stopping(script)
+    return out
+
+
+def stopping(script):
+    """Those of its commands that end `bash -e` with an error if they fail."""
+    out = set()
+    script = [x for x in re.sub(r"\\\n", " ", "\n".join(script)).split("\n") if x]
+    for n, line in enumerate(script):
+        if re.match(r"(exit|set \+|if |while |until |!)", line):
+            break
+        line = re.sub(r"\s*\|\| exit 1$", "", line)
+        if re.search(r"\||(?<!&)&\s*$|;", line):
+            continue
+        parts = [x.strip() for x in line.split("&&")]
+        # In `a && b` only the end counts, but for the last line, whose outcome is that of all.
+        out |= set(parts if n == len(script) - 1 else parts[-1:])
+    return out
+
+
+def bodies(package, root=ROOT):
+    """For each test of a package how often it asserts something, and a number for what it does, with what it calls in files of tests."""
+    texts = [[x for x in f.read_text().split("\n") if x.strip() and not x.strip().startswith("//")] for f in files_of(package, root) if "_tests" in f.name or package.endswith("traces")]
+    tests, helpers = {}, {}
+    for lines in texts:
+        for i, line in enumerate(lines):
+            is_ = re.match(r'(\s*)(?:test "(.*?)"|(?:pub )?fn (\w+)).*\{', line)
+            if is_:
+                end = next((j for j in range(i, len(lines)) if lines[j] == is_[1] + "}"), i) if not line.endswith("}") else i
+                body = " ".join(x.strip() for x in lines[i:end + 1])
+                if is_[2] is not None:
+                    tests[is_[2]] = body
+                else:
+                    helpers[is_[3]] = helpers.get(is_[3], "") + body
+    out = {}
+    for name, body in tests.items():
+        met, left = {}, [body]
+        while left:
+            for word in sorted(set(re.findall(r"\w+", left.pop()))):
+                if word in helpers and word not in met:
+                    met[word] = helpers[word]
+                    left.append(helpers[word])
+        whole = " ".join([body, *(met[k] for k in sorted(met))])
+        out[name] = f"{len(re.findall(r'\b(?:assert|fail)', whole))} {hashlib.sha256(whole.encode()).hexdigest()[:8]}"
+    return out
+
+
+def asserts(program, root=ROOT):
+    """How often a test program asserts something, as far as it can be seen in its file."""
+    return sum(bool(isinstance(x, (ast.Assert, ast.Raise)) or isinstance(x, ast.Call) and re.match(r"assert|check$|noticed$", getattr(x.func, "attr", getattr(x.func, "id", "")))) for x in ast.walk(ast.parse((root / program).read_text())))
+
+
+def program(rest):
+    """The file of a command that CI runs, if it is a program in Python."""
+    return next((w for w in rest.split() if w.endswith(".py")), None)
+
+
 def there(ledger, root=ROOT, ci=None):
-    """Whether everything it names is there: files, tests, commands that CI runs for each change, and ways to break it."""
+    """Whether everything it names is there, and what it was: files, tests, commands that CI runs for each change, and ways to break it."""
     wrong, tests = [], {}
-    ci = "".join(f.read_text() for f in CI) if ci is None else ci
+    ci = ci_runs("\n".join(f.read_text() for f in CI) if ci is None else ci)
+    wrong += [f"CI doesn't run `{x}`, which every claim rests on" for x in EVERY_CHANGE if x not in ci]
     for c in ledger["claims"]:
         wrong += [f"{c['id']}: there is no {f}" for f in c["sources"] if not (root / f).exists()]
     for id, x in all_checks(ledger):
@@ -99,11 +186,20 @@ def there(ledger, root=ROOT, ci=None):
         if kind in ("test", "search"):
             package, _, name = rest.partition(":")
             if package not in tests:
-                tests[package] = {n for f in files_of(package, root) for n in re.findall(r'^test "(.*?)"(?: \(.*\))? \{', f.read_text(), re.M)}
-            if name not in tests[package]:
+                tests[package] = bodies(package, root)
+            now, said = tests[package].get(name), ledger["tests"].get(rest)
+            if not now:
                 wrong.append(f"{id}: {package} has no test \"{name}\"")
+            elif now != said:
+                wrong.append(f"{id}: this test isn't what it was: {rest}. If that is meant, its number in `tests` is \"{now}\" now" if said else f"{id}: `tests` has no number for {rest}. It is \"{now}\"")
         elif kind == "ci" and rest not in ci:
-            wrong.append(f"{id}: CI doesn't run `{rest}`")
+            wrong.append(f"{id}: CI doesn't run `{rest}`, or doesn't mind if it fails")
+        elif kind == "ci" and program(rest):
+            n, said = asserts(program(rest), root), ledger["programs"].get(program(rest))
+            if said is None or n < said:
+                wrong.append(f"{id}: {program(rest)} asserts {n} things, and `programs` says {said}")
+    named_ = {x[5:] if x.startswith("test:") else x[7:] for _, x in all_checks(ledger) if x.startswith(("test:", "search:"))}
+    wrong += [f"`tests` has a number for what nobody names: {x}" for x in ledger["tests"] if x not in named_]
     broken = {"model": {b[0] for b in check.BROKEN}, "core": {m[0] for m in mutants.MUTANTS}}
     named_ = {x for c in ledger["claims"] for x in c["controls"]}
     wrong += [f"nothing that is claimed names this way to break a model: {b[0]}" for b in check.BROKEN if f"model:{b[0]}" not in named_]
@@ -138,6 +234,18 @@ def compared(old, new, since):
             (less if b > a else more).append(f"`{was['method']}` is now `{is_['method']}`")
         if was["claim"] != is_["claim"]:
             less.append("it says something else")
+        less += [f"its `{k}` is another" for k in ("limits", "about") if was[k] != is_[k]]
+        less += [f"without {x}" for x in sorted(set(was["sources"]) - set(is_["sources"]))]
+        for x in sorted(set(was["checks"]) & set(is_["checks"])):
+            kind, _, rest = x.partition(":")
+            if kind in ("test", "search"):
+                then, n = (l.get("tests", {}).get(rest, "0 ") for l in (old, new))
+                if int(n.split()[0]) < int(then.split()[0]):
+                    less.append(f"fewer things are asserted in {x}")
+                elif old.get("tests") and n != then:
+                    news.append(f"  another   {id}: {x}")
+            elif kind == "ci" and new.get("programs", {}).get(program(rest), 0) < old.get("programs", {}).get(program(rest), 0):
+                less.append(f"fewer things are asserted in {program(rest)}")
         for what in ("assumes", "checks", "controls"):
             lost, won = set(was[what]) - set(is_[what]), set(is_[what]) - set(was[what])
             if what == "assumes":
@@ -150,8 +258,19 @@ def compared(old, new, since):
             if m and (sum(m["states"]) < sum(n["states"]) or (m.get("depth") or 0) < (n.get("depth") or 0)):
                 less.append(f"fewer states or steps in: {name}")
         if less and (not is_.get("eased") or is_.get("eased") == was.get("eased")):
-            wrong.append(f"{id} is less than {since}: {'; '.join(less)}. If that is meant, `eased` has to say why")
+            wrong.append(f"{id} isn't what it was {since}: {'; '.join(less)}. If that is meant, `eased` has to say why")
         news += [f"  weaker    {id}: {x}" for x in less] + [f"  stronger  {id}: {x}" for x in more]
+    for a, text in old.get("assumptions", {}).items():
+        if new["assumptions"].get(a, text) != text:
+            why = new["reworded"].get(a)
+            if not why or why == old.get("reworded", {}).get(a):
+                wrong.append(f"what `{a}` assumes is something else than {since}. If that is meant, `reworded` has to say why")
+            news.append(f"  assumed   {a}: {new['assumptions'][a]}")
+    now_ = {f["id"]: f for f in new["found"]}
+    for f in old.get("found", []):
+        lost = sorted(set(f["checks"]) - set(now_[f["id"]]["checks"])) if f["id"] in now_ else ["all of it"]
+        if lost and f["id"] not in gone and now_.get(f["id"], {}).get("eased") == f.get("eased"):
+            wrong.append(f"{f['id']} was found {since} and mended, and is without {', '.join(lost)} now. If that is meant, `eased` or `gone` has to say why")
     news += [f"  new       {id}: {now[id]['method']}" for id in now if id not in before]
     return wrong, news
 
@@ -246,7 +365,7 @@ def held(ledger, root=ROOT):
     claims = [c for c in ledger["claims"] if c["controls"] or "code" in c["checks"]]
     files = {str(f.relative_to(root)): digest(f) for c in claims for f in about(c, root)}
     return {"about": "Written by `make assure-heavy` when all of it went well: what was claimed then, and what the files were.",
-            "blood": ledger["blood"], "lean": ledger["lean"], "files": dict(sorted(files.items())), "claims": ledger["claims"]}
+            "blood": ledger["blood"], "lean": ledger["lean"], "files": dict(sorted(files.items())), **{k: ledger[k] for k in ("claims", "assumptions", "reworded", "found", "tests", "programs")}}
 
 
 def stale(ledger, evidence, root=ROOT):
@@ -317,9 +436,9 @@ def fail(wrong, what):
 
 
 def run_tests(packages):
-    """Without what is remembered of earlier runs, or else no search says how far it got."""
+    """Without what is remembered of earlier runs, or else no search says how far it got. They get as little memory as what is broken gets."""
     env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}", "BLOOD_NO_VERDICT_CACHE": "1"}
-    done = subprocess.run(["blood", "test", *packages, "--timeout=600", "--json", "--show-output"], cwd=ROOT, env=env, capture_output=True, text=True)
+    done = subprocess.run(["blood", "test", *packages, "--timeout=600", "--json", "--show-output"], cwd=ROOT, env=env, capture_output=True, text=True, preexec_fn=mutants.bounded)
     try:
         return json.loads(done.stdout)
     except ValueError:
@@ -397,6 +516,10 @@ def heavy(ledger, tool, only, done):
         _, says = mutants.run(("nothing", file, line, line))
         fail([] if says == "NOT CAUGHT" else [says], "the tests with real programs, where nothing is broken")
         print("tests: checks/test.py and proof/test.py passed", flush=True)
+    if any(name in mutants.ATTACKS and f"core:{name}" in controls for name, *_ in mutants.MUTANTS):
+        ran = subprocess.run([sys.executable, "reviews/claims.py"], cwd=ROOT, env={**os.environ, "HARNESS_BIN": str(ROOT / "bin/small")}, capture_output=True, text=True)
+        fail([ran.stdout[-2000:] + ran.stderr[-1000:]] if ran.returncode else [], "the attacks of reviews/claims.py, where nothing is broken")
+        print("tests: reviews/claims.py passed", flush=True)
     missed, left = [], [m for m in mutants.MUTANTS if f"core:{m[0]}" in controls]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for a, b in pool.map(mutants.run, left):
@@ -429,7 +552,7 @@ def main():
         if old and old.get("claims"):
             wrong, news = compared(old, ledger, since)
             print("\n".join([f"against what was claimed {since}:", *(news or ["  the same"])]))
-            fail(wrong, "less is claimed than before")
+            fail(wrong, "something else is claimed than before")
     old, at_first = stale(ledger, evidence), held(ledger)
     if not asked:
         fail([f"{id}: {', '.join(what[:4])}{' and more' if len(what) > 4 else ''}" for id, what in old.items()],
