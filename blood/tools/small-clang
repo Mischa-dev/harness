@@ -49,6 +49,8 @@ function shorter(l,    a) {
 function described(l) {
     sub(/ align 64 /, " ", l); sub(/ alwaysinline /, " ", l)
     split("", lent)
+    # Goes through every word of every note.
+    searching = rare == "no" && l ~ /\$agent_harness\.past\.Search\./
     if (rare == "no" && l ~ FAST) sub(/ #0 /, " #77 ", l)
     print l
     return 1
@@ -86,11 +88,15 @@ function push(n,    to, text, size, site) {
     return skip("sp_done_" n ":")
 }
 
+# Whether a list is only known in this function. LLVM keeps where it is in registers as long as nobody else is told, and a loop that
+# fills the list takes a fifth fewer instructions that way.
+function here(list) { return rare == "no" && list ~ /^%slot_/ }
+
 # Makes room for one more in a list that is full.
 function grow(n,    to, each, site) {
     to = find("bp_write_" n ":", "  store ptr %bpgrh_" n ", ptr ", ",")
     site = find("bp_write_" n ":", " = ptrtoint ptr @.lsite_", " ")
-    if (!long("bp_write_" n ":", 16) || !learn("bp_write_" n ":", "blood$std.rt.buf_grow_val$") || to == "" || site == "" || line[end + 1] !~ "^  %bpwh_" n " = phi ptr .*%bp_alloc_" n " \\]") return 0
+    if (here(to) || !long("bp_write_" n ":", 16) || !learn("bp_write_" n ":", "blood$std.rt.buf_grow_val$") || to == "" || site == "" || line[end + 1] !~ "^  %bpwh_" n " = phi ptr .*%bp_alloc_" n " \\]") return 0
     match(line[known], /, i64 [0-9]+, i64 %/)
     each = substr(line[known], RSTART + 6) + 0
     if (RSTART == 0) return 0
@@ -164,7 +170,7 @@ function own(l,    it, from, to, size, i) {
     size = line[at + 1]; sub(/^.*ci_v0, i64 /, "", size); sub(/,.*/, "", size)
     to = line[at + 7]; if (!sub(/^  store { ptr, i64, i64 } %[a-z]+_[0-9]+cv, ptr /, "", to)) return 0
     sub(/,.*/, "", to)
-    if (index(line[at + 1], "  " it "ci_v1 = ") != 1 || index(line[at + 3], "  store " STR " " it "ci_v2, ptr " it "ct,") != 1 \
+    if (here(to) || index(line[at + 1], "  " it "ci_v1 = ") != 1 || index(line[at + 3], "  store " STR " " it "ci_v2, ptr " it "ct,") != 1 \
         || index(line[at + 4], "  " it "cc = call ptr @__blood_buf_cow_t_") != 1 || !index(line[at + 4], "(ptr nonnull " it "ct, i64 " size ", i64 " size ", ptr @.lsite_") \
         || index(line[at + 5], "  " it "cv = load " STR ", ptr " it "ct,") != 1 || index(line[at + 6], "  " it "cd = extractvalue " STR " " it "cv, 0") != 1) return 0
     # It has to be sure that the list is still where it was when this looked.
@@ -195,6 +201,7 @@ function same(n, l,    last, one, other, i, from) {
     last = "veq_done_" n ":"
     one = number(l, "%strl_"); other = l; sub(/.*%strl_/, "", other); sub(/[^0-9].*/, "", other)
     if (!long(last, 9) || line[at + 10] !~ "^  %r_[0-9]+ = phi i1 \\[ false, %veq_pre_" n " \\], \\[ true, %veq_nz_" n " \\], \\[ %veqr_" n ", %veq_cmp_" n " \\]" || line[at + 11] ~ / = phi /) return 0
+    if (searching) return 0
     if (index(find(last, "@memcmp(ptr %strp_" one ", ptr %strp_" other ", i64 %strl_" one, ","), ")") != 1) return 0
     from = read("%strv_" one)
     # What is only lent for this is read where it is.
