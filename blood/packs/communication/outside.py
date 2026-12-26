@@ -34,9 +34,12 @@ class Paid(Gateway):
             ref = self.look(id, was)
             if ref: self.notes.put("out", id, {**was, "ref": ref}); return ref
             doubt = ref is None
+            # It surely isn't there, so it cost nothing. Both are written down at once, or a kill between them would give it back twice.
+            if not doubt and was.get("day") == time.strftime("%Y-%m-%d"):
+                with self.notes.turn: back = was.get("count", 0); self.notes.part("out")[id] = was = {**was, "count": 0}; self.spend(-back)
             if doubt and was.get("doubt"): raise Never("nobody can say whether it arrived, and it was sent twice")
         self.spend(count, free); mark = secrets.token_hex(8)
-        self.notes.put("out", id, {"to": to, "at": time.time(), "mark": mark, "doubt": doubt, **about})
+        self.notes.put("out", id, {"to": to, "at": time.time(), "mark": mark, "doubt": doubt, "count": count, "day": time.strftime("%Y-%m-%d"), **about})
         try: ref = self.sent(id, mark, send(mark, doubt))
         except (Later, Declined, Never) as e:
             # Whatever may have been done stays noted, and paid.
