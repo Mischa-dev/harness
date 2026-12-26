@@ -129,6 +129,7 @@ jobs:
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
       # What a reviewer found in the packs that reach outside.
       - run: python3 reviews/packs.py
+      - run: python3 reviews/beside.py
       # Several packs for one agent, put in and taken out in any order.
       - run: python3 packs/together.py --orders 6
       # Where programs run, with stand-ins for Docker and the other machine, and what a developer needs, with real git and a pretend model.
