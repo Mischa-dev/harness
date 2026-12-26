@@ -77,18 +77,24 @@
  ],
  "assumptions": {
   "prices": "The provider bills by the prices in the settings and takes no more tokens than it was allowed. A price for cached tokens that is left out counts as 0 there. A provider that was busy or refused took nothing.",
-  "times": "Times are from 1970 on, adding the time zone to them doesn't overflow, and no event is dated before the moment it was decided at.",
-  "limit": "The daily limit is below 2^64 - 1 millionths of a dollar, and a worker's below 2^63.",
+  "times": "Times are from 1970 on and before the year 146 million, and no event is dated before the moment it was decided at.",
+  "limit": "The daily limit is below 2^64 - 1 millionths of a dollar, and what a worker may cost, and what is set aside for helpers together, below 2^63.",
   "saved": "`agent/live.blood` saves what it is about to do before it does it, and the disk keeps what it was given. R-LIVE tries that.",
   "alone": "One program at a time runs an agent.",
-  "looker": "Whoever looks at the work says truly what it is (its digest), what the checks found, and by which rules. That is `harness-prove` with the sandbox, or the owner.",
+  "looker": "Whoever looks at the work says truly what it is, what the checks found, and by which rules (their mark). That is `harness-prove` with the sandbox, or the owner. Places where it wasn't so are closed, and `reviews/claims.py` tries each. What stays: a checker is known by its path, length and date, and not what it loads by itself, nor a path inside quotes. What a part saw outside may be different by now. A program that is checked can deceive its own test, since both run in one process. That no test ran is noticed only in words of runners that are known.",
   "looks": "Whoever is asked to look answers in the end. Without a checker the answer is that nobody knows. There are finitely many crashes, and the owner doesn't go on asking for more for ever.",
   "policy": "The rules that are written down have a digest. Without a checker they have none, and then nothing is verified either.",
   "all_goes_well": "From then on whatever was started ends, the provider answers with words, time passes, an agent that rests until some time is woken then, and nothing dies.",
   "blood": "Blood 0.0.19 and what comes after it, LLVM and the linker, translate rightly.",
   "machine": "The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given.",
   "read_only": "A tool that is marked as one that only looks does only that.",
-  "small": "`tools/small-clang`, which rewrites the LLVM code that Blood hands on to make programs smaller, leaves what they do as it is. `proofs/small/check.py` compares that block by block with Z3, with assumptions of its own that stand in `proofs/small/same.py`. Nothing here runs it."
+  "small": "`tools/small-clang`, which rewrites the LLVM code that Blood hands on to make programs smaller, leaves what they do as it is. `proofs/small/check.py` compares that block by block with Z3, in CI for `tiny` and the library and with `make rewriting` for all programs. It has assumptions of its own, which stand in `proofs/small/same.py`, and isn't part of what `make assure` runs."
+ },
+ "reworded": {
+  "times": "The bounds that `fair` in Budget.lean has are named. Nothing in the proof changed.",
+  "limit": "It was silent about helpers, whose sum has the same bound in `step`.",
+  "looker": "A review showed where it wasn't so. Those places are closed, and what stays open is named.",
+  "small": "CI runs the comparison for two programs now, and it was said that nothing does."
  },
  "claims": [
   {
@@ -214,7 +220,7 @@
    "id": "S-ORDERS",
    "subsystem": "state",
    "method": "bounded",
-   "claim": "In every order of messages, replies, answers, crashes, stops and lapses of time: no call runs twice, spending stays within the limit, every call has one result before the model speaks again, and nobody who waits is forgotten.",
+   "claim": "In every order of messages, replies, answers, crashes, stops and lapses of time: no call runs twice but `say` after a crash, spending stays within the limit, every call has one result before the model speaks again, and nobody who waits is forgotten.",
    "about": "the real `apply`, `next` and `recover`",
    "checks": [
     "search:core:every order of events within reach keeps every promise",
@@ -245,25 +251,25 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      405923
+      409433
      ],
      "depth": 8
     },
     "every order of events within reach keeps every promise, from the other starts": {
      "states": [
-      161158
+      161390
      ],
      "depth": 8
     },
     "it keeps every promise when each conversation is put away": {
      "states": [
-      116798
+      117439
      ],
      "depth": 7
     },
     "it keeps every promise when each conversation is put away, from the other starts": {
      "states": [
-      36266
+      36320
      ],
      "depth": 7
     },
@@ -279,7 +285,8 @@
      ],
      "depth": 8
     }
-   }
+   },
+   "eased": "`say` goes out again after a crash, which the words left out."
   },
   {
    "id": "S-ANSWER",
@@ -316,19 +323,19 @@
    "searched": {
     "whoever waits gets an answer, from every state within reach": {
      "states": [
-      339544
+      341398
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the second starts": {
      "states": [
-      63956
+      64188
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the third starts": {
      "states": [
-      67733
+      69433
      ],
      "depth": 8
     },
@@ -340,13 +347,13 @@
     },
     "whoever waits gets an answer when each conversation is put away": {
      "states": [
-      116798
+      117439
      ],
      "depth": 7
     },
     "whoever waits gets an answer when each conversation is put away, from the other starts": {
      "states": [
-      55359
+      55615
      ],
      "depth": 7
     },
@@ -394,10 +401,12 @@
    "id": "W-MONEY",
    "subsystem": "workers",
    "method": "induction",
-   "claim": "What is set aside for workers counts as spent on the day they are hired, and what one brings back goes to no day that didn't pay for it.",
+   "claim": "All that a worker may cost counts as spent on the day they are hired, on top of what counted already. What they didn't use goes back to the allowance that paid for them, or to none.",
    "about": "the model",
    "checks": [
     "lean:Harness.Budget.kept",
+    "lean:Harness.Budget.hired_today",
+    "lean:Harness.Budget.brought_back",
     "lean:Harness.Budget.resume_with_worker_mended",
     "traces:money",
     "traces:hiring"
@@ -430,8 +439,11 @@
    "next": "Tie `hired` and `returned` to the compiled code. They have a loop over the workers",
    "statements": {
     "Harness.Budget.kept": "2b01564b46dad348",
+    "Harness.Budget.hired_today": "de4ac480f32338c1",
+    "Harness.Budget.brought_back": "a80c1570592e056",
     "Harness.Budget.resume_with_worker_mended": "c6555372677f6419"
-   }
+   },
+   "eased": "The first theorem only bounds the sums. The two new ones say what the words say, and the words follow them."
   },
   {
    "id": "W-ONCE",
@@ -464,23 +476,27 @@
    "id": "W-WORK",
    "subsystem": "workers",
    "method": "induction",
-   "claim": "What workers do is never outside of every goal: until somebody has looked at it, the work is compared with how it was before the turn that hired them, and what was asked for stays asked for.",
+   "claim": "What workers do is never outside of every goal. However many turns and workers come and go, the work is compared with how it was when that piece of work began, and what was asked for stays asked for. Only a look that says how it stands, the owner's stop, or being a copy ends it.",
    "about": "the model",
    "checks": [
+    "lean:Harness.Completion.base_over_time",
     "lean:Harness.Completion.base_stays",
     "lean:Harness.Completion.workers_do_it",
     "traces:goal",
-    "test:core:what workers do belongs to the turn that hears from them, with all that was asked for"
+    "test:core:what workers do belongs to the turn that hears from them, with all that was asked for",
+    "test:core:work that goes on is looked at from where it began, and what was asked for in it even if nothing changed"
    ],
    "assumes": [
     "looker",
     "policy",
     "saved"
    ],
-   "limits": "If a worker never reports, its work is never looked at, and nobody calls it verified. The owner's stop, and a copy of the agent, end the work.",
+   "limits": "If a worker never reports, its work is never looked at, and nobody calls it verified.",
    "controls": [
     "model:what workers did is outside of every goal",
-    "core:what was asked for is forgotten once workers have it"
+    "core:what was asked for is forgotten once workers have it",
+    "core:a check sees only what was done since a crash",
+    "core:what was asked for is checked only if something changed"
    ],
    "sources": [
     "proofs/lean/CompletionProof.lean",
@@ -490,9 +506,11 @@
    "owner": "proofs/lean/CompletionProof.lean",
    "next": "That every worker reports in the end",
    "statements": {
+    "Harness.Completion.base_over_time": "18f956c350b515b4",
     "Harness.Completion.base_stays": "96c73222d7e930bf",
     "Harness.Completion.workers_do_it": "5637955fc4b80e02"
-   }
+   },
+   "eased": "The theorem was about one step. There is one about any number of them now, and the words say what ends it."
   },
   {
    "id": "W-LEASE",
@@ -514,7 +532,7 @@
    "id": "A-YES",
    "subsystem": "permissions",
    "method": "induction",
-   "claim": "A call that needs a yes runs only after one for its number and exactly its words, before that lapses, and once.",
+   "claim": "A call that needs a yes runs only after one for its number and exactly its words, and before that lapses. No yes is good for two runs, and nothing but `say` runs twice.",
    "about": "the model",
    "checks": [
     "lean:Harness.Approval.promised",
@@ -561,7 +579,8 @@
     "Harness.Approval.too_late": "29e6785981364fc5",
     "Harness.Approval.killed_before": "bf7be014bf923305",
     "Harness.Approval.killed_within": "fc36a8a07002b1a6"
-   }
+   },
+   "eased": "\"Once\" was more than is so for `say`, which goes out again after a crash. It needs another yes then."
   },
   {
    "id": "A-ONE",
@@ -599,9 +618,11 @@
    "id": "A-ASK",
    "subsystem": "permissions",
    "method": "induction",
-   "claim": "The owner is asked once about each call, and a yes in time makes exactly that call ready. So asking comes to an end.",
+   "claim": "The owner isn't asked twice about one call, but for `say`, which goes out again if a crash cut it off. The question waits, through crashes too, until it is answered, its time is up, or its call is stopped or dropped. A yes before that makes exactly that call ready. So asking comes to an end.",
    "about": "the model",
    "checks": [
+    "lean:Harness.Approval.asked_once",
+    "lean:Harness.Approval.a_yes_counts",
     "lean:Harness.Approval.asking_gets_somewhere",
     "lean:Harness.Approval.held_waits",
     "traces:calls"
@@ -626,9 +647,12 @@
    "owner": "proofs/lean/Asking.lean",
    "next": "",
    "statements": {
+    "Harness.Approval.asked_once": "cd0224b78391ca5a",
+    "Harness.Approval.a_yes_counts": "7ddabdd283891b83",
     "Harness.Approval.asking_gets_somewhere": "b6870edf01180649",
     "Harness.Approval.held_waits": "dbf8c6fb4d7cb588"
-   }
+   },
+   "eased": "The theorem was about a yes right after the question. There are two more now: about never asking twice, and about a yes that comes later. `say` is named as the exception that it is."
   },
   {
    "id": "A-TWO",
@@ -817,7 +841,7 @@
    "id": "B-ALLOWANCE",
    "subsystem": "money",
    "method": "induction",
-   "claim": "From any moment to a later one there are no more new allowances than new days and yeses of the owner to go on.",
+   "claim": "From any moment to a later one there are no more new allowances than new days and yeses of the owner to go on, whatever things cost, whatever the limits are and whatever the clock shows.",
    "about": "the model",
    "checks": [
     "lean:Harness.Budget.one_a_day",
@@ -825,7 +849,7 @@
     "test:proofs/traces:a journey to the west, back into yesterday, gives nobody more to spend"
    ],
    "assumes": [],
-   "limits": "Nothing is assumed.",
+   "limits": "New days are days of the agent's own calendar, which only goes forward. A clock that is ahead brings its day early, and only once.",
    "controls": [
     "model:every call begins a new day",
     "core:a clock that was ahead gives a second allowance"
@@ -841,8 +865,9 @@
    "owner": "proofs/lean/Days.lean",
    "next": "",
    "statements": {
-    "Harness.Budget.one_a_day": "2fd417a8fb61b505"
-   }
+    "Harness.Budget.one_a_day": "530eb5022eff4302"
+   },
+   "eased": "The theorem needed `fair` times and limits, though the words said that nothing is assumed. It is about every life now, with nothing assumed. The test has another name, and tries a later day that is used up as well."
   },
   {
    "id": "B-TOTAL",
@@ -913,7 +938,7 @@
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `changed`, which adds and takes off without going round, for all inputs. It never traps.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.changed_is",
     "code"
@@ -922,7 +947,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -936,14 +961,14 @@
    "statements": {
     "Harness.Compiled.changed_is": "a5ea38c7232ceb3c"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-SPEND",
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `Budget.spend`, for all inputs. It never traps.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.spend_is",
     "code"
@@ -952,7 +977,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -966,14 +991,14 @@
    "statements": {
     "Harness.Compiled.spend_is": "b73260eab2d37ca4"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-TURN",
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `Budget.turn_to`, for all inputs.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.turn_to_is",
     "code"
@@ -982,7 +1007,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -996,14 +1021,14 @@
    "statements": {
     "Harness.Compiled.turn_to_is": "ae049210be8eb048"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-DAY",
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `day_of`, for all inputs, and exactly when it traps.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.day_of_is",
     "code"
@@ -1012,7 +1037,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -1026,14 +1051,14 @@
    "statements": {
     "Harness.Compiled.day_of_is": "91c230324a2c674b"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-MONEY",
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `State.money`, wherever `day_of` doesn't trap.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.money_is",
     "code"
@@ -1042,7 +1067,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -1056,14 +1081,14 @@
    "statements": {
     "Harness.Compiled.money_is": "f807a30cc400c3c2"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-BROKE",
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `broke`, wherever `day_of` doesn't trap and the provider didn't refuse four times: whether it says no, and not what it says.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.broke_is",
     "code"
@@ -1072,7 +1097,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -1086,14 +1111,14 @@
    "statements": {
     "Harness.Compiled.broke_is": "49fe3043cbd308fd"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-HIRE",
    "subsystem": "money",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `State.short_for`, which says whether a worker can be paid, wherever `day_of` doesn't trap and the two sums fit.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.short_for_is",
     "code"
@@ -1102,7 +1127,7 @@
     "blood",
     "small"
    ],
-   "limits": "What LLVM and the linker make of it isn't looked at.",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -1116,7 +1141,7 @@
    "statements": {
     "Harness.Compiled.short_for_is": "48ee5d9d3f257bb1"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "B-PROVIDER",
@@ -1138,7 +1163,7 @@
    "id": "R-ONCE",
    "subsystem": "recovery",
    "method": "bounded",
-   "claim": "What was running in a crash doesn't run again by itself unless it only looks, and the agent is told that it may have happened.",
+   "claim": "What was running in a crash doesn't run again by itself unless it only looks or is `say`, and the agent is told that it may have happened.",
    "about": "the real `apply`, `next` and `recover`",
    "checks": [
     "search:core:every order of events within reach keeps every promise",
@@ -1150,7 +1175,7 @@
     "saved",
     "read_only"
    ],
-   "limits": "8 steps. Of calls with a yes it is proven for any length (A-YES).",
+   "limits": "8 steps. Of calls with a yes it is proven for any length (A-YES). Words that were cut off go out again, so somebody may get them twice.",
    "controls": [
     "core:anything else that was interrupted runs again",
     "core:a started call is forgotten after a crash",
@@ -1165,14 +1190,15 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      405923
+      409433
      ],
      "depth": 8
     }
    },
    "statements": {
     "Harness.Approval.not_again": "f356fbc0829a5863"
-   }
+   },
+   "eased": "`say` goes out again after a crash, which the words left out."
   },
   {
    "id": "R-DOUBT",
@@ -1243,14 +1269,15 @@
     "lean:Harness.Completion.changed_meanwhile",
     "lean:Harness.Completion.owner_looks",
     "traces:goal",
-    "ci:python3 proof/test.py"
+    "ci:python3 proof/test.py",
+    "ci:python3 reviews/claims.py"
    ],
    "assumes": [
     "looker",
     "saved",
     "alone"
    ],
-   "limits": "It says nothing about whether the checks are good ones.",
+   "limits": "It says nothing about whether the checks are good ones, nor about what they depend on that neither the digest nor the mark of the rules has in it (`looker`).",
    "controls": [
     "model:what nobody could check counts as passed",
     "model:what nobody checked counts as passed",
@@ -1277,7 +1304,8 @@
     "Harness.Completion.nobody_knows": "357d710fce0f29e7",
     "Harness.Completion.changed_meanwhile": "6abe49bd2174a67a",
     "Harness.Completion.owner_looks": "3706e3c1bccdc916"
-   }
+   },
+   "eased": "The limits speak of the digest and of the mark of the rules, since `looker` does now. The attacks of a reviewer hold it, too."
   },
   {
    "id": "V-FAILED",
@@ -1355,7 +1383,7 @@
    "id": "V-WORDS",
    "subsystem": "completion",
    "method": "induction",
-   "claim": "Whatever words a turn ends with make no difference to the verdict.",
+   "claim": "Whatever words a turn ends with make no difference to what the harness makes of the findings, and none to checks that aren't given these words.",
    "about": "the model",
    "checks": [
     "lean:Harness.Completion.words_change_nothing",
@@ -1363,7 +1391,7 @@
     "test:core:an agent can't write the harness's line, and what is wiped is wiped here too"
    ],
    "assumes": [],
-   "limits": "",
+   "limits": "A check `with did` is given them, and what it finds then counts as what any other finds.",
    "controls": [
     "core:an agent can write the harness's verdict"
    ],
@@ -1376,23 +1404,27 @@
    "next": "",
    "statements": {
     "Harness.Completion.words_change_nothing": "35763e501d2b3abb"
-   }
+   },
+   "eased": "\"No difference\" was too much: a check `with did` is given the words."
   },
   {
    "id": "V-SEAL",
    "subsystem": "completion",
    "method": "tests",
-   "claim": "Nothing that an agent, a part or a reminder has the harness send has the harness's line in it, in large letters or small.",
+   "claim": "Nothing that an agent, a part or a reminder has the harness send or show has the harness's line in it, in large letters or small, whatever signs, spaces or line ends are between its letters.",
    "about": "core/ and agent/own.blood",
    "checks": [
     "test:core:nothing that the runtime sends for an agent has the harness's line in it",
     "traces:goal",
-    "ci:python3 proof/test.py"
+    "ci:python3 proof/test.py",
+    "ci:python3 reviews/claims.py",
+    "test:core:no words look like the harness's line, whatever is between its letters"
    ],
    "assumes": [],
-   "limits": "Words that only look like that line, with other letters or a picture of it, aren't noticed. Clients show the verdict from its own event.",
+   "limits": "Letters of another alphabet that look the same aren't noticed, nor a picture of the line. The terminal and Telegram show the verdict as text. `harness ask` and the desk show it from its own event, and `harness proof` can't be imitated.",
    "controls": [
-    "core:an agent can have the runtime send the harness's verdict"
+    "core:an agent can have the runtime send the harness's verdict",
+    "core:signs between its letters hide the verdict"
    ],
    "sources": [
     "core/apply.blood",
@@ -1400,7 +1432,8 @@
     "agent/own.blood"
    ],
    "owner": "core/apply.blood",
-   "next": "Nothing planned: whoever wants to be sure asks `harness proof`"
+   "next": "Nothing planned: whoever wants to be sure asks `harness proof`",
+   "eased": "The review found the line with signs between its letters. That is closed, and what only looks like it is still a limit."
   },
   {
    "id": "V-ACCEPTED",
@@ -1508,7 +1541,7 @@
    "subsystem": "completion",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `Verdict.with`, how a finding changes what is said of all. It never traps.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.verdict_with_is",
     "code"
@@ -1530,14 +1563,14 @@
    "statements": {
     "Harness.Compiled.verdict_with_is": "b6b6de29c01b5f37"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "C-NEXT",
    "subsystem": "completion",
    "method": "compiled",
    "claim": "The compiled code does what the model does: `Verdict.next`, whether the turn ends, the agent is sent back, or somebody looks again. For all numbers of looks.",
-   "about": "the LLVM code of `harness` as it is shipped, for x86-64",
+   "about": "the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang`",
    "checks": [
     "lean:Harness.Compiled.verdict_next_is",
     "code"
@@ -1546,7 +1579,7 @@
     "blood",
     "small"
    ],
-   "limits": "",
+   "limits": "What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs.",
    "controls": [],
    "sources": [
     "proofs/lean/Compiled.lean",
@@ -1559,36 +1592,43 @@
    "statements": {
     "Harness.Compiled.verdict_next_is": "29dec1b44f408130"
    },
-   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
   },
   {
    "id": "V-DIGEST",
    "subsystem": "completion",
    "method": "tests",
-   "claim": "The digest of the work changes with everything that matters, the checks run on a copy of exactly that, and no tests at all are no yes.",
+   "claim": "The digest of the work changes with every name, folder, link and byte in it but for what the limits name, and with each path that a rule names, wherever that is. The mark of a rule changes with the files that judge by it. The checks run on a copy of exactly that, and a check that says it ran no tests, or that it can't tell, is no yes.",
    "about": "hands/proof.blood and prover/",
    "checks": [
     "test:hands:a digest changes with everything that matters, and with nothing else",
     "test:hands:a copy is what was looked at, without what is kept from the agent",
     "test:hands:a good end isn't enough when nothing was tested",
     "ci:python3 proof/test.py",
-    "ci:python3 checks/test.py"
+    "ci:python3 checks/test.py",
+    "ci:python3 reviews/claims.py"
    ],
    "assumes": [
     "machine"
    ],
-   "limits": "",
+   "limits": "Not part of it if no rule names it: `.git`, `target`, `__pycache__`, `.pytest_cache` and what `aside` names. Of files that are kept from the agent only the name counts then, and of a link only where it leads. Dates don't count, nor do rights but the one to run it. What else a checker depends on is in `looker`.",
    "controls": [
     "core:no tests count as passed",
     "core:where a link leads doesn't count",
-    "core:a check that was stopped counts as a failure"
+    "core:a check that was stopped counts as a failure",
+    "core:what a rule names isn't in the name of the work",
+    "core:what a link of the owner leads to isn't looked at",
+    "core:another checker behind the same path",
+    "core:no runner's words for nothing are known",
+    "core:a check that can't tell counts as a no"
    ],
    "sources": [
     "hands/proof.blood",
     "prover/prove.blood"
    ],
    "owner": "hands/proof.blood",
-   "next": "Random trees against another implementation of the digest"
+   "next": "Random trees against another implementation of the digest",
+   "eased": "Each path that a rule names is part of what the work is called now, and files that judge are part of the rule. The limits name what is still left out, and a program that says it can't tell is in the claim."
   },
   {
    "id": "G-SAME",
@@ -1683,7 +1723,8 @@
     "defs/plan.blood"
    ],
    "owner": "home/home.blood",
-   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money"
+   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money",
+   "eased": "What is tried of it has claims of its own now: G-SAME, G-RIGHTS and G-WHOLE."
   },
   {
    "id": "K-ALONE",
@@ -1768,7 +1809,8 @@
     "parts/part.blood"
    ],
    "owner": "parts/part.blood",
-   "next": "A table of versions and what each may expect"
+   "next": "A table of versions and what each may expect",
+   "eased": "Which packages go together, also in a circle, has a claim of its own now: K-CHOICE."
   },
   {
    "id": "M-SAME",
@@ -1867,7 +1909,7 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      405923
+      409433
      ],
      "depth": 8
     }
@@ -1933,7 +1975,8 @@
     "core/fold.blood"
    ],
    "owner": "core/fold.blood",
-   "next": "Compare the estimate with counts that providers returned"
+   "next": "Compare the estimate with counts that providers returned",
+   "eased": "Nothing was taken away. The limits say now which other claim is about a single long message."
   },
   {
    "id": "N-BYTES",
@@ -2058,7 +2101,8 @@
     "full/move.blood"
    ],
    "owner": "full/move.blood",
-   "next": "An import of every kind of file with rights in it, and the settings before and after compared"
+   "next": "An import of every kind of file with rights in it, and the settings before and after compared",
+   "eased": "Nothing was taken away. What an import does to files that are there has a claim of its own now, and what isn't held is named."
   },
   {
    "id": "T-BACKUP",
@@ -2120,7 +2164,8 @@
     "front/ask.blood"
    ],
    "owner": "chat/talk.blood",
-   "next": ""
+   "next": "",
+   "eased": "The way into a page is a package of its own, `front`, and its tests went along."
   },
   {
    "id": "U-ALL",
@@ -2136,7 +2181,8 @@
     "front/ask.blood"
    ],
    "owner": "web/ask.blood",
-   "next": "The page's state as a pure function, every order of clicks and events up to a bound"
+   "next": "The page's state as a pure function, every order of clicks and events up to a bound",
+   "eased": "The file is in front/ now, and the program with it."
   },
   {
    "id": "Q-SUMS",
@@ -2199,7 +2245,8 @@
    "claim": "This list itself is held: the gate notices what is said here and isn't so.",
    "about": "proofs/",
    "checks": [
-    "ci:python3 proofs/test_assure.py"
+    "ci:python3 proofs/test_assure.py",
+    "ci:python3 proofs/assure.py"
    ],
    "assumes": [],
    "limits": "The gate can't tell whether a claim says what its reader takes it to say.",
@@ -2309,5 +2356,145 @@
    ]
   }
  ],
- "gone": []
+ "gone": [],
+ "tests": {
+  "agent:a life goes into a backup and out of it, and is the same to the last entry": "12 8e8d4f35",
+  "agent:an agent comes back exactly as it was": "2 e83e0df4",
+  "agent:an agent from before there was a store moves in with all of its life": "3 b3c25367",
+  "agent:however its life is read, it is the same life": "4 836b79d1",
+  "agent:marks find what reading everything finds": "10 ed414cae",
+  "agent:the bytes of every kind of event never change": "10 95adbc82",
+  "agent:the same when they are sorted": "11 71f0802e",
+  "agent:what came due since the backup doesn't come all at once": "4 643c6b06",
+  "agent:what the owner wants wiped never comes up again, and a note about it goes too": "3 c391727a",
+  "agent:what was done in an earlier conversation isn't done again without a second look": "13 2e384337",
+  "agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": "8 6b301efa",
+  "agent:whoever is gone leaves no marks, and the next one of that name finds nothing of theirs": "12 a75c7b23",
+  "agent:wiped words go from reminders, from what waits, and from what a helper sees": "4 b1c7c143",
+  "broker:a key that a server says back is hidden, however the answer is cut": "3 03376eb8",
+  "broker:a request goes out with the route's key, and without the caller's": "2 0905fff7",
+  "broker:whatever a provider sends, the caller gets one sound answer or none": "5 203ee254",
+  "chat:a call that doesn't fit says so, and v shows all of it": "2 a4e293d3",
+  "chat:a yes is for the call on the screen, and never for one that just came up": "10 d39d2ef8",
+  "chat:nothing from a model can move the cursor, hide words or turn them around": "3 64fa5715",
+  "core:a clock that was put back doesn't make the wait for a busy provider longer": "2 f63dfc43",
+  "core:a failure isn't taken back by handing the work to somebody in between": "2 f4da875d",
+  "core:a failure isn't taken back when the owner asks for more in the middle of the turn": "5 e8994852",
+  "core:a job that waits for a worker goes on when that one is done, or was dismissed": "3 7888060b",
+  "core:a message that no model could take is shown by its start and end": "2 2f6a65b0",
+  "core:a state with and without acts comes back as it was": "1 a9486771",
+  "core:a turn that was set aside and is let go leaves nothing for the next one to end with": "3 aa5a9e56",
+  "core:a worker's report isn't lost with the job that wanted it": "3 57ecc665",
+  "core:an agent can't write the harness's line, and what is wiped is wiped here too": "2 b0a39f3e",
+  "core:an agent that would never answer is seen": "8 98de9d79",
+  "core:eight in the morning stays eight in the morning when the clocks are changed": "4 8aeba46e",
+  "core:every order of events keeps every promise when a part runs the turns": "6 4588e2d4",
+  "core:every order of events keeps every promise when a part runs the turns, from the other starts": "6 b82dd8c2",
+  "core:every order of events within reach keeps every promise": "6 75ec826b",
+  "core:every order of events within reach keeps every promise, from the other starts": "6 1f56e48c",
+  "core:it keeps every promise when each conversation is put away": "6 798bdf34",
+  "core:it keeps every promise when each conversation is put away, from the other starts": "6 62b5637d",
+  "core:long messages are shortened when the provider says that it was sent too much": "5 60ae6b13",
+  "core:no words look like the harness's line, whatever is between its letters": "5 eabbe4d6",
+  "core:nothing that the runtime sends for an agent has the harness's line in it": "5 efdb52cd",
+  "core:that words from outside were there is known for good": "9 aafdd273",
+  "core:the hour that is left out loses nothing, and the one that comes twice brings nothing twice": "3 6f1c61ae",
+  "core:the same with what the owner asks for in passing, and wants to see for themselves": "9 ba9da8df",
+  "core:unread outside words are never shown, even if the model is asked too early": "3 28c78c2e",
+  "core:what comes back late goes to whoever asked for it": "3 ada53d31",
+  "core:what is paused doesn't come, and goes on with the next time": "6 46dc6146",
+  "core:what was cut off may have been done, so it isn't just done again, and what failed is": "5 c5e8de55",
+  "core:what workers do belongs to the turn that hears from them, with all that was asked for": "5 2e0065ba",
+  "core:whoever waits gets an answer when a part runs the turns": "6 a2c2a503",
+  "core:whoever waits gets an answer when a part runs the turns, from the other starts": "6 5d972c82",
+  "core:whoever waits gets an answer when each conversation is put away": "6 f40b8561",
+  "core:whoever waits gets an answer when each conversation is put away, from the other starts": "6 e011b7e1",
+  "core:whoever waits gets an answer, from every state within reach": "6 9d280911",
+  "core:whoever waits gets an answer, from every state within reach of the fourth starts": "6 cd5905bc",
+  "core:whoever waits gets an answer, from every state within reach of the second starts": "6 66b70e94",
+  "core:whoever waits gets an answer, from every state within reach of the third starts": "6 fc398b82",
+  "core:wiped words leave everything an agent carries around": "5 9cdd739f",
+  "core:work is called verified only if the host saw exactly that work hold, whatever comes in between": "7 693f7f66",
+  "core:work that goes on is looked at from where it began, and what was asked for in it even if nothing changed": "5 9fe803af",
+  "defs:a plan is old as soon as anything it was made from is another": "5 b26cee4d",
+  "defs:an archive comes out as it went in, and a strange one is refused": "4 5894a0ab",
+  "defs:an installed definition is the same when it is put together from its files": "2 e4b0d3fb",
+  "defs:an update keeps what was given and gets nothing new by itself": "4 79ffd7a1",
+  "defs:files that aren't the same everywhere aren't taken": "9 692bb458",
+  "defs:nobody gives back what a base takes away": "5 51da981f",
+  "defs:nothing is given before it is said yes to": "8 ca02c5db",
+  "defs:the digest is about names, bytes and whether it is a program": "2 12c78961",
+  "defs:what comes from elsewhere is taken at the version of the lock and no other": "10 40f564b7",
+  "defs:what goes round or leads out is refused": "5 c381951f",
+  "defs:what one version takes away the next one doesn't give back by itself": "5 43b18ab2",
+  "front:everyone else gets nothing": "16 408d6fa0",
+  "front:the right browser gets everything, and the token works without a cookie": "6 66c6c1f1",
+  "full:a note that was changed is known by what it still says": "4 a57d8ed6",
+  "full:any byte that changed and any end that is missing is noticed": "4 8454d086",
+  "full:nothing gets out of the folder": "1 47b17221",
+  "full:what somebody changed here is never written over": "8 3bf3165e",
+  "hands:a copy is what was looked at, without what is kept from the agent": "8 699b1cc5",
+  "hands:a digest changes with everything that matters, and with nothing else": "12 ce30a3f9",
+  "hands:a good end isn't enough when nothing was tested": "3 8722d050",
+  "hands:a worker can change only what it was given": "11 445c1a19",
+  "hands:every tool stops at the walls": "15 eb8f0c9f",
+  "index:a search finds what a plain one finds, in the same order, however the past is cut": "5 031cf628",
+  "log:a crash at any byte loses only the batch being written": "5 a46c6cee",
+  "log:any flipped bit before the last batch is refused, never skipped": "4 9fc66bf5",
+  "mcp:a tool that changed is off, also when the server only then says so": "9 e0e9e061",
+  "mcp:any bytes are read as a message, a schema, arguments or a file without a trap": "0 6b2547fb",
+  "moving:what a program is started with has no keys either": "2 fd8ce0fd",
+  "moving:what is surely a key is left out of a text": "5 bcbc7b11",
+  "page:nothing in a page breaks the reader": "0 d799faa6",
+  "parts:a part that is never content sends the agent back a few times, and no more": "3 2d67d9de",
+  "parts:a part that is taken off leaves nothing hanging": "4 0b0dcc3f",
+  "parts:a part uses the agent's tools only as far as it was granted, and never past the walls": "8 41febbf6",
+  "parts:one that hangs, dies, floods or talks nonsense fails that play only, and says why": "17 7ccd314d",
+  "parts:the mark is of every file, and links and changes after a yes are refused": "13 244cfded",
+  "parts:words from outside have no way around the reader: not as an error, a name, letters or numbers": "6 67069bff",
+  "proofs/traces:PA-1: one yes is for one run, if the call only looks as well": "8 fb184a31",
+  "proofs/traces:PA-2: words that a crash left behind can be asked about again": "8 0de1d0bd",
+  "proofs/traces:PB-1: a clock that was a day ahead for one event gives nobody more to spend": "6 32cfce7a",
+  "proofs/traces:PB-2: workers hired after midnight, in a turn from before it, are paid by the new day": "6 61f51466",
+  "proofs/traces:PB-3: what a worker leaves goes to no allowance that never paid for it": "8 f039cfbb",
+  "proofs/traces:PB-4: a worker gets no more than is left for ever": "5 a7207fa9",
+  "proofs/traces:PB-5: no call costs more than was set aside for it": "24 ebf00c0e",
+  "proofs/traces:a journey to the west, back into yesterday, gives nobody more to spend": "7 05380ab8",
+  "proofs/traces:both calls can run": "2 605b233b",
+  "proofs/traces:that is noticed if calls begin before it is saved": "1 ab5eec7f",
+  "proofs/traces:two calls run only on a yes in time, and once, whatever happens and for however long": "2 e12e50ff",
+  "shelves:a chain without an end is no reason to wait": "1 c1192205",
+  "shelves:the newest is the newest that can be used": "2 473c9a70",
+  "shelves:what is taken is what the definition says, for every small shelf": "8 54ebf334",
+  "shelves:whatever ends it in the middle, a skill is the old one or the new one": "2 9b21228e",
+  "shelves:whoever can't have it hears who wanted what": "6 be78db92",
+  "store:a crash at any byte of a write loses that write and nothing else": "7 1aa1bd61",
+  "store:a history that is shorter than the table says is refused": "5 088d5674",
+  "store:a state is only read as the one of whoever it is of": "6 512f2238",
+  "store:damage before the end is refused, never skipped": "5 8fad0530",
+  "store:someone who is removed leaves nothing behind, even after a crash halfway": "8 9831a102",
+  "store:what a crash left of a write is gone before the next write": "7 d1adebaf",
+  "walls:a standing yes counts for what the owner said it for, and for nothing else": "11 c15046cf",
+  "walls:a yes opens an approval and no other wall": "5 76eac1c0",
+  "walls:in every small home, no work area that is allowed has anything in it but work": "3 4ea770d6",
+  "walls:links cannot launder a protected or outside path": "11 57b4b62d",
+  "walls:no work area can have in it what decides about an agent": "5 44504733",
+  "walls:walled actions need approval": "4 e02d58fe",
+  "wire:a reply can be sent back in the format it came in": "4 ada54523",
+  "wire:fuzz: a chunked body reads the same however it is cut": "1 7d9081af",
+  "wire:fuzz: a damaged answer gives a sound reply or a failure, however it is cut": "8 62b79802",
+  "wire:fuzz: every request becomes valid JSON that keeps its text": "8 d9c9f74e",
+  "wire:what one provider keeps to itself never goes to another": "3 c48336a8",
+  "wire:where the bytes are cut never matters": "4 8e9c6d5c"
+ },
+ "programs": {
+  "agents/test.py": 122,
+  "checks/test.py": 42,
+  "evals/test_evals.py": 64,
+  "full/e2e.py": 552,
+  "proof/test.py": 70,
+  "proofs/assure.py": 1,
+  "proofs/test_assure.py": 63,
+  "reviews/claims.py": 62
+ }
 }

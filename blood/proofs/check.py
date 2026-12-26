@@ -3,7 +3,7 @@
 
     check.py             the proofs, what they rest on, and the traces of the real core
     check.py --broken    also breaks the models on purpose, and sees that this is noticed
-    check.py --code      also builds `harness` as it is shipped, and sees that Core.lean is still what it does
+    check.py --code      also takes the code that Blood makes of `harness` for shipping, before small-clang, and sees that Core.lean is still what it does
     check.py --all       all of it
 """
 
@@ -304,7 +304,7 @@ def code():
             (BUILD / "Core.lean").write_text(made.stdout)
             fail("the compiled code isn't what lean/Core.lean says. What it is now is in proofs/.build/Core.lean: "
                  "put it there, and see whether Compiled.lean still holds")
-    print("code: `harness` as it is shipped still does what lean/Core.lean says")
+    print("code: what Blood makes of `harness`, before small-clang, still does what lean/Core.lean says")
 
 
 def main():

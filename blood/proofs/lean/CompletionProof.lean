@@ -839,4 +839,46 @@ theorem looked_once {s : S} (tu : s.turn = none) (subject policy : Nat) (h : ∀
     · simp [S.claims, tu]
     · rename_i a; simp [S.claims, tu, go, a]
 
+/-- The goal is still the same piece of work after every one of these: no look at it ended it, and nobody stopped it. -/
+def S.onAll (s : S) : List Event → Bool
+  | [] => true
+  | e :: es => (apply s e).1.goal.any (·.goes_on) && (apply s e).1.onAll es
+
+def S.after (s : S) (es : List Event) : S := es.foldl (fun s e => (apply s e).1) s
+
+theorem base_same {s : S} {g g' : Goal} (go : s.goal = some g) (on : g.goes_on) {e : Event} (go' : (apply s e).1.goal = some g') (on' : g'.goes_on) :
+    g'.base = g.base ∧ g'.first = g.first ∧ (g.asked → g'.asked) ∧ ∀ o ∈ g.orders ++ g.fresh, o ∈ g'.orders ++ g'.fresh := by
+  have p : g'.policy ≠ 0 := by simp only [Goal.goes_on, Bool.and_eq_true, decide_eq_true_eq] at on'; exact on'.2
+  by_cases c : closes e
+  · cases e with
+    | looked subject policy =>
+      simp only [apply, go] at go'
+      split at go'
+      · simp only [Goal.look] at go'
+        split at go' <;> simp only [Option.some.injEq] at go' <;> subst go' <;> exact ⟨rfl, rfl, id, fun _ => id⟩
+      · split at go'
+        · simp only [Option.some.injEq] at go'; subst go'; exact ⟨rfl, rfl, id, fun _ => id⟩
+        · rw [go] at go'; cases go'; exact ⟨rfl, rfl, id, fun _ => id⟩
+    | halted => simp only [apply, go, Option.map_some, Option.some.injEq] at go'; subst go'; exact ⟨rfl, rfl, id, fun _ => id⟩
+    | parted => simp [apply] at go'
+    | _ => cases c
+  · have known : ∀ wants policy subject asked, e = .wants wants policy subject asked → policy ≠ 0 := by
+      intro wants policy subject asked q; subst q
+      simp only [apply, go, Option.some.injEq] at go'
+      subst go'; revert p; split <;> exact id
+    obtain ⟨x, a, _, b⟩ := base_stays s go on (by simpa using c) known
+    rw [a] at go'; cases go'; exact b
+
+/-- **W-WORK.** However many turns, workers, looks and orders come and go: as long as it is the same piece of work, it is
+compared with how it was when that began, and all that was asked for stays asked for. `base_stays` says what alone can end it. -/
+theorem base_over_time : ∀ (es : List Event) {s : S} {g : Goal}, s.goal = some g → g.goes_on → s.onAll es →
+    ∃ g', (s.after es).goal = some g' ∧ g'.goes_on ∧ g'.base = g.base ∧ g'.first = g.first ∧ (g.asked → g'.asked) ∧ ∀ o ∈ g.orders ++ g.fresh, o ∈ g'.orders ++ g'.fresh
+  | [], s, g, go, on, _ => ⟨g, go, on, rfl, rfl, id, fun _ => id⟩
+  | e :: es, s, g, go, on, all => by
+    simp only [S.onAll, Bool.and_eq_true, Option.any_eq_true] at all
+    obtain ⟨⟨x, gx, ox⟩, rest⟩ := all
+    obtain ⟨a, b, c, d⟩ := base_same go on gx ox
+    obtain ⟨g', q, r, a', b', c', d'⟩ := base_over_time es gx ox rest
+    exact ⟨g', q, r, a'.trans a, b'.trans b, c' ∘ c, fun o m => d' o (d o m)⟩
+
 end Harness.Completion

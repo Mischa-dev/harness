@@ -1,6 +1,6 @@
 # Proofs
 
-Three promises of the core are proven here for lives of any length: an agent keeps to its money, what needs a yes runs only on one, in time and once, and work is called `verified` only if it was seen to hold. And here is the list of everything that is claimed about the harness, `ledger.json`, with a gate that holds it. No program depends on this folder.
+Three promises are proven here for lives of any length, of a model of the core and not of the core itself. For two calls the core itself went through all of its states: an agent keeps to its money, what needs a yes runs only on one, in time and once, and work is called `verified` only if it was seen to hold. And here is the list of everything that is claimed about the harness, `ledger.json`, with a gate that holds it. No program depends on this folder.
 
 ```sh
 proofs/get-tools.sh           # Lean 4.25.0, pinned with its checksum, in ~/.cache/harness-proofs. Needs zstd
@@ -19,17 +19,18 @@ The method says how much a claim is worth, and nothing may be called more than i
 
 `make assure` fails when
 
-- a claim names a theorem, a test, a command of CI, a file or a way to break it that isn't there,
+- a claim names a theorem, a test, a command of CI, a file or a way to break it that isn't there. A command counts only if CI runs it for each change and stops when it fails: not in a comment, not with `|| true`, not with an `if:`,
+- a named test isn't what it was. `tests` has how often each asserts something and a number for what it does, with the helpers that it calls in files of tests. The gate says what the new number is. `programs` has how often a test program asserts something, and that may not get less,
 - a theorem says something else than it did, or a definition that it goes back to does. `Audit.lean` gives each a number for that, so an assumption can't slip in,
 - a theorem rests on anything but `propext`, `Classical.choice` and `Quot.sound`, which are Lean's own mathematics. `sorry` would show up there, and so would anything that trusts a compiled program,
 - the model and the core differ in any line of the traces, or nothing happened in them,
 - a search was cut off before the depth it is said to have, or saw fewer states,
-- less is claimed than at `ASSURE_BASE`, or than when `evidence.json` was written, and `eased` or `gone` doesn't say why. What is new, stronger, weaker and gone is printed,
+- something else is claimed than at `ASSURE_BASE`, or than when `evidence.json` was written: other words, limits or objects, a check, a source or a way to break it less, more that is assumed, or fewer things asserted. Then `eased` has to say why, or `gone` if the claim isn't there any more. If the words of an assumption are others, `reworded` has to. One reason is good for one time. What is new, stronger, weaker and gone is printed,
 - a file changed since the models, the programs and the compiled code were last held against it. Comments don't count. Then `proofs/assure.py --stale` is the answer, and it takes from a minute to an hour.
 
-The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. The searches need up to 7 GB with 4 cores and half of that with `taskset -c 0,1 make assure-heavy`; one that is killed for its memory is a failure and not a catch. Before anything is broken, all tests of the packages that are broken have to pass, with real programs too where those are what notices. Otherwise a test that fails already would count as a catch. CI starts it from nothing once a week and on demand, and compares `evidence.json` with what comes out.
+The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. A search takes up to 2.7 GB, measured on 4 cores, and no test gets more than 3.5 GB. Broken programs can have states without end: one that asks for more than that counts as noticed only if it says so itself, and one that is killed from outside never does. Before anything is broken, all tests of the packages that are broken have to pass, with real programs too where those are what notices. Otherwise a test that fails already would count as a catch. CI starts it from nothing once a week and on demand, and compares `evidence.json` with what comes out.
 
-`test_assure.py` breaks copies of the list and of the outcomes, and sees that each is noticed. The gate can't tell whether the words of a claim say what its theorem says. That takes a reader.
+`test_assure.py` breaks copies of the list and of the outcomes, and sees that each is noticed. The gate can't tell whether the words of a claim say what its theorem says, or whether a reason is a good one. That takes a reader. In December 2026 one read all that is called proven and found that five of the claims said more than their theorems. Four of these have theorems now that say it, and the fifth says less. So do some that were held in other ways.
 
 ## What is proven, and of what
 
@@ -38,14 +39,14 @@ A proof is about a model, and the model is in Lean. Three things tie it to the p
 | | Is about | Covers |
 |---|---|---|
 | **Proof** | the model, for lives of any length | `Budget.lean`, `Approval.lean`, `Completion.lean` |
-| **Compiled code** | the LLVM code Blood makes when it builds `harness` for shipping, for every input | the arithmetic of money: `changed`, `Budget.spend`, `Budget.turn_to`, `day_of`, `State.money`, `State.short_for`, `broke`. The decisions about work: `Verdict.with` and `Verdict.next` |
+| **Compiled code** | the LLVM code that Blood makes when it builds `harness` for shipping on x86-64, before `tools/small-clang` rewrites it, for every input | the arithmetic of money: `changed`, `Budget.spend`, `Budget.turn_to`, `day_of`, `State.money`, `State.short_for`, `broke`. The decisions about work: `Verdict.with` and `Verdict.next` |
 | **Traces** | the real `apply`, `recover` and `next`, built with `--dev` | 100 random lives of 200 steps for money and yeses, 100 of 400 for work, every order of 4 events about calls and of 5 about work, amounts and offsets up to the ends of 64 and 32 bits |
 
 `Goal.verdict` has a loop over what must hold, and `ir2lean.py` takes no loops. So what one finding does to the verdict, and what follows from the verdict, are two functions without a loop, and those are compared as compiled code. The loop, and what `apply` does to the list, are compared by traces, and by the search in `core/proof_model_tests.blood`.
 
 And `traces/whole_tests.blood` needs no model: it visits all 7,856 states that the real core can be in with two calls that need a yes, so for those two calls the promise is proven of the core itself.
 
-**What isn't covered.** What lies around the core is in the models as `step` and as assumptions, written after reading the code: that the disk keeps what it was given, that whoever looks at the work says truly what was found, and that `agent/live.blood` saves before it acts. The last of these is tried: `agent/crash_tests.blood` has the real loop and store live on a disk of `std.sim` whose power is cut at every write and every flush, and looks at what the models promise. That is one life and not a proof. The machine code: LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
+**What isn't covered.** What lies around the core is in the models as `step` and as assumptions, written after reading the code: that the disk keeps what it was given, that whoever looks at the work says truly what was found, and that `agent/live.blood` saves before it acts. The last of these is tried: `agent/crash_tests.blood` has the real loop and store live on a disk of `std.sim` whose power is cut at every write and every flush, and looks at what the models promise. That is one life and not a proof. The machine code: `tools/small-clang`, LLVM and the linker come after what is looked at. The rest of `apply`: traces are tests, not a proof.
 
 What each theorem takes for granted is in `Given` and `fair` in `Budget.lean`, in `fair` in `Completion.lean`, and in words in the list.
 
@@ -58,10 +59,10 @@ Trying to prove it showed ten places where it wasn't so. All are mended, and `le
 - Good lives show that the promises aren't empty: a day of work, a no, a crash and going on after it, a repair. Warnings of Lean are errors.
 - `check.py --broken` breaks the models in 40 ways, one at a time. Each time the proof has to fail, a life has to show that the promise really is false then, and the traces have to differ. Three of them the traces can't see, because they are about when something is saved. Each is compared with some 12,000 lines about its model.
 - The traces also notice when the core is broken. Of 21 breakages in `tools/mutants.py` that are about calls or money, tried by hand on 2026-12-26, they show 17. The other four are about turns and messages, which the models don't know.
-- `check.py --code` builds `harness` as it is shipped, with `catch-clang` in the place of the C compiler, and translates what Blood hands to it. If that isn't `lean/Core.lean` any more, it fails and says where the new one is. Mostly it is enough to put it there, and `Compiled.lean` then says whether the arithmetic is still the same.
+- `check.py --code` builds `harness` with the settings for shipping and `catch-clang` in the place of the C compiler, and translates what Blood hands to it. If that isn't `lean/Core.lean` any more, it fails and says where the new one is. Mostly it is enough to put it there, and `Compiled.lean` then says whether the arithmetic is still the same.
 - When the traces differ, the line that is printed is a whole counterexample: state, event, and what the core and the model made of it.
 
-**Who has to be trusted**: Lean's kernel (4.25.0). `ir2lean.py`, which reads LLVM code: an instruction it doesn't know becomes `other`, which no theorem accepts where it matters, but one it read wrongly would go unnoticed if the traces missed it, too. That what Blood promises LLVM about pointers is so. Blood's compiler for all but the arithmetic, and LLVM. And whoever reads the statements: a proof says no more than its theorem does.
+**Who has to be trusted**: Lean's kernel (4.25.0). `ir2lean.py`, which reads LLVM code: an instruction it doesn't know becomes `other`, which no theorem accepts where it matters, but one it read wrongly would go unnoticed if the traces missed it, too. That what Blood promises LLVM about pointers is so. Blood's compiler for all but the arithmetic, `tools/small-clang`, which rewrites Blood's code to make programs smaller, and LLVM. `small/check.py` compares what `small-clang` makes with what it was given, block by block, with Z3. It needs `small/get-z3.sh`. CI runs it for `tiny` and the library, `make rewriting` for all programs, and `make assure` doesn't. And whoever reads the statements: a proof says no more than its theorem does.
 
 ## Adding one
 

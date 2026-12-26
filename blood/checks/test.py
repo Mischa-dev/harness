@@ -185,7 +185,9 @@ MEAN = {"says": "42.5 km", "data": "trips.csv", "take": "mean", "of": "km", "whe
 
 def test_numbers_are_worked_out_again():
     v, said = report("# Trips\n\nA trip in Porto takes 42.5 km on average.\n", [MEAN], CLAIMS); assert v == "verified", (v, said)
-    v, said = report("# Trips\n\nA trip in Porto takes 52.5 km on average.\n", [{**MEAN, "says": "52.5 km"}], CLAIMS); assert v == "failed" and "is 42.5" in said, (v, said)
+    # Far off, and off by one in the last place.
+    for near in ("52.5", "42.6"):
+        v, said = report(f"# Trips\n\nA trip in Porto takes {near} km on average.\n", [{**MEAN, "says": f"{near} km"}], CLAIMS); assert v == "failed" and "is 42.5" in said, (v, said)
     v, said = report("# Trips\n\nA trip in Porto takes 42.5 km, and 9 of 10 like it.\n", [MEAN], CLAIMS); assert v == "failed" and "aren't in any claim: 10, 9" in said, (v, said)
 
 def test_a_source_that_nobody_opened_is_none():

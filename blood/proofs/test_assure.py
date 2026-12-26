@@ -4,6 +4,7 @@
 """
 import copy
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -13,7 +14,7 @@ sys.path.insert(0, str(HERE))
 import assure
 
 LEDGER = json.loads((HERE / "ledger.json").read_text())
-CI = "".join(f.read_text() for f in assure.CI)
+CI = "\n".join(f.read_text() for f in assure.CI)
 
 
 def of(ledger, id):
@@ -71,7 +72,67 @@ def test_what_isnt_there_is_noticed():
     noticed(assure.there(changed(lambda l: of(l, "B-DAY")["controls"].append("model:nobody breaks this"))), "nothing breaks it as said")
     noticed(assure.there(changed(lambda l: of(l, "B-DAY")["sources"].append("core/gone.blood"))), "there is no core/gone.blood")
     noticed(assure.there(changed(lambda l: [c.update(controls=[]) for c in l["claims"]])), "nothing that is claimed names this")
-    noticed(assure.there(LEDGER, ci=CI.replace("python3 full/e2e.py", "true")), "CI doesn't run")
+
+
+def test_a_command_that_ci_doesnt_mind_isnt_run():
+    line = "      - run: python3 proof/test.py\n"
+    assert line in CI
+    less = {
+        "a comment": f"      # - run: python3 proof/test.py\n", "gone": "", "something else": line.replace("proof/test.py", "proof/test.py --quick"),
+        "may fail": line.replace("\n", " || true\n"), "may fail, at the end": line.replace("\n", "; true\n"), "nobody waits": line.replace("\n", " &\n"), "a pipe": line.replace("\n", " | tail\n"),
+        "goes on": line + "        continue-on-error: true\n", "at times": line + "        if: github.actor == 'nobody'\n", "never": line.replace("- run:", "- if: false\n        run:"),
+        "not the last": line.replace("python3 proof/test.py", "|\n          python3 proof/test.py && echo fine\n          echo done"),
+        "after the end": line.replace("python3 proof/test.py", "|\n          exit 0\n          python3 proof/test.py"),
+    }
+    for how, instead in less.items():
+        assert any("CI doesn't run `python3 proof/test.py`" in w for w in assure.there(LEDGER, ci=CI.replace(line, instead))), how
+    job = CI.replace("  blood:\n", "  blood:\n    if: false\n", 1)
+    assert job != CI
+    noticed(assure.there(LEDGER, ci=job), "CI doesn't run `python3 proof/test.py`")
+    noticed(assure.there(LEDGER, ci=CI.replace("  pull_request:\n", "", 1)), "CI doesn't run `python3 proof/test.py`")
+    noticed(assure.there(LEDGER, ci=CI.replace("- run: blood test --timeout=300", "- run: blood test core --timeout=300")), "every claim rests on")
+    for same in (line + "        continue-on-error: false\n", line.replace("python3", "|\n          python3"), line.replace("run:", "name: It is held\n        run:"), line.replace("\n", " || exit 1\n")):
+        assert assure.there(LEDGER, ci=CI.replace(line, same)) == [], same
+
+
+def test_a_test_that_was_emptied_is_noticed():
+    name = "walls:walled actions need approval"
+    with tempfile.TemporaryDirectory() as temp:
+        # One claim is about what is beside this folder.
+        root = Path(temp) / "blood"
+        root.mkdir()
+        (Path(temp) / "agent-bench").symlink_to(assure.ROOT.parent / "agent-bench")
+        for f in assure.ROOT.iterdir():
+            if f.name not in ("walls", "proof"):
+                (root / f.name).symlink_to(f)
+        for f in ("walls", "proof"):
+            shutil.copytree(assure.ROOT / f, root / f, symlinks=True)
+        assert assure.there(LEDGER, root) == [], assure.there(LEDGER, root)[:3]
+        file = next(f for f in assure.files_of("walls", root) if f'test "{name[6:]}"' in f.read_text())
+        text = file.read_text()
+        start = text.index(f'test "{name[6:]}"')
+        end = text.index("\n}\n", start)
+        file.write_text(text[:start] + "// A word about it.\n" + text[start:])
+        assert assure.there(LEDGER, root) == [], "a comment changes nothing"
+        file.write_text(text[:start] + f'test "{name[6:]}" {{\n    assert true' + text[end:])
+        noticed(assure.there(LEDGER, root), f"this test isn't what it was: {name}")
+        now = assure.bodies("walls", root)[name[6:]]
+        file.write_text(text)
+        # With its new number it is still less, and that needs a word.
+        less = changed(lambda l: l["tests"].update({name: now}))
+        noticed(assure.compared(LEDGER, less, "then")[0], f"fewer things are asserted in test:{name}")
+        program = root / "proof/test.py"
+        program.write_text(program.read_text().replace("assert ", "bool ", 1).replace("bool ", "", 1))
+        noticed(assure.there(LEDGER, root), "proof/test.py asserts")
+    # What a test calls is part of it.
+    with tempfile.TemporaryDirectory() as temp:
+        file = Path(temp) / "a/b_tests.blood"
+        file.parent.mkdir()
+        file.write_text('fn all(n: u64) {\n    assert n > 0\n}\n\ntest "one" {\n    all(1)\n}\n\ntest "two" {\n    assert true\n}\n')
+        before = assure.bodies("a", Path(temp))
+        file.write_text(file.read_text().replace("n > 0", "true"))
+        after = assure.bodies("a", Path(temp))
+        assert before["one"] != after["one"] and before["two"] == after["two"], (before, after)
 
 
 def test_a_theorem_that_is_gone_or_says_less_is_noticed():
@@ -120,6 +181,9 @@ def test_less_than_before_needs_a_word():
         "without traces:money": lambda c: c["checks"].remove("traces:money"),
         "it says something else": lambda c: c.update(claim="Nothing much."),
         "or a definition under it does": lambda c: c["statements"].update({"Harness.Budget.one_a_day": "1"}),
+        "its `limits` is another": lambda c: c.update(limits=""),
+        "its `about` is another": lambda c: c.update(about="the program"),
+        "without core/next.blood": lambda c: c["sources"].remove("core/next.blood"),
     }
     for words, how in weaker.items():
         noticed(against(lambda l: how(of(l, "B-ALLOWANCE")))[0], words)
@@ -129,7 +193,16 @@ def test_less_than_before_needs_a_word():
     noticed(assure.compared(LEDGER, n, "then")[0], "fewer states or steps")
     # One word is good for one time.
     once = changed(lambda l: of(l, "B-ALLOWANCE").update(eased="this is why"))
-    noticed(assure.compared(once, changed(lambda l: of(l, "B-ALLOWANCE").update(eased="this is why", method="tests")), "then")[0], "is less than")
+    noticed(assure.compared(once, changed(lambda l: of(l, "B-ALLOWANCE").update(eased="this is why", method="tests")), "then")[0], "isn't what it was")
+    # What is assumed is part of what is claimed.
+    def says(l, **more): l["assumptions"].update(saved="Nothing ever goes wrong."); l.update(more)
+    noticed(against(says)[0], "what `saved` assumes is something else")
+    assert against(lambda l: says(l, reworded={**l["reworded"], "saved": "this is why"}))[0] == []
+    once = changed(lambda l: l["reworded"].update(saved="this is why"))
+    noticed(assure.compared(once, changed(lambda l: says(l, reworded=once["reworded"])), "then")[0], "what `saved` assumes")
+    noticed(against(lambda l: l["found"].pop(0))[0], "is without all of it now")
+    noticed(against(lambda l: l["found"][0]["checks"].pop(0))[0], "was found then and mended")
+    noticed(against(lambda l: l["programs"].update({"full/e2e.py": 3}))[0], "fewer things are asserted in full/e2e.py")
     assert any("stronger" in x for x in against(lambda l: of(l, "B-ALLOWANCE")["controls"].append("core:x"))[1])
 
 
