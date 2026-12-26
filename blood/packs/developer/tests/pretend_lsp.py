@@ -20,9 +20,10 @@ def look(u, v):
     found = [{"range": {"start": {"line": n, "character": 0}, "end": {"line": n, "character": 1}}, "severity": 1, "message": "BAD is bad"} for n, l in enumerate(docs[u].split("\n")) if "BAD" in l]
     if MODE == "spy":
         def tried(how):
-            try: how(); return "yes"
-            except OSError as e: return e.strerror
-        found = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "severity": 1, "message": f"write: {tried(lambda: open(root + '/x', 'w'))}; secret: {tried(lambda: open(root + '/.env')) and open(root + '/.env').read()!r}; net: {tried(lambda: socket.create_connection(('127.0.0.1', 22), 1))}; home: {tried(lambda: os.listdir(os.path.dirname(root)))}; env: {sorted(os.environ)}"}]
+            try: return repr(how())
+            except OSError as e: return e.strerror or repr(e)
+        said = {"write": tried(lambda: open(root + "/x", "w")), "secret": tried(lambda: open(root + "/.env").read()), "net": tried(lambda: socket.create_connection(("127.0.0.1", int(os.environ["PORT"])), 1)), "beside": tried(lambda: os.listdir(os.path.dirname(root))), "home": os.environ.get("HOME"), "names": sorted(os.environ)}
+        found = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "severity": 1, "message": json.dumps(said)}]
     say({"method": "textDocument/publishDiagnostics", "params": {"uri": u, "version": v, "diagnostics": found}})
 while True:
     size = 0

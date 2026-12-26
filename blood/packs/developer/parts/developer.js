@@ -21,7 +21,7 @@ const inner = ({ name, args }) => {
 
 on("turn", ({ text }, host) => {
   if (!has(host, "checkpoints") || !on_(host, "checkpoints")) return;
-  const said = String(text).split("\n").filter(l => l.startsWith("> ")).map(l => l.slice(2)).join(" ").slice(0, 100);
+  const lines = String(text).split("\n"), quoted = lines.filter(l => l.startsWith("> ")).map(l => l.slice(2)), said = (quoted.length ? quoted : lines).join(" ").slice(0, 100);
   host.call(at(host, "checkpoint"), { do: "make", about: said || "a turn" });
 });
 command("checkpoints", "The checkpoints of the work area. /checkpoints 3 shows what changed since the third", (words, host) => {

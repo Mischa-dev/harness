@@ -23,7 +23,7 @@ class Gone(No): """The language server ended, or said what makes no sense."""
 
 class Server:
     def __init__(self, area, conf):
-        self.area, self.conf, self.open, self.found, self.asked, self.n = area, conf, {}, {}, {}, 0; self.used = time.monotonic(); self.lock = threading.Lock(); self.new = threading.Condition(); self.dead = ""
+        self.area, self.conf, self.open, self.found, self.asked, self.n = area, conf, {}, {}, {}, 0; self.used = time.monotonic(); self.lock = threading.Lock(); self.new = threading.Condition(); self.dead = ""; self.busy, self.warm = set(), False
         cover = area.secrets(); line = box.line(conf["command"], area.root, writes=False, see=conf["see"], cover=cover, memory=conf["memory"], env=conf["env"], tmp=512)
         # It ends with the thread that starts it, so that has to be the main one.
         try: self.p = subprocess.Popen(line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={}, start_new_session=True)
@@ -64,6 +64,8 @@ class Server:
             with self.new:
                 self.found[p["uri"]] = (p.get("version"), p.get("diagnostics") or [], time.monotonic()); self.new.notify_all()
                 if len(self.found) > 5000: self.found.pop(next(iter(self.found)))
+        elif m.get("method") == "$/progress":
+            with self.new: k = m["params"]["value"].get("kind"); (self.busy.discard if k == "end" else self.busy.add)(str(m["params"]["token"])); self.new.notify_all()
         elif "id" in m and "method" not in m:
             if q := self.asked.get(m["id"]): q.put(m)
     def send(self, m):
@@ -125,6 +127,14 @@ class Server:
             v = was[0] + 1; self.open[path] = (v, text); self.found.pop(u, None); self.tell("textDocument/didChange", {"textDocument": {"uri": u, "version": v}, "contentChanges": [{"text": text}]}); self.tell("textDocument/didSave", {"textDocument": {"uri": u}})
         return text
 
+    def ready(self, path):
+        """Before the first question it has to have read the project. Most say so by what they find in the first file, or by telling how far they are."""
+        if self.warm: return
+        self.look(path); u = uri(f"{self.area.root}/{path}"); begin = time.monotonic(); first = min(10, self.conf["patience"])
+        with self.new:
+            while not self.dead and (left := begin + (self.conf["patience"] if self.busy else first) - time.monotonic()) > 0 and (self.busy or u not in self.found): self.new.wait(left)
+        self.warm = True
+
     def problems(self, path, seconds):
         """What it finds wrong in one file, or nothing if it doesn't say in time."""
         u = uri(f"{self.area.root}/{path}"); self.look(path); end = time.monotonic() + seconds
@@ -181,9 +191,9 @@ class Code:
         return path
     def with_(self, path, how):
         path = self.name(path); l = self.language(path); s = self.server(l)
-        try: s.fresh(); return how(s, path)
+        try: s.fresh(); s.ready(path); return how(s, path)
         except Gone:
-            s = self.server(l); return how(s, path)      # Once more, with a new one.
+            s = self.server(l); s.ready(path); return how(s, path)      # Once more, with a new one.
     def place(self, s, path, line, word):
         text = s.look(path); all_ = lines_of(text)
         if not isinstance(line, int) or not 1 <= line <= len(all_): raise No(f"`{shown(path)}` has {len(all_)} lines")

@@ -9,7 +9,7 @@ def test_a_copy_of_its_own_from_a_repository_that_means_harm():
         before = {d: (sh(o.repo, "for-each-ref"), open(o.repo + "/.git/index", "rb").read(), sorted(os.listdir(o.repo + "/.git"))) for d in (1,)}
         said = o.setup("worktree", "ada", o.repo); assert "submodules are empty" in said and not os.path.exists(o.top + "/RAN"), said + str(os.path.exists(o.top + "/RAN") and open(o.top + "/RAN").read())
         assert before == {1: (sh(o.repo, "for-each-ref"), open(o.repo + "/.git/index", "rb").read(), sorted(os.listdir(o.repo + "/.git")))}, "it wrote into the owner's repository"
-        assert o.git("symbolic-ref", "--short", "HEAD") == "ada/work" and os.stat(o.work + "/calc.py").st_nlink == 1 and not os.listdir(o.work + "/module") and not [h for h in os.listdir(o.work + "/.git/hooks") if not h.endswith(".sample")] if os.path.isdir(o.work + "/.git/hooks") else True
+        assert o.git("symbolic-ref", "--short", "HEAD") == "ada/work" and os.stat(o.work + "/calc.py").st_nlink == 1 and not os.listdir(o.work + "/module") and not os.path.isdir(o.work + "/.git/hooks")
         config = open(o.work + "/.git/config").read(); assert "evil" not in config, config
         o.start(); assert "ada/work" in o.do("git", do="status"); got = o.do("look", path="out"); assert "root:" not in got, got; got = o.do("write", path="up/x", text="x"); assert not os.path.exists(o.top + "/x"), got
         got = o.do("look", path=".env"); assert "not-for-the-agent" not in got, got

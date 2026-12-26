@@ -5,7 +5,7 @@ from pretend import Home, call, say, text
 
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "o", "GIT_AUTHOR_EMAIL": "o@example.com", "GIT_COMMITTER_NAME": "o", "GIT_COMMITTER_EMAIL": "o@example.com"}
 def sh(at, *args, ok=True, **more):
-    r = subprocess.run(["git", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", *args], cwd=at, env=ENV, capture_output=True, **more); assert not ok or r.returncode == 0, (args, r.stderr); return r.stdout.decode("utf-8", "surrogateescape").strip()
+    r = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", *args], cwd=at, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, **more); assert not ok or r.returncode == 0, (args, r.stderr); return r.stdout.decode("utf-8", "surrogateescape").strip()
 
 CALC = {"calc.py": "def add(a: int, b: int) -> int:\n    return a - b\n\n\ndef twice(a: int) -> int:\n    return add(a, a)\n", "use.py": "from calc import add, twice\n\ntotal = add(1, 2)\nprint(total, twice(2))\n",
         "tests/test_calc.py": "import unittest\nfrom calc import add\n\n\nclass T(unittest.TestCase):\n    def test_nothing(self): self.assertEqual(add(0, 0), 0)\n    def test_add(self): self.assertEqual(add(1, 2), 3)\n", ".gitignore": "__pycache__\n*.log\n", ".github/ci.yml": "on: push\n"}
