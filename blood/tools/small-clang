@@ -29,6 +29,7 @@ function shorter(l) {
     if (l ~ /^define /) return described(l)
     if (l ~ /^attributes /) return attributes(l)
     if (l ~ /section "\.blood_blame"/) return unhashed(l)
+    if (l ~ /^  %bpovf_/) return grow(number(l, "%bpovf_"))
     return 0
 }
 
@@ -58,6 +59,22 @@ function unhashed(l,    less) {
     l = substr(l, 1, RSTART - 1) substr(l, RSTART + less)
     match(l, /\[[0-9]+ x i8\]/)
     print substr(l, 1, RSTART) (substr(l, RSTART + 1) - less) substr(l, RSTART + RLENGTH - 6)
+    return 1
+}
+
+# Makes room for one more in a list that is full.
+function grow(n,    to, each, site) {
+    to = find("bp_write_" n ":", "  store ptr %bpgrh_" n ", ptr ", ",")
+    site = find("bp_write_" n ":", " = ptrtoint ptr @.lsite_", " ")
+    if (!long("bp_write_" n ":", 16) || !learn("bp_write_" n ":", "blood$std.rt.buf_grow_val$") || to == "" || site == "" || line[end + 1] !~ "^  %bpwh_" n " = phi ptr .*%bp_alloc_" n " \\]") return 0
+    match(line[known], /, i64 [0-9]+, i64 %/)
+    each = substr(line[known], RSTART + 6) + 0
+    if (RSTART == 0) return 0
+    print "  %bpgrh_" n " = call fastcc ptr @small.grow(ptr " to ", i64 " each ", ptr @.lsite_" site ") cold" place()
+    print "  br label %bp_write_" n place()
+    print line[end]
+    sub("%bp_alloc_" n " ", "%bp_grow_" n " ", line[end + 1])
+    at = end
     return 1
 }
 
@@ -93,6 +110,27 @@ function skip(last) { while (line[at + 1] != last) at++; return 1 }
 
 function helpers(    push_slow, grow_slow) {
     push_slow = name["blood$std.rt.str_push_slow_place$"]; grow_slow = name["blood$std.rt.buf_grow_val$"]
+    if (grow_slow != "") print "define linkonce_odr hidden fastcc ptr @small.grow(ptr nocapture %to, i64 %each, ptr %site) cold noinline #0 {\n" \
+        "  %had.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 1\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 2\n" \
+        "  %old = load ptr, ptr %to, align 8\n" \
+        "  %had = load i64, ptr %had.at, align 8\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %most = icmp eq i64 %had, -1\n" \
+        "  br i1 %most, label %none, label %more\n" \
+        "none:\n" \
+        "  call void @__blood_trap_arena_out_of_memory(ptr %site) noreturn cold\n" \
+        "  unreachable\n" \
+        "more:\n" \
+        "  %a = ptrtoint ptr %old to i64\n" \
+        "  %b = ptrtoint ptr %site to i64\n" \
+        "  %new = call fastcc { i64, i64 } " grow_slow "(i64 %a, i64 %had, i64 %room, i64 %each, i64 %b)\n" \
+        "  %c = extractvalue { i64, i64 } %new, 0\n" \
+        "  %d = extractvalue { i64, i64 } %new, 1\n" \
+        "  %p = inttoptr i64 %c to ptr\n" \
+        "  store ptr %p, ptr %to, align 8\n" \
+        "  store i64 %d, ptr %room.at, align 8\n" \
+        "  ret ptr %p\n}"
 }
 AWK
     exec "$cc" "$@"
