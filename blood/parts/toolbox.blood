@@ -169,10 +169,23 @@ priv fn look(p: Part, walls: harness.policy.Policy, what: str, name: str, input:
 
 /// Whether there are no words from outside in why it failed.
 fn Broken.has_only_own_words(b: Broken, p: Part, input: str) -> bool {
+    let all: view str = b.why[..own_end(b.why, p.source)]
     // `TypeError: what was thrown`
-    let colon = b.why.find(": ") ?? 0
-    let why: view str = if b.why[..colon].ends_with("Error") && colon < 30 && !b.why[..colon].contains(" ") { b.why[colon + 2..] } else { b.why }
+    let colon = all.find(": ") ?? 0
+    let why: view str = if all[..colon].ends_with("Error") && colon < 30 && !all[..colon].contains(" ") { all[colon + 2..] } else { all }
     why == AFTER_OUTSIDE || why == ONLY_READS || is_plain(.Str(why.to_owned()), p.source, input)
+}
+
+/// Where a program says in which of its files it failed, as in `no tea (tea.py, line 7)`, that isn't part of why.
+priv fn own_end(why: str, source: str) -> u64 {
+    let at = why.rfind(" (") ?? why.len()
+    if at == why.len() { return at }
+    let place: view str = why[at + 2..]
+    let comma = place.find(", line ") ?? 0
+    if comma == 0 { return why.len() }
+    let line: view str = place[comma + 7..]
+    if !line.ends_with(")") || !is_known(line[..line.len() - 1].clone(), "", "") || !source.contains("\n${place[..comma]}\n") { return why.len() }
+    at
 }
 
 /// The same, for the agent to hear at once. Why something failed can have words from outside in it, and then it only hears

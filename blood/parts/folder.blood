@@ -112,8 +112,8 @@ pub fn Found.put(f: Found, to: str) needs { std.sys.Fs } fails { std.sys.IoError
     }
 }
 
-/// How it runs, from its `part.json`. `source` gets what its files say, as far as they are text: words from there are the
-/// part's own.
+/// How it runs, from its `part.json`. `source` gets what its files are called and what they say, as far as they are text:
+/// words from there are the part's own.
 fn Found.program(f: Found, fence: Fence, mut source: str) -> Program needs { std.sys.Fs } fails { Broken } {
     let v: std.json.Value = .Null
     for x in f.files {
@@ -121,7 +121,7 @@ fn Found.program(f: Found, fence: Fence, mut source: str) -> Program needs { std
         let bytes = f.read(x)?
         let text: Option<str> = try std.text.from_utf8(bytes)
         if x.path == MANIFEST { v = std.json.Value.parse(text ?? "") catch { _ => fail manifest("isn't JSON") } }
-        if text is .Some(t) && source.len() + t.len() <= MOST_SOURCE { source.push(t); source.push("\n") }
+        if text is .Some(t) && source.len() + t.len() <= MOST_SOURCE { source.push("\n${x.path}\n"); source.push(t) }
     }
     let .Object { keys, .. } = v else { fail manifest("isn't an object") }
     for i in 0..keys.len() { if !["api", "run", "seconds", "megabytes"].any({ k => k == keys.get(i) }) { fail manifest("has api, run, seconds and megabytes, and not `${keys.get(i)}`") } }

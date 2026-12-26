@@ -160,6 +160,8 @@ JSON, since `harness servers NAME` writes what it learns into it. A change needs
 | `name` | what `server NAME` in an agent's settings means |
 | `program`, `args`, `folder` | a program on this machine, by its full path |
 | `env` | variables it gets. `"NAME": "value"` as written, and `"NAME": ""` from your own environment. A list such as `["HOME", "MODE=quiet"]` says the same. Agents never see the values |
+| `seconds` | how long one use of a tool may take, at most 600. 60 if you say nothing. After that the program is ended, and the agent hears that it may or may not have happened |
+| `trusted` | `true` for a server whose words are only its own, and never those of a web page, a mail or anyone else: they reach the agent as they are, and no reader is paid. `false` if you say nothing |
 | `idle` | minutes after which a program that nobody uses is ended. 5 if you say nothing, 0 for never |
 | `url` | a server on the web: a route of the broker, or `http://` on this machine |
 | `tools` | what `harness servers NAME` found. Change `"may"` to `read`, `act` or `ask` |
