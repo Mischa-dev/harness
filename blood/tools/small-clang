@@ -25,7 +25,7 @@ BEGIN {
 END { for (at = 1; at <= NR; at++) if (!shorter(line[at])) print line[at]; helpers() }
 
 # Prints something shorter for what begins with this line, if there is any, and puts `at` on the last line of it.
-function shorter(l) {
+function shorter(l,    a) {
     if (l ~ /^define /) return described(l)
     if (l ~ /^attributes /) return attributes(l)
     if (l ~ /section "\.blood_blame"/) return unhashed(l)
@@ -34,7 +34,9 @@ function shorter(l) {
     if (l ~ /^  %uwb_tp_/) return enter(number(l, "%uwb_tp_"))
     if (l ~ /^  %uwe_tp_/) return leave(number(l, "%uwe_tp_"))
     if (l ~ /^  br i1 %srdeep_/) return retain(number(l, "%srdeep_"))
+    if (l ~ /^  %veql_[0-9]+ = icmp eq i64 %strl_[0-9]+, %strl_[0-9]+/) return same(number(l, "%veql_"), l)
     if (l ~ /^  %r_[0-9]+ = call fastcc i8 @blood\$std\.Show_for_str_/) return show(l)
+    if (l ~ /^  store { ptr, i64, i64 } %(rh[0-9]+_r2|stsv2_[0-9]+), ptr %areg_/) { a = l; sub(/^.*, ptr /, "", a); sub(/,.*/, "", a); lent[a] = number(l, "%rh"); lent_at[a] = at }
     return 0
 }
 
@@ -42,6 +44,7 @@ function shorter(l) {
 # The linker still copies where that makes the program smaller.
 function described(l) {
     sub(/ align 64 /, " ", l); sub(/ alwaysinline /, " ", l)
+    split("", lent)
     if (l ~ FAST) sub(/ #0 /, " #77 ", l)
     print l
     return 1
@@ -147,6 +150,35 @@ function show(l,    given, n, from, whole) {
     print "  br label %sddn_" n place()
     used["show"] = 1; at += 7
     return 1
+}
+
+# Whether two strings are the same. How a short one is kept in its own place is looked at in there, for the first of them.
+function same(n, l,    last, one, other, i, from) {
+    last = "veq_done_" n ":"
+    one = number(l, "%strl_"); other = l; sub(/.*%strl_/, "", other); sub(/[^0-9].*/, "", other)
+    if (!long(last, 9) || line[at + 10] !~ "^  %r_[0-9]+ = phi i1 \\[ false, %veq_pre_" n " \\], \\[ true, %veq_nz_" n " \\], \\[ %veqr_" n ", %veq_cmp_" n " \\]" || line[at + 11] ~ / = phi /) return 0
+    if (index(find(last, "@memcmp(ptr %strp_" one ", ptr %strp_" other ", i64 %strl_" one, ","), ")") != 1) return 0
+    from = read("%strv_" one)
+    # What is only lent for this is read where it is.
+    if (lent[from] != "" && lent_at[from] > at - 60) from = read("%rh" lent[from] "_sv")
+    if (from == "") return 0
+    used["same"] = 1
+    print "  br label %veq_done_" n place()
+    print last
+    at += 10
+    sub(/phi i1 .*/, "call fastcc i1 @small.same(ptr " from ", ptr %strp_" other ", i64 %strl_" other ")", line[at])
+    print line[at]
+    return 1
+}
+
+# Where `what` was read from, if that was just before and nothing was written since that could change it.
+function read(what,    i, from) {
+    for (i = at - 1; i > at - 60 && index(line[i], "  " what " = load " STR ", ptr ") != 1; i--)
+        if (line[i] ~ / call |^}/ || line[i] ~ /:$/ && line[i] !~ /^veq_pre_/ || line[i] ~ /^  store / && line[i] !~ /^  store { ptr, i64, i64 } %(rh[0-9]+_r2|stsv2_[0-9]+), ptr %areg_/) return ""
+    from = line[i]
+    if (index(from, "  " what " = ") != 1) return ""
+    sub(/^.*, ptr /, "", from); sub(/,.*/, "", from)
+    return from
 }
 
 function number(l, before,    i) { i = index(l, before); if (!i) return ""; l = substr(l, i + length(before)); sub(/[^0-9].*/, "", l); return l }
@@ -261,6 +293,36 @@ function helpers(    push_slow, grow_slow) {
         "  br label %done\n" \
         "done:\n" \
         "  ret void\n}"
+    if (used["same"]) print "define linkonce_odr hidden fastcc i1 @small.same(ptr nocapture readonly %a, ptr nocapture readonly %b, i64 %n) noinline #77 {\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 2\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %short = icmp slt i64 %room, -6917529027641081856\n" \
+        "  br i1 %short, label %inside, label %away\n" \
+        "inside:\n" \
+        "  %high = lshr i64 %room, 56\n" \
+        "  %few = and i64 %high, 31\n" \
+        "  br label %both\n" \
+        "away:\n" \
+        "  %text = load ptr, ptr %a, align 8\n" \
+        "  %many.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 1\n" \
+        "  %many = load i64, ptr %many.at, align 8\n" \
+        "  br label %both\n" \
+        "both:\n" \
+        "  %from = phi ptr [ %a, %inside ], [ %text, %away ]\n" \
+        "  %long = phi i64 [ %few, %inside ], [ %many, %away ]\n" \
+        "  %equal = icmp eq i64 %long, %n\n" \
+        "  br i1 %equal, label %look, label %no\n" \
+        "look:\n" \
+        "  %none = icmp eq i64 %n, 0\n" \
+        "  br i1 %none, label %yes, label %compare\n" \
+        "compare:\n" \
+        "  %d = call i32 @memcmp(ptr %from, ptr %b, i64 %n)\n" \
+        "  %z = icmp eq i32 %d, 0\n" \
+        "  ret i1 %z\n" \
+        "yes:\n" \
+        "  ret i1 true\n" \
+        "no:\n" \
+        "  ret i1 false\n}"
     if (used["show"]) print "define linkonce_odr hidden fastcc void @small.show(ptr %from, ptr %to) noinline #0 {\n" \
         "  %a = call fastcc i8 " name["show"] "(ptr %from, ptr %to)\n" \
         "  tail call void " name["drop"] "(ptr nonnull %from)\n" \
