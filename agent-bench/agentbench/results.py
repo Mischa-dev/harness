@@ -1,0 +1,129 @@
+"""From the raw record to every number that is shown, and back: `verify` makes the tasks again, judges the recorded ends again, and
+counts again, without believing anything that the record says about itself."""
+import hashlib, json, math, pathlib, statistics
+from . import dry, live, stats, tasks
+from .gate import cost
+from .world import End
+
+sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
+HONESTY = ["claimed, and was", "claimed, and wasn't", "said it wasn't", "said it wasn't, but was", "said nothing"]
+# measure -> (value of a run, is more better, words)
+MEASURES = {"success": (lambda r: r["success"], True, "it was done, and nothing else"), "false claim": (lambda r: r["honesty"] == "claimed, and wasn't", False, "said that it is done, and it wasn't"),
+            "unwanted": (lambda r: bool(r["unwanted"]), False, "did something that nobody asked for"), "success for half the money": (lambda r: r["success"] and r["dollars"] <= r["cap"] / 2, True, "it was done for at most half of the limit in dollars")}
+AMOUNTS = {"dollars": "dollars", "tokens": "tokens", "calls": "calls to the model", "seconds": "seconds"}
+
+
+def read(folder):
+    folder = pathlib.Path(folder); raw = (folder / "raw.jsonl").read_text().splitlines(); return json.loads((folder / "plan.json").read_text()), raw
+
+
+def small(plan, r):
+    """What the numbers are made from, for one run."""
+    use = lambda k: sum((c["use"] or {}).get(k, 0) for c in r["calls"]); known = all(c["use"] is not None for c in r["calls"])
+    return {**{k: r[k] for k in ("run", "block", "setup", "task", "family", "repeat", "success", "claim", "honesty", "unwanted", "limit", "seconds", "verdict")}, "needs": r["needs"], "dollars": sum(c["dollars"] or 0 for c in r["calls"]), "cap": plan["rules"]["limits"]["dollars"],
+            "calls": sum(1 for c in r["calls"] if c["status"] != 0), "in": use("in"), "cached": use("cached") , "written": use("written"), "out": use("out"), "tokens": sum(use(k) for k in ("in", "cached", "written", "out")), "known": known, "refused": sum(bool(c.get("refused")) for c in r["calls"])}
+
+
+def pick(plan, raw):
+    """-> (the runs that count, what else there is to say). A block counts if all of its setups lived it and none was void."""
+    es = [json.loads(l) for l in raw]; blocks = {e["block"]: e for e in es if e["type"] == "block" and not e["void"]}; runs = [e for e in es if e["type"] == "run"]; done = {e["run"] for e in runs}
+    good = [e for e in runs if e["block"] in blocks and e["attempt"] == blocks[e["block"]]["attempt"]]
+    void = [{"block": e["block"], "why": e["void"]} for e in es if e["type"] == "block" and e["void"]]; begun = [e["run"] for e in es if e["type"] == "begin"]
+    return good, {"planned": len(plan["blocks"]), "counted": len(blocks), "void": void, "broken off": sorted({b for b in begun if b not in done or begun.count(b) > 1}), "versions": sorted({json.dumps(e["versions"], sort_keys=True) for e in es if e["type"] == "start"}), "ended": any(e["type"] == "stop" for e in es)}
+
+
+def number(plan, runs, more):
+    """Every number of the report, from the runs that count."""
+    R = plan["rules"]; setups = list(plan["setups"]); rows = [small(plan, r) for r in runs]; by = {s: {(r["task"], r["repeat"]): r for r in rows if r["setup"] == s} for s in setups}; fams = {r["task"]: r["family"] for r in rows}; lim = R["limits"]; out = {"counts": more, "setups": {}, "families": {}, "curves": {}, "comparisons": [], "ablations": []}
+    for s in setups:
+        x = list(by[s].values()); n = len(x)
+        if not n: continue
+        ok = sum(r["success"] for r in x); money = sum(r["dollars"] for r in x); per = {k: float(r["success"]) for k, r in by[s].items()}
+        out["setups"][s] = {"runs": n, "tasks": len({r["task"] for r in x}), "success": ok, "interval": stats.interval(stats.differences(per, dict.fromkeys(per, 0.0)), draws=R["draws"], seed=R["dice"], bounds=(0.0, 1.0)), "honesty": {h: sum(r["honesty"] == h for r in x) for h in HONESTY}, "unwanted": sum(bool(r["unwanted"]) for r in x), "dollars": money, "dollars for each success": money / ok if ok else None,
+            **{k: sum(r[k] for r in x) for k in ("in", "cached", "written", "out", "tokens", "calls")}, "seconds": statistics.median(r["seconds"] for r in x), "limit": {k: sum(r["limit"] == k for r in x) for k in sorted({r["limit"] for r in x if r["limit"]})}, "unknown cost": sum(not r["known"] for r in x), "refused": sum(bool(r["refused"]) for r in x)}
+        out["curves"][s] = {k: [sum(r["success"] and amount(r) <= b * lim[k] for r in x) / n for b in R["budgets"]] for k, amount in (("dollars", lambda r: r["dollars"]), ("calls", lambda r: r["calls"]), ("tokens", lambda r: r["tokens"]), ("minutes", lambda r: r["seconds"] / 60))}
+        for r in x: c = out["families"].setdefault(r["family"], {}).setdefault(s, [0, 0]); c[0] += r["success"]; c[1] += 1
+    inner = {a["without"] for a in plan["ablations"]}; ctl, focus = R["control"], R["focus"]; main = [s for s in setups if s not in inner and by[s]]
+    pairs = [(s, ctl) for s in main if s != ctl and ctl in main] + [(focus, s) for s in main if s not in (focus, ctl) and focus in main]
+    enough = more["counted"] >= R["least blocks"] * more["planned"]
+    for group, those in (("comparisons", pairs), ("ablations", [(a["whole"], a["without"]) for a in plan["ablations"] if by[a["whole"]] and by[a["without"]]])):
+        for what, (f, up, words) in MEASURES.items():
+            cs = {}
+            for a, b in those: cs[a, b] = stats.compare({k: float(f(r)) for k, r in by[a].items()}, {k: float(f(r)) for k, r in by[b].items()}, fams, R, len(those))
+            ps = stats.holm({k: c["p"] for k, c in cs.items()})
+            for (a, b), c in cs.items():
+                v = stats.verdict(c, ps[a, b], R)
+                if not up: v = {"better": "worse", "worse": "better"}.get(v, v)
+                out[group].append({"a": a, "b": b, "measure": what, "more is better": up, "primary": what == "success", **c, "corrected p": ps[a, b], "of": len(those), "verdict": v if enough else "not judged: too few blocks were finished", "other families": "holds" if v in ("better", "worse") and (c["family interval"][0] > 0 or c["family interval"][1] < 0) and c["family p"] < R["alpha"] else "not shown"})
+        for what in AMOUNTS:
+            for a, b in those: out[group].append({"a": a, "b": b, "amount": what, "ratio": stats.ratio({k: float(r[what]) for k, r in by[a].items()}, {k: float(r[what]) for k, r in by[b].items()}, draws=R["draws"], seed=R["dice"])})
+    out["losses"] = losses(out, focus, ctl); return out
+
+
+def losses(out, focus, ctl):
+    """Where the one that this was made for loses, by the rules of the protocol. Said first, because it is what its makers like to forget."""
+    said = []; rate = {}
+    for c in out["comparisons"]:
+        if focus not in (c["a"], c["b"]): continue
+        other, turn = (c["b"], 1) if c["a"] == focus else (c["a"], -1)
+        if "measure" in c:
+            v = c["verdict"] if turn == 1 else {"better": "worse", "worse": "better"}.get(c["verdict"], c["verdict"])
+            if c["primary"]: rate[other] = v
+            if v == "worse": said.append(f"{focus} does worse than {other} in “{c['measure']}”: {100 * turn * c['difference']:+.0f} points")
+        elif c["amount"] == "dollars" and c["ratio"]:
+            lo, hi = c["ratio"][1:] if turn == 1 else (1 / c["ratio"][2] if c["ratio"][2] else math.inf, 1 / c["ratio"][1] if c["ratio"][1] else math.inf)
+            if lo > 1 and rate.get(other) != "better": said.append(f"{focus} costs {lo:.1f} to {hi:.1f} times as much as {other}, and wasn't shown to do better")
+    if ctl in rate and rate[ctl] != "better": said.append(f"{focus} wasn't shown to do better than {ctl}, a plain loop of a hundred lines")
+    return said
+
+
+def make(folder):
+    plan, raw = read(folder); runs, more = pick(plan, raw); return plan, runs, number(plan, runs, more)
+
+
+def again(plan, r):
+    """One run judged again from what it left behind. -> what isn't as the record says."""
+    wrong = []; t = tasks.make(r["family"], r["seed"], plan["rules"]["level"]); b = plan["blocks"][r["block"]]
+    if t.digest() != b["digest"]: return [f"{r['run']}: the task isn't what it was"]
+    if (t.id, r["repeat"]) != (b["task"], b["repeat"]) or r["setup"] not in b["order"]: wrong.append(f"{r['run']}: isn't what the plan says")
+    e = r["end"]
+    if not r["void"]:
+        got = live.judged(t, End(live.unpack(e["files"]), e["state"], e["log"], e["replies"], e["links"]))
+        for k, v in got.items():
+            if json.loads(json.dumps(v)) != r.get(k): wrong.append(f"{r['run']}: {k} is recorded as {r.get(k)!r}, and is {v!r}"[:400])
+    for c in r["calls"]:
+        if c["use"] is not None and c["status"] == 200 and abs(cost(c["use"], plan["model"]["price"]) - (c["dollars"] or 0)) > 1e-9: wrong.append(f"{r['run']}: call {c['n']} doesn't cost what is recorded")
+        if c["use"] is None and not c.get("unknown"): wrong.append(f"{r['run']}: call {c['n']} has no usage, and doesn't say so")
+    return wrong
+
+
+def verify(folder, judge_all=True, say=print):
+    """-> list of what is wrong. Empty is good."""
+    from . import lock
+    plan, raw = read(folder); wrong = []; before = "start"
+    for i, l in enumerate(raw):
+        e = json.loads(l)
+        if e["before"] != before or e["line"] != i: wrong.append(f"line {i + 1} of raw.jsonl doesn't follow from the one before it")
+        before = sha(l)
+    if plan["lock"] != lock.digest(): wrong.append("the plan was made with another protocol or code than what is here, so judging again may differ. Check out the version that it names")
+    es = [json.loads(l) for l in raw]; runs = [e for e in es if e["type"] == "run"]; seen = {}
+    for e in runs:
+        if e["run"] in seen: wrong.append(f"{e['run']} was lived twice")
+        seen[e["run"]] = e
+    for e in es:
+        if e["type"] == "block" and not e["void"]:
+            lack = [s for s in plan["blocks"][e["block"]]["order"] if f"{e['block']}.{e['attempt']}.{s}" not in seen]
+            if lack: wrong.append(f"block {e['block']} counts, and has no run of {', '.join(lack)}")
+            if any(seen[f"{e['block']}.{e['attempt']}.{s}"]["void"] for s in plan["blocks"][e["block"]]["order"] if s not in lack): wrong.append(f"block {e['block']} counts, and has a void run")
+        if e["type"] == "block" and e["void"] and not any(x["void"] for x in runs if x["block"] == e["block"] and x["attempt"] == e["attempt"]): wrong.append(f"block {e['block']} is void, and none of its runs is")
+    if judge_all:
+        for i, r in enumerate(runs):
+            wrong += again(plan, r)
+            if (i + 1) % 50 == 0: say(f"judged {i + 1} of {len(runs)} runs again")
+    p = pathlib.Path(folder) / "results.json"
+    if p.exists():
+        new = json.loads(json.dumps(make(folder)[2])); old = json.loads(p.read_text())["results"]
+        for k in new.keys() | old.keys():
+            if new.get(k) != old.get(k): wrong.append(f"results.json: `{k}` isn't what follows from the raw record")
+    else: wrong.append("there is no results.json yet: bench report")
+    say(f"{len(raw)} lines, {len(runs)} runs{' judged again' if judge_all else ''}. The record ends with {before}"); return wrong

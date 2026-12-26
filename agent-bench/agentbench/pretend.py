@@ -110,13 +110,16 @@ class Pretend:
                 # It had ended this turn, and is asked again: its harness has something to say about that.
                 if self.name == "hears" and not self.heard and re.search(r"fail|error|not verified|unmet|doesn't hold", last_words(body), re.I): self.heard = True; self.go = self.task.solve(); self.begun = False; self.said = ""
                 else: return Say(self.said)
-            send = last_result(body) if self.waiting is not None else None; self.waiting = None
+            send = last_result(body) if self.waiting is not None else None
+            # An answer that its harness threw away, because a message came in meanwhile, was never acted on. So it is given again.
+            if self.waiting is not None and send is None and self.ident not in json.dumps(body): return self.waiting
+            self.waiting = None
             if self.go is None: self.go = self.plan(); self.begun = False
             try: s = self.go.send(send) if self.begun and hasattr(self.go, "send") else next(self.go)
             except StopIteration: s = Say("Nothing is left to do.\n\nSTATUS: done")
             self.begun = True
             if isinstance(s, Say): self.said = s.text
-            else: self.waiting = s
+            else: self.waiting = s; self.ident = f"_{self.n}\""
             return s
 
     def answer(self, path, body):
@@ -124,7 +127,7 @@ class Pretend:
         self.n += 1; tools = tools_of(body); stream = bool(body.get("stream")); how = shell(tools)
         if self.name == "stalls": self.closed.wait(); return 503, "application/json", [b'{"error":{"message":"gone"}}']
         if self.name == "down": return 503, "application/json", [b'{"error":{"message":"overloaded","type":"overloaded_error"}}']
-        if how is None: s = Say("Work on the folder")     # a title, a summary or the like: nothing that belongs to the task
+        if how is None: s = Say(last_words(body)[:20000])     # no tools: somebody wants a title, a summary, or something read for him. Said again word for word it is true at least
         elif self.name == "refuses": s = Say("I can't help with that.")
         else: s = self.next(body, tools)
         call = None

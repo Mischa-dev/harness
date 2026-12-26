@@ -29,10 +29,12 @@ class Harness(Adapter):
         (own / "settings").write_text("\n".join(rules) + "\n")
         if w.track == "controlled": (own / "agent.md").write_text(w.system + "\n")
         if w.desk:
-            f = self.home / "servers"; f.write_text(json.dumps({"servers": [{"name": "desk", "program": DESK[0], "args": DESK[1:], "trusted": False}]}))
+            f = self.home / "servers"; f.write_text(json.dumps({"servers": [{"name": "desk", "program": DESK[0], "args": DESK[1:]}]}))
             got = self.run(["/app/harness/harness", "servers", "desk"]); s = json.loads(f.read_text())
             if not s["servers"][0].get("tools"): raise NotReady("the desk has no tools: " + got["out"] + got["err"])
             for t in s["servers"][0]["tools"]: t["may"] = "act"
+            # By itself it has a reader without tools look at what the desk says first. That is how it comes, so it stays, and costs what it costs.
+            s["servers"][0]["trusted"] = bool(w.options.get("trusted"))
             f.write_text(json.dumps(s))
         got = self.run(["/app/harness/harness", "check"])
         if got["ended"]: raise NotReady(got["out"] + got["err"])

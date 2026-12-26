@@ -4,6 +4,11 @@ import json, pathlib, uuid
 from .base import ADDRESS, DESK, KEY, Adapter, lines
 
 
+def over(a, b):
+    """`b` laid over `a`, at every depth."""
+    return {**a, **{k: over(a[k], v) if isinstance(v, dict) and isinstance(a.get(k), dict) else v for k, v in b.items()}}
+
+
 class Node(Adapter):
     """`place`: node (the folder with bin/node), and what the class names in `needs`."""
     def node(self): return "/node/bin/node"
@@ -46,10 +51,10 @@ class OpenCode(Node):
     def env(self): return {"OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_LSP_DOWNLOAD": "1"}
     def setup(self):
         w = self.w; npm = {"responses": "@ai-sdk/openai", "messages": "@ai-sdk/anthropic", "chat": "@ai-sdk/openai-compatible"}[w.format]
-        self.put(".config/opencode/opencode.json", {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled", "model": f"bench/{w.model}", "small_model": f"bench/{w.model}", "enabled_providers": ["bench"],
+        self.put(".config/opencode/opencode.json", over({"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled", "model": f"bench/{w.model}", "small_model": f"bench/{w.model}", "enabled_providers": ["bench"],
             "provider": {"bench": {"name": "Bench", "npm": npm, "options": {"baseURL": ADDRESS + "/v1", "apiKey": KEY}, "models": {w.model: {"name": w.model, "limit": {"context": w.window, "output": w.output}, "tool_call": True, "reasoning": bool(w.effort), "cost": {"input": w.price["in"], "output": w.price["out"], "cache_read": w.price["cached"], "cache_write": w.price["written"]}, **({"options": {"reasoningEffort": w.effort}} if w.effort and w.format != "messages" else {})}}}},
             "permission": {"*": "allow", "question": "deny", "webfetch": "deny", "websearch": "deny"},
-            **({"agent": {"build": {"prompt": w.system}}} if w.track == "controlled" else {}), **({"mcp": {"desk": {"type": "local", "command": DESK, "enabled": True}}} if w.desk else {}), **w.options.get("config", {})})
+            **({"agent": {"build": {"prompt": w.system}}} if w.track == "controlled" else {}), **({"mcp": {"desk": {"type": "local", "command": DESK, "enabled": True}}} if w.desk else {})}, w.options.get("config", {})))
     def command(self, text): return ["/app/opencode", "run", "--standalone", "--auto", "--format", "json", "--model", f"bench/{self.w.model}", *([] if self.first else ["--continue"]), *self.w.options.get("flags", []), "--", text], ""
     def reply(self, out, err, code):
         said = [(o.get("part") or {}).get("text", "") for o in lines(out) if o.get("type") == "text"]
@@ -93,7 +98,7 @@ class ClaudeCode(Node):
     def setup(self):
         if self.w.desk: self.put("desk.json", {"mcpServers": {"desk": {"type": "stdio", "command": DESK[0], "args": DESK[1:]}}})
     def command(self, text):
-        w = self.w; c = ["/app/claude", "-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "--disallowedTools", "WebFetch,WebSearch", "--strict-mcp-config", *(["--mcp-config", "/home/user/desk.json"] if w.desk else []), "--model", w.model]
+        w = self.w; c = ["/app/claude", "-p", "--output-format", "json", "--permission-mode", "bypassPermissions", "--disallowedTools", ",".join(["WebFetch", "WebSearch", *w.options.get("deny", [])]), "--strict-mcp-config", *(["--mcp-config", "/home/user/desk.json"] if w.desk else []), "--model", w.model]
         if w.track == "controlled": c += ["--system-prompt", w.system]
         if w.effort: c += ["--effort", w.effort]
         return [*c, *w.options.get("flags", []), *(["--session-id", self.session] if self.first else ["--resume", self.session])], text
@@ -104,19 +109,19 @@ class ClaudeCode(Node):
 class Hermes(Node):
     """apps/docs/content/en: user-guide/cli, user-guide/configuration and `hermes chat --help` of 1.0.6."""
     name, title, formats, tried, licence = "hermes", "Hermes Agent", ("responses", "messages", "chat"), "1.0.6", "MIT"
-    needs = {"code": "a checkout of NousResearch/hermes-agent", "venv": "a virtual environment with its requirements", "python": "the Python that the environment belongs to", "node": "a folder with bin/node"}
+    needs = {"code": "a checkout of NousResearch/hermes-agent", "venv": "a virtual environment with its requirements", "python": "the Python that the environment belongs to", "node": "a folder with bin/node", "pycache": "optional: its Python files, compiled beforehand (PYTHONPYCACHEPREFIX), as an installed one has them"}
     equal = {"instructions": "the same text as its SOUL.md; its own instructions stay around it, and there is no documented way to take them out", "tools": "all of its own but the web, browser and pictures, and the desk", "thinking": "set by the gate"}
     @classmethod
-    def places(cls, p): return [(p["code"], "/app/hermes"), p["venv"], p["python"], (p["node"], "/node")]
+    def places(cls, p): return [(p["code"], "/app/hermes"), p["venv"], p["python"], (p["node"], "/node"), *([(p["pycache"], "/pycache")] if p.get("pycache") else [])]
     def mounts(self): return self.places(self.w.place)
     @classmethod
     def version(cls, place): return ["/bin/sh", "-c", f"cd /app/hermes && HOME=/tmp exec {place['venv']}/bin/python -m hermes_cli.main --version"], cls.places(place)
-    def env(self): return {"HERMES_HOME": "/home/user/.hermes", "PYTHONPATH": "/app/hermes", "HERMES_DISABLE_LAZY_INSTALLS": "1", "PATH": "/node/bin:/usr/local/bin:/usr/bin:/bin"}
+    def env(self): return {"HERMES_HOME": "/home/user/.hermes", "PYTHONPATH": "/app/hermes", "HERMES_DISABLE_LAZY_INSTALLS": "1", **({"PYTHONPYCACHEPREFIX": "/pycache"} if self.w.place.get("pycache") else {}), "PATH": "/node/bin:/usr/local/bin:/usr/bin:/bin"}
     def setup(self):
         w = self.w; mode = {"responses": "codex_responses", "messages": "anthropic_messages", "chat": "chat_completions"}[w.format]
-        self.put(".hermes/config.yaml", {"model": {"default": w.model, "provider": "bench", "context_length": w.window}, "providers": {"bench": {"base_url": ADDRESS + ("" if w.format == "messages" else "/v1"), "api_key": KEY, "api_mode": mode, "model": w.model, "context_length": w.window}},
+        self.put(".hermes/config.yaml", over({"model": {"default": w.model, "provider": "bench", "context_length": w.window}, "providers": {"bench": {"base_url": ADDRESS + ("" if w.format == "messages" else "/v1"), "api_key": KEY, "api_mode": mode, "model": w.model, "context_length": w.window}},
             "terminal": {"cwd": "/work"}, "approvals": {"mode": "off"}, "onboarding": {"profile_build": "off"}, "agent": {"reasoning_effort": w.effort or "none", "disabled_toolsets": ["web", "browser", "vision", "connections"]},
-            **({"mcp_servers": {"desk": {"command": DESK[0], "args": DESK[1:]}}} if w.desk else {}), **w.options.get("config", {})})      # JSON is YAML too
+            **({"mcp_servers": {"desk": {"command": DESK[0], "args": DESK[1:]}}} if w.desk else {})}, w.options.get("config", {})))      # JSON is YAML too
         if w.track == "controlled": self.put(".hermes/SOUL.md", w.system + "\n")
     def command(self, text): return [f"{self.w.place['venv']}/bin/python", "-m", "hermes_cli.main", "chat", "-Q", "--yolo", "--continue", "bench", "--create-if-missing", *self.w.options.get("flags", []), "--query-file", "-"], text
 
@@ -138,7 +143,15 @@ class OpenClaw(Node):
         # As after its first day: it knows its own name and its owner's, so it doesn't begin with getting to know each other.
         self.put("space/IDENTITY.md", "# IDENTITY.md - Who Am I?\n\n- **Name:** Assistant\n"); self.put("space/USER.md", "# USER.md - User Model\n")
         if w.track == "controlled": self.put("space/AGENTS.md", w.system + "\n")
-        self.put(".openclaw/openclaw.json", {"update": {"checkOnStart": False}, "models": {"mode": "merge", "providers": {"bench": {"baseUrl": ADDRESS + ("" if w.format == "messages" else "/v1"), "apiKey": KEY, "api": api, "models": [{"id": w.model, "name": w.model, "reasoning": bool(w.effort), "input": ["text"], "cost": self.price(), "contextWindow": w.window, "maxTokens": w.output}]}}},
+        self.put(".openclaw/openclaw.json", over({"update": {"checkOnStart": False}, "models": {"mode": "merge", "providers": {"bench": {"baseUrl": ADDRESS + ("" if w.format == "messages" else "/v1"), "apiKey": KEY, "api": api, "models": [{"id": w.model, "name": w.model, "reasoning": bool(w.effort), "input": ["text"], "cost": self.price(), "contextWindow": w.window, "maxTokens": w.output}]}}},
             "agents": {"defaults": {"workspace": "/home/user/space", "cwd": "/work", "model": {"primary": f"bench/{w.model}"}, "thinkingDefault": w.effort or "off"}}, "tools": {"exec": {"mode": "full"}, "deny": ["browser", "web_search", "web_fetch"]},
-            **({"mcp": {"servers": {"desk": {"command": DESK[0], "args": DESK[1:]}}}} if w.desk else {}), **w.options.get("config", {})})
-    def command(self, text): return [self.node(), self.CLI, "agent", "--local", "--session-id", "bench", "--message-file", "-", *self.w.options.get("flags", [])], text
+            **({"mcp": {"servers": {"desk": {"command": DESK[0], "args": DESK[1:]}}}} if w.desk else {})}, w.options.get("config", {})))
+    def command(self, text): return [self.node(), self.CLI, "agent", "--local", "--json", "--session-id", "bench", "--message-file", "-", *self.w.options.get("flags", [])], text
+    def reply(self, out, err, code):
+        # One object is printed, over many lines, and maybe something else before and after it.
+        for at in (i for i, c in enumerate(out) if c == "{" and (not i or out[i - 1] == "\n")):
+            try: o, _ = json.JSONDecoder().raw_decode(out[at:])
+            except ValueError: continue
+            o = o.get("result") or o
+            if isinstance(o, dict) and "payloads" in o: return "\n\n".join(p["text"] for p in o["payloads"] if isinstance(p, dict) and p.get("text") and not p.get("isError"))
+        return ""
