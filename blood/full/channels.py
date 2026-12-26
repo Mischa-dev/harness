@@ -273,6 +273,14 @@ def test_telegram_says_slow_down_and_loses_its_voice():
         assert sum("three" in m["text"] for m in tg.sent) == 1
     finally: finish(tg, h, bot)
 
+def test_a_channel_goes_on_when_the_harness_is_restarted():
+    tg, h, bot = paired(lambda a: say(f"got {said_now(a)[-7:]}"))
+    try:
+        h.start(); bot.start(program="telegram"); tg.writes("word-0."); tg.hears("got word-0.")
+        for n, end in enumerate((h.stop, h.kill), 1): end(); h.start(); tg.writes(f"word-{n}."); tg.hears(f"got word-{n}.", 30)
+        assert bot.p.poll() is None and all(sum(f"got word-{n}." in m["text"] for m in tg.sent) == 1 for n in range(3))
+    finally: finish(tg, h, bot)
+
 def test_telegram_killed_at_any_moment():
     """Both programs die again and again, and every word still arrives once, both ways."""
     # What it looked up from before looks different.
