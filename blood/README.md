@@ -34,6 +34,7 @@ harness                                 # asks whose model and which, tries it, 
 | You want | |
 | --- | --- |
 | to talk | `harness`, `harness web` in the browser, `harness phone` on your phone |
+| to see and change everything in a browser | `harness desk`. [More about it](docs/desk.md) |
 | it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
 | no questions at the start | `harness init anthropic MODEL < key` |
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
@@ -90,7 +91,7 @@ How it compares with the earlier versions: [size and speed](docs/versus.md), and
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
 - **Is where you are.** In the terminal, in the browser, on your phone through Telegram, behind a service of your own, and inside your own programs as a C library. Each is a program of its own, so a server without anyone at it doesn't carry them.
-- **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Recordings need a [part that listens](docs/channels.md#voice).
+- **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Voice notes need [a pack](packs/voice/README.md).
 - **Can't call its own work verified.** You say what has to hold, and [the harness checks it](docs/proof.md) before the answer goes out.
 - **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.
 - **Asks first.** What each tool may do is your choice. A yes is for one exact call, and it happens once.
@@ -126,6 +127,7 @@ store/                   everything that ever happened to anyone
 
 - [DESIGN.md](DESIGN.md): how it works and why
 - [docs/building.md](docs/building.md): make an assistant of your own
+- [docs/embedding.md](docs/embedding.md): an agent inside your own program, in C, Rust or Python
 - [docs/parts.md](docs/parts.md): add tools, commands, routines and loops, in any language
 - [docs/agents.md](docs/agents.md): agents as files in Git, to share, check and bring up to date
 - [docs/proof.md](docs/proof.md): say what has to hold before work counts as done

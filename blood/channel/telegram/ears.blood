@@ -94,7 +94,8 @@ priv fn hear(p: harness.channel.Place, main: str, mut c: harness.net.Client, u: 
         let (file_id, name) = file
         let path = "${p.folder()}/in"
         let lost = fetch(mut c, file_id, path)?
-        files.push(.{ name, path, lost })
+        // Only what was recorded right there. Anybody can have made a recording that is sent as a file.
+        files.push(.{ name, path, lost, spoken: m.get_view("voice") is .Some(_) })
     }
     let more = said_otherwise(m)
     if more != "" { text = if text == "" { more } else { "$text\n$more" } }

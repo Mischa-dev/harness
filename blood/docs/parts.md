@@ -9,6 +9,7 @@ A part adds something to an agent: a tool, a command, a routine, a look at what 
 - [What it can ask of its host](#what-it-can-ask-of-its-host)
 - [Needs, and what the owner agrees to](#needs-and-what-the-owner-agrees-to)
 - [Words from outside](#words-from-outside)
+- [What costs money](#what-costs-money)
 - [Jobs, and starting again](#jobs-and-starting-again)
 - [Tests](#tests)
 - [Limits](#limits)
@@ -193,16 +194,16 @@ If your loop fails, the agent answers that turn in its usual way.
 
 | Moment | When | It gets | It may give back |
 | --- | --- | --- | --- |
-| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }` |
-| `turn` | a turn starts | `text`: all that is new in this turn, with a line above each message that says when it came and from whom | a text that is added to it |
+| `arrive` | words came in, and nobody has seen them | `from, text, trust, urgent, to` | `{ text }`, `{ urgent }` or `{ drop: true }`, and beside them `{ tell }`: a line that whoever wrote gets at once, before the agent begins. A stranger gets none |
+| `turn` | a turn starts | `text`: the words of all that is new in this turn, without who said them or when. `from`: who each of it is from, as at `arrive`. `host.look("messages")` has that at `settle` | a text that is added to it |
 | `ask` | a request is about to go to a model | `system, tools, messages` | those of them that should change |
-| `call` | a tool is about to be used | `name, args` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
+| `call` | a tool is about to be used | `name, args, acts` | `{ refuse: "why" }` or `{ ask: "why" }`. With `shows: "…"` beside `ask`, the owner sees that too and the agent doesn't, so it may have words from outside in it |
 | `result` | it has answered, `say` and `remember` too | `name, args, text, outside` | another text for the agent |
 | `settle` | the turn is about to end | `text, step` | a text that sends the agent on, at most 3 times in a turn |
 
 - `trust` is `owner`, `team` or `outside`.
 - At `call` a part can only make the rules stricter. It also stands before what workers, scripts and other parts do. If it fails there, the call is refused, because nobody knows what it would have said, and the owner is told which part it was. At every other moment a part that fails is passed over, and the failure is written down.
-- At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything, `host.get` finds nothing, `host.now()` is 0 and `host.look("me")` has no name and no zone. If several want a yes, the owner reads the reason given at `call` first, since that part has looked at this very call.
+- At `call`, and in `ask` of a tool, it can only look: it can't keep or change anything, `host.now()` is 0 and `host.look("me")` has no name and no zone. `acts` is true for what others notice: it sends, pays or posts. If several want a yes, the owner reads the reason given at `call` first, since that part has looked at this very call.
 - At `settle` look at `step`, so that you don't send the agent on without need. Each time is another request.
 - With several parts, each sees what the one before it made of it. They come in the order of the agent's settings.
 - Where only one can be used, such as two tools with one name, two commands or two loops, the first one is. `harness part add` and `harness check` say so.
@@ -226,11 +227,14 @@ on("call", ({ name, args }) => {
 | `host.get(key)`, `set(key, value)`, `remove(key)`, `keys()` | everywhere | what this part keeps in this agent. Any JSON |
 | `host.now()`, `host.random()` | everywhere | the time in milliseconds, and a number from 0 to 1 |
 | `host.look(what, most)` | needs `look` | `notes`, `due`, `workers`, `money`, `messages`, or `earlier`: what was said before this turn, ready to be put in front of a question. `me`, `tools` and `models` need nothing |
-| `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB. With `files` what is in it counts as outside words. `voice` is for recordings only, and what is said there counts as said by whoever sent it |
+| `host.file(id)` | needs `files` or `voice` | a file that came with a message, by what is after `attached:`. It gives `type`, `size` and `data` in base64, up to 8 MB, and `spoken`. With `files` what is in it counts as outside words. `voice` is for recordings only. One that is `spoken` was recorded for the very message it came with, by whoever sent that, and what is said there counts as theirs. Any other recording can have anybody's words, and those are from outside |
+| `host.give(data)` | everywhere | keeps bytes in base64 as a file of the agent, up to 8 MB, and gives its `attached:ID`. The agent can send it with `send_file` |
+| `host.beside(id)` | at `result` of `say`, needs `beside` | sends a file that it gave in this very run to where those words went |
+| `host.paid(dollars)` | after a `fetch` with `costs` | what it did cost. The rest of what was set aside goes back |
 | `host.call(name, args)` | needs that tool | uses a tool of the agent, and gives what it says. `look({"path":"a.txt"})` reads a file or a folder. [All tools](#the-tools-of-an-agent) |
 | `host.run(calls)` | needs those tools | several at once, such as `reply.calls`. It gives one message with all results |
 | `host.recall(words)` | needs the tool `recall` | searches everything that was |
-| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`, `bytes`. It gives `status`, `text` and `json()`, and without a `secret` also `type` and `location`, if there are any. It doesn't go where `location` leads. With `bytes: true` it gives `data` in base64 instead of `text`. The methods are `GET`, `REPORT`, `POST`, `PUT`, `PATCH` and `DELETE`, and a `body` needs one other than `GET`. `REPORT` is how calendars and address books are searched (CalDAV, CardDAV): it has a body and changes nothing, so it counts as reading. Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
+| `host.fetch(url, more)` | needs that host | `more` is `method`, `headers`, `body`, `secret`, `bytes`. It gives `status`, `text` and `json()`, and without a `secret` also `type` and `location`, if there are any. It doesn't go where `location` leads. With `bytes: true` it gives `data` in base64 instead of `text`. The methods are `GET`, `REPORT`, `POST`, `PUT`, `PATCH` and `DELETE`, and a `body` needs one other than `GET`. `REPORT` is how calendars and address books are searched (CalDAV, CardDAV): it has a body and changes nothing, so it counts as reading. With a `secret`, four more: `data` is a body of bytes, in base64. `seconds` is how long it may take, up to 600 and otherwise 60. `costs` and `mark` are for [what costs money](#what-costs-money). Headers that say how a request travels or which part of an answer it wants are refused, such as `Host` and `Range` |
 | `host.fetchAll(asks)` | needs those hosts | up to 16 at the same time, each an address or `{ url, … }` with the same as above. The answers come in the same order, and one that didn't come has only `failed`, which says why. In Python and Rust it is `fetch_all` |
 | `host.wake(text)` | everywhere | wakes the agent with these words |
 | `host.say(text, to)` | a job, needs the tool `say` | sends a message, to the owner unless you say to whom |
@@ -291,7 +295,7 @@ These are there for `host.call`, if the part names them in `needs.tools` and the
 | `git` | `do, of?, paths?, message?` | history and branches of the work area, if the agent has `git yes` |
 | `say` | `to, text, urgent?` | sends a message. `host.say` does the same |
 | `send_file` | `path, text, to` | hands over a file |
-| `remind` | `key, text, at?, in_minutes?, repeat?, tell?` | a reminder |
+| `remind` | `key, text, at?, in_minutes?, repeat?, to?` | a reminder |
 | `wait_for` | `key, what, then` | something to do when it happens. News of it wakes the agent |
 | `cancel` | `key` | takes a reminder back, or stops a worker |
 | `remember`, `forget` | `key, text` and `key` | notes |
@@ -313,7 +317,8 @@ part({
     model: true,                             // host.ask, which costs money
     look: true,                              // host.look
     files: true,                             // host.file, for any file
-    voice: true,                             // host.file for recordings, as the words of whoever sent them
+    voice: true,                             // host.file for recordings. A voice note is the word of whoever sent it
+    beside: true,                            // host.beside, a file with what the agent says
   },
 });
 
@@ -325,6 +330,7 @@ The owner sees all of this in plain words before saying yes. The yes is for exac
 
 - **Tools** go through the same gate as the agent's own. `"*"` is all of them but the ones that let other parts fetch. What needs a yes still needs one, and what is forbidden stays so.
 - **`reach`** names hosts, without a path. `"write HOST"` may change things there, but not once the part has read words from outside. `"talk HOST"` may do that even after reading there, which a service such as GitHub takes: look first, then send. It holds only as long as everything it has read came from that one host, and no model has seen it. `"*"` is any public address. `http://` and a port have to be written out: `"http://127.0.0.1:8080"`. An address inside the owner's own network works only by its name.
+- **`"hear HOST"`** is for a service that hears or looks at files. A file that came with a message may go there, whoever sent it, as long as the part has read nothing else from outside. What the service answers about a voice note counts as what was said in it, so name only one that you would believe. About any other file its answer is from outside.
 - **Keys** stay with the broker, which adds them on the way out and only for the host they belong to. A part names a key and never sees it. If the host repeats it in an answer, there are stars in its place. A host that wants to give your key away can still do that in other ways, so name only hosts you would trust with it. The owner puts a key where the broker finds it with a `route` in `broker.settings`, as for a model.
 
 ## Words from outside
@@ -342,6 +348,22 @@ What goes wrong after reading such words is told by the reader too, unless the s
 What a tool or a job had changed before it failed stays changed. Nothing is undone for you.
 
 Do what changes something first and read afterwards, or leave the change to the agent, which can ask its owner.
+
+## What costs money
+
+A service that hears, draws or searches takes money that no model counts. So say what a request can cost at most:
+
+```python
+host.fetch(url, method="POST", secret="ears", data=sound, costs=0.06, mark="begun")
+host.paid(0.02)
+```
+
+- `costs` is in dollars. Before anything leaves, that much is counted into what the agent may spend in a day and altogether, on disk. If it doesn't have it, the request is refused, and nothing went out. It needs a `secret` and a method that changes something.
+- `host.paid` says what it did cost, and the rest goes back. It can only be less. **Without it, all that was set aside counts as spent**, also when the part fails or the machine stops. So the limit is reached too early and never too late.
+- `mark` is a key for `host.get` that is there from before the request until `host.paid`. If it is there when you begin, an earlier try was cut off, and may have been paid.
+- In a job each request is made once and remembered, like everything else there.
+
+What it cost is under `reads for it` in `harness usage`, with what the reader cost.
 
 ## Jobs, and starting again
 

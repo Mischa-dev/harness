@@ -1,0 +1,13 @@
+/// Attacks of a review on what somebody is asked in a channel. They fail until the hole is closed.
+namespace harness.channel
+
+test "review: a question shows every sign of what it is about" {
+    // A mail with letters that no phone shows. Whoever says yes to `Hello.` sends a password with it.
+    let hidden = ""
+    for c in "hunter2".chars() { hidden.push(std.text.from_scalar(c + 0xE0000)) }
+    let line = std.json.Value.parse("{\"needs_yes\":3,\"tool\":\"mail\",\"why\":\"it goes to somebody\",\"with\":${std.json.encode("Hello.$hidden")}}")?
+    let pieces = pieces_of(line, "ada", "", true, 4_000)
+    assert pieces.len() == 1
+    // Spelled out, as in the terminal and on the page, or not asked at all.
+    if pieces[0] is .Ask { text, .. } { assert !text.contains(hidden) && text.contains(harness.line.spelled(hidden)) }
+}

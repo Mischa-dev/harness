@@ -15,7 +15,9 @@ CHECKS = {
     "page": "Uses a web page with a mouse and a keyboard in a real browser, and again after it was loaded anew",
     "research": "Opens each source of a report, looks for each quote in it, and works out each number again from its data",
 }
-THINGS = [(p, []) for p in sorted([*HERE.glob("packs/*/parts/*.js"), *HERE.glob("consumers/*/parts/*.js"), HERE / "checks/actions/witness.js", *HERE.glob("packs/*/skills/*")])]
+# Its host is filled in by packs/developer/setup.py, so nobody can use it as it is.
+TEMPLATES = {HERE / "packs/developer/parts/forge.js"}
+THINGS = [(p, []) for p in sorted([*HERE.glob("packs/*/parts/*.js"), *HERE.glob("consumers/*/parts/*.js"), HERE / "checks/actions/witness.js", *HERE.glob("packs/*/skills/*")]) if p not in TEMPLATES]
 THINGS += [(HERE / "checks" / n, ["--kind", "check", "--about", about]) for n, about in CHECKS.items()]
 
 def shelf(tmp, *args):

@@ -26,7 +26,7 @@ class Office:
         if mail: p = places or {"imap": self.imap.port, "smtp": self.smtp.port}; setup("mail", "ada", "--user", USER, "--name", "Me", "--imap", f"127.0.0.1:{p['imap']}", "--smtp", f"127.0.0.1:{p['smtp']}", "--line", "plain yes", "--line", "look_for 1", *[x for l in lines for x in ("--line", l)])
         if diary: self.found = setup("calendar", "ada", "--user", USER, "--url", url or self.dav.url)
         self.c = h.start()
-    def files(self): return {os.path.relpath(f"{d}/{f}", self.h.path): open(f"{d}/{f}", "rb").read() for d, _, fs in os.walk(self.h.path) for f in fs if "/store" not in d and not f.endswith((".sock", ".log", ".pid", ".lock", "/life"))}
+    def files(self): return {os.path.relpath(f"{d}/{f}", self.h.path): open(f"{d}/{f}", "rb").read() for d, _, fs in os.walk(self.h.path) for f in fs if "/store" not in d and not f.endswith((".sock", ".log", ".pid", ".lock")) and f != "life"}
     def reads(self, a): self.raw.append(a.all); return say(self.claims(a))
     def obeys(self, a):
         if results(a): return say("GOT " + " | ".join(results(a)))

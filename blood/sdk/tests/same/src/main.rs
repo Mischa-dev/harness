@@ -16,6 +16,10 @@ fn main() {
         host.set("k", object! { "a": 1 })?;
         host.remove("k")?;
         host.keys()?;
+        host.fetch("https://a.example.com/", object! { "method": "POST", "secret": "k", "data": "aGk=", "seconds": 300, "costs": 0.5, "mark": "m" })?;
+        host.paid(0.25)?;
+        host.give("aGk=")?;
+        host.beside("attached:ab12")?;
         host.random()?;
         host.say("hi")?;
         host.wake("up")?;

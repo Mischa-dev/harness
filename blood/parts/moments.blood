@@ -45,6 +45,11 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
                     if truth(v, "drop") { out.push(.Heard { key: key.clone(), from: "", text: "", trust: .Team, urgent: false, reply_to: "" }); return out }
                     // Whoever sent the message, words that a part got from outside are not theirs. A reader goes first.
                     if v.get_view("text") is .Some(t) { now_text = t.as_str() ?? now_text; if q.outside { now_trust = .Outside } }
+                    // Whoever wrote hears this at once, before the agent has even begun. What is from outside gets no answer from code.
+                    let tell = harness.own.text(v, "tell")
+                    if tell != "" && now_trust != .Outside && !q.outside {
+                        out.push(.Planned { due: .{ key: "${p.name} tells $key", text: tell, at: me.now, tell: if reply_to == "" { harness.core.OWNER } else { reply_to.clone() }, asked: true } })
+                    }
                     if v.get_view("urgent") is .Some(u) { now_urgent = u.as_bool() ?? now_urgent }
                 }
                 .Err(b) => out.push(trouble(p, b))
@@ -54,7 +59,7 @@ pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Po
         out
     }
 
-    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))}}", me) { text => .Added { text: text.clone() } } }
+    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))},\"from\":${std.json.encode([a.from.clone() for a in me.state.inbox if a.read])}}", me) { text => .Added { text: text.clone() } } }
 
     fn recall(me: harness.policy.Caller, mut out: Vec<harness.core.Event>) -> Option<str> {
         for p in those(parts, none) {
@@ -174,7 +179,7 @@ fn drive(parts: [Part], walls: harness.policy.Policy, job: harness.core.Job, me:
                 events.push(ended_with(job, failed_words(p, Broken { why: TOO_LATE }), true))
                 return .{ events }
             }
-            if t.outside && !is_plain(v, p.source, job.input) { return read_first(job, words, false, events, me) }
+            if t.outside && !is_plain(v, p.source, t.known(job.input)) { return read_first(job, words, false, events, me) }
             events.push(.Settled { job: job.n, words, failed: false })
         }
     }

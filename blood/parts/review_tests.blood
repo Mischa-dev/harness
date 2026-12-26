@@ -1,0 +1,16 @@
+/// Attacks of a review on what a part may pay. They fail until the hole is closed.
+namespace harness.parts.tests
+
+test "review: a part that settles each request can't go over the limit within one run" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        // Each one costs half a dollar and says so. The limit of a day is 15 dollars, and the state that the run looks at is the one from its start.
+        let source = r#"part({ needs: { files: true, reach: ["hear a.com"], secrets: ["k"] } })
+            tool("many", "", {}, (_, host) => { host.file("a1"); let n = 0; for (let i = 0; i < 60; i++) { try { host.fetch("https://a.com/1", { method: "POST", secret: "k", costs: 0.5 }); host.paid(0.5); n++ } catch (e) { return n } } return n })"#
+        Lab.page("x")
+        Lab.arrive(owner("1", "go")); Lab.script(calls("many", "{}"))
+        let s = live(source)?.1
+        let went = Lab.did().count({ d => d.starts_with("POST") })
+        assert went <= 30
+        assert spent(s) <= 15_000_000
+    }
+}

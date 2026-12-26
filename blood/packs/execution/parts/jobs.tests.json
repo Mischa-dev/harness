@@ -1,0 +1,5 @@
+[
+  { "name": "shows all", "command": "jobs", "input": "", "host": [{ "call": "places__job", "args": {}, "gives": "There are no jobs yet." }], "gives": "There are no jobs yet." },
+  { "name": "stops one", "command": "jobs", "input": "stop 3", "host": [{ "call": "places__stop", "args": { "number": 3 }, "gives": "Job 3 was stopped." }], "gives": "Job 3 was stopped." },
+  { "name": "asks what was meant", "command": "jobs", "input": "stop them", "gives": "Say /jobs, /jobs 3 or /jobs stop 3." }
+]

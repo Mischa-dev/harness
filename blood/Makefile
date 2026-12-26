@@ -1,6 +1,6 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
 export PATH := $(HOME)/.blood/bin:$(PATH)
-PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-prove harness-agent
+PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-prove harness-desk harness-agent
 FLAGS ?= --release
 OUT ?= bin
 # What is built for size goes through a compiler that takes it further. docs/size.md says how.
@@ -44,6 +44,10 @@ $(OUT)/harness-prove: FORCE
 # What `harness agent` starts.
 $(OUT)/harness-agent: FORCE
 	@mkdir -p $(OUT) && cd defs/cli && blood build harness.defs_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+
+# All of a home in a browser. Whoever has no browser there doesn't need it.
+$(OUT)/harness-desk: FORCE
+	@mkdir -p $(OUT) && cd desk && blood build harness.desk.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # What `harness part` starts.
 $(OUT)/harness-part: FORCE

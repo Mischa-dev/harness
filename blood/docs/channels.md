@@ -153,19 +153,21 @@ Out, in `agents/NAME/out`: a file for each thing to say, with `for` (the account
 
 ## Voice
 
-Nothing here turns speech into words, because a speech engine is larger than everything else together. A part can bring one:
+Nothing in the harness turns speech into words, because a speech engine is larger than everything else together. The pack [Voice and media](../packs/voice/README.md) does, with a program on your machine or a service, and it answers by voice if you like. Any part can:
 
 ```js
-part({ about: "Turns recordings into words", needs: { voice: true, reach: ["write 127.0.0.1:8080"] } })
+part({ about: "Turns voice notes into words", needs: { voice: true, reach: ["hear speech.example.com"], secrets: ["speech"] } })
 on("arrive", (m, host) => {
-  const r = m.text.match(/audio\/[a-z0-9]+.*attached:([0-9a-f]+)/)
+  const r = m.text.match(/audio\/[a-z0-9]+.*spoken to you.*attached:([0-9a-f]+)/)
   if (!r) return
-  const heard = host.fetch("http://127.0.0.1:8080/words", { method: "POST", body: host.file(r[1]).data })
-  return { text: "(spoken) " + heard.text }
+  const heard = host.fetch("https://speech.example.com/words", { method: "POST", secret: "speech", data: host.file(r[1]).data, costs: 0.05 })
+  return { text: "(spoken) " + heard.text, tell: "Heard as: " + heard.text }
 })
 ```
 
-- A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
-- **`voice` is its own yes.** What is said in a recording from you then counts as your words, even where someone else speaks. With `files` instead, a reader goes first.
-- **What a page, a server or an MCP server says are outside words,** also when it is a speech engine. So the part above gets your words back past a reader: she hears what you want as something she was told, and not as an order. For your voice to count as yours, the engine has to be in the part: a program, such as whisper.cpp, that gets `data` and gives the text itself.
+- A recording comes in like any file, and the message has a line such as `[voice.ogg, a recording (audio/ogg, 9 KB, spoken to you). To read it: look(path: "attached:0123456789abcdef")]`. The type is what its first bytes say, so `audio/` is certain. Without anything that listens, the agent tells you it can't.
+- **`spoken to you` is a voice note**, recorded in the messenger for that message. The channel says so: `"spoken":true` beside the file, in Blood, Python and what is posted to `webhook`. A recording sent as a file can have anybody's voice in it, and is never your word. In Telegram only a voice message is one, and not one that was passed on.
+- **`voice` is its own yes.** What is said in a voice note from you then counts as your words, even where someone else speaks. With `files` instead, a reader goes first.
+- **The service that hears is believed.** That is what `hear` in front of the host means, and the owner is told. With `write` instead, what it says goes past a reader: she hears what you want as something she was told, and not as an order. A program inside the part, such as whisper.cpp, needs neither.
 - A recording from a stranger, or one that was passed on, is never yours, whatever the part says.
+- A recording in Ogg with Opus that she sends plays right in Telegram, as a voice message. If somebody has closed their account for those, it comes as a file.

@@ -538,10 +538,11 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
 
 class Web:
     """`harness web`, and a browser's side of it without a browser."""
+    program = "web"
     def __init__(self, h):
-        self.p = subprocess.Popen([BIN + "/harness", "web", "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([BIN + "/harness", self.program, "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
         line = ""
-        while "http" not in line: line = self.p.stdout.readline(); assert line, "harness web said nothing"
+        while "http" not in line: line = self.p.stdout.readline(); assert line, "it said nothing"
         self.url = line.strip(); self.port, self.token = re.fullmatch(r"http://127.0.0.1:(\d+)/(\w{32})", self.url).groups()
         self.port = int(self.port); self.host = f"127.0.0.1:{self.port}"; self.cookie = self.place = ""
     def ask(self, path, body=None, **headers):

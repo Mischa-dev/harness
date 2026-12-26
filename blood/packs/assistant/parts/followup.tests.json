@@ -1,0 +1,5 @@
+[
+  { "name": "a day ends in the evening", "tool": "follow_up", "input": { "who": "Eve", "about": "the hall", "by": "2026-03-05" }, "host": [{ "call": "remind", "gives": "Set." }], "gives": "You come back to it on 2026-03-05 18:00 if it isn't settled before." },
+  { "name": "it wants a time", "tool": "follow_up", "input": { "who": "Eve", "about": "the hall", "by": "Thursday" }, "fails": "YYYY-MM-DD" },
+  { "name": "costs nothing if nobody is waited for", "on": "turn", "input": { "text": "hi" }, "gives": null }
+]

@@ -14,6 +14,7 @@ EPOCH = 1420070400000                          # reference.mdx, "Snowflakes"
 GUILDS, IN_GUILDS, IN_PRIVATE, CONTENT = 1 << 0, 1 << 9, 1 << 12, 1 << 15
 OVER = {4004: "it doesn't take the token", 4010: "wrong shard", 4011: "it wants shards, which this can't do", 4012: "it doesn't speak version 10 any more",
         4013: "wrong intents", 4014: "`overhear yes` needs the Message Content Intent, which is switched on in the Developer Portal"}
+VOICE = 1 << 13
 ALLOWED = 1 << 10 | 1 << 11 | 1 << 15 | 1 << 16 | 1 << 38      # see, send, attach, read history, send in threads
 
 
@@ -161,7 +162,8 @@ class Discord(Gateway):
             p = self.place(m["channel_id"]); title = f"#{p['name']}" + (f" on {p['in']}" if p["in"] else "")
             at = f"c.{p['parent']}/{m['channel_id']}" if p["type"] in (10, 11, 12) and p["parent"] else f"c.{m['channel_id']}"
         else: self.rooms[a["id"]] = m["channel_id"]
-        files = [(f["filename"], f["size"], lambda path, url=f["url"]: self.fetch(path, url, ("cdn.discordapp.com", "media.discordapp.net"))) for f in m.get("attachments", [])]
+        spoken = bool(m.get("flags", 0) & VOICE) and not m.get("message_snapshots")      # What is passed on is in a snapshot.
+        files = [(f["filename"], f["size"], lambda path, url=f["url"]: self.fetch(path, url, ("cdn.discordapp.com", "media.discordapp.net")), spoken) for f in m.get("attachments", [])]
         self.heard(a["id"], m["id"], text, name=a.get("global_name") or a["username"], at=at, title=title, private=not guild, meant=meant, files=files)
         self.notes["last"] = str(max(int(m["id"]), int(self.notes.get("last", 0)))); self.fresh = True
 

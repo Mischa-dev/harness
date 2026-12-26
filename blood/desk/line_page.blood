@@ -1,0 +1,109 @@
+/// The page's line to the harness and to the program it comes from, and what is known so far.
+namespace harness.desk
+
+const LINE: str = r##"
+// ---- What is known ----
+
+let agents = [], models = [], home = null, watch = "", state = "new", over = false;
+// Why a call waits, by agent and number, and what broke since the page was opened.
+const whys = new Map(), broke = [];
+const live = new Map();
+const lives = name => { let l = live.get(name); if (!l) live.set(name, l = {busy: false, since: 0, workers: new Map()}); return l; };
+// `clerk:4711` is one of many with the settings of `clerk`.
+const kind = name => name.split(":")[0];
+const agent = name => agents.find(a => a.name === name);
+
+// ---- The line ----
+
+let asked = 0; const waits = new Map();
+async function post(to, body) {
+  let r;
+  try { r = await fetch(to, {method: "POST", headers: {"content-type": "application/json", "x-watch": watch}, body: JSON.stringify(body)}); }
+  catch { throw new Error("This page has lost the program that it comes from."); }
+  if (r.status === 401) { closed(); throw new Error("This page isn't open any more."); }
+  return r;
+}
+// A line for the harness.
+async function tell(line) {
+  if (!watch) throw new Error("The harness isn't there at the moment. Nothing was sent.");
+  const r = await post("send", line);
+  if (r.status === 410) throw new Error("The harness isn't there at the moment. Nothing was sent.");
+  if (!r.ok) throw new Error(await r.text());
+}
+// The same, and its answer.
+function hears(line) {
+  const id = ++asked;
+  return new Promise((good, bad) => { waits.set(id, {good, bad}); tell({...line, id}).catch(e => { waits.delete(id); bad(e); }); });
+}
+const want = (show, of, more = {}) => hears({show, ...of ? {of} : {}, ...more});
+const change = (what, of, more = {}) => hears({change: what, of, ...more});
+// What went wrong, without the way to the home in front of each file.
+const plainly = words => { const t = sentence(home?.root ? words.replaceAll(home.root + "/", "") : words); return /[.!?]$/.test(t) ? t : t + "."; };
+// Something that this page's own program does.
+async function ours(ask) {
+  const r = await post("do", ask);
+  if (!r.ok) throw new Error(await r.text());
+  const v = await r.json();
+  if (v.wrong) throw new Error(plainly(v.wrong));
+  return v;
+}
+const run = (what, more = {}) => ours({do: "run", what, ...more});
+
+function closed() { over = true; stand("closed"); }
+async function listen() {
+  while (!over) {
+    try {
+      const r = await fetch("watch", {cache: "no-store"});
+      if (r.status === 401) return closed();
+      if (r.ok) {
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = "";
+        for (;;) {
+          const {done, value} = await reader.read(); if (done) break;
+          const lines = (rest + value).split("\n"); rest = lines.pop();
+          for (const l of lines) if (l) hear(JSON.parse(l));
+        }
+      }
+      lose(); stand("down");
+    } catch { lose(); stand("away"); }
+    await new Promise(done => setTimeout(done, 1000));
+  }
+}
+function lose() {
+  watch = "";
+  for (const w of waits.values()) w.bad(new Error("The connection ended before there was an answer."));
+  waits.clear(); live.clear();
+}
+
+let soon = 0;
+function look() { clearTimeout(soon); soon = setTimeout(async () => { try { take(await want("agents")); } catch {} }, 250); }
+function take(v) {
+  const first = !agents.length;
+  agents = v.agents; models = v.models;
+  for (const a of agents) { const l = lives(a.name); if (a.busy && !l.busy) { l.busy = true; l.since = Date.now(); } else if (!a.busy) l.busy = false; }
+  side(); standing(); page.known?.(first);
+}
+
+async function hear(v) {
+  if (v.watch) {
+    watch = v.watch;
+    try { await tell({watch: "*"}); home = await ours({do: "home"}); take(await want("agents")); } catch { return; }
+    const back = state === "down" || state === "away"; stand("up");
+    if (!back) draw(true); else { told("The harness is back."); page.back ? page.back() : fresh(); }
+    return;
+  }
+  const w = waits.get(v.id);
+  if (w && (v.shown || v.changed || "trouble" in v)) { waits.delete(v.id); "trouble" in v ? w.bad(new Error(plainly(v.trouble))) : w.good(v); return; }
+  if (!v.from) return;
+  const [name, worker] = v.from.split("/"), l = lives(name);
+  if (worker) {
+    const j = l.workers.get(worker) ?? {words: "", does: ""}; l.workers.set(worker, j);
+    if ("words" in v) j.words = (j.words + v.words).slice(-400); else if ("said" in v) { j.words = v.said; j.does = "is done"; } else if ("calling" in v) { j.does = gist(v.calling, v.with); j.words = ""; }
+  } else if ("heard" in v || "thinking" in v || "calling" in v || "words" in v) { if (!l.busy) { l.busy = true; l.since = Date.now(); standing(); side(); } }
+  else if ("resting" in v || "paused" in v) { l.busy = false; l.workers.clear(); look(); }
+  if ("needs_yes" in v) { whys.set(`${v.from} ${v.needs_yes}`, v.why); look(); if (document.hidden) document.title = `(yes?) ${name}`; told(`${v.from} wants to use ${brief(v.tool, 40)}, and waits for your yes.`); }
+  if ("answered" in v || "heard" in v) look();
+  if ("broke" in v) broke.push({agent: name, part: v.part, why: v.broke, at: Date.now()});
+  if ("trouble" in v && !page.hear) trouble(`${v.from}: ${plainly(v.trouble)}`);
+  page.hear?.(v, name, worker ?? "");
+}
+"##

@@ -53,6 +53,7 @@ const host = {
   wake: text => { __host({ op: "wake", text: String(text) }) },
   recall: words => __host({ op: "call", name: "recall", args: { words } }),
   file: id => __host({ op: "file", id }),
+  give: data => __host({ op: "give", data }), beside: id => { __host({ op: "beside", id }) }, paid: cost => { __host({ op: "paid", cost }) },
   look: (what, most) => __host({ op: "look", what, most: most || 20 }),
   sleep: minutes => { __host({ op: "until", at: host.now() + minutes * 60000 }) }, until: at => { __host({ op: "until", at: Number(at) }) },
   start: (task, more) => __host({ op: "start", task, changes: (more || {}).changes || [] }), wait: worker => __host({ op: "wait", worker }), waitAny: workers => __host({ op: "wait", any: workers }),
