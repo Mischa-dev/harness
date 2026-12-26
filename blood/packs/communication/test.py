@@ -760,6 +760,8 @@ def test_google_who_is_of_the_house_and_what_the_key_does():
         until(lambda: any("Google Drive" in a.all for a in k.home.provider.asked), 20); assert not any("I am a bot" in a.all for a in k.home.provider.asked)
         # While the harness isn't there, Google keeps it. What can't be read doesn't keep the others.
         w.ack_after = 1; k.home.kill(); k.writes(OWNER, "nobody home yet"); w.tell(None); w.tell({"type": "MESSAGE", "message": 7}); time.sleep(4); assert w.queue; k.home.start(); k.hears("nobody home yet", seconds=60); until(lambda: not w.queue, 40); time.sleep(1); assert sum("nobody home" in k.text(m) for m in k.said()) == 1
+        # By now everything has come that could, and still nobody heard the bot.
+        assert not any("I am a bot" in a.all for a in k.home.provider.asked) and "I am a bot" not in k.home.run("log", "ada").stdout
         # Another key, or a clock that is wrong.
         k.kill(); w.n += 2; w.tokens.clear(); out = k.do("setup", stdin=k.keys); assert out.returncode and "doesn't take the key" in out.stderr and "Traceback" not in out.stderr, out
         open(k.shelf + "/no.json", "w").write("{}"); out = k.do("setup", stdin=k.shelf + "/no.json\n"); assert out.returncode and "Nothing was changed" in out.stderr, out
