@@ -234,6 +234,8 @@ fn things_in(name: str, n: u32, e: harness.core.Entry) -> Vec<Thing> {
         .Fetched { call, text } => [.{ n, at, kind: "result", call, text: text.clone(), more: "failed", value: "false", outside: true }]
         .Held { call, why, until } => [.{ n, at, kind: "asks", call, text: why.clone(), more: "until", value: "$until" }]
         .Answered { call, yes } => [.{ n, at, kind: "answer", call, more: "yes", value: "$yes" }]
+        // Where a turn begins whose work is looked at.
+        .Wants { wants, .. } => [.{ n, at, kind: "goal", text: std.text.join([w.name.clone() for w in wants], " ") }]
         _ => [.{ n, at, kind: "note", text: s.text.clone() } for s in told(name, e.event)]
     }
 }

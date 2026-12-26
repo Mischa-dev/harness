@@ -29,7 +29,8 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
     if verdict == "" { say("Nothing of $name was looked at yet. What has to hold is a line in agents/$name/settings, such as\n\n  must tests run python3 -m unittest\n\nor comes with a question: harness ask $name --must \"tests run python3 -m unittest\" WORDS\n"); return 1 }
     let orders: Vec<str> = [o.as_str() ?? "" for o in items(v, "orders")]
     let l = look_of(root, name, "", orders)?
-    let now = l.subject()?
+    // The turn it was found in, by how often it began.
+    let now = l.subject(l.did(.{ era: std.num.max<i64>(number(v, "began"), 1).to_u64(), first: 1, wants: [], policy: "", base: "" })?.calls)?
     let same = now == text(v, "work") && l.policy()? == text(v, "policy")
     let stage = text(v, "stage")
     say("$verdict${if !same && stage == "done" { ", and changed since" } else { "" }}${if stage == "done" { "" } else { ". $name is ${stage}" }}\n\n")
@@ -38,6 +39,8 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
         let must = if c.get_view("must") is .Some(b) { b.as_bool() ?? true } else { true }
         say("  ${text(c, "outcome")}  ${text(c, "name")}${if must { "" } else { " (only told)" }}${if tests > 0 { ", $tests tests" } else { "" }}\n")
         for line in text(c, "said").lines() { say("      ${shown(line)}\n") }
+        let kept = evidence_of(root, name, text(c, "name"))
+        if std.sys.Fs.exists(kept)? { say("      to look at: $kept\n") }
     }
     if text(v, "accepted") != "" { say("\nYou took it as it is: ${shown(text(v, "accepted"))}\n") }
     say("\nwork ${short_name(text(v, "work"))}${if same { "" } else { ", and now it is ${short_name(now)}" }}\n")
@@ -45,23 +48,25 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
 }
 
 /// One line of the protocol, by way of the harness that lies beside this program. It starts one if none runs.
-priv fn asked(root: str, line: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.child.Lost, Cannot } {
-    let me = std.sys.Fs.resolve("/proc/self/exe")?
+fn asked(root: str, line: str) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.child.Lost, Cannot } {
     let t = harness.child.Talk.none()
     defer harness.child.Talk.drop(move t)
-    t.start("${me[..me.rfind("/") ?? 0]}/harness", ["line", line.clone()], ["HARNESS_HOME=$root"], "", false)?
+    t.start(beside("harness")?, ["line", line.clone()], ["HARNESS_HOME=$root"], "", false)?
     let (a, b) = t.next_line(std.sys.Clock.now() + 20_000_000_000)?
     let v = std.json.Value.parse(std.text.from_utf8_lossy(t.input.view_range(a, b))) catch { _ => fail Cannot { why: "the harness said something that isn't JSON" } }
     if text(v, "trouble") != "" { fail Cannot { why: text(v, "trouble") } }
     v
 }
 
-priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
-priv fn quoted(text: str) -> str { std.json.encode(text) }
-priv fn short_name(work: str) -> str { work[..work.floor_char_boundary(12)].clone() }
-priv fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+/// Another program of the harness, from the folder of this one.
+fn beside(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { let me = std.sys.Fs.resolve("/proc/self/exe")?; "${me[..me.rfind("/") ?? 0]}/$name" }
 
-priv fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+fn quoted(text: str) -> str { std.json.encode(text) }
+priv fn short_name(work: str) -> str { work[..work.floor_char_boundary(12)].clone() }
+fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
     if v.get_view(key) is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(x) { out.push(x.to_owned()) } } }
     out

@@ -15,7 +15,7 @@ priv fn checks_spec() -> harness.core.ToolSpec {
 /// The verdict there would be now. It decides nothing: when the turn ends, all is looked at again.
 fn checks_now() -> str needs { harness.agent.Judge } {
     let g = harness.core.Goal { era: 0, wants: [], policy: "", base: "" }
-    for e in harness.agent.Judge.aim([]) { if e is .Wants { wants, policy, .. } { g.wants = wants.clone(); g.policy = policy.clone() } }
+    for e in harness.agent.Judge.aim("now", []) { if e is .Wants { wants, policy, .. } { g.wants = wants.clone(); g.policy = policy.clone() } }
     for e in harness.agent.Judge.look(g.clone()) {
         match e {
             .Checked { found, .. } => for w in mut g.wants { if w.name == found.name && w.mark == found.mark { w = found.clone() } }
@@ -51,15 +51,18 @@ fn proof_shown(s: harness.core.State, mut f: harness.agent.Fields) {
     proof_of(g, mut f)
     f.text("stage", if s.turn is .Some(_) { if g.claim is .Some(_) { "being checked" } else { "at work" } } else { "done" })
     f.text("policy", g.policy)
+    f.number("began", (g.era - g.first + 1).to_i64())
     f.list("orders", [quoted(o) for o in g.orders])
     if g.accepted is .Some(why) { f.text("accepted", why) }
 }
 
 /// The program that looks, beside this one. `copy` is the work area of a worker that has its own.
 layer harness.agent.Judge.Beside(root: str, name: str, copy: str): harness.agent.Judge needs { harness.agent.Door, std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    fn aim(orders: Vec<str>) -> Vec<harness.core.Event> {
+    fn aim(base: str, orders: Vec<str>) -> Vec<harness.core.Event> {
         let ask = std.buf.new<u8>()
-        bind.Pack.pack(orders, mut ask)
+        let all = [base.clone()].to_vec()
+        for o in orders { all.push(o.clone()) }
+        bind.Pack.pack(all, mut ask)
         looked(root, [name.clone(), copy.clone()], "aim", ask.view_of()) ?? [harness.agent.unseen(false, orders)]
     }
     fn look(goal: harness.core.Goal) -> Vec<harness.core.Event> {

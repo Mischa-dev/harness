@@ -34,6 +34,8 @@ pub struct Want {
     pub said: str = ""
     /// Work that failed here. Checking the same again until it passes doesn't take that back.
     pub failed: Vec<str> = []
+    /// What is said of it came from outside, so the agent doesn't read it.
+    pub outside: bool = false
 }
 
 /// What has to hold when the work of a turn is done, and what was found about it.
@@ -41,6 +43,8 @@ pub struct Want {
 pub struct Goal {
     /// Counts the turns that had one. A finding of another turn is none of this one.
     pub era: u64
+    /// The first of those that belong to this turn. It has several if it was cut off, or if more was asked for in passing.
+    pub first: u64 = 0
     pub wants: Vec<Want>
     /// A digest of `wants` and of where they come from.
     pub policy: str
@@ -126,12 +130,13 @@ const MOST_LOOKS: u64 = 3
 fn State.prove(mut s: State, event: Event) {
     let old = std.mem.replace(mut s.parts.goal, .None)
     if event is .Wants { wants, policy, subject, asked } {
-        let g = Goal { era: 1, wants: wants.clone(), policy: policy.clone(), base: subject.clone(), asked }
+        let g = Goal { era: 1, wants: wants.clone(), policy: policy.clone(), base: subject.clone(), first: 1, asked }
         if old is .Some(o) {
             let open = s.turn is .Some(_) && o.live
             g.era = o.era + 1
+            g.first = g.era
             // Work that never got as far as being looked at goes on in this turn.
-            if o.subject == "" && o.policy != "" { g.base = o.base.clone(); g.asked = asked || o.asked }
+            if o.goes_on() { g.first = o.first; g.base = o.base.clone(); g.asked = asked || o.asked }
             g.orders = orders_of(o, open)
             if !g.orders.is_empty() { g.asked = true }
             if open { g.looks = o.looks; g.returns = o.returns; g.refused = o.refused.clone() }
@@ -182,7 +187,7 @@ fn State.prove(mut s: State, event: Event) {
             let words = std.mem.replace(mut g.claim, .None) ?? ""
             if !quiet && v is .Failed && s.may_go_back(g, subject) {
                 let wrong = ""
-                for w in g.wants { if !(w.known(subject) is .Passed) { wrong.push("\n\n`${w.name}`: ${w.said}") } }
+                for w in g.wants { if !(w.known(subject) is .Passed) { wrong.push("\n\n`${w.name}`: ${if w.outside { "somebody else was asked, and says that it isn't so. Look for yourself. What they said is only for your owner" } else { w.said.clone() }}") } }
                 g.returns += 1
                 g.refused = subject.clone()
                 s.show("You aren't done. The work was checked as it is now, and this has to hold first:$wrong\n\nPut right what causes it. If that can't be, say so and why.")
@@ -256,6 +261,11 @@ fn State.has_orders(s: State) -> bool { if s.parts.goal is .Some(g) { !g.fresh.i
 
 /// What the owner asked for that holds for the turn that is open, or else for the next one.
 pub fn State.orders(s: State) -> Vec<str> { if s.parts.goal is .Some(g) { orders_of(g, s.turn is .Some(_) && g.live) } else { [] } }
+
+priv fn Goal.goes_on(g: Goal) -> bool { g.subject == "" && g.policy != "" }
+
+/// The work before the turn began, if it did and its work wasn't looked at yet.
+pub fn State.base(s: State) -> str { if s.parts.goal is .Some(g) && g.goes_on() { g.base.clone() } else { "" } }
 
 priv fn orders_of(g: Goal, open: bool) -> Vec<str> {
     let out: Vec<str> = if open || g.waits { g.orders.clone() } else { [] }

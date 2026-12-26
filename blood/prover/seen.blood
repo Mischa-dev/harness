@@ -1,0 +1,151 @@
+/// What a check gets to see beyond the work: how it was before, and what the agent did.
+namespace harness.prover
+
+/// The names under which a check finds them. Whatever the agent has put there is gone by then.
+const BEFORE: str = ".before"
+const DID: str = ".did.json"
+/// Entries of a life to ask for at once, and how many there may be in one turn.
+const PAGE: u64 = 500
+const PAGES: u64 = 40
+
+/// Keeps the work as it is now, and says what it is.
+fn Look.keep_now(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
+    std.sys.Fs.remove_tree(l.before)?
+    std.sys.Fs.make_dir_all(l.before)?
+    let t = harness.hands.Tally {}
+    l.and_done(l.hands.digest(l.aside, l.before, mut t)?, "")
+}
+
+/// Puts it beside the work, unless it is something else than what was there when the turn began.
+fn Look.lay_before(l: Look, base: str) -> bool needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
+    let to = "${l.place}/$BEFORE"
+    clear(to)?
+    let from = harness.hands.Hands.new(harness.policy.Policy { root: l.before.clone(), ..l.walls.clone() }, l.hands.bwrap) catch { _ => return false }
+    if !std.sys.Fs.exists(l.before)? { return false }
+    std.sys.Fs.create_dir_mode(to, 0o755)?
+    let t = harness.hands.Tally {}
+    l.and_done(from.digest([], to, mut t)?, "") == base
+}
+
+/// Whatever it is, and a link itself instead of what it leads to.
+fn clear(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let there: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    if there is .Some(_) { std.sys.Fs.remove_tree(path)? }
+}
+
+/// What happened in a turn, each a field of a JSON object.
+struct Did {
+    /// The calls and how they went. Empty if there were none.
+    calls: str = ""
+    /// What was heard before, and what it says of it.
+    words: str = ""
+    /// The calls one by one, each with its tool.
+    each: Vec<(str, str)> = []
+}
+
+fn Look.lay_did(l: Look, did: Did) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let to = "${l.place}/$DID"
+    clear(to)?
+    std.sys.Fs.write(to, std.bytes.of_str("{\"did\":[${did.calls}],${did.words}}\n"))?
+}
+
+/// Has a tool of a part look, which can ask a server where a program in the sandbox can't. It gets the calls of the tools
+/// that its line names as `work.did`, and answers with
+/// `{"holds": true, "why": "...", "tests": 3}`. Anything else is no answer.
+fn Look.ask_part(l: Look, r: harness.home.Rule, did: Did) -> harness.hands.Checked
+    needs { Eyes, std.sys.Process, std.sys.Clock } fails { harness.hands.Unseen, std.sys.IoError } {
+    // A part may reach places outside. So it is told of the calls that its line names, and of nothing else that was done or said.
+    let its = [w.clone() for (tool, w) in did.each if r.words[2..].any({ n => tool == n || tool.ends_with("__$n") })]
+    let ask = "{\"work\":{\"args\":[${std.text.join([quoted(w) for w in r.words[2..]], ",")}],\"did\":[${std.text.join(its, ",")}]}}\n"
+    let t = harness.child.Talk.none()
+    defer harness.child.Talk.drop(move t)
+    let late = std.sys.Clock.now() + r.seconds * 1_000_000_000
+    let gave = ""
+    try {
+        t.start(beside("harness-part")?, ["verify", l.name[..l.name.find("/") ?? l.name.len()].clone(), r.words[0].clone(), r.words[1].clone()], ["HARNESS_HOME=${l.root}"], "", false)?
+        t.write(ask, late)?
+        let (a, b) = t.next_line(late)?
+        gave = std.text.from_utf8_lossy(t.input.view_range(a, b))
+    } catch { _ => return .{ outcome: .Unclear, tests: 0, said: "The part `${r.words[0]}` didn't answer. See: harness part log ${r.words[0]}" } }
+    let v: Option<std.json.Value> = try std.json.Value.parse(gave)
+    let holds: Option<bool> = if v is .Some(v) && v.get_view("holds") is .Some(h) { h.as_bool() } else { .None }
+    let why = if v is .Some(v) { text(v, "why") } else { "" }
+    let tests = if v is .Some(v) { std.num.max<i64>(number(v, "tests"), 0).to_u64() } else { 0 }
+    let .Some(holds) = holds else { return .{ outcome: .Unclear, tests, said: if why != "" { why } else { "The part `${r.words[0]}` can't tell: ${gave[..gave.floor_char_boundary(500)]}" } } }
+    if holds && tests < r.least { return .{ outcome: .Unclear, tests, said: "Only $tests things were looked at, and it takes ${r.least}." } }
+    .{ outcome: if holds { .Passed } else { .Failed }, tests, said: if holds { "" } else { why[..why.floor_char_boundary(2_000)].clone() } }
+}
+
+/// What happened in this turn, as the harness has it in its log and not as anybody tells it. Nothing, if no check wants to know, and
+/// if nothing was done.
+fn Look.did(l: Look, g: harness.core.Goal) -> Did needs { Eyes, std.sys.Process, std.sys.Clock } fails { harness.hands.Unseen, std.sys.IoError } {
+    if !l.sees() { return Did {} }
+    let things = l.things_since(g.era - g.first + 1) catch {
+        Cannot { why } => fail harness.hands.Unseen { why }
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path: path.clone(), kind }
+        _ => fail harness.hands.Unseen { why: "the harness didn't say what was done" }
+    }
+    let heard: Vec<str> = []
+    let calls: Vec<Call> = []
+    let words: Vec<str> = []
+    for (t, whole) in things {
+        match text(t, "kind") {
+            "said" | "outside" => {
+                if text(t, "who") == l.name { words.push(std.json.encode(whole)) } else { heard.push("{\"from\":${quoted(text(t, "who"))},\"outside\":${text(t, "kind") == "outside"},\"text\":${quoted(whole)}}") }
+                // A message of its own is something it did as well.
+                if t.get_view("by_call") is .Some(_) { calls.push(.{ n: number(t, "call"), tool: "say", with: std.json.encode(whole), gave: "\"\"", state: "true" }) }
+            }
+            "call" => calls.push(.{ n: number(t, "call"), tool: text(t, "tool"), with: as_json(whole), gave: "\"\"", state: "" })
+            "result" => for c in mut calls { if c.n == number(t, "call") {
+                if t.get_view("outside") is .Some(_) { c.got = ",\"got\":${quoted(whole)}" }
+                c.gave = std.json.encode(whole)
+                c.state = if t.get_view("failed") is .Some(f) && (f.as_bool() ?? true) { "false" } else { "true" }
+            } }
+            _ => {}
+        }
+    }
+    let did = [
+        // Nobody knows how a call went that has no answer.
+        (c.tool.clone(), "{\"tool\":${std.json.encode(c.tool)},\"with\":${c.with},\"worked\":${if c.state == "" { "null" } else { c.state.clone() }},\"gave\":${c.gave}${c.got}}") for c in calls
+    ]
+    Did { calls: std.text.join([w.clone() for (_, w) in did], ","), each: did, words: "\"claim\":${std.json.encode(g.claim ?? "")},\"heard\":[${std.text.join(heard, ",")}],\"said\":[${std.text.join(words, ",")}]" }
+}
+
+/// `got` is what came from outside, before a reader made something of it.
+struct Call { n: i64, tool: str, with: str, gave: str, state: str, got: str = "" }
+
+/// All that happened since the turn began, which had `goals` beginnings. Every text is whole.
+priv fn Look.things_since(l: Look, goals: u64) -> Vec<(std.json.Value, str)> needs { Eyes, std.sys.Process, std.sys.Clock } fails { std.sys.IoError, harness.child.Lost, Cannot } {
+    let out: Vec<(std.json.Value, str)> = []
+    let left = goals
+    let ended = false
+    let before = ""
+    for _ in 0..PAGES {
+        let v = asked(l.root, "{\"show\":\"life\",\"of\":${quoted(l.name)},\"last\":$PAGE$before}")?
+        let page = items(v, "things")
+        let i = page.len()
+        while i > 0 && !ended {
+            i -= 1
+            let kind = text(page[i], "kind")
+            // What the turn is about was heard before it began.
+            if left == 0 && (kind == "call" || kind == "result" || text(page[i], "who") == l.name) { ended = true; break }
+            if kind == "goal" { if left == 0 { ended = true; break }; left -= 1; continue }
+            out.push((page[i].clone(), text(page[i], "text")))
+        }
+        let first = number(v, "first")
+        if ended || first <= 0 { break }
+        before = ",\"before\":$first"
+    }
+    if left > 0 { fail Cannot { why: "it can't be told where the turn began" } }
+    out.reverse()
+    for (t, words) in mut out { if t.get_view("cut") is .Some(_) {
+        let whole = asked(l.root, "{\"show\":\"entry\",\"of\":${quoted(l.name)},\"n\":${number(t, "n")}}")?
+        for w in items(whole, "things") { if text(w, "kind") == text(t, "kind") && text(w, "text").starts_with(words) { words = text(w, "text"); break } }
+    } }
+    out
+}
+
+fn number(v: std.json.Value, key: str) -> i64 { if v.get_view(key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }
+
+/// What a model wrote as arguments, or a text if it isn't JSON.
+priv fn as_json(text: str) -> str { let v: Option<std.json.Value> = try std.json.Value.parse(text); if v is .Some(v) { v.encode() } else { std.json.encode(text) } }

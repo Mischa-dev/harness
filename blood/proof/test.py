@@ -199,7 +199,7 @@ def test_a_no_comes_back_to_the_agent_with_its_reason():
 
 def test_the_owner_can_take_it_as_it_is_and_that_changes_no_finding():
     with World(bad) as w:
-        assert w.h.start() and w.h.run("proof", "ada", "accept", "why").returncode != 0, "there is nothing yet"
+        w.c = w.h.start(); assert w.h.run("proof", "ada", "accept", "why").returncode != 0, "there is nothing yet"
         assert not told(w.ask())
         assert w.h.run("proof", "ada", "accept", "only", "a", "draft").returncode == 0
         out = w.h.run("proof", "ada"); assert out.returncode == 1 and out.stdout.startswith("failed\n") and "only a draft" in out.stdout and "AssertionError" in out.stdout, out.stdout
@@ -241,6 +241,40 @@ def test_the_branch_of_a_worker_has_to_hold():
     for work, verdict in ((good, "verified."), (bad, "not verified.")):
         report = []; with_worker(work, "Repair add in sums.py.", ["@repair"], report, must=UNITTEST, agent="git yes\n", start=git)
         assert f"[Checked by the harness: {verdict}" in report[0], report
+
+CHECK = """import json, sys, pathlib
+before = pathlib.Path(".before/sums.py").read_text() if len(sys.argv) > 1 else ""
+did = json.load(open(".did.json")) if pathlib.Path(".did.json").exists() else {"did": []}
+for d in did["did"]: d["gave"] = [len(d["gave"]), d["gave"][:20]]
+print("SEEN" + json.dumps({"before": before, "did": did}))
+sys.exit(1)
+"""
+
+def shown_by(w, name="see"):
+    c = w.c; c.send(show="proof", of="ada", id=1); got = c.until("id")
+    if not any("SEEN" in x["said"] for x in got["checks"]): raise AssertionError(str(got) + "\n".join(map(str, w.c.seen)))
+    return json.loads(next(x["said"] for x in got["checks"] if x["name"] == name).split("SEEN")[1].split("\n")[0])
+
+def in_turn(*steps):
+    """One after the other, and then the last one again."""
+    left = list(steps); return lambda a: left.pop(0) if len(left) > 1 else left[0]
+
+def test_a_check_can_see_how_the_work_was_before():
+    with World(good, "must see with before run python3 see.py before\nmust tests run python3 -m unittest\n", see__py=CHECK) as w:
+        for new in ("return 0", "a + b"):
+            w.ask(); assert new.replace("a + b", "return a + b") in shown_by(w)["before"], (new, shown_by(w))
+            w.h.provider.brain = in_turn(call("write", path="sums.py", text="def add(a, b): return sum((a, b))\n"), say(DONE))
+
+def test_a_check_sees_what_was_done_and_not_what_is_told():
+    """It has every call of this turn and none of the one before, and the harness's file is there whatever the agent puts in its place."""
+    with World(good, "must see with did run python3 see.py\n", see__py=CHECK) as w:
+        w.ask()
+        w.h.provider.brain = in_turn(call("run", program="python3", args=["-c", "print('x' * 9000)"]), call("write", path=".did.json", text='{"did": []}'), say("I did it all."))
+        w.ask("again")
+        did = shown_by(w)["did"]
+        assert [d["tool"] for d in did["did"]] == ["run", "write"], did
+        assert did["did"][0]["gave"][0] >= 9000 and did["did"][0]["worked"] is True and did["did"][0]["with"]["program"] == "python3"
+        assert did["claim"] == "I did it all." and [h["text"] for h in did["heard"]] == ["again"], did
 
 def test_mistakes_in_the_settings_are_found_before_they_count():
     for line in ("must tests", "must tests walk python3", "must tests least x run true", "must a/b run true", "must tests run", "must tests within 9999 run true", UNITTEST + UNITTEST.strip()):

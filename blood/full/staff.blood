@@ -165,6 +165,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     if job is .None { rules.driven = parts.any({ p => p.shape.loop_ }) }
     let kept = harness.kept.folder_of(harness.host.home_of(root, name), name)
     let hands = harness.hands.Hands.new(walls, home.bwrap)?
+    hands.see(home.programs)
     let skills = if job is .None { harness.skills.all_in("${harness.host.home_of(root, name)}/skills") } else { [] }
     if !skills.is_empty() {
         hands.skills = "${harness.host.home_of(root, name)}/skills"

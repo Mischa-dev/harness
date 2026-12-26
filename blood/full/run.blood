@@ -152,6 +152,10 @@ fn remove(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops 
         if harness.own.text(v, "trouble") != "" { fail oops("Nothing was erased: ${harness.own.text(v, "trouble")}.") }
         if v.get_view("removed") is .Some(_) { break }
     }
+    // How its work was at some time, and pictures of it.
+    for kept in ["before", "evidence"] { for e in std.sys.Fs.list("$root/proof/$kept") catch { _ => [] } {
+        if e.name == name || e.name.starts_with("$name.") { std.sys.Fs.remove_tree("$root/proof/$kept/${e.name}")? }
+    } }
     say("$name remembers nothing any more. Its words and files are still in $root/agents/$name, and it starts anew if you talk to it. Remove that folder too if you don't want it back.\n")
 }
 

@@ -52,6 +52,7 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
         .Answered { call, yes } => note(if yes { "you said yes to $call" } else { "you said no to $call" })
         .Noted { key, text } => note("noted $key: ${brief(text)}")
         .Forgot { key } => note("forgot $key")
+        .Checked { found, .. } => note("`${found.name}`: ${found.outcome.name()}")
         .Fired { key, .. } => note("it was time for $key")
         .Hired { worker } => note("worker ${worker.n} started: ${brief(worker.task)}")
         .Returned { worker, text, cost } => note("worker $worker is done (${dollars(cost)}): ${brief(text)}")

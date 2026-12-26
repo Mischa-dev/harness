@@ -172,7 +172,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
             .Aim => {
                 a.confirm(mut heard)?
-                for e in Judge.aim(a.state.orders()) { a.note(e.clone()) }
+                for e in Judge.aim(a.state.base(), a.state.orders()) { a.note(e.clone()) }
             }
             .Prove => {
                 // It can take long, so whoever wrote doesn't wait for that to know that they were heard.
