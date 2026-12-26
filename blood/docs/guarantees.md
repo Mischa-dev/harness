@@ -11,7 +11,7 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 26 | Tried with examples, some of them random |
+| **tests** | 27 | Tried with examples, some of them random |
 | **not covered** | 10 | Nothing here holds this |
 
 ## What is assumed
@@ -194,7 +194,8 @@ Numbers are added up right, and what was left out is said.
 | | Claim | Held by | Limits |
 |---|---|---|---|
 | **Q-SUMS** | The evaluations count what they say they count, on made-up runs with known results. | **tests**, evals/ and iq/ |  |
-| **Q-STATISTICS** | Intervals and comparisons are right, checked against another library, and every number in the documents can be traced to a run. | **not covered** | Not looked at here. *Next:* The same numbers from another library, for made-up results. |
+| **Q-BENCH** | In the comparison with other agents, intervals and tests give what other ways to work them out give, repeats count as no new tasks, and ways to cheat are caught. | **tests**, agent-bench/ | Worked out by hand, by full enumeration and by drawing, and not against another library. |
+| **Q-NUMBERS** | Every number in the documents can be traced to a run. | **not covered** | Not looked at here. Many of them are older than the raw records that are kept. *Next:* A list of the numbers with the file that each comes from, and a check that they agree. |
 | **Q-SELF** | This list itself is held: the gate notices what is said here and isn't so. | **tests**, proofs/ | The gate can't tell whether a claim says what its reader takes it to say. |
 
 ## What was found wrong
@@ -275,4 +276,5 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **U-YES** | test in `chat`: a yes is for the call on the screen, and never for one that just came up<br>test in `chat`: a call that doesn't fit says so, and v shows all of it | 0 |
 | **U-SAFE** | test in `chat`: nothing from a model can move the cursor, hide words or turn them around<br>test in `web`: the right browser gets everything, and the token works without a cookie<br>test in `web`: everyone else gets nothing | 0 |
 | **Q-SUMS** | `python3 evals/test_evals.py`<br>`bin/exam exam/scenarios` | 0 |
+| **Q-BENCH** | `agent-bench/bench test` | 0 |
 | **Q-SELF** | `python3 proofs/test_assure.py` | 0 |

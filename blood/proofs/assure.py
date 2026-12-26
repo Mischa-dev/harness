@@ -26,7 +26,7 @@ import check
 import mutants
 
 LEDGER, EVIDENCE, REPORT = HERE / "ledger.json", HERE / "evidence.json", ROOT / "docs/guarantees.md"
-CI = ROOT.parent / ".github/workflows/ci.yml"
+CI = [ROOT.parent / ".github/workflows" / f for f in ("ci.yml", "agent-bench.yml")]
 
 # From the strongest to nothing: what each is called, what it means, and what kind of check it can't be without.
 METHODS = {
@@ -89,9 +89,9 @@ def all_checks(ledger):
 
 
 def there(ledger, root=ROOT, ci=None):
-    """Whether everything it names is there: files, tests, commands of CI and ways to break it."""
+    """Whether everything it names is there: files, tests, commands that CI runs for each change, and ways to break it."""
     wrong, tests = [], {}
-    ci = CI.read_text() if ci is None else ci
+    ci = "".join(f.read_text() for f in CI) if ci is None else ci
     for c in ledger["claims"]:
         wrong += [f"{c['id']}: there is no {f}" for f in c["sources"] if not (root / f).exists()]
     for id, x in all_checks(ledger):
@@ -354,8 +354,11 @@ def heavy(ledger, tool, only):
         check.broken(tool, models)
     names = {x.split(":", 1)[1] for c in chosen for x in c["controls"] if x.startswith("core:")}
     if names:
+        results = []
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
-            results = list(pool.map(mutants.run, [m for m in mutants.MUTANTS if m[0] in names]))
+            for a, b in pool.map(mutants.run, [m for m in mutants.MUTANTS if m[0] in names]):
+                print(f"  {a}: {b}", flush=True)
+                results.append((a, b))
         fail([f"{a}: {b}" for a, b in results if not b.startswith("caught")], "broken on purpose, and nobody noticed")
         print(f"broken: {len(results)} of {len(results)} ways to break the program noticed")
 

@@ -13,7 +13,7 @@ sys.path.insert(0, str(HERE))
 import assure
 
 LEDGER = json.loads((HERE / "ledger.json").read_text())
-CI = assure.CI.read_text()
+CI = "".join(f.read_text() for f in assure.CI)
 
 
 def of(ledger, id):
@@ -133,7 +133,7 @@ def test_less_than_before_needs_a_word():
 def test_a_file_that_changed_is_noticed():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        for f in {f for c in LEDGER["claims"] for f in assure.about(c)}:
+        for f in {f for c in LEDGER["claims"] if c["controls"] or "code" in c["checks"] for f in assure.about(c)}:
             to = root / f.relative_to(assure.ROOT)
             to.parent.mkdir(parents=True, exist_ok=True)
             to.write_bytes(f.read_bytes())

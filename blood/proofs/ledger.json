@@ -1927,20 +1927,39 @@
    "next": ""
   },
   {
-   "id": "Q-STATISTICS",
+   "id": "Q-BENCH",
+   "subsystem": "reports",
+   "method": "tests",
+   "claim": "In the comparison with other agents, intervals and tests give what other ways to work them out give, repeats count as no new tasks, and ways to cheat are caught.",
+   "about": "agent-bench/",
+   "checks": [
+    "ci:agent-bench/bench test"
+   ],
+   "assumes": [],
+   "limits": "Worked out by hand, by full enumeration and by drawing, and not against another library.",
+   "controls": [],
+   "sources": [
+    "../agent-bench/agentbench/stats.py",
+    "../agent-bench/agentbench/gate.py"
+   ],
+   "owner": "../agent-bench/agentbench/stats.py",
+   "next": ""
+  },
+  {
+   "id": "Q-NUMBERS",
    "subsystem": "reports",
    "method": "not covered",
-   "claim": "Intervals and comparisons are right, checked against another library, and every number in the documents can be traced to a run.",
+   "claim": "Every number in the documents can be traced to a run.",
    "about": "-",
    "checks": [],
    "assumes": [],
-   "limits": "Not looked at here.",
+   "limits": "Not looked at here. Many of them are older than the raw records that are kept.",
    "controls": [],
    "sources": [
     "tools/report.py"
    ],
    "owner": "tools/report.py",
-   "next": "The same numbers from another library, for made-up results"
+   "next": "A list of the numbers with the file that each comes from, and a check that they agree"
   },
   {
    "id": "Q-SELF",

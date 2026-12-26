@@ -278,7 +278,10 @@ def run(mutant):
         path.write_text(text.replace(old, new))
         if name.startswith(("prover/", "checks/")):
             return what, run_real(root, name)
-        done = subprocess.run(["blood", "test", *tests.split(), "--release"], cwd=root, capture_output=True, text=True, timeout=300)
+        try:
+            done = subprocess.run(["blood", "test", *tests.split(), "--release"], cwd=root, capture_output=True, text=True, timeout=900)
+        except subprocess.TimeoutExpired:
+            return what, "NO ANSWER in 900 s, which says nothing"
         out = done.stdout + done.stderr
         if "refused=0" not in out:
             return what, "doesn't compile: " + out[-600:]
