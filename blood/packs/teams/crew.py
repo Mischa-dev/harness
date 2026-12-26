@@ -147,6 +147,7 @@ class Crew:
                 if any(self.takes[h][0] == "text" for h in holes(text)): raise Wrong(f"{at} has a `text` in a `must`. Only values without spaces can stand there")
         circle(self.jobs)
         if self.every and any(d is None and k != "outside" for k, d in self.takes.values()): raise Wrong("nobody is there to give values when it starts by the clock, so each `takes` needs ` = VALUE`")
+        if self.label and (self.takes.get("task", ("",))[0] != "outside" or any(d is None and k not in ("task", "key") for k, (_, d) in self.takes.items())): raise Wrong("`workspace` needs `takes task outside`, and ` = VALUE` for all else but `key`")
         for k in (self.on or {"gives": {}})["gives"]:
             if k not in self.takes: raise Wrong(f"`on` gives `{k}`, and no `takes` says what that is")
             if self.takes[k][0] in OWNERS: raise Wrong(f"`{k}` comes with an event, so anybody could have written it. Its kind has to be one of {', '.join(SAFE)}, a choice or outside")

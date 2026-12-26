@@ -34,7 +34,10 @@ from board import Board
 import runner
 HOME = os.path.realpath(os.environ.get("HARNESS_HOME") or os.path.expanduser("~/.harness")); AT = HOME + "/teams"
 HARNESS = os.environ.get("HARNESS") or shutil.which("harness") or os.path.join(os.environ.get("HARNESS_BIN", ""), "harness")
-LOOK = 'allow say {"to":"board:look","text":"list"}'
+# What may go to the board without a yes each time: these very words, and nothing else.
+OURS = 'allow say {"to":"board:'
+LOOK = OURS + 'look","text":"list"}'
+def by_clock(crew): return f'{OURS}start","text":"start {crew}"}}'
 
 def read(path): return open(path, encoding="utf-8").read() if os.path.exists(path) else None
 def put(path, text):
@@ -56,7 +59,7 @@ def setup(agent):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", agent) or not os.path.exists(f"{HOME}/agents/{agent}/settings"): raise Wrong(f"there is no agent called {agent} in {HOME}")
     if known(): raise Wrong(f"the board is there already, and speaks through {known()['agent']}. teams.py remove takes it away")
     settings = f"{HOME}/agents/{agent}/settings"
-    made = [d for d in ("parts", "channels", "channels/board") if not os.path.isdir(f"{HOME}/{d}")]
+    made = [d for d in ("parts", "channels", "channels/board", f"agents/{agent}/out") if not os.path.isdir(f"{HOME}/{d}")]
     if "channels/board" not in made: raise Wrong("there is a channel called `board` already")
     os.makedirs(AT + "/crews", mode=0o700)
     put(AT + "/setup.json", json.dumps({"agent": agent, "made": made, "settings": read(settings), "id": secrets.token_hex(6)}))
@@ -104,20 +107,21 @@ def remove(work=False):
     if re.search(r"(?m)^part board\b", t or "") and harness("part", "remove", "board").returncode: raise Wrong("the part `board` is still there")
     t = read(settings)
     # As it was to the byte, if nobody has changed it since.
-    if t is not None: put(settings, v["settings"] if t.replace(LOOK + "\n", "").rstrip("\n") == without_part(v.get("wrote", "")).rstrip("\n") else "".join(l for l in t.splitlines(True) if l.strip() != LOOK))
+    if t is not None: put(settings, v["settings"] if ours(t).rstrip("\n") == ours(v.get("wrote", "")).rstrip("\n") else ours(t))
     shutil.rmtree(HOME + "/channels/board", ignore_errors=True); shutil.rmtree(AT)
     for a in {agent, *(l.split(":")[0] for l in lives)}:
         out = f"{HOME}/agents/{a}/out"
         for f in os.listdir(out) if os.path.isdir(out) else ():
             try: mine = str(json.load(open(f"{out}/{f}")).get("for", "")).startswith("board:")
             except (OSError, ValueError): mine = False
-            if mine: os.remove(f"{out}/{f}")
+            # The harness made this folder for the first letter to the board. Without another channel nobody else ever empties it.
+            if mine or f"agents/{a}/out" in v["made"] and "channels" in v["made"]: os.remove(f"{out}/{f}")
         if os.path.isdir(out) and not os.listdir(out): os.rmdir(out)
     for d in ("parts", "channels"):
         if d in v["made"] and os.path.isdir(f"{HOME}/{d}") and not os.listdir(f"{HOME}/{d}"): os.rmdir(f"{HOME}/{d}")
     print("All of it is gone." + (" What jobs made in folders of their own is still there:\n  " + "\n  ".join(left) if left else "") + "\nNow: harness restart")
 
-def without_part(text): return "".join(l for l in text.splitlines(True) if not re.match(r"part board\b", l) and l.strip() != LOOK)
+def ours(text): return "".join(l for l in text.splitlines(True) if not re.match(r"part board\b", l) and not l.startswith(OURS))
 
 # Looking and deciding.
 
@@ -157,12 +161,15 @@ def at(data, path):
     return data
 
 def clock(name, on):
-    v = known(); board().close(); c = runner.crew_of(HOME, name); h = link()
+    v = known(); board().close(); c = runner.crew_of(HOME, name); h = link(); settings = f"{HOME}/agents/{v['agent']}/settings"; t = read(settings); line = by_clock(name) + "\n"
     if on:
         if not c.every: raise Wrong(f"{name} has no `every`")
-        runner.fitting(HOME, c); print(h.ask(change="plan", of=v["agent"], key="crew " + name, text="start " + name, repeat=c.every, tell="board:start")["told"])
-    else: h.ask(change="forget", of=v["agent"], key="crew " + name); print(f"{name} doesn't start by itself any more.")
-    put(AT + "/setup.json", json.dumps({**v, "clocks": sorted({*v.get("clocks", []), name} if on else {*v.get("clocks", [])} - {name})}))
+        # Without this line it would need your yes each morning.
+        runner.fitting(HOME, c)
+        if line not in t: put(settings, t + ("" if t.endswith("\n") else "\n") + line)
+        print(h.ask(change="plan", of=v["agent"], key="crew " + name, text="start " + name, repeat=c.every, tell="board:start")["told"])
+    else: h.ask(change="forget", of=v["agent"], key="crew " + name); put(settings, t.replace(line, "")); print(f"{name} doesn't start by itself any more.")
+    put(AT + "/setup.json", json.dumps({**v, "clocks": sorted({*v.get("clocks", []), name} if on else {*v.get("clocks", [])} - {name})})); h.wake(v["agent"])
 
 def carry(at_once, asks):
     v = known(); board().close(); lock = open(AT + "/lock", "a")

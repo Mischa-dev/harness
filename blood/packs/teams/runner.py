@@ -1,6 +1,6 @@
 """What carries the jobs of the board to the agents, and looks what came of them. It speaks to the harness only through its socket,
 as you do, and keeps nothing in its head: whatever it would lose if it were killed now is on the board or in the harness's log."""
-import json, os, re, select, shlex, socket, sys, threading, time
+import json, os, re, select, shlex, socket, sqlite3, sys, threading, time
 sys.path.insert(0, os.environ.get("HARNESS_SDK") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sdk", "python"))
 from harness_channel import Line, plain
 from board import Board
@@ -36,6 +36,14 @@ class Harness:
                 if got.get("kept") == line.get("key") and got.get("from", life) == life: return
                 if got.get("trouble"): raise Trouble(got["trouble"])
         raise OSError("the harness doesn't answer")
+    def asks(self, life, **line):
+        """Has it hear something that ends in a question to the owner, and listens for that. Whoever answers fast is quicker than looking."""
+        with Line(self.home) as l:
+            l.send({"new": life}); l.send({"to": life, **line})
+            for got in l.lines(3):
+                if got.get("trouble"): raise Trouble(got["trouble"])
+                if "needs_yes" in got and got.get("from") == life: return [{**got, "call": got["needs_yes"]}]
+        return []
     def stop(self, life):
         with Line(self.home) as l: l.send({"to": life, "stop": True}); list(l.lines(0.3))
     def life(self, name, last=1000):
@@ -46,6 +54,9 @@ class Harness:
             if not got.get("first") or got["first"] == to.get("before") or not got.get("things"): return out
             to = {"before": got["first"]}
     def agent(self, name): return self.ask(show="agent", of=name)
+    def wake(self, agent):
+        """Has it read its settings again."""
+        with Line(self.home) as l: l.send({"wake": agent}); list(l.lines(0.3))
     def erase(self, life):
         with Line(self.home) as l:
             l.send({"remove": life})
@@ -127,12 +138,18 @@ class Runner:
             for l in self.board.lives():
                 j = self.board.job(l["job"])
                 if j is None or j["state"] != "works" or j["try"] != l["try"]: moved |= self.leave(l["name"])
-            for j in self.board.jobs(states=("works",)): moved |= self.look(j)
+            for j in self.board.jobs(states=("works",)): moved |= bool(self.safely(self.look, j))
             for j in self.board.ready(self.at_once, self.files):
                 got = self.board.begin(j["id"]); moved |= bool(got)
-                if got and got["state"] == "works": self.look(got)
-            self.board.overdue(); self.ask_for_yes(); self.tell()
+                if got and got["state"] == "works": self.safely(self.look, got)
+            self.board.overdue(); self.board.spent(); self.ask_for_yes(); self.tell()
         return moved
+
+    def safely(self, do, j):
+        """One job that breaks something here mustn't hold up the others. It stays as it is, and is looked at again."""
+        try: return do(j)
+        except OSError: raise
+        except Exception as e: self.said(f"job {j['id']}: {type(e).__name__}: {e}")
 
     def leave(self, life):
         """A try that no longer counts. Nothing else begins in its files before it rests."""
@@ -192,20 +209,18 @@ class Runner:
                 row = self.board.db.execute("select * from asked where job=? and code=?", (j["id"], code)).fetchone()
             if row["call"] == 0:
                 # Sent again after a kill it is the same message, and counts once.
-                self.h.give(self.lead, say="/board ask " + text, key=f"board-yes-{j['id']}-{code}-{int(row['at'])}"); self.find(row); row = self.board.db.execute("select * from asked where job=? and code=?", (j["id"], code)).fetchone()
+                self.find(row, self.h.asks(self.lead, say="/board ask " + text, key=f"board-yes-{j['id']}-{code}-{int(row['at'])}")); row = self.board.db.execute("select * from asked where job=? and code=?", (j["id"], code)).fetchone()
             if row["call"] > 0: self.answer(j, row)
             elif row["call"] == 0 and self.board.clock() > row["at"] + 60: self.forget(row)   # Nobody saw the question come up. It is asked anew.
 
-    def find(self, row):
+    def find(self, row, came):
         """Which question of the harness this is. It has to be about these very words, or a yes to it says nothing about the job."""
-        for _ in range(20):
-            for q in self.h.agent(self.lead)["agent"].get("questions", ()):
-                try: given = json.loads(q["with"])
-                except ValueError: continue
-                if q["tool"] == "say" and given.get("to") == "board:yes" and given.get("text") == row["text"]:
-                    with self.board.step() as db: db.execute("update asked set call=? where job=? and code=?", (q["call"], row["job"], row["code"]))
-                    return
-            time.sleep(0.1)
+        for q in came or self.h.agent(self.lead)["agent"].get("questions", ()):
+            try: given = json.loads(q["with"])
+            except ValueError: continue
+            if q["tool"] == "say" and given.get("to") == "board:yes" and given.get("text") == row["text"]:
+                with self.board.step() as db: db.execute("update asked set call=? where job=? and code=?", (q["call"], row["job"], row["code"]))
+                return
 
     def forget(self, row):
         with self.board.step() as db: db.execute("delete from asked where job=? and code=?", (row["job"], row["code"]))
@@ -249,6 +264,7 @@ class Runner:
                             if any(f"{j['made']['by']}:" not in watched for j in self.board.jobs(states=("works",))): break
                             self.sleep(l, poke, 5 if busy else self.until())
                 except Trouble as e: self.said(f"the harness says: {e}"); time.sleep(2)
+                except sqlite3.Error as e: self.said(f"the board: {e}"); time.sleep(2)
                 except OSError: wait = min(max(wait * 2, 0.5), 30); select.select([poke], [], [], wait); drain(poke)
         finally:
             poke.close()

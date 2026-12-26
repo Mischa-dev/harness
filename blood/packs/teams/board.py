@@ -7,14 +7,14 @@ import json, os, sqlite3, time
 from crew import Crew, Wrong, digest
 
 TABLES = """
-create table if not exists runs(id integer primary key, crew text not null, text text not null, given text not null, source text not null, once text unique, at real not null, more real not null default 0, told integer not null default 0);
-create table if not exists jobs(id integer primary key, run integer not null, name text not null, made text not null, state text not null default 'open', try integer not null default 0,
+create table if not exists runs(id integer primary key autoincrement, crew text not null, text text not null, given text not null, source text not null, once text unique, at real not null, more real not null default 0, short real not null default -1, told integer not null default 0);
+create table if not exists jobs(id integer primary key autoincrement, run integer not null, name text not null, made text not null, state text not null default 'open', try integer not null default 0,
   life text not null default '', until real not null default 0, note text not null default '', why text not null default '', result text not null default '', verdict text not null default '', work text not null default '',
   cost real not null default 0, paper text not null default '{}', at real not null, unique(run, name));
 create table if not exists after(job integer not null, needs integer not null, primary key(job, needs));
 create table if not exists yes(job integer not null, code text not null, at real not null, how text not null, used integer not null default 0, primary key(job, code));
-create table if not exists notices(id integer primary key, text text not null, ask text not null default '', at real not null, sent integer not null default 0);
-create table if not exists past(id integer primary key, at real not null, job integer not null, what text not null);
+create table if not exists notices(id integer primary key autoincrement, text text not null, ask text not null default '', at real not null, sent integer not null default 0);
+create table if not exists past(id integer primary key autoincrement, at real not null, job integer not null, what text not null);
 create table if not exists lives(name text primary key, job integer not null, try integer not null, ended integer not null default 0);
 create table if not exists asked(job integer not null, code text not null, text text not null, call integer not null default 0, at real not null, primary key(job, code));
 create table if not exists tasks(key text primary key, run integer not null, claimed real not null default 0, version integer not null default 0, state text not null default 'open');
@@ -118,7 +118,7 @@ class Board:
 
     def add(self, made, after=(), source="you"):
         """A job by itself. It can wait for any that is there, so no circle can come of it."""
-        crew = Crew("single", "job job\n  by x\n  say x"); j = {**crew.jobs[0], **made, "after": []}
+        crew = Crew("single", "job job\n  by x\n  say x"); j = {**crew.jobs[0], **made, "after": [], "hears": {}}
         with self.step() as db:
             for a in after:
                 if not db.execute("select 1 from jobs where id=?", (a,)).fetchone(): raise Wrong(f"there is no job {a}")
@@ -315,6 +315,12 @@ class Board:
             if not j or j["state"] in ("done", "dropped"): raise Wrong(f"job {n} is {j['state'] if j else 'nowhere'}")
             db.execute("update jobs set state='dropped', why='you dropped it', note='', until=0 where id=?", (n,)); self.note(n, "dropped")
         return j
+
+    def spent(self):
+        """Says once for each amount that a run waits for more money."""
+        for r in self.runs():
+            if r["crew"] and r["text"] and r["short"] < r["more"] and any(j["state"] == "open" for j in self.jobs(r["id"])) and self.over(r["id"]):
+                with self.step() as db: db.execute("update runs set short=more where id=?", (r["id"],)); self.notice(f"The crew {r['crew']} (run {r['id']}) has spent what it may, so nothing more of it begins. teams.py more {r['id']} DOLLARS lets it go on.")
 
     def more(self, run, dollars):
         with self.step() as db:
