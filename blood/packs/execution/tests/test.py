@@ -75,7 +75,8 @@ def gone(kind, w):
     if kind == "container": assert not w.engine.left(), w.engine.left()
     if kind == "ssh": assert not w.lab.jobs(), w.lab.jobs()
     for f in w.folders(): assert not os.path.exists(f + "/work") and not os.path.exists(f + "/in.tar"), os.listdir(f)
-    assert not w.keepers()
+    # It answers before it ends, so on a busy machine it may be there for a moment more.
+    w.until(lambda: not w.keepers(), 10)
 
 def one(kind, **more):
     w = World((kind,), ["output 1"], **more)
