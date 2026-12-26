@@ -93,7 +93,7 @@ def test_routines_from_another_program_come_paused_and_at_their_time():
         jobs = [{"prompt": "Send the rent", "schedule_display": "0 9 1 * *", "enabled": True}, {"prompt": "never", "enabled": False}, {"payload": {"message": "Look at\nthe mail"}, "schedule": {"kind": "every", "everyMs": 1800000}},
                 {"prompt": "In June", "schedule": {"kind": "at", "at": "2036-06-01T09:00:00Z"}}, {"prompt": "News", "schedule": {"kind": "cron", "expr": "30 7 * * 1-5", "tz": "Europe/Oslo"}}]
         open(old + "/cron/jobs.json", "w").write(json.dumps({"jobs": jobs}))
-        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "4 things by the clock" in out.stdout and "In June" in out.stdout.split("has no line here")[1], out
+        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "4 things by the clock. 1 of them can't come along" in out.stdout and "In June (stays behind)" in out.stdout and "In June" in out.stdout.split("has no line here")[1], out
         found = planned(h, "hal"); assert sorted(found) == ["routine 1", "routine 2", "routine 4"] and all(d["paused"] for d in found.values()), found
         assert found["routine 1"]["again"] == "by the cron line 0 9 1 * *" and found["routine 2"]["again"] == "every 30 minutes" and found["routine 2"]["text"] == "Look at\nthe mail", found
         assert "zone Europe/Oslo" in open(h.path + "/agents/hal/settings").read().splitlines() and "1 routine stays behind" in out.stdout, out

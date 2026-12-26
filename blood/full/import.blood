@@ -153,10 +153,10 @@ priv fn summary(plan: harness.moving.Plan) needs { std.sys.Stdio } {
     if plan.before > 0 { say("  ${count_of(plan.before, "file")} to look things up in: files/before\n") }
     let servers = plan.things.count({ t => t.sort == .Server })
     if servers > 0 { say("  ${count_of(servers, "MCP server")}, switched off and with no tools\n") }
-    if !plan.by_clock.is_empty() { say("  ${count_of(plan.by_clock.len(), "thing")} by the clock. None of them comes until you say so\n") }
+    if !plan.by_clock.is_empty() { say("  ${count_of(plan.by_clock.len(), "thing")} by the clock. ${if plan.no_line.is_empty() { "None of them" } else { "${plan.no_line.len()} of them can't come along. No other" }} comes until you say so\n") }
     if plan.zone != "" { say("    They go by the clock of ${plan.zone}\n") }
     if plan.off > 0 { say("  ${if plan.off == 1 { "1 routine stays" } else { "${plan.off} routines stay" }} behind: switched off there, or a script without words\n") }
-    for r in plan.by_clock { say("    ${harness.line.brief_in(r, 72)}\n") }
+    for r in plan.by_clock { say("    ${harness.line.brief_in(r, 72)}${if plan.no_line.contains(r) { " (stays behind)" } else { "" }}\n") }
 }
 
 priv fn last_word(path: str) -> str { let at: Option<u64> = try path.rfind("/"); if at is .Some(i) { path[i + 1..].clone() } else { path.clone() } }

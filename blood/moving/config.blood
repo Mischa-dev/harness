@@ -174,7 +174,7 @@ fn Look.variables(mut l: Look, path: str) needs { std.sys.Fs } {
         let name = if equals is .Some(at) { t[..at].trim().clone() } else { "" }
         if !harness.core.is_name(name) || is_maybe_key(name) { odd.push(n) } else if !names.contains(name) { names.push(name) }
     }
-    l.told(.Left, path, "", "it may hold keys. Its ${count_of(names.len(), "name")} is told, and no value was kept or shown", "")
+    l.told(.Left, path, "", "it may hold keys. Only the ${count_of(names.len(), "name")} in it can be told. No value was kept or shown", "")
     for x in names {
         l.plan.rows.push(Row { fate: .Left, file: path.clone(), setting: x.clone(), together: true, note: if x.ends_with("_API_KEY") || x.ends_with("_TOKEN") && !x.contains("BOT") { "a key. Give the one of your model again with `harness key`, and others in keys/ and broker.settings: docs/settings.md" } else { "a setting of its surroundings. Nothing here reads it" } })
     }
