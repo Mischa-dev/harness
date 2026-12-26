@@ -30,7 +30,7 @@ class Voice:
     def set(self, key, value):
         r = self.h.run("part", "set", "media", key, str(value)); assert r.returncode == 0, r.stderr
         time.sleep(0.3)
-    def files(self): return {os.path.relpath(f"{d}/{f}", self.h.path): (open(f"{d}/{f}", "rb").read(), os.stat(f"{d}/{f}").st_mode) for d, _, fs in os.walk(self.h.path) for f in fs if "/store" not in d and "/channels/" not in d and not f.endswith((".sock", ".log", ".pid", ".lock"))}
+    def files(self): return {os.path.relpath(f"{d}/{f}", self.h.path): (open(f"{d}/{f}", "rb").read(), os.stat(f"{d}/{f}").st_mode) for d, _, fs in os.walk(self.h.path) for f in fs if f != "life" and "/store" not in d and "/channels/" not in d and not f.endswith((".sock", ".log", ".pid", ".lock"))}
     def folders(self): return sorted(os.path.relpath(d, self.h.path) for d, _, _ in os.walk(self.h.path) if "/store" not in d)
     def brain(self, a):
         if not a.tools: return say(self.claims)
