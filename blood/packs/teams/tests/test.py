@@ -348,6 +348,12 @@ def test_two_who_change_different_files_work_side_by_side_and_others_wait(o):
     o.agent = slow; o.teams("add", "writer", "A.", "--changes", "a"); o.teams("add", "checker", "B.", "--changes", "b"); o.teams("add", "checker", "C.", "--changes", "a/c"); o.wait(lambda: len(order) == 2); time.sleep(0.7); assert sorted(order) == [("begin", 1), ("begin", 2)] and o.job(3)["state"] == "open"
     gate[0] = True; o.until(3, "done")
 
+def test_the_end_of_a_long_job_is_noticed_at_once(o):
+    # Whoever only looks now and then, less and less often, sees this one after 12.6 seconds.
+    over = []
+    def slow(a): time.sleep(7); over.append(time.time()); return say("Done.")
+    o.agent = slow; o.teams("add", "writer", "Think about it."); o.wait(lambda: over); o.until(1, "done", seconds=4)
+
 def test_a_harness_that_is_away_loses_nothing(o):
     o.h.stop(); o.teams("add", "writer", "One."); time.sleep(1); assert o.job(1)["state"] in ("open", "works"); o.c = o.h.start(); o.until(1, "done"); assert o.job(1)["try"] == 1
 

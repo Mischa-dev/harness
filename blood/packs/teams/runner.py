@@ -252,20 +252,24 @@ class Runner:
         """Goes on until it is stopped. It sleeps while nothing happens: the harness wakes it, and so does teams.py."""
         poke = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); at = self.home + "/teams/poke"
         if os.path.exists(at): os.remove(at)
-        poke.bind(at); wait, soon = 0, 0.2
+        poke.bind(at); wait, soon, lines = 0, 0.2, []
         try:
             while not stop():
                 try:
-                    with Line(self.home) as l:
-                        watched = sorted({f"{j['made']['by']}:" for j in self.board.jobs() if j["made"]["by"]}); [l.send({"watch": w}) for w in [*watched, *([self.lead] if self.lead else [])]]
-                        while not stop():
-                            while self.once(): pass
-                            wait = 0; busy = bool(self.board.lives()) or any(self.board.standing(j).startswith("needs your yes") for j in self.board.jobs(states=("open",)))
-                            if any(f"{j['made']['by']}:" not in watched for j in self.board.jobs(states=("works",))): break
-                            soon = 0.2 if self.sleep(l, poke, soon if busy else self.until()) else min(soon * 2, 30)
+                    watched = {*(f"{j['made']['by']}:" for j in self.board.jobs() if j["made"]["by"]), *([self.lead] if self.lead else [])}
+                    # A line to the harness watches one name, and the last one that it was told. So each has its own.
+                    for w in sorted(watched): lines.append(Line(self.home)); lines[-1].send({"watch": w})
+                    while not stop():
+                        while self.once(): soon = 0.2
+                        wait = 0; busy = bool(self.board.lives()) or any(self.board.standing(j).startswith("needs your yes") for j in self.board.jobs(states=("open",)))
+                        if any(f"{j['made']['by']}:" not in watched for j in self.board.jobs(states=("works",))): break
+                        soon = 0.2 if self.sleep(lines, poke, soon if busy else self.until()) else min(soon * 2, 30)
                 except Trouble as e: self.said(f"the harness says: {e}"); time.sleep(2)
                 except sqlite3.Error as e: self.said(f"the board: {e}"); time.sleep(2)
                 except OSError: wait = min(max(wait * 2, 0.5), 30); select.select([poke], [], [], wait); drain(poke)
+                finally:
+                    for l in lines: l.wire.close()
+                    lines = []
         finally:
             poke.close()
             if os.path.exists(at): os.remove(at)
@@ -273,17 +277,20 @@ class Runner:
     def until(self):
         ends = [j["until"] for j in self.board.jobs(states=("person",)) if j["until"]]; return max(1, min([3600, *(e - self.board.clock() + 1 for e in ends)]))
 
-    def sleep(self, line, poke, seconds):
+    def sleep(self, lines, poke, seconds):
         """Until something happens that may matter, or for so long. A life says that it rests a moment before its check is written down, so
         after such a line the next look comes soon, and each one after that later."""
         end = time.time() + seconds
         while (left := end - time.time()) > 0:
-            if not (ready := select.select([line.wire, poke], [], [], left)[0]): return False
+            if not (ready := select.select([poke, *(l.wire for l in lines)], [], [], left)[0]): return False
             if poke in ready: drain(poke); return True
-            more = line.wire.recv(65536)
-            if not more: raise OSError("the harness ended")
-            line.rest += more; *lines, line.rest = line.rest.split(b"\n")
-            if any(k in v for v in map(json.loads, lines) for k in ("resting", "needs_yes", "answered", "paused", "proof")): return True
+            heard = []
+            for l in lines:
+                if l.wire not in ready: continue
+                more = l.wire.recv(65536)
+                if not more: raise OSError("the harness ended")
+                l.rest += more; *whole, l.rest = l.rest.split(b"\n"); heard += whole
+            if any(k in v for v in map(json.loads, heard) for k in ("resting", "needs_yes", "answered", "paused", "proof")): return True
 
 
 def drain(sock):

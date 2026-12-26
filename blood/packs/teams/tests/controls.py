@@ -12,6 +12,7 @@ BREAKS = [
     ("nobody looks at the time", "runner.py", 'late = self.board.clock() > j["until"]', "late = False", "that_never_ends"),
     ("a yes is for the job and not for its words", "board.py", 'and code=? and used=0", (j["id"], self.seal(j)))', 'and used=0", (j["id"],))', "doesn_t_outlive"),
     ("a letter to the board counts as a yes", "runner.py", 'if to == "yes": return ', 'if to == "yes": j = self.board.job(1); return self.board.allow(1, self.board.code(j), "a letter") ', "with_allow_say"),
+    ("one line to the harness watches everybody", "runner.py", 'lines.append(Line(self.home)); lines[-1].send({"watch": w})', 'lines.append(Line(self.home)); lines[-1].send({"watch": self.lead or w})', "noticed_at_once"),
     ("a no counts as a yes", "runner.py", 'if got[-1]["yes"]:', "if got:", "a_no_drops"),
     ("strange words are put into the job", "board.py", 'if d["paper"].get("outside"): out', "if False: out", "an_event_starts"),
     ("an event counts each time it comes", "teams.py", 'once=f"event {name} {id_} {c.name}"', "once=None", "an_event_starts"),
