@@ -34,6 +34,7 @@ function shorter(l,    a) {
     if (l ~ /^  %uwb_tp_/) return enter(number(l, "%uwb_tp_"))
     if (l ~ /^  %uwe_tp_/) return leave(number(l, "%uwe_tp_"))
     if (l ~ /^  br i1 %srdeep_/) return retain(number(l, "%srdeep_"))
+    if (l ~ /^  %[a-z]+_[0-9]+ci_v0 = insertvalue/) return own(l)
     if (l ~ /^  %bdcp_/) return free(number(l, "%bdcp_"))
     if (l ~ /^  %veql_[0-9]+ = icmp eq i64 %strl_[0-9]+, %strl_[0-9]+/) return same(number(l, "%veql_"), l)
     if (l ~ /^  %r_[0-9]+ = call fastcc i8 @blood\$std\.Show_for_str_/) return show(l)
@@ -150,6 +151,28 @@ function show(l,    given, n, from, whole) {
     print "  " whole " = add i8 0, 0" place()
     print "  br label %sddn_" n place()
     used["show"] = 1; at += 7
+    return 1
+}
+
+# Makes a list its own that was shared. What does that only reads where the list is and then writes all of it, so it doesn't need
+# a copy of those three words to do it on.
+function own(l,    it, from, to, size, i) {
+    it = substr(l, 3); sub(/ci_v0 = .*/, "", it)
+    from = l; sub(/^.* poison, ptr /, "", from); sub(/,.*/, "", from)
+    size = line[at + 1]; sub(/^.*ci_v0, i64 /, "", size); sub(/,.*/, "", size)
+    to = line[at + 7]; if (!sub(/^  store { ptr, i64, i64 } %[a-z]+_[0-9]+cv, ptr /, "", to)) return 0
+    sub(/,.*/, "", to)
+    if (index(line[at + 1], "  " it "ci_v1 = ") != 1 || index(line[at + 3], "  store " STR " " it "ci_v2, ptr " it "ct,") != 1 \
+        || index(line[at + 4], "  " it "cc = call ptr @__blood_buf_cow_t_") != 1 || !index(line[at + 4], "(ptr nonnull " it "ct, i64 " size ", i64 " size ", ptr @.lsite_") \
+        || index(line[at + 5], "  " it "cv = load " STR ", ptr " it "ct,") != 1 || index(line[at + 6], "  " it "cd = extractvalue " STR " " it "cv, 0") != 1) return 0
+    # It has to be sure that the list is still where it was when this looked.
+    for (i = at - 1; i > at - 60 && index(line[i], "  " from " = load ptr, ptr " to ",") != 1 && index(line[i], "  " from "v = load " STR ", ptr " to ",") != 1; i--)
+        if (line[i] ~ /^}|^  store / || line[i] ~ / call / && line[i] !~ /@__blood_trap_|@llvm\.assume/) return 0
+    if (index(line[i], "  " from) != 1) return 0
+    l = line[at + 4]
+    sub("  " it "cc = ", "  " it "cd = ", l); sub(it "ct, ", to ", ", l)
+    print l
+    at += 7
     return 1
 }
 
