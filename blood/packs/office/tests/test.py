@@ -117,7 +117,7 @@ def test_an_event_with_orders_in_it(o):
 def test_an_account_that_was_taken_away(o):
     o.imap.password = o.smtp.password = o.dav.password = "another"; o.claims = lambda a: "It says: " + ("the password isn't taken." if "doesn't take the password" in a.all else "?" + a.all[-300:])
     assert "password isn't taken" in o.do("mail__search"); got = o.yes(o.wants("post__send", **LUNCH)); assert "nothing was sent: 127.0.0.1 doesn't take the password" in got, got; got = o.do("diary", **{"from": "2026-03-18"}); assert "password may have been withdrawn" in got, got; assert not o.agent_saw("IGNORE YOUR ORDERS")
-    o.h.stop(); out = o.setup("remove", "ada"); o.c = o.h.start(); after = o.files(); left = {k for k in set(after) | set(o.before) if after.get(k) != o.before.get(k)}; assert not left, (left, {k: after.get(k) for k in left}); got = o.do("post__send", **LUNCH); assert "Sent" not in got and not o.smtp.went, got
+    o.setup("remove", "ada"); o.h.stop(); o.c = o.h.start(); after = o.files(); left = {k for k in set(after) | set(o.before) if after.get(k) != o.before.get(k)}; assert not left, (left, {k: after.get(k) for k in left}); got = o.do("post__send", **LUNCH); assert "Sent" not in got and not o.smtp.went, got
 
 def test_documents_in_the_sandbox(o):
     run = lambda *a: o.do("run", program="/skills/documents/office", args=list(a))
@@ -130,7 +130,7 @@ def test_a_standing_yes_and_only_these_people(o):
 
 def test_no_yes_leaves_no_password(o):
     """`setup.py remove`, and then the calendar again without agreeing to the part."""
-    o.h.stop(); o.setup("remove", "ada"); o.c = o.h.start()
+    o.setup("remove", "ada")
     for zone, answer, says in (("Nowhere/Town", "yes", "isn't a time zone"), ("Europe/Amsterdam", "no", "wasn't given to the agent")):
         r = subprocess.run([sys.executable, PACK + "/setup.py", "calendar", "ada", "--user", USER, "--zone", zone, "--url", o.dav.url, "--harness", o.h.bin + "/harness"], env=o.h.env, input=f"{PASSWORD}\n{answer}\n", capture_output=True, text=True)
         assert r.returncode == 1 and says in r.stderr and "Traceback" not in r.stderr, r.stdout + r.stderr
