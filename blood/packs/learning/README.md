@@ -145,6 +145,8 @@ packs/learning/setup.py remove ada
 harness restart
 ```
 
+If the harness wasn't running, it runs after this, because it has to erase what the parts kept.
+
 The files of the home are then what they were before, to the byte, unless you changed them since. What was learned and the other memory are erased. Notes stay. If another agent has the parts too, what ada learned stays in its log, out of its sight, until nobody has the part any more.
 
 `harness copy` and `harness backup` take along what an agent learned, because it is part of its life. The folder `agents/ada` has nothing of it, so whoever gets that as a pack gets nothing private. `harness agent export`, which [is planned](../../docs/design/agents-in-git.md), isn't there yet, so nobody could try it.

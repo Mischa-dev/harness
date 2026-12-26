@@ -272,7 +272,7 @@ def test_a_reader_s_account_isn_t_kept_there(o):
 def test_all_of_it_goes_again_to_the_byte(o):
     # Files with something of their owner's in them: another server, and a settings file without an end of line.
     o.h.edit("agents/ada/settings", lambda t: t.rstrip("\n")); own = json.dumps({"servers": [{"name": "mine", "program": "/bin/true"}]}, indent=1); open(o.h.path + "/servers", "w").write(own); before = o.files()
-    setup(o, "add", "ada"); setup(o, "memory", "ada"); assert "has that memory already" in setup(o, "memory", "ada", ok=False); o.later(seconds=1); o.agent = lambda a: say("Fine."); o.ask("The boiler was repaired by Jansen"); o.h.stop(); setup(o, "remove", "ada")
+    setup(o, "add", "ada"); setup(o, "memory", "ada"); assert "has that memory already" in setup(o, "memory", "ada", ok=False); o.later(seconds=1); o.agent = lambda a: say("Fine."); o.ask("The boiler was repaired by Jansen"); o.h.stop(); setup(o, "remove", "ada"); o.h.run("stop")   # `harness part remove` has started one, to erase what the part kept.
     after = o.files(); left = {k: (before.get(k), after.get(k)) for k in set(after) | set(before) if after.get(k) != before.get(k)}; left.pop("agents/ada/settings", None) if left.get("agents/ada/settings", ((b"",), (b"",)))[1][0].rstrip(b"\n") == before["agents/ada/settings"][0] else 0; assert not left, left
     o.c = o.h.start(); o.ask("Hello"); assert not {"learned", "keep_way"} & set(o.seen()[-1].tools)
     setup(o, "remove", "ada"); setup(o, "add", "nobody", ok=False)
