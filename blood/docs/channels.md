@@ -37,7 +37,7 @@ She answers whoever wrote. If their account isn't in `people`, each message to i
 
 ## Telegram
 
-`harness phone` asks for the bot's key and shows the number that pairs your account. Then it runs until you stop it. In `channels/telegram/settings`, `to` is the agent that people reach.
+`harness phone` asks for the bot's key and shows the number that pairs your account. Then it runs until you stop it. To have it run by itself from then on: [`harness service install`](building.md#8-have-it-there-every-day). In `channels/telegram/settings`, `to` is the agent that people reach.
 
 - Pictures, files and recordings come in, up to the 20 MB that Telegram gives to bots. Several sent at once come as a message each.
 - Long answers are split at the end of a paragraph or a line. What needs a yes has two buttons.

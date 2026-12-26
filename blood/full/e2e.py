@@ -7,6 +7,7 @@ from pretend import *
 from terminal import Terminal
 from senses import *
 from channels import *
+from everyday import *
 
 TOOL_SERVER = '''
 import json, sys, os
@@ -444,9 +445,9 @@ def test_an_agent_can_come_from_another_program():
                            "cron/jobs.json": json.dumps({"jobs": [{"name": "n", "prompt": "Tell me the news", "schedule_display": "0 8 * * *", "enabled": True}, {"prompt": "never", "enabled": False}]})}.items():
             os.makedirs(os.path.dirname(f"{old}/{path}"), exist_ok=True); open(f"{old}/{path}", "w").write(text)
         out = h.run("import", old, "hal", stdin="no\n"); assert out.returncode == 1 and "Likes tea." in out.stdout and "1 skill: invoices" in out.stdout and not os.path.exists(h.path + "/agents/hal"), out
-        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "0 8 * * *: Tell me the news" in out.stdout and "never" not in out.stdout, out
+        out = h.run("import", old, "hal", stdin="yes\n"); assert out.returncode == 0 and "0 8 * * *: Tell me the news" in out.stdout and "reminders hal resume" in out.stdout and "never" not in out.stdout, out
         home = h.path + "/agents/hal"; assert open(home + "/agent.md").read() == "You are Hal, and careful.\n" and open(home + "/skills/office/invoices/a.txt").read() == "a"
-        assert h.run("memory", "hal").stdout.splitlines() == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21.", "Rule: leave the archive alone.", "Rule 2: ask before paying."], h.run("memory", "hal").stdout
+        assert h.run("memory", "hal").stdout.splitlines() == ["Likes tea.", "Lives in Oslo:", "west side.", "The build needs Java 21.", "Rule: leave the archive alone.", "Rule 2: ask before paying.", "Reminders:", "routine 1: paused, again and again, Tell me the news"], h.run("memory", "hal").stdout
         h.run("ask", "hal", "hi"); assert all(w in h.provider.asked[-1].all for w in ["You are Hal", "Java 21", "- invoices: x"]) and "sk-never" not in subprocess.run(["grep", "-r", "sk-never", h.path], capture_output=True, text=True).stdout
         for path, text in {"workspace/SOUL.md": "Be kind.", "workspace/USER.md": "Sam", "workspace/MEMORY.md": "long ago", "workspace/memory/2026-01-02.md": "that day", "workspace/skills/tea/SKILL.md": "Boil."}.items():
             os.makedirs(os.path.dirname(f"{new}/{path}"), exist_ok=True); open(f"{new}/{path}", "w").write(text)

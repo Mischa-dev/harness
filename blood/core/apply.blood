@@ -69,8 +69,10 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.workers.clear()
             s.parts.jobs.clear()
             s.parts.goal = .None
+            s.parts.paused.clear()
             s.look = 0
             s.paused = .None
+            if from == "" { return }
             s.notes.retain { n => n.key != "copy" }
             let text = "You are a copy of $from. The reminders, workers and open questions from before are $from's and not yours, and what $from does from now on you don't hear of."
             s.notes.push(Note { key: "copy", text: text.clone(), at: s.at })
@@ -128,11 +130,15 @@ pub fn State.apply(mut s: State, entry: Entry) {
         }
 
         .Planned { due } => {
-            s.due.retain { d => d.key != due.key }
+            s.drop_due(due.key)
+            // Nothing goes by what the clock was before, and this goes by what it is.
+            if !s.goes_by_clock() { s.parts.clock = .None }
             s.due.push(due.clone())
         }
         .Fired { key, next } => s.fire(key, next)
-        .Unplanned { key } => s.due.retain { d => d.key != key }
+        .Unplanned { key } => s.drop_due(key)
+        .Clocked { offset } => s.set_clock(offset)
+        .Suspended { key, yes } => s.suspend(key, yes)
         .Noted { key, text } => {
             s.notes.retain { n => n.key != key }
             s.notes.push(Note { key: key.clone(), text: text.clone(), at: s.at })
@@ -411,7 +417,8 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
     }
 }
 
-const SCHEDULE: str = "your schedule"
+/// Who sends what was due.
+pub const SCHEDULE: str = "your schedule"
 
 const NOTHING_DONE: str = "(Nothing was done, and nobody reads what you write in a turn that your schedule began. What was due is still open. Do it now, or `say` it to whoever is to hear it. If there is nothing to do, leave it.)"
 

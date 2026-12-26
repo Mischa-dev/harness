@@ -234,6 +234,22 @@ MUTANTS = [
     ("what is hidden can be clicked", "checks/page/.page.py", "const e = all.find(seen);", "const e = all[0];"),
     ("a page may complain", "checks/page/.page.py", "if b.errors and not", "if False and not"),
     ("a check may do what the owner forbids", "hands/proof.blood", "if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) {", "if there.refusal(.ReadPath(\".\")) is .Some(why) {"),
+    ("a clock that was changed moves nothing", "next.blood", "{ d.at + by } }", "{ d.at } }"),
+    ("a change of the clock moves what comes every so many minutes", "next.blood", "d.at != NEWS && !(d.repeat is .Every { .. })", "d.at != NEWS"),
+    ("nobody wakes for a change of the clock", "next.blood", "if rules.turns_at != 0 && d.is_by_clock()", "if false && d.is_by_clock()"),
+    ("a clock from long ago moves what is planned now", "apply.blood", "if !s.goes_by_clock() { s.parts.clock = .None }", ""),
+    ("an hourly line skips the hour that comes twice", "next.blood", "d.repeat is .Cron(c) && c.is_hourly()", "false"),
+    ("cron takes both days instead of either", "cron.blood", "{ a && b } else { a || b }", "{ a && b } else { a && b }"),
+    ("cron comes every minute", "cron.blood", "    for k in 1..5u64 { if c.minutes & (c.minutes >> k) != 0 { return .None } }\n", ""),
+    ("a pause makes up for what was missed", "next.blood", "let at = if !yes && d.at <= s.at", "let at = if false"),
+    ("a pause survives being called off", "next.blood", "    s.parts.paused.retain { d => d.key != key }\n", ""),
+    ("what came due since the backup comes at once", "agent/revive.blood", "        out.push(.Planned { due: d.clone() })\n        out.push(.Suspended { key: d.key.clone(), yes: true })\n", "        out.push(.Planned { due: d.clone() })\n"),
+    ("a life from a backup goes on with what it had begun", "agent/revive.blood", "    out.push(.Parted { from: \"\" })\n", ""),
+    ("a life from a backup hears a stranger's words", "agent/revive.blood", "if trust == .Outside { outside += 1 }", "if false { outside += 1 }"),
+    ("a damaged backup is taken", "full/archive.blood", ".trim() != std.enc.hex_str(sum.finish())", ".len() != 65"),
+    ("a path can put a line of its own into a unit", "full/service.blood", "b < ' ' || b == 127 || ", ""),
+    ("a unit takes a percent sign as systemd's own", "full/service.blood", "    harness.small.swap(path, \"%\", \"%%\")\n", "    path.clone()\n"),
+    ("a backup can write anywhere", "full/archive.blood", " || !is_inside(name)", ""),
 ]
 
 

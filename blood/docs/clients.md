@@ -103,7 +103,7 @@ To bring in **other people**, from a chat or by mail, a line also says `"by"`, t
 
 **`agents`**, without `of`. `agents` is a list with `name`, `what` in words, `busy`, `paused` with the reason or `""`, `questions` (each with `call`, `tool`, `with`), `workers`, `today`, `limit`, `total`, `context`, `room` (the most tokens it may have), `model` and `models`. One with a mistake in her settings has only `name`, `what` and `"wrong":true`. `models` beside it lists what the settings have: `name`, `id`, `context`, and `priced`. Without a price, limits can't count anything.
 
-**`agent`**. `agent` is the same as above for one. Beside it are `notes` (`key`, `text`, `at`), `due` (reminders: `key`, `at`, `again`, `text`; `at` is 0 for one that waits for something to happen), `jobs` (workers: `n`, `task`), `commands` of parts (`name`, `about`, `part`), `waiting` (what parts have begun and not finished: `name`, `part`), `skills`, `programs`, `servers`, `files` (her folder) and `offset`, the owner's minutes east of UTC.
+**`agent`**. `agent` is the same as above for one. Beside it are `notes` (`key`, `text`, `at`), `due` (reminders: `key`, `at`, `again`, `text`, and `paused` if you put it away; `at` is 0 for one that waits for something to happen), `jobs` (workers: `n`, `task`), `commands` of parts (`name`, `about`, `part`), `waiting` (what parts have begun and not finished: `name`, `part`), `skills`, `programs`, `servers`, `files` (her folder) and `offset`, the owner's minutes east of UTC.
 
 **`life`** has what happened, oldest first. Without more it is the newest 100. `"last":20` says how many, up to 1,000. `"before":N` goes back from entry N, and `"from":N` goes on from it. The answer has `things`, `first` and `next`, which are what to give to `before` and `from`, `count` and `offset`. It ends after 1 MiB, so go by `first` and `next`, and not by how many came.
 
@@ -128,6 +128,8 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 
 **`proof`** is what was found when her work was looked at last: `verdict` ([what each means](proof.md#what-each-word-means), or empty if nobody looked yet), `work`, `checks` (each with `name`, `must`, `outcome`, `tests`, `said`), `stage` (`at work`, `being checked` or `done`), and `accepted` with your reason if you took it as it is. It can't say whether the work has changed since. `harness proof` looks at that too.
 
+**`reminders`** is what is planned, soonest first and what is paused last. `due` has `key`, `at`, `again` (how it repeats, in words, or `""`), `paused`, `tell` (whom the text goes to as it is, or `part:NAME` for a routine) and `text`. If it came before, there are also `ran`, when that was last, `ended`, or 0 while it goes on, and `how` it ended: `done`, `sent`, `failed: …`, `you stopped it`, `it gave up: …` or `stopped`. `done` says that its turn is over, and not that the work was good. `gone` has the last ten that won't come again. Nothing is kept about this, so the whole life is read each time you ask.
+
 **`parts`**. `parts` have `name`, `on`, `about`, `commands` and `tools`. Those that are off are only names, because their file wasn't read.
 
 ## Changing
@@ -139,6 +141,8 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"model","to":"big"` | Think with this one of the models in the settings, from the next turn on. The others stay behind it for when it is down |
 | `"change":"note","key":"tea","text":"likes it green"` | Leave a note, in place of one with this key. Up to 4,000 bytes |
 | `"change":"forget","key":"tea"` | Take a note or a reminder away. What was said stays in the log |
+| `"change":"pause","key":"tea"` | A reminder or a routine doesn't come until `"resume"`. Then it comes at its next time, and one that was for once and whose time has passed comes at once. She sees that you paused it, and can't change that herself |
+| `"change":"plan","key":"rent","text":"send the rent","repeat":"0 9 1 * *"` | A reminder without a model, in place of one with this key. `at`, `in_minutes`, `repeat` and `tell` are those of her tool `remind`. With `"paused":true` it waits for `resume`. The answer has `told`, which says when it comes |
 | `"change":"forget","words":"…"` | Wipe everything with these words from what she can look up |
 | `"change":"undo"` | Put back the files that she changed in her last turn, and the turn before that the next time. `"redo"` goes the other way. The answer has `files`, and in `left` those that somebody changed since, which stay. It is refused while she works |
 | `"change":"judge","check":"looks","yes":true` | Say that a check which is for the owner holds. With `"yes":false` it needs `"why"`, and she hears it. [When work counts as done](proof.md) |

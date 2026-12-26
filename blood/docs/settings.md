@@ -47,7 +47,7 @@ An empty file is fine.
 | | If it isn't there | |
 | --- | --- | --- |
 | `owner Sam` | your owner | what the agent calls you |
-| `zone Europe/Paris` | UTC | your time zone |
+| `zone Europe/Paris` | UTC | your time zone. What is planned for eight stays at eight when the clocks change, and when you change this |
 | `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
 | `also NAME` | | a model that only a part asks for |
 | `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
@@ -95,6 +95,8 @@ All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines dis
 | `steps 100` | 100 | requests in one turn |
 
 ### When it leaves you alone
+
+`harness reminders ada` shows what is planned and how each went last. `harness reminders ada pause KEY` puts one away until `resume`, `drop` takes it away, and `add KEY WHEN WORDS` plans one without a model.
 
 | | If it isn't there | |
 | --- | --- | --- |

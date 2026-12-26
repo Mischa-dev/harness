@@ -119,3 +119,14 @@ test "a model can speak Responses, and what it reads from its cache is never fre
         assert (bad.clone(), line) == (bad.clone(), 4u64)
     }
 }
+
+test "the clock of a zone, and when it changes next" {
+    provide { std.sys.SystemFs } {
+    for (name, at, offset, turns_at, by) in [("Europe/Amsterdam", "2026-01-05T12:00:00Z", 60i32, "2026-03-29T01:00:00Z", 60i32), ("Europe/Amsterdam", "2026-03-29T00:59:59Z", 60, "2026-03-29T01:00:00Z", 60),
+        ("Europe/Amsterdam", "2026-03-29T01:00:00Z", 120, "2026-10-25T01:00:00Z", -60), ("America/New_York", "2026-12-26T00:00:00Z", -300, "2027-03-14T07:00:00Z", 60), ("Australia/Lord_Howe", "2026-12-26T00:00:00Z", 660, "2027-04-03T15:00:00Z", -30), ("Asia/Kolkata", "2026-12-26T00:00:00Z", 330, "", 0)] {
+        let r = by_clock(.{}, time.load_system(name)?, std.time.parse_rfc3339(at)?.ns / 1_000_000)
+        let when = if turns_at == "" { 0 } else { std.time.parse_rfc3339(turns_at)?.ns / 1_000_000 }
+        assert r.offset == offset && r.turns_at == when && r.turns_by == by
+    }
+    }
+}
