@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Shows that the tests notice when something that matters is broken: broken.py [WORDS]. For each guard below it takes a copy of both packs, takes
+"""Shows that the tests notice when something that matters is broken: broken.py [--quick] [WORDS]. --quick leaves out what takes long, and says so. For each guard below it takes a copy of both packs, takes
 the guard out, and runs the test that should notice. That test has to fail, and it has to have passed before."""
 import os, shutil, subprocess, sys, tempfile, time
 PACKS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); BLOOD = os.path.dirname(PACKS)
-S, C, P, R, L, K, D, J = "execution/servers/", "execution/tests/test.py", "developer/servers/", "developer/tests/test_server.py", "developer/tests/test_work.py", "developer/tests/test_coders.py", "developer/tests/test_forge.py", "developer/parts/developer.js"
+S, C, P, R, L, K, D, J = "execution/servers/", "execution/tests/test.py", "developer/servers/", "developer/tests/test_server.py", "developer/tests/test.py", "developer/tests/test_coders.py", "developer/tests/test_forge.py", "developer/parts/developer.js"
+SLOW = {"a cut line is no failure", "a job ends when its time is over", "a job says only so much", "a job ends with the harness", "a rename stays in the work area"}
 GUARDS = [      # what is taken out, where, what stands there, what is there instead, and the test that has to notice
     ("a place runs only what its owner named", S + "places.py", 'if program not in p["run"] and "*" not in p["run"]:', "if False:", C, "only what the place allows"),
     ("what is secret doesn't go to another place", S + "walls.py", 'if e.name in aside or "/".join(here) in aside or self.is_secret(here, secret): continue', "if e.name in aside: continue", C, "a box from start"),
@@ -44,7 +45,8 @@ def holds(top, test, words):
     r = subprocess.run([sys.executable, "-B", f"{top}/packs/{test}", *words.split()], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, "EXECUTION_STANDIN": "1", "HARNESS_BIN": os.environ.get("HARNESS_BIN") or BLOOD + "/bin"}); assert "0 of 0" not in r.stdout, f"no test has the words `{words}`"; return r.returncode == 0, r.stdout
 
 if __name__ == "__main__":
-    words = " ".join(sys.argv[1:]); bad, good = 0, {}; todo = [g for g in GUARDS if words in g[0] or words in g[4]]
+    quick = "--quick" in sys.argv; words = " ".join(x for x in sys.argv[1:] if x != "--quick"); bad, good = 0, {}; todo = [g for g in GUARDS if (words in g[0] or words in g[4]) and not (quick and g[0] in SLOW)]
+    if quick: print("LEFT OUT, since they take long: " + ", ".join(sorted(SLOW)))
     for what, file, old, new, test, name in todo:
         begin = time.time(); top = tree(); path = f"{top}/packs/{file}"; text = open(path).read(); assert text.count(old) == 1, f"{what}: `{old}` stands {text.count(old)} times in {file}"
         if (test, name) not in good: good[test, name] = holds(top, test, name)

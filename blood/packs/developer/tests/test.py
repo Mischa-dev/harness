@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A day of a developer with the real harness and a pretend model: a copy of its own, an edit, tests, checkpoints, a review, a push after a yes,
-and all of it gone again. test_work.py [WORDS of a test's name]"""
+and all of it gone again. test.py [WORDS of a test's name]"""
 from common import *
 
 def test_a_copy_of_its_own_from_a_repository_that_means_harm():

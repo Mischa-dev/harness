@@ -72,6 +72,23 @@ def test_it_fails_hangs_and_is_stopped():
     end = time.time() + 10
     while subprocess.run(["pgrep", "-fx", r"sleep 71\.5"], capture_output=True, text=True).stdout: assert time.time() < end, "it outlived everything"; time.sleep(0.05)
 
+def test_with_the_harness():
+    """Set up with setup.py, given a task with no question, told when it is over, and its work brought back and tested. The key stays with the broker."""
+    m = Model(lambda q: "the model says hello"); told = []
+    def brain(a):
+        if not a.tools: return say("The reader says: " + ("a worker is over" if "ended with 0" in a.last else "it goes on" if "Job 1" in a.last else a.last[-900:]))
+        if "a worker is over" in newest(a): told.append(newest(a))
+    o = Owner(brain)
+    try:
+        plain = o.files(); bin = o.top + "/bin"; os.makedirs(bin); shutil.copy2(HERE + "/pretend_coder.py", bin + "/codex"); b = o.h.path + "/broker.settings"; mode = os.stat(b).st_mode; before = open(b).read(); open(b, "w").write(before + f"\nroute cheap\nupstream http://127.0.0.1:{m.port}/v1\nkey_header Authorization: Bearer\nkey_file keys/cheap\n"); open(o.h.path + "/keys/cheap", "w").write("k-0123456789"); os.chmod(o.h.path + "/keys/cheap", 0o600); mine = o.files()
+        o.setup("worktree", "ada", o.repo); said = o.setup("coder", "ada", "cody", "codex", "--program", bin + "/codex", "--model", "cheap", "--route", "cheap"); assert "isn't in ada's own limits" in said, said; o.start(); work = o.work
+        got = o.do("dev__coder", name="cody", task="TASK write", wait=0); assert "it goes on" in got or "a worker is over" in got, got; end = time.time() + 30
+        while not told and time.time() < end: time.sleep(0.1)
+        assert told, "nobody told the agent"; assert "a - b" in open(work + "/calc.py").read(), "it wrote into the agent's own files"; got = o.do("dev__work", number=1, do="diff"); assert "a + b" in got, got
+        got = o.do("dev__bring", number=1, paths=["calc.py"]); assert "a + b" in open(work + "/calc.py").read() and "a - b" in open(o.repo + "/calc.py").read(), got; assert "GOOD" in o.do("run", program="/skills/developer/test") and set(m.keys) == {"Bearer k-0123456789"}, m.keys
+        o.h.stop(); assert not any("k-0123456789" in str(v[0]) for k, v in o.files().items() if v != "empty" and not k.startswith("keys/")), "the key is somewhere else too"; o.setup("remove", "ada", "--erase"); now = o.files(); assert now == mine, {k for k in now.keys() | mine.keys() if now.get(k) != mine.get(k)}
+    finally: o.close(); m.close()
+
 def test_the_real_ones():
     at = os.environ.get("DEVELOPER_CLI")
     if not at: print("      NOT TRIED: DEVELOPER_CLI isn't set"); return

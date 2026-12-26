@@ -3,7 +3,7 @@
 import statistics
 from common import *
 import test_server
-from test_work import with_code, remote_
+from test import with_code, remote_
 
 def ms(how, n=7):
     out = []
