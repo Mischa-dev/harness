@@ -212,6 +212,18 @@ def test_failed_huge_and_slow_answers():
         g.twist["/token"] = flood; late(h); began = time.time(); sign(h, "renew"); assert time.time() - began < 20 and state(h)["failed"] == 1 and not os.path.exists(h.path + "/keys/signin/gate.answer")
         g.twist = {"/.well-known/oauth-authorization-server": flood}; assert Sitting(h, g.mcp, "--as", "two").end(1)
 
+def test_failed_a_way_into_the_owners_network():
+    # Also by a name that leads there, in other ways to write an address, and by what comes after the first answer.
+    with there() as (g, h):
+        named = []
+        with contextlib.suppress(OSError):
+            if socket.gethostbyname(socket.gethostname()).split(".")[0] in ("127", "10", "192"): named = ["https://" + socket.gethostname()]
+        for inside in ("https://10.0.0.1", "https://169.254.169.254", "https://[fd00::1]", "https://[::ffff:10.0.0.1]", "https://167772161", "https://0x0a.1", "http://10.0.0.1", "file:///etc", "https://x@127.0.0.1", *named):
+            for twist in ({"resource": {"authorization_servers": [inside]}}, {"about": {"token_endpoint": inside + "/token"}}, {"about": {"registration_endpoint": inside + "/register"}}):
+                g.twist = twist; s = Sitting(h, g.mcp, "--as", "gate"); wait(lambda: s.over or "/authorize?" in s.said, 15)
+                if not s.over: agree(s)
+                said = s.end(1); assert any(w in said for w in ("private network", "isn't https", "can't be asked", "isn't an address")), (inside, twist, said)
+
 def test_failed_a_key_said_back_in_pieces():
     with there() as (g, h):
         signed(h); k = key(h); c = h.start()
