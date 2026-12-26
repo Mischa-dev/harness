@@ -161,7 +161,9 @@ priv fn usage_of(command: str) -> str { std.text.join([l.clone() for l in USAGE.
 
 /// Goes on as another program of this harness, in this same process.
 priv fn become(name: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
-    let path = beside(name) catch { _ => fail oops("The program `$name` isn't next to `harness`, where it belongs. Copy it there, or install the harness again.") }
+    let gone = "This needs the program `$name`, and it isn't next to `harness`. The smaller profiles leave some out. Install the archive of one that has it over this one, such as `complete`."
+    let path = beside(name) catch { _ => fail oops(gone) }
+    if !(std.sys.Fs.exists(path) ?? false) { fail oops(gone) }
     let words: Vec<str> = [name.clone()]
     for a in args { words.push(a.clone()) }
     // It finds the home the same way as this one.
