@@ -58,12 +58,13 @@ pub fn brief(text: str) -> str { brief_in(text, 100) }
 /// The same with room for `most` columns.
 pub fn brief_in(text: str, most: u64) -> str {
     let line = one_line(text)
-    if std.text.str_width(line) <= most { return line }
+    // Signs that sit on the one before them take no column, and a million of them can.
+    if std.text.str_width(line) <= most && line.len() <= most * 16 { return line }
     let (at, used) = (0u64, 3u64)
     while at < line.len() {
         let next = std.text.next_grapheme(line, at)
         used += std.text.str_width(line[at..next])
-        if used > most { break }
+        if used > most || next > most * 16 { break }
         at = next
     }
     "${line[..at]}..."

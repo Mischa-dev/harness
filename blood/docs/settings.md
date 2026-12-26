@@ -142,6 +142,7 @@ A route:
 | `upstream https://api.example.com` | has to be there | where it goes. `http://` only on this machine |
 | `key_header x-api-key` | one of the two | the header that carries the key. `key_header Authorization: Bearer` puts a word in front |
 | `key_path /bot` | one of the two | for a key that belongs in the path |
+| `key_hides yes` | | stars where the key would be in an answer. It is there for the hosts of [packages](parts.md#channels-and-models), whose programs may not see it |
 | `key_file keys/main` | has to be there | the file with the key. Only you may be able to read it. It holds `none` for a server that wants no key |
 | `header x-team: blue` | | goes with every request. May be repeated |
 

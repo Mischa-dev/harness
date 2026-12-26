@@ -107,7 +107,7 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
     if body.framing == .Length && body.left > MAX_REQUEST { fail Refusal { status: 413, why: "the request is too large" } }
     body.room = MAX_REQUEST
     if body.framing == .None && !get { body = Body { framing: .Length } }
-    Request { route, method_end, body, waits, fields_at, target_at: path_at + below, target_end, hides: meant.is_some() }
+    Request { route, method_end, body, waits, fields_at, target_at: path_at + below, target_end, hides: meant.is_some() || s.routes[route].hides }
 }
 
 priv fn from_elsewhere() -> Refusal { Refusal { status: 403, why: "only local programs may call" } }

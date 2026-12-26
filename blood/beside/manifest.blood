@@ -63,12 +63,18 @@ priv fn only(v: std.json.Value, what: str, known: Vec<str>) -> Vec<str> fails { 
     out
 }
 
+/// Whether what a person sees is all of it, and only where it is. Many blanks move the rest to where the next line begins on a screen.
+priv fn is_clear(s: str) -> bool {
+    for c in s.chars() { if c == 0xA0 || c == 0x1680 || c >= 0x2000 && c <= 0x200A || c == 0x202F || c == 0x205F || c == 0x2800 || c == 0x3000 { return false } }
+    s == harness.line.one_line(s) && !s.contains("  ")
+}
+
 /// Text that can go onto a line of settings and in front of a person as it is.
 priv fn text(v: std.json.Value, key: str, what: str, most: u64) -> str fails { Wrong } {
     let .Some(x) = v.get_view(key) else { return "" }
     let .Some(s) = x.as_str() else { fail wrong("$what: `$key` is text") }
     if s.len() > most { fail wrong("$what: `$key` is longer than $most letters") }
-    if s != harness.line.one_line(s) { fail wrong("$what: `$key` has letters in it that nobody would see") }
+    if !is_clear(s) { fail wrong("$what: `$key` has letters in it that nobody would see") }
     s
 }
 
@@ -81,7 +87,7 @@ priv fn words(v: std.json.Value, key: str) -> Vec<str> fails { Wrong } {
         let .Some(w) = one else { fail wrong("$MANIFEST: `$key` is a list of words, such as [\"python3\", \"main.py\"]") }
         if w == "" { fail wrong("$MANIFEST: `$key` has an empty word") }
         // It is shown to whoever is asked, and more lines there would look like ours.
-        if w.contains("\0") || w != harness.line.one_line(w) { fail wrong("$MANIFEST: `$key` has letters in it that nobody would see") }
+        if w.contains("\0") || !is_clear(w) || w.len() > 300 { fail wrong("$MANIFEST: `$key` has letters in it that nobody would see, or a word of more than 300") }
         out.push(w.clone())
     }
     out
@@ -130,7 +136,7 @@ priv fn Manifest.host(m: Manifest, name: str, v: std.json.Value) -> Host fails {
         if !list.is_array() || list.len() > MOST_LISTED { fail wrong("$what: `headers` is a list such as [\"x-version: 2\"]") }
         for i in 0..list.len() {
             let line = if list.at_view(i) is .Some(x) { x.as_str() ?? "" } else { "" }
-            if !line.contains(": ") || line.len() > 300 || line != harness.line.one_line(line) { fail wrong("$what: `headers` is a list such as [\"x-version: 2\"]") }
+            if !line.contains(": ") || line.len() > 300 || !is_clear(line) { fail wrong("$what: `headers` is a list such as [\"x-version: 2\"]") }
             h.more.push(line)
         }
     }
@@ -183,13 +189,19 @@ pub fn Manifest.asks(m: Manifest) -> str {
 
 fn Offer.value(o: Offer, name: str) -> str { for l in o.lines { if l.0 == name { return l.1.clone() } }; "" }
 
+/// What there is besides, in the words of the settings.
+priv fn Offer.rest(o: Offer) -> str {
+    let all = ["`${l.0} ${l.1}`" for l in o.lines if l.0 != "context" && l.0 != "input" && l.0 != "output"]
+    if all.is_empty() { "" } else { ". And ${std.text.join(all, ", ")}" }
+}
+
 /// What its owner says yes to, each under its heading. All of it is made from what the program gets, and none from what it says it does with that.
 pub fn Manifest.lines(m: Manifest, name: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     out.push(("It runs", "`${std.text.join(m.run, " ")}`, all the time, with up to ${m.megabytes} MB for each process, in a sandbox without network, and sees no files but its own"))
     for h in m.hosts {
         let place = if h.setting() is .Some(s) { "the address that you give as `$s`" } else { let a = authority(h.at); if is_here(a) { "$a, a program on this machine" } else if h.at.starts_with("https://$a/") && h.at.len() > a.len() + 9 { h.at[8..].clone() } else { a } }
-        out.push(("It may", "send what it likes to $place${if h.key == "" { "" } else { ", with your key `${h.key}`, without seeing it" }}"))
+        out.push(("It may", "send what it likes to $place${if h.key == "" { "" } else { ", with your key `${h.key}`, without seeing it" }}${if h.more.is_empty() { "" } else { ". Each time it says `${std.text.join(h.more, "`, `")}`" }}"))
     }
     if m.hosts.is_empty() { out.push(("It may", "reach nobody else at all")) }
     if m.kind == "channel" {
@@ -200,7 +212,7 @@ pub fn Manifest.lines(m: Manifest, name: str) -> Vec<(str, str)> {
         out.push(("It means", "its answers are what they do, as far as they may do anything"))
         for o in m.models {
             let (into, out_of) = (o.value("input"), o.value("output"))
-            out.push(("It adds", "the model `${o.name}`, which is its `${o.id}`${if o.value("context") == "" { "" } else { ", with ${o.value("context")} tokens" }}, ${if into == "" && out_of == "" { "without prices, so what it costs counts towards no limit" } else { "at $$${if into == "" { "0" } else { into }} and $$${if out_of == "" { "0" } else { out_of }} for a million tokens in and out, as its author says" }}"))
+            out.push(("It adds", "the model `${o.name}`, which is its `${o.id}`${if o.value("context") == "" { "" } else { ", with ${o.value("context")} tokens" }}, ${if into == "" && out_of == "" { "without prices, so what it costs counts towards no limit" } else { "at $$${if into == "" { "0" } else { into }} and $$${if out_of == "" { "0" } else { out_of }} for a million tokens in and out, as its author says" }}${o.rest()}"))
         }
     }
     for s in m.settings { out.push(("You can set", "`${s.0}`${if s.1 == "" { "" } else { ": ${s.1}" }}")) }
