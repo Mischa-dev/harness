@@ -190,3 +190,9 @@ test "every service of ours can be read, and says where it is from" {
         for r in k.routes { assert r.upstream.starts_with("https://") && (r.name == k.name || r.name.starts_with("${k.name}-")) }
     }
 }
+
+test "nobody gets the name of a known service by its first word" {
+    let all = [Known { name: "linear", title: "", server: "https://mcp.linear.app/mcp" }]
+    assert name_from("mcp.linear.app", all) == "linear" && name_from("mcp.other.example", all) == "other"
+    assert name_from("linear.evil.example", all) == "linear-evil-example" && name_from("mcp.linear.app.evil.example", all) == "linear-app-evil-example"
+}

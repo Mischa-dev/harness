@@ -154,14 +154,15 @@ priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock
 
 @inline(never)
 priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } {
-    let settings = settings_of(ask)
+    // A proxy's address can have a password in it, and arguments are for everybody on this machine to see.
+    let settings = "${settings_of(ask)}${if setup.proxy == "" { "" } else { "proxy = ${quoted(setup.proxy)}\n" }}"
     // `-q` comes first, or curl reads the owner's settings.
     let args = "-q --silent --include --http1.1 --compressed --globoff --proto =http,https --max-time 30 --user-agent harness-page ${if settings == "" { "" } else { "--config - " }}--url".split(" ")
     args.push(u.text.clone())
     let known = ask.named || setup.allowed.contains(u.host)
     if setup.proxy != "" {
         if !known { only_public(u)? }
-        for a in ["--proxytunnel", "--suppress-connect-headers", "--proxy", setup.proxy.clone()] { args.push(a.clone()) }
+        for a in ["--proxytunnel", "--suppress-connect-headers"] { args.push(a.clone()) }
     } else {
         let to = destination(u, known)?
         let address = if to.contains(":") { "[$to]" } else { to }
