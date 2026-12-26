@@ -3,7 +3,7 @@
 
 With PROTOCOLS_REAL=DIR the other side is what its makers give out: DIR has a Python with `agent-client-protocol`, `a2a-sdk[http-server]`, `openai` and
 `anthropic` in v/. README.md says which versions. Without it the other side is written here."""
-import json, os, pathlib, subprocess, sys, textwrap, threading, time, traceback, urllib.error, urllib.request
+import http.server, json, os, pathlib, re, subprocess, sys, textwrap, threading, time, traceback, urllib.error, urllib.request
 HERE = pathlib.Path(__file__).resolve().parent; TOP = HERE.parents[1]
 sys.path[:0] = [str(TOP / "full")]
 from pretend import *
@@ -196,7 +196,7 @@ def test_two_agents_of_different_owners_talk():
         return call("colleague", say="Is Friday fine?") if "ask Bo's" in said else say(said[-200:])
     h = Home(brain2)
     try:
-        part = os.path.dirname(h.path) + "/colleague.js"; open(part, "w").write((HERE / "parts/colleague.js").read_text().replace('"write *"', f'"write {p.url}"'))
+        part = os.path.dirname(h.path) + "/colleague.js"; open(part, "w").write((HERE / "parts/colleague.js").read_text())
         with open(os.open(h.path + "/keys/colleague", os.O_CREAT | os.O_WRONLY, 0o600), "w") as f: f.write(p.key + "\n")
         with open(h.path + "/broker.settings", "a") as f: f.write(f"\nroute colleague\nupstream {p.url}\nkey_header Authorization: Bearer\nkey_file {h.path}/keys/colleague\n")
         c = h.start(); c.send(new="ada"); c.ask("hi"); c.close(); h.stop() if hasattr(h, "stop") else None
@@ -206,6 +206,47 @@ def test_two_agents_of_different_owners_talk():
         c.send(to="ada", answer=q["needs_yes"], yes=True); c.until("said", "A reader says that it agreed.")
         assert any(x["who"] == "Ada of next door (a2a:ada)" and x["text"] == "Is Friday fine?" for x in show_life(theirs)["things"]), show_life(theirs)
     finally: p.close(); theirs.close(); h.close()
+
+class Far(http.server.ThreadingHTTPServer):
+    """Another agent's address, which does what `answers` says for each message: "lost" takes it and ends the connection."""
+    daemon_threads = True
+    def __init__(self, answers):
+        self.got, self.asked, self.answers = [], [], answers
+        class Page(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_): pass
+            def do_POST(self):
+                s, b = self.server, json.loads(self.rfile.read(int(self.headers["content-length"])))
+                if b["method"] == "GetTask": s.asked.append(b["params"]["id"]); what = {"id": b["params"]["id"], "status": {"state": "TASK_STATE_COMPLETED"}, "artifacts": [{"parts": [{"text": "about " + b["params"]["id"]}]}]}
+                else: s.got.append(b["params"]["message"]); what = s.answers.pop(0)
+                if what == "lost": self.connection.close(); return
+                out = json.dumps({"jsonrpc": "2.0", "id": 1, "result": what if b["method"] == "GetTask" else {"task": what}}).encode(); self.send_response(200); self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
+        super().__init__(("127.0.0.1", 0), Page); self.url = f"http://127.0.0.1:{self.server_address[1]}"; threading.Thread(target=self.serve_forever, daemon=True).start()
+
+def test_a_lost_answer_sends_nothing_twice_and_open_tasks_stay_known():
+    task = lambda id_, state, **more: {"id": id_, "contextId": "c-" + id_, "status": {"state": "TASK_STATE_" + state, **more}}
+    far = Far(["lost", task("t1", "WORKING"), task("t2", "INPUT_REQUIRED"), task("t2", "WORKING"), task("t3", "WORKING")])
+    def brain3(a):
+        if not a.tools: return say("A reader: " + a.all[-400:].replace('"', "'"))
+        last = a.messages[-1]; said = text(last)
+        if last["role"] == "tool" or "Your earlier call" in said: return say("It gave: " + said[-600:])
+        return call("colleague_answer") if "look" in said else call("colleague", **json.loads(re.search(r"send (\{.*\})", said)[1]))
+    h = Home(brain3)
+    try:
+        part = os.path.dirname(h.path) + "/colleague.js"; open(part, "w").write((HERE / "parts/colleague.js").read_text())
+        with open(os.open(h.path + "/keys/colleague", os.O_CREAT | os.O_WRONLY, 0o600), "w") as f: f.write("some-key\n")
+        with open(h.path + "/broker.settings", "a") as f: f.write(f"\nroute colleague\nupstream {far.url}\nkey_header Authorization: Bearer\nkey_file {h.path}/keys/colleague\n")
+        h.start().close(); h.stop()
+        for args, stdin in ((("part", "add", part, "ada"), "yes\n"), (("part", "set", "colleague", "at", far.url + "/", "ada"), "")): r = h.run(*args, stdin=stdin); assert r.returncode == 0, r.stdout + r.stderr
+        c = h.start()
+        def send(**what): c.send(to="ada", say="send " + json.dumps(what), key=str(time.time())); q = c.until("needs_yes"); c.send(to="ada", answer=q["needs_yes"], yes=True); return c.until("said", "It gave")["said"]
+        assert "Nobody knows whether it got there" in send(say="Is Friday fine?"); send(say="Is Friday fine?")
+        assert far.got[0]["messageId"] == far.got[1]["messageId"], far.got
+        # It asked back, and what is said to that belongs to the same task.
+        send(say="And Monday?"); send(say="At nine", task="t2"); assert far.got[3]["taskId"] == "t2" and far.got[3]["contextId"] == "c-t2" and far.got[3]["messageId"] != far.got[2]["messageId"], far.got
+        send(say="Is Friday fine?"); assert far.got[4]["messageId"] != far.got[1]["messageId"], far.got
+        c.send(to="ada", say="look", key="look"); c.until("said", "It gave"); assert far.asked == ["t1", "t2", "t3"], far.asked
+        c.send(to="ada", say="look again", key="look2"); assert "Nothing is open" in c.until("said", "It gave")["said"]
+    finally: far.shutdown(); h.close()
 
 def test_nobody_reads_strangers_unless_told_to():
     h = Home(brain)
