@@ -95,9 +95,7 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
             if match call.name() { "look" => !out.asked, "write" => true, "edit" => !late, _ => false } { note_sight(seen, me.name, kit.hands, path) }
             return out
         }
-        // Whoever wasn't let in did nothing, so that is asked once more if there is another key.
-        let out = harness.mcp.run(call, me) catch { e => if e.why.ends_with(harness.mcp.SHUT) && sign(kit.root, "mcp:${call.name()}") { harness.mcp.run(call, me)? } else { fail e } }
-        if out is .Some(out) { return out }
+        if harness.mcp.run(call, me)? is .Some(out) { return out }
         fail harness.policy.ToolFailed { why: "that tool isn't here" }
     }
 }
@@ -243,11 +241,12 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
 /// Ends servers nobody uses, and gets the next key for one that ends soon. Without any there is nothing to do, and it isn't called again.
 priv fn chores(root: str) -> i64 needs { harness.mcp.Servers, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     harness.mcp.Servers.tidy()
-    let next: i64 = if harness.mcp.Servers.all().is_empty() { 0 } else { now() + 300_000 }
+    let soon = now()
+    let next: i64 = if harness.mcp.Servers.all().is_empty() { 0 } else { soon + 300_000 }
     // The time of this file is when.
     let file = std.sys.Fs.stat("$root/keys/signin/due") catch { _ => return next }
     let due = file.modified.ns / 1_000_000
-    // When the one after that is due is looked up in a minute. A key that ends sooner is renewed once it is refused.
-    if due <= now() { let _ = sign(root, "renew"); due = now() + 60_000 }
-    if next == 0 || due < next { due } else { next }
+    // When the one after that is due is looked up in a minute.
+    if due <= soon { let _ = sign("renew"); due = soon + 60_000 }
+    if next == 0 { due } else { std.num.min<i64>(due, next) }
 }

@@ -23,7 +23,6 @@ pub fn main() -> u8 {
                 "out" if args.len() == 2 => sign_out(root, args[1])?
                 "renew" if args.len() == 1 => renew_all(root)?
                 "ended" if args.len() == 1 => { let words = text_in("${place(root)}/ended"); say(words); return if words == "" { 0 } else { 1 } }
-                at if args.len() == 1 && at.starts_with("/") => return refused(root, at.split("/")[1])?
                 tool if args.len() == 1 && tool.starts_with("mcp:") => return refused(root, route_to(root, tool))?
                 _ => { std.sys.Stdio.eprintln("It goes like this:\n$USAGE"); return 2 }
             }
@@ -42,9 +41,9 @@ fn renew_all(root: str) needs { Plain } fails { std.sys.IoError } {
     sum_up(root)?
 }
 
-/// The route by which the server of `mcp:SERVER__TOOL` is asked, or nothing.
+/// The route by which `mcp:SERVER` is asked, or nothing.
 fn route_to(root: str, tool: str) -> str needs { std.sys.Fs } {
-    let server = tool["mcp:".len()..tool.find("__") ?? tool.len()].clone()
+    let server = tool["mcp:".len()..].clone()
     let problems: Vec<str> = []
     for s in harness.mcp.read_servers(text_in("$root/servers"), mut problems) { if s.name == server && s.reach is .Web { url } { return url.split("/")[1].clone() } }
     ""

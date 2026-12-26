@@ -96,7 +96,7 @@ fn part_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.s
     defer { let _ = try std.sys.Fs.remove_tree(copies) }
     // Only what looks at finished work asks with the keys of the broker.
     let broker = if what == "verify" { address_of(harness.home.Home.read(root)?) } else { harness.net.Address.Loopback(0) }
-    provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.parts.Programs.Aloud, harness.parts.Web.Live(root.clone(), broker, harness.page.Setup.of([]).proxy) } {
+    provide { harness.parts.Programs.Sandbox(root.clone()) } { provide { harness.parts.Programs.Aloud, harness.parts.Web.Live(broker, harness.page.Setup.of([]).proxy) } {
         match what {
             "" => {
                 let more = std.sys.Fs.exists("$root/beside")?

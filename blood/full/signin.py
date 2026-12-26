@@ -208,8 +208,9 @@ def test_an_mcp_server_that_wants_a_sign_in_works_from_the_first_word_to_the_cal
         works(h); assert "harness up" in out; out = tools(h); assert "look" in out; c = h.start(); said = c.ask("which color?")
         assert "Nothing" not in str(said) and not g.wrong, said
         assert "/gate/mcp" in open(h.path + "/servers").read() and "Everything looks right" in h.run("check").stdout, h.run("check").stdout
-        # The service stops taking the key long before its time. One question more, and the agent hears nothing of it.
-        g.access.clear(); before = renewals(g); edit(h, got=1); assert "Nothing" not in str(c.ask("and now?")); assert renewals(g) == before + 1; works(h); c.close()
+        # The service stops taking the key long before its time. Whoever looks at the tools gets the next one, and nothing has to be started anew.
+        g.access.clear(); before = renewals(g); edit(h, got=1); assert "doesn't let us in" in str(c.ask("and now?")); assert renewals(g) == before
+        out = h.run("servers", "gate"); assert out.returncode == 0 and renewals(g) == before + 1, out; assert "Nothing" not in str(c.ask("and then?")); works(h); c.close()
     finally: h.close(); g.close()
 
 def test_nobody_but_the_broker_can_see_a_token():
@@ -218,18 +219,19 @@ def test_nobody_but_the_broker_can_see_a_token():
         # What anyone on this machine can see of every program: the words that it was started with.
         while on:
             for f in glob.glob("/proc/[0-9]*/cmdline"):
-                try: seen.append(open(f).read())
-                except OSError: pass
-            seen[:] = [x for x in set(seen) if any(t in x for t in list(g.given))]; time.sleep(0.002)
+                try: x = open(f).read()
+                except OSError: continue
+                if any(t in x for t in list(g.given)): seen.append(x)
+            time.sleep(0.002)
     def brain(a): return say("done") if a.messages[-1]["role"] == "tool" else call("gate__look")
     h = home(g, brain=brain, agent="server gate\nrun *\n"); w = threading.Thread(target=look); w.start(); said = []
     try:
         # Whether this would see one at all.
         g.given.add("a-decoy"); subprocess.run(["sh", "-c", "sleep 0.3; : a-decoy"]); assert seen; g.given.clear(); time.sleep(0.05); seen.clear()
         s = Sitting(h, g.mcp, "--as", "gate"); agree(s); said.append(s.end()); said.append(tools(h)); c = h.start(); c.ask("look")
-        g.access.clear(); edit(h, got=1); c.ask("again"); late(h); said += [str(sign(h, "renew"))]
+        g.access.clear(); edit(h, got=1); c.ask("again"); said += [str(sign(h, "mcp:gate"))]; edit(h, got=1); late(h); said += [str(sign(h, "renew"))]
         # A service that repeats what it was sent in its no, in every place that has words.
-        g.twist["/token"] = lambda p, body: p.give(400, {"error": "invalid_request " + body.decode(), "error_description": body.decode(), "error_uri": body.decode()}, x_why=body.decode()[:200]); late(h); said += [str(sign(h, "renew")), str(sign(h, "/gate/mcp"))]
+        g.twist["/token"] = lambda p, body: p.give(400, {"error": "invalid_request " + body.decode(), "error_description": body.decode(), "error_uri": body.decode()}, x_why=body.decode()[:200]); late(h); said += [str(sign(h, "renew")), str(sign(h, "mcp:gate"))]
         g.twist["/token"] = lambda p, body: p.give(400, {"error": "invalid_grant", "error_description": body.decode()}); late(h); said += [str(sign(h, "renew"))]; edit(h, ended="", failed=0); late(h); said += [str(sign(h, "renew"))]
         for words in (["status"], ["check"], ["sign", "in"], ["health"], ["report"], ["log"], ["export"], ["export", "--json"], ["backup", h.path + "/b.tar"]): said.append(str(h.run(*words)))
         said += [str(c.seen), json.dumps([a.body for a in h.provider.asked]), open(f"/proc/{h.host.pid}/environ").read()]; c.close(); h.stop()
@@ -321,8 +323,8 @@ def test_a_renewal_that_is_killed_while_the_service_answers():
 def test_many_who_renew_at_once_ask_once():
     g = Gate(); h = signed(home(g)); g.twist["slow"] = 0.5
     try:
-        late(h); ps = [subprocess.Popen([SIGN, *w], env=h.env) for w in [["renew"], ["/gate/mcp"], ["mcp:gate__look"]] * 4]; codes = [p.wait() for p in ps]; assert codes == [0] * 12 and renewals(g) == 1, (codes, renewals(g)); works(h)
-        assert sign(h, "/main/v1/x").returncode == 1 and sign(h, "/nobody").returncode == 1 and renewals(g) == 1
+        late(h); ps = [subprocess.Popen([SIGN, *w], env=h.env) for w in [["renew"], ["mcp:gate"]] * 6]; codes = [p.wait() for p in ps]; assert codes == [0] * 12 and renewals(g) == 1, (codes, renewals(g)); works(h)
+        assert sign(h, "mcp:main").returncode == 1 and sign(h, "mcp:").returncode == 1 and renewals(g) == 1
     finally: h.close(); g.close()
 
 def test_clocks_that_are_set_and_laptops_that_sleep():

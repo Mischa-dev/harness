@@ -10,8 +10,14 @@ fn go(name: str, args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process } fai
     loop { if child.wait_within(3_600_000_000_000)? is .Some(how) { return if how is .Code(n) { n } else { 1 } } }
 }
 
-/// Has it say what `ended`, or `renew` what is due, or get another key for `/ROUTE` or `mcp:SERVER`, where one wasn't taken any more. True if all is
-/// well then. In a home without such a key nothing is started.
-fn sign(root: str, what: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    (std.sys.Fs.exists("$root/keys/signin") catch { _ => false }) && (go("harness-sign", [what.clone()]) catch { _ => 1 }) == 0
+/// Has it say what has `ended`, `renew` what is due, or get another key for `mcp:SERVER`, which didn't take the last one. True if all is well then.
+fn sign(what: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    (go("harness-sign", [what.clone()]) catch { _ => 1 }) == 0
+}
+
+/// Says which sign-ins are over. `harness-sign` wrote that down, with what to do.
+fn says_over(root: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let over = text_in("$root/keys/signin/ended")
+    if over != "" { say("$over\n") }
+    over != ""
 }

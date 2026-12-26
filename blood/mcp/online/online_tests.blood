@@ -33,7 +33,7 @@ test "calls go over a real socket, as JSON and as events" {
             assert told("json").contains("é")
         } }
         provide { harness.mcp.Http.Broker(.Loopback(port), []) } { provide { harness.mcp.Servers.Live([t.clone()], []) } {
-            assert told("json") == "no: the server `t` doesn't let us do this"
+            assert told("json") == "no: the server `t` doesn't let us in"
         } }
         provide { harness.mcp.Http.Broker(.Loopback(1), []) } { provide { harness.mcp.Servers.Live([t.clone()], []) } {
             assert told("json").contains("couldn't be reached")

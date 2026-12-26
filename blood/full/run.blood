@@ -119,7 +119,7 @@ fn start(root: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, 
     defer Shared.release_mutex(move seen)
     let apart_of = nobody_woken()
     defer Shared.release_mutex(move apart_of)
-    provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(root.clone(), address_of(home), harness.page.Setup.of([]).proxy), harness.parts.Programs.Sandbox(root.clone()), Broker.Of(root.clone()) } {
+    provide { harness.mcp.Http.Broker(address_of(home), []), harness.parts.Web.Live(address_of(home), harness.page.Setup.of([]).proxy), harness.parts.Programs.Sandbox(root.clone()), Broker.Of(root.clone()) } {
         Broker.up()?
         Broker.beside(false)
         provide { harness.mcp.Servers.Live(servers, values) } {

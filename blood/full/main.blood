@@ -24,7 +24,7 @@ harness export [NAME]         a whole life as Markdown, or --json
 harness model                 the models: offers, add, use, price, try
 harness set [NAME] KEY VALUE  one of its settings: quiet 22:00-08:00, daily_limit 5, run git. Alone it shows them
 harness key                   give the provider another key
-harness sign in [NAME]        get a key by saying yes in your browser: Google, GitHub, an MCP server. sign out NAME
+harness sign in [NAME]        a key for GitHub or an MCP server, by a yes in your browser. Also sign out NAME
 harness agent                 agents from a folder or a Git repository: look, install, update, go back
 harness part                  parts: what others or you add to an agent
 harness servers NAME          ask an MCP server for its tools, so you can allow them
