@@ -58,7 +58,7 @@ class Channel:
 
         In a package the name is the one that its owner has it under, and `folder` the only one it can write into."""
         self.name, self._pieces = name, pieces or (lambda text: [text])
-        self._send, self._hear, self._turn = None, [], threading.Lock()
+        self._send, self._hear, self._turn, self._ticks, self._last = None, [], threading.Lock(), threading.Lock(), 0
         self.inside = "HARNESS_SOCKET" in os.environ and home is None
         if self.inside:
             self.name, self.folder, self.home = os.environ["HARNESS_NAME"], os.environ["HARNESS_DATA"], None
@@ -73,6 +73,11 @@ class Channel:
         self._socket = self.home + "/harness.sock"
 
     def warn(self, what): print(f"{self.name}: {plain(str(what))}", file=sys.stderr, flush=True)
+
+    def moment(self):
+        """Now, and no two of them in the same millisecond, because some services know a message by who sent it and when.
+        Get whole milliseconds with `round(since * 1000)`: `int` would make two of them the same again."""
+        with self._ticks: self._last = max(int(time.time() * 1000), self._last + 1); return self._last / 1000
 
     # Bringing.
 
@@ -96,7 +101,7 @@ class Channel:
             # Said here, because the agent has no part in this. Where words are a request, it also ends that. It is only a courtesy, so
             # whatever goes wrong with it mustn't keep the messages after this one.
             if self._send:
-                try: self._give(Message(id=f"{key}-done", again=False, since=time.time(), to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
+                try: self._give(Message(id=f"{key}-done", again=False, since=self.moment(), to=at or account, agent=to or self.agent(), may_approve=False, text=said, file=None, question=None))
                 except Exception as e: self.warn(f"{account} couldn't be told `{said}`: {type(e).__name__}: {e}")
             return True
         line = {"by": self._address(account), "key": str(key), "news" if passed_on else "say": text, "name": name}
@@ -221,7 +226,7 @@ class Channel:
         parts, letter["lost"] = letter["parts"], ""
         while going["part"] < len(parts):
             again, n = going["tried"], going["part"]
-            if not again: going["tried"], going["at"] = True, time.time(); self._note(going)
+            if not again: going["tried"], going["at"] = True, self.moment(); self._note(going)
             try: self._give(Message(id=f"{letter['id']}-{n}", again=again, since=going["at"], to=letter["to"], agent=letter["agent"], may_approve=letter["may_approve"], **parts[n]))
             except Never as e: letter["lost"] = str(e) or "it wasn't taken"; self.warn(f"a message to {letter['to']} wasn't taken ({e}). It is in `harness log`")
             except Exception as e:

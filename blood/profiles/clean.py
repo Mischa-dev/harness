@@ -6,7 +6,7 @@ or a network. The commands of the README are typed there as they stand, and then
 
 Without --root it fetches Ubuntu's base (30 MB) from cdimage.ubuntu.com once, checks its sum, and keeps it in ~/.cache. With --arm64
 everything runs through qemu-user, so its times say nothing."""
-import argparse, hashlib, json, os, pty, re, select, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
+import argparse, hashlib, json, os, platform, pty, re, select, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 BASE = "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-{}.tar.gz"
 GOAL = 300
@@ -125,7 +125,7 @@ FIRST = ("is in /home/sam/harness", "", "Your harness is in", "Are you there", "
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("archive"); p.add_argument("newer"); p.add_argument("--root"); p.add_argument("--arm64", action="store_true")
     p.add_argument("--fake", default=ROOT + "/bin/small/fake"); p.add_argument("--json"); p.add_argument("--show", action="store_true", help="all that it said"); a = p.parse_args()
-    root = os.path.abspath(a.root) if a.root else base("arm64" if a.arm64 else "amd64"); limit = 900 if a.arm64 else 240; begin = quickstart("arm64" in os.path.basename(a.archive))
+    root = os.path.abspath(a.root) if a.root else base("arm64" if a.arm64 or platform.machine() == "aarch64" else "amd64"); limit = 900 if a.arm64 else 240; begin = quickstart("arm64" in os.path.basename(a.archive))
     # Both builds lie beside each other for sam, with one list of their sums.
     with tempfile.TemporaryDirectory() as t:
         open(t + "/SHA256SUMS", "w").write("".join(open(os.path.dirname(os.path.abspath(f)) + "/SHA256SUMS").read() for f in (a.archive, a.newer)))

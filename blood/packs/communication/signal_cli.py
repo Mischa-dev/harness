@@ -72,10 +72,10 @@ class Signal(Gateway):
         g = to[2:].replace("-", "+").replace("_", "/"); return {"groupId": g + "=" * (-len(g) % 4)}
 
     # A message is known by who sent it and when. Sent once more with the same moment, it is the same message, which phones show once.
-    def post(self, to, text, id, again, since, code=None): return str(self.rpc("send", message=text, timestamp=int(since * 1000), **self.where(to))["timestamp"])
+    def post(self, to, text, id, again, since, code=None): return str(self.rpc("send", message=text, timestamp=round(since * 1000), **self.where(to))["timestamp"])
     def upload(self, to, file, id, again, since):
         name = re.sub(r"[;,\s]", "_", file["name"])
-        with open(file["path"], "rb") as f: self.rpc("send", message="", timestamp=int(since * 1000), attachments=[f"data:{file['type']};filename={name};base64,{base64.b64encode(f.read()).decode()}"], **self.where(to))
+        with open(file["path"], "rb") as f: self.rpc("send", message="", timestamp=round(since * 1000), attachments=[f"data:{file['type']};filename={name};base64,{base64.b64encode(f.read()).decode()}"], **self.where(to))
     def typing(self, to): self.rpc("sendTyping", **self.where(to))
 
 

@@ -562,6 +562,16 @@ def test_the_service_has_a_bad_day(K):
     finally: k.close()
 
 @each
+def test_no_two_messages_have_the_same_moment(K):
+    """Signal takes two messages of one moment for one. A clock that moves once in a second makes that sure, where a fast machine makes it chance."""
+    coarse = "import runpy, sys, time; real = time.time; time.time = lambda: float(int(real()) - 2); sys.path.insert(0, sys.argv[1].rsplit('/', 1)[0]); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')"
+    answer = " ".join(f"w{n:04}" for n in range(K.long * 2)); k = K(lambda a: say(answer), PEOPLE, settings="stream no\n")
+    try:
+        k.home.start(); k.start("-c", coarse); k.writes(OWNER, "go"); until(lambda: answer.split()[-1] in " ".join(k.text(m) for m in k.said()), 30)
+        got = re.findall(r"w\d{4}", " ".join(k.text(m) for m in k.said())); assert got == answer.split(), (len(got), len(answer.split()), [k.text(m)[:12] + ".." + k.text(m)[-12:] for m in k.said()])
+    finally: k.close()
+
+@each
 def test_killed_before_each_step_of_a_delivery(K):
     """A question comes in, and an answer of three pieces and a file go out. It is killed once in each run, a step later every time."""
     import concurrent.futures
@@ -582,7 +592,7 @@ def test_killed_before_each_step_of_a_delivery(K):
             texts = "\n".join(k.text(m) for m in k.said()); words = re.findall(r"w\d{4}", texts)
             asked = sum(not results(a) for a in k.home.provider.asked if a.tools)
             return open(note).read().strip() if died else "", len(words) - len(set(words)), len(set(answer.split()) - set(words)), len(k.files()) - 1, asked - 1
-        except Exception as e: raise AssertionError(f"killed before step {at} ({open(note).read() if os.path.exists(note) else ''}): {e}\n{k.log()}") from e
+        except Exception as e: raise AssertionError(f"killed before step {at} ({open(note).read() if os.path.exists(note) else ''}): {e}\n{k.log()}\nsaid {[k.text(m)[-40:] for m in k.said()]}, {len(k.files())} files, taken for a repeat {getattr(k.world, 'again', 0)} times") from e
         finally: k.close()
     steps, most, bad = int(os.environ.get("STEPS", 0)), 400, []
     with concurrent.futures.ThreadPoolExecutor(6) as pool:

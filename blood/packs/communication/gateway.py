@@ -338,7 +338,7 @@ class Gateway:
 
     def _tell(self, to, text, key):
         """A word of our own. It is a courtesy, so whatever goes wrong with it is only noted. Only a service that is busy is asked again."""
-        id_, first = "t" + hashlib.sha256(f"{key} {text}".encode()).hexdigest()[:20], time.time()
+        id_, first = "t" + hashlib.sha256(f"{key} {text}".encode()).hexdigest()[:20], self.here.moment()
         for left in (2, 1, 0):
             try: return self.post(to, text, id_, left < 2, first)
             except Later as e:
@@ -476,7 +476,7 @@ class Gateway:
                         try:
                             if begun and d["ref"]: self.edit(live["to"], d["ref"], text, f"{d['id']}-{int(now * 1000)}")
                             else:
-                                if not begun: d = {"id": "d" + secrets.token_hex(8), "ref": "", "text": text, "agent": self.here.agent(), "since": time.time()}; live["draft"] = d["id"]; self.notes.put("drafts", live["to"], d)
+                                if not begun: d = {"id": "d" + secrets.token_hex(8), "ref": "", "text": text, "agent": self.here.agent(), "since": self.here.moment()}; live["draft"] = d["id"]; self.notes.put("drafts", live["to"], d)
                                 d["ref"] = self.post(live["to"], d["text"], d["id"], bool(begun), d["since"]); self.notes.save()
                             shown = text
                         except Gone: self.notes.put("drafts", live["to"], None)
