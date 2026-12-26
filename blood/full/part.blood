@@ -25,6 +25,7 @@ the name of one that is here already.
 /// What a part has to say to whoever tries it out goes right to them.
 layer harness.parts.Programs.Aloud: harness.parts.Programs needs { harness.parts.Programs, std.sys.Stdio } {
     fn play(p: harness.parts.Part, first: str, hear: |Option<str>| -> harness.parts.Next) -> harness.parts.Played { harness.parts.Programs.play(p, first, hear) }
+    fn loaded(p: harness.parts.Part) -> harness.script.Loaded fails { harness.parts.Broken } { harness.parts.Programs.loaded(p)? }
     fn note(_part: str, _what: str, said: str, _why: str) { if said != "" { std.sys.Stdio.eprintln(plain(said)) } }
     fn tidy(all: bool) { harness.parts.Programs.tidy(all) }
 }

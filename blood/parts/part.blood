@@ -133,7 +133,7 @@ priv fn Part.words(p: Part) -> str needs { Programs } fails { Broken } {
 }
 
 priv fn Part.described(p: Part) -> str fails { Broken } {
-    let s = p.script("describe", "", "null", LOOK)
+    let s = p.loaded()?.call(p.words_for("describe", "", "null"), LOOK)
     let _ = s.next()
     ended(s.end())?
 }
@@ -157,10 +157,8 @@ priv const BAD_NAME: str = "a part's name has small letters, digits, - and _"
 
 pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
     if !is_name(name) { fail Broken { why: BAD_NAME } }
-    let ready = harness.script.load("$PRELUDE$source\n})();\nreturn __go", ["__host"], harness.script.Limits { before: lines_before(), ..LOOK }, EARLY) catch {
-        harness.script.Problem { message, line } => fail Broken { why: message, line }
-    }
-    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), agreed: mark_of(source), shape: Shape { needs: Needs {} }, ready: .Some(move ready) }
+    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), agreed: mark_of(source), shape: Shape { needs: Needs {} } }
+    p.ready = .Some(p.loaded()?)
     p.shape = shape_of(std.json.Value.parse(p.described()?) ?? .Null)?
     p
 }
@@ -195,10 +193,19 @@ priv const LOOK: harness.script.Limits = harness.script.Limits { steps: 2_000_00
 pub const RUN: harness.script.Limits = harness.script.Limits { source: MOST_SOURCE + 16_384 }
 pub const MOST_SOURCE: u64 = 262_144
 
-/// One of its functions, ready to run.
-fn Part.script(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> harness.script.Script {
-    if p.ready is .Some(ready) { ready.call([std.json.encode(what), std.json.encode(name), input.clone(), p.config.clone()], limits) } else { harness.script.start("", [], limits) }
+/// Its file, run once and ready for one of its functions.
+pub fn Part.loaded(p: Part) -> harness.script.Loaded fails { Broken } {
+    if p.ready is .Some(ready) { return ready.clone() }
+    harness.script.load("$PRELUDE${p.source}\n})();\nreturn __go", ["__host"], harness.script.Limits { before: lines_before(), ..LOOK }, EARLY) catch {
+        harness.script.Problem { message, line } => fail Broken { why: message, line }
+    }
 }
+
+/// Which of its functions, and what with.
+fn Part.words_for(p: Part, what: str, name: str, input: str) -> Vec<str> { [std.json.encode(what), std.json.encode(name), input.clone(), p.config.clone()].to_vec() }
+
+/// Without what it takes most room for. `Programs.loaded` has that when it is needed.
+pub fn Part.light(move p: Part) -> Part { p.ready = .None; p }
 
 /// The JSON it returned.
 fn ended(done: harness.script.Outcome) -> str fails { Broken } {

@@ -39,6 +39,7 @@ layer harness.parts.Programs.Honest: harness.parts.Programs {
         let _ = hear(.Some("{\"done\":{\"about\":{\"about\":${std.json.encode(harness.small.swap(p.source, "\n", " "))}}}}"))
         harness.parts.Played {}
     }
+    fn loaded(p: harness.parts.Part) -> harness.script.Loaded fails { harness.parts.Broken } { p.loaded()? }
     fn note(_part: str, _what: str, _said: str, _why: str) {}
     fn tidy(_all: bool) {}
 }

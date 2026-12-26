@@ -44,10 +44,32 @@ priv fn end_all(move rest: Shared<Mutex<Vec<Resting>>>) needs { std.sys.Process 
 
 priv fn Resting.drop(move r: Resting) needs { std.sys.Process } { let Resting { talk, .. } = move r; talk.drop() }
 
+/// Scripts that ran before. Each agent with the same part starts from the same one.
+struct Loaded { whose: str, room: u64, does: harness.script.Loaded }
+priv const MOST_LOADED: u64 = 67_108_864
+
+priv fn loaded(all: Shared<Mutex<Vec<Loaded>>>, p: Part) -> harness.script.Loaded fails { Broken } {
+    let whose = "${p.name} ${p.mark}"
+    let found: Option<harness.script.Loaded> = all.with_mutex { mut l => if l.find_index({ x => x.whose == whose }) is .Some(i) { .Some(l[i].does.clone()) } else { .None } }
+    if move found is .Some(does) { return does }
+    let does = p.loaded()?
+    let one = Loaded { whose, room: p.source.len() + 65_536, does: does.clone() }
+    all.with_mutex { mut l =>
+        // An older version of it isn't asked for again. If there are too many, the newest goes, as with the parts themselves.
+        l.retain { x => !x.whose.starts_with("${p.name} ") }
+        let held = one.room
+        for x in l { held += x.room }
+        while held > MOST_LOADED && l.try_pop() is .Some(x) { held -= x.room }
+        l.push(one.clone())
+    }
+    does
+}
+
 /// `root` is where notes go: `parts/NAME.log`.
 pub layer Programs.Sandbox(root: str): Programs needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let rest: Shared<Mutex<Vec<Resting>>> = nobody_rests()
     let running: Shared<Atomic<u64>> = Shared.new_atomic<u64>(0)
+    let scripts: Shared<Mutex<Vec<Loaded>>> = Shared.new_mutex<Vec<Loaded>>([])
     defer end_all(move rest)
 
     fn play(p: Part, first: str, hear: |Option<str>| -> Next) -> Played {
@@ -64,6 +86,7 @@ pub layer Programs.Sandbox(root: str): Programs needs { std.sys.Clock, std.sys.F
         put(rest, whose, move t)
         done
     }
+    fn loaded(p: Part) -> harness.script.Loaded fails { Broken } { loaded(scripts, p)? }
     fn note(part: str, what: str, said: str, why: str) { let _ = try note("$root/parts/$part.log", "$what\n${"$said\n$why".trim()}") }
     fn tidy(all: bool) { tidy(rest, if all { 0 } else { REST }) }
 }

@@ -142,7 +142,7 @@ fn Run.play(r: Run, what: str, name: str, input: str, mut t: Trace) -> str
         let played = Programs.play(r.part, first_line(what, name, input, r.part.config)) { line => r.hear(line, mut t, mut e) }
         return r.part.over(e, played, about)?
     }
-    let s = r.part.script(what, name, input, RUN)
+    let s = Programs.loaded(r.part)?.call(r.part.words_for(what, name, input), RUN)
     while s.next() is .Some(asked) { s.give(r.answer(asked.arguments, mut t)) }
     let done = s.end()
     let logs = std.text.join(done.logs, "\n")
