@@ -961,7 +961,8 @@ has read them. Such a name is refused now, and a line that an agent wrote never 
 
 ## Whoever leaves last (26 December 2026)
 
-Each pack left a home as it had found it, and was tested for that alone. We put six packs into one home and took them out in 14 different orders. Nobody ever took anything away from another one, but in 4 of the first 6 orders an empty folder or an empty list of servers stayed, because
-none of them had made it. Now the last one takes along what is empty. `packs/together.py` tries it in CI.
+Each pack left a home as it had found it, and was tested for that alone. We put eight packs into one home and took them out in 14 different orders. Nobody ever took anything away from another one, but in 4 of the first 6 orders, with six packs, an empty folder or an empty list of servers stayed, because
+none of them had made it. Now the last one takes along what is empty. With one order the voice pack did harm: if the last line of the settings had no end when it came, going away glued that line to the next pack's,
+so the owner's time zone and that pack's part were both gone. It keeps the end of the line now. `packs/together.py` tries all this in CI.
 
 Two pieces of work that were tested apart met in the same way. One brings a single agent out of a backup, the other makes agents from definitions in Git. Together the agent came back without its definition, and that is where its checks and prohibitions are. It brings them along now.

@@ -118,7 +118,8 @@ def remove(work=False):
             if mine or f"agents/{a}/out" in v["made"] and "channels" in v["made"]: os.remove(f"{out}/{f}")
         if os.path.isdir(out) and not os.listdir(out): os.rmdir(out)
     for d in ("parts", "channels"):
-        if d in v["made"] and os.path.isdir(f"{HOME}/{d}") and not os.listdir(f"{HOME}/{d}"): os.rmdir(f"{HOME}/{d}")
+        # What is empty belongs to nobody, whichever pack made it.
+        if (d == "parts" or d in v["made"]) and os.path.isdir(f"{HOME}/{d}") and not os.listdir(f"{HOME}/{d}"): os.rmdir(f"{HOME}/{d}")
     print("All of it is gone." + (" What jobs made in folders of their own is still there:\n  " + "\n  ".join(left) if left else "") + "\nNow: harness restart")
 
 def ours(text): return "".join(l for l in text.splitlines(True) if not re.match(r"part board\b", l) and not l.startswith(OURS))
