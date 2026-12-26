@@ -2,7 +2,7 @@
 a54c00c461d4d116d1e09355b7d37e7fef2d03c2, read on 2026-12-26, says that one does (content/client-server-api/_index.md and
 data/api/client-server/*.yaml). What the specification leaves open is marked as a guess.
 """
-import json, re, threading, time, urllib.parse
+import html, json, re, threading, time, urllib.parse
 from stand_in import HangUp, Limit, StandIn
 
 TOKEN, PASSWORD = "syt_pretend_0123456789abcdef", "correct horse battery"
@@ -40,10 +40,13 @@ class Matrix(StandIn):
             if txn: e["txn"] = txn
             self.events.append(e); self.news.notify_all(); return e
 
-    def writes(self, user, text, room=None, thread=None, files=(), mention=False, encrypted=False):
+    def writes(self, user, text, room=None, thread=None, files=(), mention=False, encrypted=False, others=()):
         room = room or self.dm(user); c = {"msgtype": "m.text", "body": text, "m.mentions": {"user_ids": [ME]} if mention else {}}
         for name, data in files:
             m = self.id("m"); self.media[m] = data; c = {"msgtype": "m.file", "body": text or name, "filename": name, "url": f"mxc://home.example/{m}", "info": {"size": len(data)}, "m.mentions": {}}
+        for u in others:
+            # As an app writes it: the name in the words, and who that is beside it.
+            c["body"] += f" {self.names[u]}"; c.setdefault("format", "org.matrix.custom.html"); c["formatted_body"] = html.escape(c["body"]).replace(html.escape(self.names[u]), f'<a href="https://matrix.to/#/{u}">{html.escape(self.names[u])}</a>')
         if thread: c["m.relates_to"] = {"rel_type": "m.thread", "event_id": thread}
         return self.add(room, user, "m.room.encrypted" if encrypted else "m.room.message", {"algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "x"} if encrypted else c)
 

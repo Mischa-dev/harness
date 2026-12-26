@@ -95,7 +95,7 @@ class Slack(Gateway):
                               "outside": bool(u.get("is_stranger") or u.get("is_restricted") or u.get("is_ultra_restricted")) or u.get("team_id") != self.notes.get("team")}
         return self.known[id]
 
-    def called(self, room):
+    def titled(self, room):
         if room not in self.titles:
             try: self.titles[room] = "#" + self.api("conversations.info", channel=room)["channel"].get("name", room)
             except Declined: self.titles[room] = "a channel"
@@ -105,7 +105,7 @@ class Slack(Gateway):
         """docs.slack.dev, "Formatting text": `<@U1>`, `<#C1|name>`, `<!here>` and `<address|words>`."""
         def one(x):
             what, _, label = x[1].partition("|")
-            if what[0] == "@": return "@" + (label or self.person(what[1:])["name"])
+            if what[0] == "@": return self.called(what[1:], label or self.person(what[1:])["name"])
             if what[0] == "#": return "#" + (label or what[1:])
             if what[0] == "!": return "@" + (label or what[1:]).lstrip("@")
             return what if not label or label in what else f"{label} ({what})"
@@ -123,7 +123,7 @@ class Slack(Gateway):
         if private: self.rooms[who] = room
         at = "" if private else room + (f"/{m['thread_ts']}" if m.get("thread_ts") else "")
         files = [(f.get("name") or f["id"], f.get("size", 0), lambda path, f=f: self.get(path, f), f.get("subtype") == "slack_audio" and f.get("user") == who) for f in m.get("files", [])]
-        self.heard(who, f"{room}-{m['ts']}", self.plain(m.get("text", "")), name=p["name"], at=at, title="" if private else self.called(room), private=private, meant=meant, outside=p["outside"], files=files)
+        self.heard(who, f"{room}-{m['ts']}", self.plain(m.get("text", "")), name=p["name"], at=at, title="" if private else self.titled(room), private=private, meant=meant, outside=p["outside"], files=files)
         if float(m["ts"]) > float(self.notes.part("seen").get(room, 0)): self.saw(room, m["ts"])
 
     def get(self, path, f):

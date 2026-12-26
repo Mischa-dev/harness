@@ -93,8 +93,9 @@ def offers(hello):
 class Gate:
     """A proxy on a socket in a folder. The browser has no other network, so what this refuses can't be reached: not by a page, not
     by a script, not by the browser itself."""
-    def __init__(self, path, rules):
-        self.rules, self.unreached, self.lock = rules, 0, threading.Lock()
+    def __init__(self, path, rules, tells=lambda host: False):
+        """`tells` is whether the name of a server gives something away. A page can have a line opened without asking for anything there."""
+        self.rules, self.tells, self.unreached, self.lock = rules, tells, 0, threading.Lock()
         if os.path.exists(path): os.remove(path)
         self.door = socket.socket(socket.AF_UNIX); self.door.bind(path); os.chmod(path, 0o600); self.door.listen(64); threading.Thread(target=self.serve, daemon=True).start()
     def close(self): self.door.close()
@@ -106,7 +107,7 @@ class Gate:
     def way(self, scheme, host, port):
         """A connection, or `None` if the owner's rules don't have it."""
         sites, others = self.rules(); s = next((s for s in sites if s.has(scheme, host, port)), None)
-        if not s and not (others and port == {"https": 443, "http": 80}[scheme]): return None
+        if not s and not (others and port == {"https": 443, "http": 80}[scheme] and not self.tells(host)): return None
         try: return connect(host, port, bool(s and s.private))
         except No:
             with self.lock: self.unreached += 1

@@ -989,3 +989,13 @@ Then we looked at who calls `memcpy`. Each time somebody asked which parts an ag
 
 One test of the messenger pack failed now and then, and only on a busy machine. It would have been easy to call it a slow test. We ran it 60 times beside itself: 11 runs failed, all at the same line. The owner had pressed a button and written a message while the program for Discord was down. When it came back both arrived at once, on two threads, and both
 wanted to know who that is. The first began to read the file `people`, and the second found the list it had just emptied. There the owner was a stranger, and what strangers write is left without a word. Nobody would have seen why. The list is only replaced once it is whole now, and 48 runs in a row were fine.
+
+## Twenty broken promises (26 December 2026)
+
+Somebody who hadn't written them looked for what the packs promise and don't keep, and wrote a failing test for each of twenty: a pairing number said in a group that anybody there could use, a mail sent twice, a question that left out commits. All pass now, and `reviews/packs.py` keeps them. Three things came up again and again.
+
+**A question has to look at what will happen, and not at what should be there.** The one before a push compared with our own `main`, and the one before a form with what our reader of JSON made of it. Both now go by what the other side has and what is sent, to the byte.
+
+**"It failed" is a claim too.** Half an answer counted as a no, so the mail went out again. Only a whole answer says anything. The rest is "nobody knows", and then one looks.
+
+**Somebody else's words come in by the side door.** We guard what people write. They also got in as a display name, the name of a file, a folder or a server, and as the text of an error. A tool that is spared the reader may say only what stands in its own source.

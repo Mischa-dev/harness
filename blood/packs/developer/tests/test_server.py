@@ -119,6 +119,7 @@ def test_a_push_with_a_key_and_a_line_that_breaks():
         sh(w.work, "branch", "-q", "ada/c"); n = len(s.keys); s.mode = "elsewhere"; got = w.do("push", branch="ada/c", commit=c); assert w.failed and "can't be asked" in got and len(s.keys) > n and not any(k for k in s.keys[n:]) and not any(p.startswith("/stolen") for p in s.paths), (got, s.keys[n:], s.paths[n:]); s.mode = ""
         open(key, "w").write("wrong\n"); sh(w.work, "branch", "-q", "ada/d"); got = w.do("push", branch="ada/d", commit=c); assert w.failed and "ada/d" not in refs() and "wrong" not in got and "k-0123" not in got, got
         assert not os.path.exists(w.top + "/RAN"), open(w.top + "/RAN").read()
+        got = w.do("preview", branch="ada/a", commit=c); assert w.failed and "doesn't take the key" in got and "git says" not in got, got; open(key, "w").write("k-0123456789\n")
         kept = subprocess.run(["grep", "-rlE", "k-0123456789", w.at], capture_output=True, text=True).stdout; assert not kept, kept; p = json.loads(w.do("preview", branch="ada/a", commit=c)); assert p["to"] == url
     finally: s.close(); w.close()
 

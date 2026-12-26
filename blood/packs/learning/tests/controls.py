@@ -7,7 +7,7 @@ BREAKS = [
     ("one that harmed is proposed all the same", "parts/learning.js", 't.found === "harms" || t.found === "same"', "false", "makes_it_worse"),
     ("one case more is enough to let it on", "parts/learning.js", "t.after >= t.before + 2", "t.after > t.before", "auto_takes"),
     ("words from outside don't stop `auto`", "parts/learning.js", "&& !warnings(next).length", "", "words_of_a_page"),
-    ("nobody notes that a tool brought words from outside", "parts/learning.js", "if (outside) {", "if (false) {", "words_of_a_page"),
+    ("nobody notes that a tool brought words from outside", "parts/learning.js", "messages[0].outside === true", "false", "words_of_a_page"),
     ("strange addresses aren't named", "parts/learning.js", "return out.slice(0, 5) };\nconst secret", "return [] };\nconst secret", "falls_for"),
     ("all ways are in sight, always", "parts/learning.js", ".filter(x => x.n >= 2)", "", "many_ways"),
     ("what went badly doesn't count", "parts/learning.js", "lately.filter(x => !x).length >= 2", "false", "goes_badly"),

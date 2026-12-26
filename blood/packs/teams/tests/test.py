@@ -67,7 +67,7 @@ class Team:
             for x in dirs: p = f"{d}/{x}"; out[os.path.relpath(p, self.h.path) + "/"] = (b"", oct(os.stat(p).st_mode & 0o777))
             for f in fs:
                 p = f"{d}/{f}"; r = os.path.relpath(p, self.h.path)
-                if not os.path.isfile(p) or r.startswith("store/") or r in ("harness.log", "harness.sock.lock", "broker.sock.lock") or r.endswith("/life"): continue
+                if not os.path.isfile(p) or r.startswith("store/") or r in ("harness.log", ".lock", "harness.sock.lock", "broker.sock.lock") or r.endswith("/life"): continue
                 out[r] = (open(p, "rb").read(), oct(os.stat(p).st_mode & 0o777))
         for r in ("store/",): out.pop(r, None)
         return {k: v for k, v in out.items() if not k.startswith("store/")}

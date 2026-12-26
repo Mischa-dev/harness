@@ -80,7 +80,7 @@ class Library:
                     body = r.read(most + 1)
                 finally: c.close()
             except ssl.SSLError: raise No("the site's certificate isn't right, so it wasn't opened") from None
-            except (OSError, http.client.HTTPException): raise No("the site doesn't answer as it should") from None
+            except (OSError, http.client.HTTPException, ValueError): raise No("the site doesn't answer as it should") from None
             if len(body) > most: raise No(f"it is larger than {most // 1_000_000} MB")
             return body, (r.getheader("content-type") or "").lower(), url
         raise No("it leads from one address to the next without end")
@@ -150,7 +150,7 @@ class Library:
         if raw[:4] in (b"PK\x03\x04", b"\x89PNG", b"\xff\xd8\xff\xe0", b"GIF8") or b"\0" in raw[:4096] and "utf-16" not in kind: raise No("it is no text, no page and no PDF")
         m = re.search(r"charset=[\"']?([\w-]+)", kind) or re.search(rb"<meta[^>]+charset=[\"']?([\w-]+)", raw[:4096]); name = (m[1] if isinstance(m[1], str) else m[1].decode()) if m else "utf-8"
         try: text = raw.decode(name, "replace")
-        except LookupError: text = raw.decode("utf-8", "replace")
+        except (LookupError, UnicodeError): text = raw.decode("utf-8", "replace")
         if "html" in kind or re.match(r"\s*(<!doctype html|<html)", text, re.I) or address.endswith((".html", ".htm")):
             p = Text(); p.feed(text); p.close(); p.flush(); g = lambda *k: next((find.bare(v) for x in k for v in p.meta.get(x, []) if v.strip()), "")
             m = {"title": g("citation_title", "dc.title", "og:title") or find.bare(p.title), "authors": [find.bare(x) for k in ("citation_author", "dc.creator") for x in p.meta.get(k, []) if x.strip()][:50] or [x for x in [g("author")] if x], "year": (re.search(r"\b(1[5-9]|20)\d\d\b", g("citation_publication_date", "citation_date", "dc.date", "article:published_time")) or [""])[0], "in": g("citation_journal_title", "og:site_name"), "doi": find.doi(g("citation_doi", "dc.identifier"))}

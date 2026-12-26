@@ -22,7 +22,7 @@ PACKS = {
     "delegation": ([["checks/delegation/setup.py", "add", "ada"]], ["checks/delegation/setup.py", "remove", "ada"]),
 }
 # The harness's own, which it makes when it is started for the first time.
-OWN = {"store", "log", "run", "channels"}
+OWN = {"store", "log", "run", "channels", ".lock"}
 
 def run(top, *command, ok=True):
     r = subprocess.run([sys.executable, HERE.parent / command[0], *command[1:]], input=(standins.PASSWORD + "\n" if "office" in command[0] else "") + "yes\n" * 40, capture_output=True, text=True, timeout=120, cwd=top,

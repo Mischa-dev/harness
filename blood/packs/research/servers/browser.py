@@ -124,6 +124,7 @@ class Browser:
 
     def reset(self):
         self.tabs, self.at, self.sessions, self.held, self.typed, self.files, self.acting, self.button, self.getforms = [], None, {}, collections.OrderedDict(), [], [], False, "", {}
+        self.asked = set()      # Servers that were let through before.
         self.roots, self.inner = {}, set(); self.stopped, self.wants_file, self.later, self.mute, self.going, self.news, self.downloads, self.checked = collections.Counter(), False, [], set(), None, [], getattr(self, "downloads", []), 0
 
     # The browser itself
@@ -144,7 +145,7 @@ class Browser:
             if f.startswith("Singleton"): os.remove(f"{self.place}/profile/{f}")
         # A worker that a page left behind would answer requests without anyone seeing them.
         shutil.rmtree(self.place + "/profile/Default/Service Worker", ignore_errors=True)
-        self.gate = Gate(self.place + "/gate", lambda: (self.set.sites, self.set.others or bool(window)))
+        self.gate = Gate(self.place + "/gate", lambda: (self.set.sites, self.set.others or bool(window)), lambda host: host not in self.asked and forms.says(host, [t[1] for t in self.typed]))
         self.chrome = Chromium(self.place, find(self.set.program), self.place + "/gate", self.set.root, self.set.see, self.set.bwrap, self.set.language, window)
         try:
             self.ask("Browser.getVersion", seconds=30)
@@ -308,8 +309,9 @@ class Browser:
         a = Asked(q["method"].upper(), url, p["resourceType"], top, q["method"] == "GET" and p["resourceType"] == "Document" and url in self.getforms.values(), kind, body, unseen)
         # The file that is sent isn't in what the browser tells, only that there is one.
         if self.files and kind.startswith("multipart/"): a.unseen = True
-        what = forms.decide(a, self.set.sites, self.set.others, self.acting, [t[1] for t in self.typed])
-        if what == "go": return self.tell("Fetch.continueRequest", requestId=p["requestId"])
+        a.headers = " ".join(str(v) for v in q["headers"].values())
+        what = forms.decide(a, self.set.sites, self.set.others, self.acting, [t[1] for t in self.typed], self.asked)
+        if what == "go": self.asked.add((forms.split(url) or ("", ""))[1]); return self.tell("Fetch.continueRequest", requestId=p["requestId"])
         if what == "hold" and a.unseen and not self.files: what = "unseen"
         if top:
             for t in self.tabs: t.leaving = t.leaving and t.target != p["frameId"]

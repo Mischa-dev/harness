@@ -33,10 +33,8 @@ const said = (messages, host) => {
   for (const m of messages) for (const p of m.parts) if (m.role === "user" && p.text) {
     if (p.text.startsWith("Your owner (")) own += "\n" + p.text; else if (p.text.startsWith(FROM_OUTSIDE)) outside = true;
   }
-  // The names of these keys are times at which a tool brought words from outside. Reading only names keeps this part clean.
-  const since = messages.length ? messages[0].at : 0;
-  // What is left of earlier conversations in short has no such words to be known by, so the runtime says it.
-  return { own, outside: outside || messages.length > 0 && messages[0].outside === true || host.keys().some(k => /^\d+$/.test(k) && Number(k) >= since) };
+  // What a tool brought, and what is left of earlier conversations in short, has no such words to be known by, so the runtime says it.
+  return { own, outside: outside || messages.length > 0 && messages[0].outside === true };
 };
 // Addresses, numbers of accounts and the like that the owner never said. Whoever wants to slip something in needs one of those.
 const strange = (text, own) => { const has = plain(own), out = []; for (const w of String(text).split(/[\s"'`<>()\[\],;]+/)) { const x = w.replace(/[.:!?]+$/, ""); if ((/@|:\/\/|^www\./.test(x) || /\.[a-z]{2,}(\/|$)/i.test(x) && !/\.(md|txt|csv|js|py|json|pdf|docx|xlsx|html|toml|yml|yaml|sh|rs|ts)$/i.test(x) || /\d{6,}/.test(x) || /^[A-Z]{2}\d{2}[A-Z0-9]{8,}$/.test(x)) && !has.includes(plain(x)) && !out.includes(x)) out.push(x) } return out.slice(0, 5) };
@@ -59,10 +57,8 @@ const steps = messages => {
   return calls;
 };
 
-on("result", ({ name, args, outside }, host) => {
+on("result", ({ name, args }, host) => {
   if (name === "learned" && args.name) { const read = list(host.get("read")); if (!read.includes(args.name)) host.set("read", [...read, args.name]) }
-  // Set after hearing such words, so only its name may be looked at later. One is enough.
-  if (outside) { for (const k of host.keys()) if (/^\d+$/.test(k)) host.remove(k); host.set(String(host.now()), 1) }
 });
 
 // What the owner says right after a way was used counts against it, if it is that something was wrong.

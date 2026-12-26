@@ -33,9 +33,10 @@ def save(top, all_):
     old = read(pack.at + "/places"); put(pack.at + "/places", top + "".join(all_.values())); pack.note("made", pack.at)
     try: s = jobs.Settings(pack.at + "/places")
     except No as e: put(pack.at + "/places", old); raise SystemExit(f"{e}")
-    # What a program says that had no network is about the work and nothing else. Otherwise a reader goes first, as with a web page.
+    # What a program says that had no network is about the work and nothing else. Otherwise a reader goes first, as with a web page: also
+    # over what `stop` and `bring` answer, because the program chose the names of its files.
     apart = all(p["kind"] == "box" or p["kind"] == "container" and p["network"] == "none" for p in s.places.values())
-    pack.server("places", HERE + "/servers/places.py", MAY, trusted=("start", "job", "stop", "bring") if apart else ("stop", "bring"), seconds=360, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home, **{k: os.environ[k] for k in ("SSH_AUTH_SOCK", "DOCKER_HOST", "CONTAINER_HOST", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH") if os.environ.get(k)}})
+    pack.server("places", HERE + "/servers/places.py", MAY, trusted=("start", "job", "stop", "bring") if apart else (), seconds=360, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home, **{k: os.environ[k] for k in ("SSH_AUTH_SOCK", "DOCKER_HOST", "CONTAINER_HOST", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH") if os.environ.get(k)}})
     return s
 
 def add():
@@ -76,7 +77,7 @@ def remove():
             if not j.over(): print("  " + jobs.summary(all_.stop(j, 60)))
         lost = [j for j in map(all_.again, all_.all()) if j.spec.get("left")]
         for j in lost: print(f"  LEFT BEHIND: something of job {j.spec['number']} may still be at `{j.spec['place']}` ({j.spec['conf'].get('host') or j.spec['conf']['kind']}), called {j.id}")
-    pack.remove(); print("\nNow: harness restart")
+    pack.remove(); print("\nNow: harness restart"); pack.failed()
 
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("what", choices=["box", "container", "ssh", "cloud", "off", "jobs", "remove"]); p.add_argument("agent"); p.add_argument("more", nargs="*")

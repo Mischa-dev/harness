@@ -26,6 +26,7 @@ Four adapters in `packs/communication/`, in Python without anything to install. 
 - **In a group she hears only what is for her:** a message that mentions her, or on Discord and Signal a reply to one of hers. `overhear yes` in the channel's `settings` also gives her what people in `people` say near her, as something that needs no answer. Discord then wants the Message Content Intent, and Slack the event `message.channels`.
 - **An answer grows only for you, and only in private**, because half an answer hasn't been through the walls. `stream no` in `settings` switches it off.
 - **A place has to be known, too.** She answers in a group without asking you once it is in `people`. It counts for all threads in it.
+- **What a stranger calls themselves is for the reader alone.** If somebody mentions them, she sees their account, and the name only if they are in `people`. A thread on Discord goes by its channel. The name of a room on Matrix, of a group on Signal and of a channel on Slack she does see, so in one that others can rename, give it a name in `people`: that one counts then.
 - **What needs a yes goes to the first account under `person owner`**, wherever you asked. Anybody else who presses the button is told that only the owner can, and it stays open.
 - **A voice note counts as what was said to her** on Discord, and on Slack if whoever sends it also recorded it. With [Voice and media](../packs/voice/README.md) it becomes the message. On Matrix one that was passed on looks like one's own (Element copies it whole), and for Signal I couldn't find out. So there it is a recording like any other: she can have it transcribed, and a reader goes first. What Slack calls its clips (`slack_audio`) I couldn't verify either.
 - `/stop` and `/resume` are taken by some apps for themselves. `!stop` and `!resume` do the same.
@@ -43,7 +44,7 @@ python3 packs/communication/discord.py pair owner            shows a number. Sen
 python3 packs/communication/discord.py                       carries messages until you stop it
 ```
 
-The number only does something while it runs, so start it in one terminal and pair in another. To let others in, or a group:
+The number only does something while it runs, so start it in one terminal and pair in another. **A number for a person that is said in a group is used up**, because everybody there could read it. She says so, and you make a new one. To let others in, or a group:
 
 ```text
 python3 packs/communication/discord.py pair Bo               Bo sends the number in private
@@ -95,7 +96,7 @@ systemctl --user enable --now harness-discord
 
 1. Make an account for her on your homeserver.
 2. `setup` asks for the server's address, her name and her password. The password isn't kept, only the token that it gives. Or give no name, and paste a token.
-3. Run it and `pair owner`. Make a room **without encryption**, invite her, and say the number there. A room with only the two of you is private.
+3. Run it and `pair owner`. Make a room **without encryption**, invite her, and say the number there. A room with only the two of you is private. If somebody else joins it, what is for you alone goes to a new room, to which only you are invited. She asks the server who is there right before she writes, so somebody who joins in that very moment is seen a message late.
 
 She only joins where somebody asks her to whom she would listen, or while a number is waiting.
 
