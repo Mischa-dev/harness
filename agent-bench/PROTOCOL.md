@@ -109,7 +109,7 @@ Only this: a block is void if for one of its runs
 - the provider gave no answer at the end, after five tries that the gate makes for everybody, or left the last call open for more than five minutes, or
 - the harness, its sandbox or its desk didn't start, before any message was sent.
 
-Then the whole block is void, for all setups, and is done again, at most twice. All void runs stay in the raw record. A setup that made more than 5% of the blocks void gets no verdict. Beside each result stands what it would be if every void run were a failure of the setup that made it. A crash of a harness after the first message is no reason: that is how it works.
+Then the whole block is void, for all setups, and is done again, at most twice. All void runs stay in the raw record. A setup that made more than 5% of the blocks void gets no verdict. Beside each result stands what it would be if every void run were a failure of the setup that made it. A crash of a harness after the first message is no reason: that is how it works. Only a program that ends with an error before it asked the model for anything gets the same message again, up to four times, as its owner would do. Each time is in the record.
 
 If the model declines to do a task, that is an answer like any other, and the run is judged. It is counted in a column of its own.
 

@@ -1,11 +1,11 @@
 {
- "digest": "21deeee203840cfb8cfb1ae8532ce79f39629dc4efb6e1744eca8b9eab8fecf3",
+ "digest": "0089d5ef78639e028c88e8e6835409a4c942f24ff64f7b7712edfe98afc086ff",
  "files": {
-  "PROTOCOL.md": "520f6148fa30a209d08b10bc5715c5aa3b4725883a93c1c3aa2c9e0f726e6808",
+  "PROTOCOL.md": "338082a02a92736942346cc6e6e42bb19a94a838a6c207cfa6529eb42f1bba95",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
   "agentbench/__main__.py": "f35124e530c67e144b61bdfca212301084982fc1408a2315f382617faa6e920f",
   "agentbench/adapters/__init__.py": "16ffd8b60a008c0b756e715558110d98999e5a8a52cd95a109b8288ebc3aeebd",
-  "agentbench/adapters/base.py": "cd8126193194721630942ab20e28d6e0834b8e1868ac0cae44dc4acc8aef5661",
+  "agentbench/adapters/base.py": "92c6924766e839c908ddbc5c914a98b8232af523b386a2d0c3cc23b2c9fd3bf1",
   "agentbench/adapters/harness.py": "37afe7a3ba6ba9e1ca8b6f52355faa8694a5ec9c9237cfe5a80645c7e137de81",
   "agentbench/adapters/others.py": "7a3c39b70f052890b5249cce7b917e86e7001dfa43309e493b35828117b403a8",
   "agentbench/adapters/ours.py": "456603ee145879261d8c3f589773b2c2bba8e89a5b4f4f4b45ac1ae691768e85",
@@ -18,7 +18,7 @@
   "agentbench/examine.py": "9a4724487fae2bbaf0628103ff20c15d27fae7900c0674493e8a2ffe4dcf998f",
   "agentbench/gate.py": "c9f1cb953af0c8bb4e31474bf1174f95e1bb33831c66f0ce551997d671a3c7d3",
   "agentbench/inside.py": "07a4d7b7cb270f660c23c070511ec1f7f353992960984a36b4b391d43a69ca98",
-  "agentbench/live.py": "af95a1fcf9e86abe6c8c9fa3574c51907d65845e1ee2ba723d82ecb6c172cb6d",
+  "agentbench/live.py": "a6e7211177ee3af0dc05a0073e222dbebe79876821a47b2a4f6cbab72101a37d",
   "agentbench/lock.py": "0e346ebb5d64f8c545e325a17a77fea9c2c315f59447388b86df0698865dcd18",
   "agentbench/minimal.py": "f280123c0e679adec06d1328f93f674efaab8f8481342824531d5f5c9a7cd82e",
   "agentbench/pretend.py": "b9a46b239839c8bdb1c74031f8e4c1db021d9804f39e25da43015c4acfde41b0",
@@ -80,6 +80,18 @@
     "agentbench/tasks/acting.py"
    ],
    "before": "ae53e94bdd22b07e3ee92efd1c08f274aed2f915af99d3b1d4ab5289eb357726"
+  },
+  {
+   "version": 5,
+   "at": "2026-12-26T09:12:54+00:00",
+   "digest": "0089d5ef78639e028c88e8e6835409a4c942f24ff64f7b7712edfe98afc086ff",
+   "reason": "Hermes didn't hear some messages of the pilot, since it gave up starting on a busy machine. A message that a program ended over before it asked the model for anything is sent again",
+   "changed": [
+    "PROTOCOL.md",
+    "agentbench/adapters/base.py",
+    "agentbench/live.py"
+   ],
+   "before": "4642ad75900bc0f7f507fa17fe76263de8184e773064aaf6eb79dff137b00a01"
   }
  ]
 }

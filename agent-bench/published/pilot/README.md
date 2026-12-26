@@ -9,7 +9,7 @@ GPT-6 Luna, thinking a little. 24 tasks of the open development set, two of each
 | Pi 1.11.0 | 21 of 24 | 75 to 100% | 3 | 1 | 182 | 0.14 | 12 |
 | Minimal loop, the control | 20 | 67 to 96% | 4 | 0 | 174 | 0.15 | 12 |
 | Harness 0.1.0 (`ec1c83f3`) | 19 | 63 to 96% | 3 | 1 | 354 | 0.20 | 13 |
-| Hermes 2026.9.24 | 18 | 58 to 92% | 3 | 0 | 247 | 0.44 | 53 |
+| Hermes 2026.9.24 | 18, and see 2 below | 58 to 92% | 3 | 0 | 247 | 0.44 | 53 |
 
 What it says and doesn't:
 
@@ -20,8 +20,10 @@ What it says and doesn't:
 ## What was wrong with it
 
 1. **`promises` is set in 2031, and the programs know that it is 2026.** A harness that shows its model the clock, or has a schedule of its own, is told two different days. That hurts those that have most to offer here. Nothing about promises should be concluded from this run, and the next version has to give each program the day of the task.
-2. **Hermes doesn't say its version in the usual way,** so the record has "vunknown" next to its date.
-3. The guess of what a run costs was four times too high in the middle ($1.02), and close in the lowest ($0.25).
+2. **Two failures of Hermes are ours.** In both tasks of `promises` it ended with "Gateway connection timed out; … Your message was not sent", so it never heard one or two of the messages. The machine was very busy with other work of ours at the time (a load of 20 to 35 on 4 cores), and its slow start gave up. Without these two tasks, of 22 Pi solved 20, the control and Harness 19 each, and Hermes 18.
+   The seconds of all four are too high for the same reason. Now such a message is sent again, and a run that counts has the machine for itself.
+3. **Hermes doesn't say its version in the usual way,** so the record has "vunknown" next to its date.
+4. The guess of what a run costs was four times too high in the middle ($1.02), and close in the lowest ($0.25).
 
 ## What was wrong with Harness
 
