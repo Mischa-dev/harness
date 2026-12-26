@@ -202,7 +202,7 @@ MUTANTS = [
     ("a person's yes is for any check", "proof.blood", "if w.name != check || !(w.known(g.subject) is .Waits) { continue }", "if w.name != check { continue }"),
     ("taking it as it is makes it verified", "proof.blood", "{ g.accepted = .Some(why.clone()) }", "{ g.accepted = .Some(why.clone()); g.last = .Verified }"),
     ("what had to hold for one turn holds back the next", "proof.blood", "g.live = std.mem.replace(mut g.waits, false)", "g.waits = false; g.live = true"),
-    ("what was asked for with one message stays for ever", "proof.blood", "if open || g.waits { g.orders.clone() } else { [] }", "g.orders.clone()"),
+    ("what was asked for with one message stays for ever", "proof.blood", "if open || g.waits || g.goes_on() { g.orders.clone() } else { [] }", "g.orders.clone()"),
     ("what was asked for is checked only if something changed", "proof.blood", "if !g.orders.is_empty() { g.asked = true }", ""),
     ("no tests count as passed", "hands/proof.blood", "    if counts && tests == 0 { return unclear(\"It ended well, but no test ran.\") }\n", ""),
     ("a check that was stopped counts as a failure", "hands/proof.blood", "if how.starts_with(\"[stopped\") ||", "if false ||"),
