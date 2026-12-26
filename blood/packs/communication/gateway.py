@@ -64,28 +64,32 @@ def pieces_of(text, longest, size=len):
 
 
 class People:
-    """The file `people`, read the way the harness does."""
-    def __init__(self, home): self.file, self.was, self.all, self.teams, self.strangers, self.wrong = home + "/people", 0, {}, set(), 0, False
+    """The file `people`, read the way the harness does. Several threads ask at once, so one that comes while it is read waits:
+    in a list that is only begun the owner would be a stranger, and their words would be left."""
+    def __init__(self, home): self.turn = threading.RLock(); self.file, self.was, self.all, self.teams, self.strangers, self.wrong = home + "/people", 0, {}, set(), 0, False
     def look(self):
+        with self.turn: return self._look()
+    def _look(self):
         try: s = os.stat(self.file); now = (s.st_mtime_ns, s.st_size, s.st_ino)
         except OSError: now = None
         if now == self.was: return self
-        self.was, self.all, self.teams, self.strangers, self.wrong, who = now, {}, set(), 0, False, None
+        all_, teams, strangers, wrong, who = {}, set(), 0, False, None
         try: lines = open(self.file, encoding="utf-8", errors="replace").read().splitlines() if now else []
-        except OSError: lines, self.wrong = [], True
+        except OSError: lines, wrong = [], True
         for l in lines:
             word, _, value = l.strip().partition(" "); value = value.strip()
             if not word or word.startswith("#"): continue
             if word == "person": who = value
-            elif word == "account" and who: self.all.setdefault(value, who)
-            elif word == "team": self.teams.add(value)
-            elif word == "strangers" and value.isdigit(): self.strangers = int(value)
-            elif word != "approve": self.wrong = True
+            elif word == "account" and who: all_.setdefault(value, who)
+            elif word == "team": teams.add(value)
+            elif word == "strangers" and value.isdigit(): strangers = int(value)
+            elif word != "approve": wrong = True
+        self.was, self.all, self.teams, self.strangers, self.wrong = now, all_, teams, strangers, wrong
         return self
     def name(self, account):
         """What the owner calls them, `""` for a colleague who isn't in the file, `None` for a stranger."""
         whole = account.split("/")[0]
-        return self.all[whole] if whole in self.all else "" if account.split(":")[0] in self.teams else None
+        with self.turn: return self.all[whole] if whole in self.all else "" if account.split(":")[0] in self.teams else None
 
 
 class Notes(dict):

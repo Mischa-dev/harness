@@ -982,3 +982,8 @@ removed. They aren't people, so those minutes say how much there is to read and 
 Looking at the second one we found something of our own. If the owner had words forgotten through the page or a client, and not by asking the agent, files with these words stayed in `kept/`. Phase one has that too. Both ways are the same code now.
 
 A part that sorts a list had sorting compiled again at each call, and copied its whole program for that. With all parts of the assistant a turn went from 3.9 to 3.3 million instructions once that happens when the part is loaded.
+
+## A stranger for a moment (26 December 2026)
+
+One test of the messenger pack failed now and then, and only on a busy machine. It would have been easy to call it a slow test. We ran it 60 times beside itself: 11 runs failed, all at the same line. The owner had pressed a button and written a message while the program for Discord was down. When it came back both arrived at once, on two threads, and both
+wanted to know who that is. The first began to read the file `people`, and the second found the list it had just emptied. There the owner was a stranger, and what strangers write is left without a word. Nobody would have seen why. The list is only replaced once it is whole now, and 48 runs in a row were fine.

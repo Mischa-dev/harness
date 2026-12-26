@@ -2,7 +2,8 @@
 
     python3 packs/communication/test.py [words of a test's name]
 """
-import html, json, os, pathlib, re, signal, subprocess, sys, time
+import html, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "full")]
 import e2e
@@ -400,6 +401,15 @@ def test_one_owner_on_two_services_at_once():
     finally:
         for k in (a, b): k.kill()
         a.close(); b.close(); h.close()
+
+def test_the_owner_is_no_stranger_while_people_is_read():
+    """After a restart a press and a message come at the same moment. Whoever asked second found an empty list, and the message was left."""
+    import gateway
+    folder = tempfile.mkdtemp(); open(folder + "/people", "w").write("person owner\naccount x:1\n"); slow = lambda *a, **k: (time.sleep(0.3), open(*a, **k))[1]
+    p = gateway.People(folder); gateway.open = slow
+    try:
+        with ThreadPoolExecutor(4) as pool: assert list(pool.map(lambda _: p.look().name("x:1"), range(4))) == ["owner"] * 4
+    finally: del gateway.open; shutil.rmtree(folder)
 
 def test_pieces():
     from gateway import pieces_of, utf16
