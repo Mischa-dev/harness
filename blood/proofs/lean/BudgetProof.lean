@@ -26,9 +26,10 @@ structure Sound (M : Nat) (real : Nat → Nat) (s : S) : Prop where
   call : s.asking → s.callCost ≤ s.reserved.toNat
   callEpoch : s.callEpoch ≤ s.epoch
   crew : ∀ w ∈ s.workers, w.cost ≤ w.limit.toNat ∧ w.limit.toNat < 2 ^ 63 ∧ w.epoch ≤ s.epoch
-    ∧ w.day.sle s.day ∧ (w.day = s.day → w.epoch = s.epoch)
+    ∧ (w.day.sle s.day ∨ w.day = never) ∧ (w.day = s.day → w.epoch = s.epoch)
   later : ∀ e, s.epoch < e → real e = 0
-  day : (0#64).sle s.day
+  time : Budget.real s.time
+  day : s.day.toInt < 2 ^ 62
 
 structure Inv (M : Nat) (w : World) : Prop where
   mem : Sound M w.real w.mem
@@ -47,6 +48,49 @@ theorem sle_trans {a b c : W} (h : a.sle b) (k : b.sle c) : a.sle c := by
 theorem sle_antisymm {a b : W} (h : a.sle b) (k : b.sle a) : a = b := by
   simp only [BitVec.sle_eq_decide, decide_eq_true_eq] at *
   exact BitVec.eq_of_toInt_eq (by omega)
+
+theorem dayOf_int {t : W} (o : BitVec 32) (ht : real t) : (dayOf t o).toInt = (t.toInt + o.toInt * 60000).tdiv 86400000 := by
+  simp only [Budget.real, Bool.and_eq_true, BitVec.sle_eq_decide, BitVec.slt_eq_decide, decide_eq_true_eq] at ht
+  have z : (0#64).toInt = 0 := by decide
+  have m : (0x4000000000000000#64).toInt = 4611686018427387904 := by decide
+  rw [z, m] at ht
+  have l := @BitVec.toInt_lt 32 o; have g := @BitVec.le_toInt 32 o
+  have s : (o.signExtend 64).toInt = o.toInt := BitVec.toInt_signExtend_of_le (by decide)
+  have k : (60000#64).toInt = 60000 := by decide
+  have ah : (ahead o).toInt = o.toInt * 60000 := by
+    unfold ahead; rw [BitVec.toInt_mul, s, k]; exact Int.bmod_eq_of_le (by omega) (by omega)
+  have su : (t + ahead o).toInt = t.toInt + o.toInt * 60000 := by
+    rw [BitVec.toInt_add, ah]; exact Int.bmod_eq_of_le (by omega) (by omega)
+  have dv : day.toInt = 86400000 := by decide
+  unfold dayOf
+  rw [BitVec.toInt_sdiv_of_ne_or_ne _ _ (Or.inr (by decide)), su, dv]
+
+theorem dayOf_mono {a b : W} (o : BitVec 32) (ha : real a) (hb : real b) (h : a.sle b) : (dayOf a o).sle (dayOf b o) := by
+  simp only [BitVec.sle_eq_decide, decide_eq_true_eq] at h ⊢
+  rw [dayOf_int o ha, dayOf_int o hb]
+  exact Int.tdiv_le_tdiv (by omega) (by omega)
+
+theorem later_is_real {a b : W} (ha : real a) (hb : real b) : real (smax a b) := by unfold smax; split <;> assumption
+theorem sle_refl (a : W) : a.sle a := by simp [BitVec.sle_eq_decide]
+theorem sle_smax (a b : W) : a.sle (smax a b) ∧ b.sle (smax a b) := by
+  unfold smax; simp only [BitVec.slt_eq_decide, BitVec.sle_eq_decide, decide_eq_true_eq]; split <;> constructor <;> omega
+
+theorem day_small (t : W) (o : BitVec 32) : (dayOf t o).toInt < 2 ^ 62 := by
+  have dv : day.toInt = 86400000 := by decide
+  unfold dayOf
+  rw [BitVec.toInt_sdiv_of_ne_or_ne _ _ (Or.inr (by decide)), dv]
+  have a := @BitVec.toInt_lt 64 (t + ahead o)
+  have k : (9223372036854775808 : Int).tdiv 86400000 = 106751991167 := by decide
+  have := Int.tdiv_le_tdiv (a := (t + ahead o).toInt) (b := 9223372036854775808) (c := 86400000) (by omega) (by omega)
+  rw [k] at this; omega
+
+/-- The day on which something is written down isn't before the one for which it was decided. -/
+theorem day_after {s : S} {now at_ : W} (o : BitVec 32) (h : after now at_) (t : Budget.real s.time) :
+    (dayOf now o).sle (dayOf (smax at_ s.time) o) := by
+  simp only [after, Bool.and_eq_true] at h
+  exact dayOf_mono o h.1.1 (later_is_real h.1.2 t) (sle_trans h.2 (sle_smax at_ s.time).1)
+
+theorem after_real {now at_ : W} (h : after now at_) : Budget.real at_ := by simp only [after, Bool.and_eq_true] at h; exact h.1.2
 
 theorem slack_new {e : Nat} : ∀ {ws : List Worker}, (∀ w ∈ ws, w.epoch < e) → slack e ws = 0
   | [], _ => rfl
@@ -104,26 +148,31 @@ variable {M : Nat} {real : Nat → Nat} {s : S}
 @[simp] theorem begins_workers (d : W) : (s.begins d).workers = s.workers := rfl
 @[simp] theorem begins_epoch (d : W) : (s.begins d).epoch = s.epoch + 1 := rfl
 
-theorem turn_asking (o : BitVec 32) : (s.turn o).asking = s.asking := by unfold S.turn; split; rfl; exact begins_asking _
-theorem turn_reserved (o : BitVec 32) : (s.turn o).reserved = s.reserved := by unfold S.turn; split; rfl; exact begins_reserved _
+theorem turn_asking (c : Code) (o : BitVec 32) : (s.turn c o).asking = s.asking := by unfold S.turn S.turn_to; split; rfl; exact begins_asking _
+theorem turn_reserved (c : Code) (o : BitVec 32) : (s.turn c o).reserved = s.reserved := by unfold S.turn S.turn_to; split; rfl; exact begins_reserved _
 
-theorem Sound.on (h : Sound M real s) (t : W) : Sound M real (s.on t) :=
-  ⟨h.covers, h.within, h.call, h.callEpoch, h.crew, h.later, h.day⟩
+theorem Sound.on (h : Sound M real s) {t : W} (r : Budget.real t) : Sound M real (s.on t) :=
+  ⟨h.covers, h.within, h.call, h.callEpoch, h.crew, h.later, later_is_real r h.time, h.day⟩
 
-theorem Sound.begins (h : Sound M real s) (d : W) (k : s.day.sle d) (ne : d ≠ s.day) : Sound M real (s.begins d) := by
+theorem Sound.begins (h : Sound M real s) (d : W) (small : d.toInt < 2 ^ 62) (k : d.sle s.day = false) : Sound M real (s.begins d) := by
   have fresh : ∀ w ∈ s.workers, w.epoch < s.epoch + 1 := fun w hw => by have := (h.crew w hw).2.2.1; omega
-  refine ⟨?_, ?_, h.call, Nat.le_succ_of_le h.callEpoch, ?_, ?_, sle_trans h.day k⟩
+  refine ⟨?_, ?_, h.call, Nat.le_succ_of_le h.callEpoch, ?_, ?_, h.time, small⟩
   · simp [h.later (s.epoch + 1) (by omega), slack_new fresh]
   · have := h.within; simp [S.reserving] at *; omega
   · intro w hw
     obtain ⟨a, b, c, e, _⟩ := h.crew w hw
-    exact ⟨a, b, Nat.le_succ_of_le c, sle_trans e k, fun x => absurd (sle_antisymm (show d.sle s.day by rw [← show w.day = d from x]; exact e) k) ne⟩
+    have k' : s.day.sle d := by simp only [BitVec.sle_eq_decide, decide_eq_true_eq, decide_eq_false_iff_not] at k ⊢; omega
+    refine ⟨a, b, Nat.le_succ_of_le c, e.imp (sle_trans · k') id, fun x => ?_⟩
+    have x : w.day = d := x
+    rcases e with e | e
+    · rw [x, k] at e; cases e
+    · rw [← x, e] at small; exact absurd small (by decide)
   · intro e he; exact h.later e (by simp at he; omega)
 
-theorem Sound.turn (h : Sound M real s) (o : BitVec 32) (k : s.day.sle (dayOf s.time o)) : Sound M real (s.turn o) := by
-  unfold S.turn; split
+theorem Sound.turn (h : Sound M real s) {c : Code} (k : c.clock) (o : BitVec 32) : Sound M real (s.turn c o) := by
+  unfold S.turn S.turn_to Code.counts; rw [k]; simp only [if_true]; split
   · exact h
-  · rename_i ne; exact h.begins _ k ne
+  · rename_i ne; exact h.begins _ (day_small _ _) (by simpa using ne)
 
 /-- A call is over, and `cost` is said to be what it took. -/
 theorem Sound.settle (h : Sound M real s) (hM : M < 2 ^ 64 - 1) (a : s.asking) {cost : W}
@@ -131,7 +180,7 @@ theorem Sound.settle (h : Sound M real s) (hM : M < 2 ^ 64 - 1) (a : s.asking) {
   have w := h.within; have c := h.covers
   simp only [S.reserving, S.running, a, if_true, true_and] at w c
   have e : (satAdd s.spent cost).toNat = s.spent.toNat + cost.toNat := by rw [satAdd_nat]; omega
-  refine ⟨?_, ?_, by simp [S.settle], h.callEpoch, h.crew, h.later, h.day⟩
+  refine ⟨?_, ?_, by simp [S.settle], h.callEpoch, h.crew, h.later, h.time, h.day⟩
   · simp only [S.settle, S.running, e]; split at c <;> simp <;> omega
   · simp only [S.settle, S.reserving, e]; simp; omega
 
@@ -142,51 +191,37 @@ theorem Sound.halt (h : Sound M real s) (hM : M < 2 ^ 64 - 1) : Sound M real s.h
 
 theorem Sound.fewer (h : Sound M real s) {ws : List Worker} (sub : ∀ w ∈ ws, w ∈ s.workers)
     (le : slack s.epoch ws ≤ slack s.epoch s.workers) : Sound M real { s with workers := ws } :=
-  ⟨by have := h.covers; simp [S.running] at *; omega, h.within, h.call, h.callEpoch, fun w hw => h.crew w (sub w hw), h.later, h.day⟩
+  ⟨by have := h.covers; simp [S.running] at *; omega, h.within, h.call, h.callEpoch, fun w hw => h.crew w (sub w hw), h.later, h.time, h.day⟩
 
 theorem Sound.cut (h : Sound M real s) (a : s.asking) {cost : W} (lo : s.callCost ≤ cost.toNat) :
     Sound M real { s with reserved := umin cost s.reserved } := by
   have w := h.within; have c := h.call a
   simp only [S.reserving, a, if_true] at w
-  refine ⟨h.covers, ?_, ?_, h.callEpoch, h.crew, h.later, h.day⟩
+  refine ⟨h.covers, ?_, ?_, h.callEpoch, h.crew, h.later, h.time, h.day⟩
   · simp only [S.reserving, a, if_true, umin_nat]; omega
   · intro _; simp only [umin_nat]; omega
 
 theorem Sound.recover (h : Sound M real s) (hM : M < 2 ^ 64 - 1) (c : Code) : Sound M real (recover c s) := by
   unfold Budget.recover; split
   · rename_i a
-    have k := (h.on s.time).cut a (cost := s.reserved) (h.call a)
+    have k := (h.on h.time).cut a (cost := s.reserved) (h.call a)
     simp only [apply, on_asking, a, if_true]
-    exact (k.on _).settle hM a (k.call a) (Nat.le_refl _)
+    exact (k.on h.time).settle hM a (k.call a) (Nat.le_refl _)
   · exact h
 
-theorem Sound.fresh (h : Sound M real s) (c : Code) (k : c.resume = false → ∀ w ∈ s.workers, w.day ≠ s.day) :
-    Sound M real { s with spent := 0#64, epoch := s.epoch + 1,
-                          workers := if c.resume then s.workers.map (fun w => { w with day := most }) else s.workers } := by
+theorem Sound.fresh (h : Sound M real s) :
+    Sound M real { s with spent := 0#64, epoch := s.epoch + 1, workers := s.workers.map (fun w => { w with day := never }) } := by
   have old : ∀ w ∈ s.workers, w.epoch < s.epoch + 1 := fun w hw => by have := (h.crew w hw).2.2.1; omega
-  have z : slack (s.epoch + 1) (if c.resume then s.workers.map (fun w => { w with day := most }) else s.workers) = 0 := by
-    split
-    · rw [slack_map]; exact slack_new old
-    · exact slack_new old
-  refine ⟨?_, ?_, h.call, by have := h.callEpoch; simp; omega, ?_, fun e he => h.later e (by simp at he; omega), h.day⟩
-  · simp [h.later (s.epoch + 1) (by omega), z]
+  refine ⟨?_, ?_, h.call, by have := h.callEpoch; simp; omega, ?_, fun e he => h.later e (by simp at he; omega), h.time, h.day⟩
+  · simp [h.later (s.epoch + 1) (by omega), slack_map, slack_new old]
   · have := h.within; simp [S.reserving] at *; omega
-  · have never : ∀ d : W, (0#64).sle d → most.sle d ∧ most ≠ d := by
-      intro d hd
-      simp only [BitVec.sle_eq_decide, decide_eq_true_eq] at *
-      have m : most.toInt = -1 := by decide
-      have z : (0#64).toInt = 0 := by decide
-      rw [z] at hd
-      exact ⟨by omega, fun e => by rw [← e] at hd; omega⟩
-    intro w hw
-    cases r : c.resume
-    · simp [r] at hw
-      obtain ⟨a, b, c', d, _⟩ := h.crew w hw
-      exact ⟨a, b, by simp; omega, d, fun e => absurd e (k r w hw)⟩
-    · simp [r] at hw
-      obtain ⟨v, hv, rfl⟩ := hw
-      obtain ⟨a, b, c', _, _⟩ := h.crew v hv
-      exact ⟨a, b, by simp; omega, (never _ h.day).1, fun e => absurd e (never _ h.day).2⟩
+  · intro w hw
+    simp only [List.mem_map] at hw
+    obtain ⟨v, hv, rfl⟩ := hw
+    obtain ⟨a, b, c', _, _⟩ := h.crew v hv
+    refine ⟨a, b, by simp; omega, Or.inr rfl, fun e => ?_⟩
+    have e : never = s.day := e
+    have := h.day; rw [← e] at this; exact absurd this (by decide)
 
 /-- A worker is done. What it leaves of its limit goes back to the allowance that it came from, or nowhere. -/
 theorem Sound.returned (h : Sound M real s) (n : Nat) (cost : W) (w : Worker) (f : s.workers.find? (·.n == n) = some w)
@@ -200,7 +235,7 @@ theorem Sound.returned (h : Sound M real s) (n : Nat) (cost : W) (w : Worker) (f
   have gives := changed_down s.spent (w.limit - umin cost w.limit) (by omega)
   have sl := slack_erase s.epoch (·.n == n) f
   have c := h.covers; have i := h.within
-  refine ⟨?_, ?_, h.call, h.callEpoch, fun x hx => h.crew x (List.mem_of_mem_eraseP hx), h.later, h.day⟩
+  refine ⟨?_, ?_, h.call, h.callEpoch, fun x hx => h.crew x (List.mem_of_mem_eraseP hx), h.later, h.time, h.day⟩
   · by_cases d : w.day = s.day
     · simp only [d, if_true, gives, sub]
       simp only [same d, if_true] at sl
@@ -227,8 +262,8 @@ theorem Owing.begins {held : List Held} (k : Owing real s held) (h : Sound M rea
   obtain ⟨a, b, c, _⟩ := k.each x hx
   exact ⟨a, b, Nat.le_succ_of_le c, Or.inr rfl⟩
 
-theorem Owing.turn {held : List Held} (k : Owing real s held) (h : Sound M real s) (o : BitVec 32) : Owing real (s.turn o) held := by
-  unfold S.turn; split
+theorem Owing.turn {held : List Held} (k : Owing real s held) (h : Sound M real s) (c : Code) (o : BitVec 32) : Owing real (s.turn c o) held := by
+  unfold S.turn S.turn_to; split
   · exact k
   · exact k.begins h _
 
@@ -248,7 +283,7 @@ theorem Owing.pay {x : Held} {held : List Held} (k : Owing real s (x :: held)) (
     · simp only [same, if_true] at c; omega
     · have z : s.spent = 0#64 := e.resolve_left same
       simp only [same, if_false, z] at c ⊢; simp at c ⊢; omega
-  refine ⟨⟨?_, ?_, h.call, h.callEpoch, h.crew, h.later, h.day⟩, ⟨?_, ?_⟩⟩
+  refine ⟨⟨?_, ?_, h.call, h.callEpoch, h.crew, h.later, h.time, h.day⟩, ⟨?_, ?_⟩⟩
   · simp only [gives, sub, S.running] at *; omega
   · simp only [gives, S.reserving] at *; omega
   · simp only [gives, sub, S.running] at *; omega
@@ -286,29 +321,23 @@ theorem bump_same (f : Nat → Nat) (e x : Nat) : bump f e x e = f e + x := by s
 theorem bump_other (f : Nat → Nat) {e i : Nat} (x : Nat) (h : i ≠ e) : bump f e x i = f i := by simp [bump, h]
 
 /-- Room for `x` was found in what is left of a day. Then there is room for it on the day it is written down on. -/
-theorem room (c : Code) (r : Rules) (now at_ x : W) (hM : M < 2 ^ 64 - 1) (daily : r.daily.toNat ≤ M)
-    (k : clocks c s now at_ r.offset) (g : ¬ r.daily < satAdd (today c s r now) x) :
-    ((s.on at_).turn r.offset).spent.toNat + x.toNat ≤ M := by
+theorem room {c : Code} (k : c.clock) (r : Rules) (now at_ x : W) (hM : M < 2 ^ 64 - 1) (daily : r.daily.toNat ≤ M)
+    (a : after now at_) (h : Budget.real s.time) (g : ¬ r.daily < satAdd (today c s r now) x) :
+    ((s.on at_).turn c r.offset).spent.toNat + x.toNat ≤ M := by
   have g' : (today c s r now).toNat + x.toNat ≤ M := by
     simp only [BitVec.lt_def, satAdd_nat, Nat.not_lt] at g; omega
-  simp only [clocks, Bool.and_eq_true, Bool.or_eq_true] at k
-  obtain ⟨⟨k1, k2⟩, k3⟩ := k
-  unfold S.turn
+  have le := day_after r.offset a h
+  unfold S.turn S.turn_to
   split
   · rename_i same
-    have same : dayOf (smax at_ s.time) r.offset = s.day := same
+    have same : (dayOf (smax at_ s.time) r.offset).sle s.day := by simpa [Code.counts, k] using same
     rw [on_spent]
-    rw [same] at k2
-    have yes : today c s r now = s.spent := by
-      unfold today
-      cases cc : c.clock
-      · simp [cc] at k3; simp [sle_antisymm k3 k2]
-      · simp [k2]
+    have yes : today c s r now = s.spent := by simp [today, Code.counts, k, sle_trans le same]
     rw [yes] at g'; exact g'
   · rw [begins_spent]; simp; omega
 
-theorem Inv.turned {w : World} (i : Inv M w) (at_ : W) (o : BitVec 32) (k : turns w.mem at_ o) :
-    Sound M w.real ((w.mem.on at_).turn o) := (i.mem.on at_).turn o k
+theorem Inv.turned {w : World} (i : Inv M w) {c : Code} (k : c.clock) {at_ : W} (r : Budget.real at_) (o : BitVec 32) :
+    Sound M w.real ((w.mem.on at_).turn c o) := (i.mem.on r).turn k o
 
 theorem Inv.step_mem {w : World} (i : Inv M w) {m : S} (h : Sound M w.real m) (o : Owing w.real m w.held)
     (q : w.held ≠ [] → m.asking = false) : Inv M { w with mem := m } :=
@@ -323,8 +352,8 @@ theorem Inv.begin {w : World} (i : Inv M w) {m : S} {cost : Nat} {held : List He
     (within : m.spent.toNat + m.reserving ≤ M) (call : m.asking → m.callCost ≤ m.reserved.toNat)
     (callEpoch : m.callEpoch ≤ m.epoch)
     (crew : ∀ w ∈ m.workers, w.cost ≤ w.limit.toNat ∧ w.limit.toNat < 2 ^ 63 ∧ w.epoch ≤ m.epoch
-      ∧ w.day.sle m.day ∧ (w.day = m.day → w.epoch = m.epoch))
-    (day : (0#64).sle m.day)
+      ∧ (w.day.sle m.day ∨ w.day = never) ∧ (w.day = m.day → w.epoch = m.epoch))
+    (time : Budget.real m.time) (day : m.day.toInt < 2 ^ 62)
     (each : ∀ h ∈ held, h.cost ≤ h.reserve.toNat ∧ h.reserve.toNat < 2 ^ 63 ∧ h.epoch = m.epoch)
     (q : held ≠ [] → m.asking = false) : Inv M (w.begin m cost held) := by
   have run : m.running ≤ m.reserving := by
@@ -333,7 +362,7 @@ theorem Inv.begin {w : World} (i : Inv M w) {m : S} {cost : Nat} {held : List He
     · omega
   have s : Sound M (bump w.real m.epoch cost) m :=
     ⟨by rw [bump_same]; omega, within, call, callEpoch, crew,
-     fun e he => by rw [bump_other _ _ (by omega)]; exact later e he, day⟩
+     fun e he => by rw [bump_other _ _ (by omega)]; exact later e he, time, day⟩
   refine ⟨s, s, ?_, fun h hh => ?_, q, fun e => ?_⟩
   · simp only [World.begin, bump_same]; omega
   · obtain ⟨a, b, c⟩ := each h hh; exact ⟨a, b, by simp [World.begin, c], Or.inl c⟩
@@ -351,7 +380,7 @@ theorem Inv.hired {w : World} (i : Inv M w) {m : S} (h : Sound M w.real m) {n : 
     rcases rm with r | r; exact r; subst r; simpa using wi
   have e : (satAdd m.spent limit).toNat = m.spent.toNat + limit.toNat := by rw [satAdd_nat]; omega
   have c := h.covers
-  refine i.begin h.later ?_ ?_ h.call h.callEpoch ?_ h.day (by simp) (by simp)
+  refine i.begin h.later ?_ ?_ h.call h.callEpoch ?_ h.time h.day (by simp) (by simp)
   · simp only [S.hire, slack_append, e, owed, S.running] at *; simp; omega
   · simp only [S.hire, e, S.reserving] at *; omega
   · intro x hx
@@ -359,7 +388,7 @@ theorem Inv.hired {w : World} (i : Inv M w) {m : S} (h : Sound M w.real m) {n : 
     simp only [List.mem_append, List.mem_singleton] at hx
     rcases hx with hx | rfl
     · exact h.crew x hx
-    · exact ⟨price, small, Nat.le_refl _, by simp [S.hire, BitVec.sle_eq_decide], fun _ => rfl⟩
+    · exact ⟨price, small, Nat.le_refl _, Or.inl (by simp [S.hire, BitVec.sle_eq_decide]), fun _ => rfl⟩
 
 theorem owed_map (r : W) (e : Nat) : ∀ {costs : List Nat}, (∀ k ∈ costs, k ≤ r.toNat) →
     sum costs + owed e (costs.map fun k => { reserve := r, cost := k, epoch := e }) = r.toNat * costs.length
@@ -374,7 +403,7 @@ runs out of stack when it has to look into a day. -/
 
 theorem Sound.idle {m : S} (t : Sound M real m) (na : m.asking = false) : Sound M real m.rest :=
   ⟨t.covers, by have := t.within; simp only [S.reserving, S.rest, na, Bool.false_eq_true, if_false] at *; exact this,
-   by simp [S.rest, na], t.callEpoch, t.crew, t.later, t.day⟩
+   by simp [S.rest, na], t.callEpoch, t.crew, t.later, t.time, t.day⟩
 
 theorem add_none (t : W) : changed t 0#64 = t := by
   apply BitVec.eq_of_toNat_eq
@@ -384,7 +413,7 @@ theorem add_none (t : W) : changed t 0#64 = t := by
 
 theorem Sound.add_none (h : Sound M real s) : Sound M real (s.add 0#64) :=
   ⟨by simp only [S.add, Budget.add_none]; exact h.covers, by simp only [S.add, Budget.add_none]; exact h.within,
-   h.call, h.callEpoch, h.crew, h.later, h.day⟩
+   h.call, h.callEpoch, h.crew, h.later, h.time, h.day⟩
 
 theorem add_none_spent : (s.add 0#64).spent = s.spent := add_none _
 
@@ -392,7 +421,7 @@ theorem Inv.asks {w : World} (i : Inv M w) {m : S} (t : Sound M w.real m) (na : 
     (price : cost ≤ reserve.toNat) (rm : m.spent.toNat + reserve.toNat ≤ M) :
     Inv M (w.begin (m.ask reserve cost) cost) := by
   have cv := t.covers
-  refine i.begin t.later ?_ ?_ (fun _ => price) (Nat.le_refl _) t.crew t.day (by simp) (by simp)
+  refine i.begin t.later ?_ ?_ (fun _ => price) (Nat.le_refl _) t.crew t.time t.day (by simp) (by simp)
   · simp only [S.running, S.ask, na, owed] at cv ⊢; simp at cv ⊢; omega
   · simpa [S.reserving, S.ask] using rm
 
@@ -405,7 +434,7 @@ theorem Inv.helping {w : World} (i : Inv M w) {m : S} (t : Sound M w.real m) (na
   have up := changed_up m.spent x (by omega)
   have all := owed_map r m.epoch price
   show Inv M (w.begin (m.add x) _ (costs.map fun k => { reserve := r, cost := k, epoch := m.epoch }))
-  refine i.begin t.later ?_ ?_ (by simp [S.add, na]) t.callEpoch t.crew t.day ?_ (fun _ => na)
+  refine i.begin t.later ?_ ?_ (by simp [S.add, na]) t.callEpoch t.crew t.time t.day ?_ (fun _ => na)
   · simp only [S.running, S.add, na, up, Bool.false_eq_true, false_and, if_false] at cv ⊢; omega
   · simp only [S.reserving, S.add, na, up, Bool.false_eq_true, if_false]; omega
   · intro h hh; simp only [List.mem_map] at hh; obtain ⟨k, hk, rfl⟩ := hh
@@ -443,30 +472,27 @@ theorem two {a b d t : W} (h : t.toNat + (a.toNat + b.toNat) ≤ d.toNat) :
   have x : (a + b).toNat = a.toNat + b.toNat := by rw [BitVec.toNat_add]; omega
   exact ⟨x, by simp only [BitVec.lt_def, satAdd_nat, x]; omega⟩
 
-theorem room_later (c : Code) (r : Rules) (now at_ : W) {limit : W} (hM : M < 2 ^ 64 - 1) (daily : r.daily.toNat ≤ M)
-    (k : clocks c s now at_ r.offset)
+theorem room_later {c : Code} (kc : c.clock) (r : Rules) (now at_ : W) {limit : W} (hM : M < 2 ^ 64 - 1) (daily : r.daily.toNat ≤ M)
+    (a : after now at_) (h : Budget.real s.time)
     (g : (today c s r now).toNat + (s.reserved.toNat + limit.toNat) ≤ r.daily.toNat ∨ limit = 0#64) :
-    ((s.on at_).turn r.offset).spent.toNat + (((s.on at_).turn r.offset).reserved.toNat + limit.toNat) ≤ M ∨ limit = 0#64 := by
-  refine g.imp (fun h => ?_) id
-  obtain ⟨x, fits⟩ := two h
-  have rm := room c r now at_ _ hM daily k fits
+    ((s.on at_).turn c r.offset).spent.toNat + (((s.on at_).turn c r.offset).reserved.toNat + limit.toNat) ≤ M ∨ limit = 0#64 := by
+  refine g.imp (fun k => ?_) id
+  obtain ⟨x, fits⟩ := two k
+  have rm := room kc r now at_ _ hM daily a h fits
   rw [turn_reserved, on_reserved, ← x]; exact rm
 
-theorem today_same (c : Code) (r : Rules) (now : W) (k : s.day = dayOf now r.offset) : today c s r now = s.spent := by
-  unfold today; rw [← k]; simp [BitVec.sle_eq_decide]
-
-theorem Inv.hired_now {w : World} (i : Inv M w) (at_ : W) {n : Nat} {limit daily : W} {cost : Nat}
+theorem Inv.hired_now {w : World} (i : Inv M w) {at_ : W} (r : Budget.real at_) {n : Nat} {limit daily : W} {cost : Nat}
     (small : limit.toNat < 2 ^ 63) (price : cost ≤ limit.toNat) (most : daily.toNat ≤ M)
     (g : w.mem.spent.toNat + (w.mem.reserved.toNat + limit.toNat) ≤ daily.toNat ∨ limit = 0#64) (hM : M < 2 ^ 64 - 1) :
     Inv M (w.begin ((w.mem.on at_).hire n limit cost) cost) :=
-  i.hired (i.mem.on at_) small price
+  i.hired (i.mem.on r) small price
     (g.imp (fun h => by simp only [S.reserving, on_spent, on_reserved]; split <;> omega) id) hM
 
-theorem Inv.hired_later {w : World} (i : Inv M w) {m : S} (t : Sound M w.real m) (at_ : W) {n : Nat} {limit : W} {cost : Nat}
+theorem Inv.hired_later {w : World} (i : Inv M w) {m : S} (t : Sound M w.real m) {at_ : W} (r : Budget.real at_) {n : Nat} {limit : W} {cost : Nat}
     (small : limit.toNat < 2 ^ 63) (price : cost ≤ limit.toNat)
     (rm : m.spent.toNat + (m.reserved.toNat + limit.toNat) ≤ M ∨ limit = 0#64) (hM : M < 2 ^ 64 - 1) :
     Inv M (w.begin (((m.add 0#64).on at_).hire n limit cost) cost) :=
-  i.hired (t.add_none.on at_) small price
+  i.hired (t.add_none.on r) small price
     (rm.imp (fun h => by
       have e : ((m.add 0#64).on at_).reserving = m.reserving := rfl
       rw [on_spent, add_none_spent, e, S.reserving]; split <;> omega) id) hM
@@ -474,145 +500,144 @@ theorem Inv.hired_later {w : World} (i : Inv M w) {m : S} (t : Sound M w.real m)
 theorem empty_of {α} {l : List α} (h : l.isEmpty) : l = [] := by simpa using h
 
 theorem apply_drove (c : Code) (s : S) (at_ : W) (o : BitVec 32) (na : s.asking = false) :
-    apply c s at_ (.drove o false) = ((s.on at_).turn o).rest := by simp [apply, na]
+    apply c s at_ (.drove o false) = ((s.on at_).turn c o).rest := by simp [apply, na]
 
 theorem apply_spent (c : Code) (s : S) (at_ by_ : W) (o : BitVec 32) :
-    apply c s at_ (.spent by_ o) = ((s.on at_).turn o).add by_ := rfl
+    apply c s at_ (.spent by_ o) = ((s.on at_).turn c o).add by_ := rfl
 
 theorem apply_hired (c : Code) (s : S) (at_ limit : W) (n cost : Nat) :
     apply c s at_ (.hired n limit cost) = (s.on at_).hire n limit cost := rfl
 
-theorem Inv.ask {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) {now} {at_} {r} {cost}
-    (f : fair c {} M w (.ask now at_ r cost)) (s : step c w (.ask now at_ r cost) = some w') : Inv M w' := by
+/-- What `kept` needs of the code. The fourth change, `total`, is for the other limit. -/
+structure Code.Days (c : Code) : Prop where
+  clock : c.clock
+  hire : c.hire
+  resume : c.resume
+
+theorem Inv.ask {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) {c : Code} (k : c.Days) {now} {at_} {r} {cost}
+    (f : fair {} M w (.ask now at_ r cost)) (s : step c w (.ask now at_ r cost) = some w') : Inv M w' := by
   simp only [Budget.step] at s
   split at s; rotate_left; · simp at s
   rename_i g; simp only [Bool.and_eq_true, admits, Bool.not_eq_true', decide_eq_false_iff_not] at g
   obtain ⟨⟨na, nh⟩, _, g⟩ := g
   simp only [fair, Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at f
-  obtain ⟨⟨daily, price⟩, k⟩ := f
-  have rm := room c r now at_ r.reserve hM daily k g
-  have t := i.turned at_ r.offset (by simp [clocks] at k; exact k.1.1)
+  obtain ⟨⟨daily, a⟩, price⟩ := f
+  have rm := room k.clock r now at_ r.reserve hM daily a i.mem.time g
+  have t := i.turned k.clock (after_real a) r.offset
   simp only [Option.some.injEq] at s; subst s
-  have e : apply c w.mem at_ (.asked r.reserve r.offset false cost) = ((w.mem.on at_).turn r.offset).ask r.reserve cost := by
+  have e : apply c w.mem at_ (.asked r.reserve r.offset false cost) = ((w.mem.on at_).turn c r.offset).ask r.reserve cost := by
     simp [apply, na]
-  have na' : ((w.mem.on at_).turn r.offset).asking = false := by rw [turn_asking]; exact na
+  have na' : ((w.mem.on at_).turn c r.offset).asking = false := by rw [turn_asking]; exact na
   rw [e]; exact i.asks t na' price rm
 
-theorem Inv.drove {w w' : World} (i : Inv M w) (c : Code) {at_} {o}
-    (f : fair c {} M w (.drove at_ o)) (s : step c w (.drove at_ o) = some w') : Inv M w' := by
+theorem Inv.drove {w w' : World} (i : Inv M w) {c : Code} (k : c.Days) {at_} {o}
+    (f : fair {} M w (.drove at_ o)) (s : step c w (.drove at_ o) = some w') : Inv M w' := by
   simp only [Budget.step] at s
   split at s; rotate_left; · simp at s
   rename_i nh; simp only [Option.some.injEq] at s; subst s
   have nh := empty_of nh
-  simp only [fair, Bool.not_true, Bool.false_or] at f
-  have t := i.turned at_ o f
+  have on := i.mem.on f
+  have t := i.turned k.clock f o
   by_cases na : w.mem.asking
   · have e : apply c w.mem at_ (.drove o false) = w.mem.on at_ := by simp [apply, na]
-    rw [e]; exact i.step_mem (i.mem.on at_) (nh ▸ (i.mem.on at_).none) (by simp [nh])
+    rw [e]; exact i.step_mem on (nh ▸ on.none) (by simp [nh])
   · have na : w.mem.asking = false := by simpa using na
-    have na' : ((w.mem.on at_).turn o).asking = false := by rw [turn_asking]; exact na
+    have na' : ((w.mem.on at_).turn c o).asking = false := by rw [turn_asking]; exact na
     rw [apply_drove c _ _ _ na]
     exact i.step_mem (t.idle na') (nh ▸ (t.idle na').none) (by simp [nh])
 
+theorem Inv.none {w : World} (i : Inv M w) (a : w.mem.asking) : w.held = [] := by
+  by_cases h : w.held = []; exact h; have := i.quiet h; simp [this] at a
+
 theorem Inv.reply {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) {at_} {cost}
-    (f : fair c {} M w (.reply at_ cost)) (s : step c w (.reply at_ cost) = some w') : Inv M w' := by
+    (f : fair {} M w (.reply at_ cost)) (s : step c w (.reply at_ cost) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
+  simp only [fair, Bool.and_eq_true] at f; obtain ⟨r, f⟩ := f
   simp only [apply]
   split
   · rename_i a
-    have nh : w.held = [] := by
-      by_cases h : w.held = []; exact h; have := i.quiet h; simp [this] at a
     have a' : w.mem.asking = true := a
-    simp only [fair, a'] at f; simp at f
-    have t := (i.mem.on at_).settle hM a f.1 f.2
-    exact i.step_mem t (nh ▸ t.none) (by simp [nh])
-  · exact i.step_mem (i.mem.on at_) (i.owing.on at_) i.quiet
+    simp only [a'] at f; simp at f
+    have t := (i.mem.on r).settle hM a f.1 f.2
+    exact i.step_mem t (i.none a ▸ t.none) (by simp [i.none a])
+  · exact i.step_mem (i.mem.on r) (i.owing.on at_) i.quiet
 
 theorem Inv.fail {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) {at_} {free}
-    (f : fair c {} M w (.fail at_ free)) (s : step c w (.fail at_ free) = some w') : Inv M w' := by
+    (f : fair {} M w (.fail at_ free)) (s : step c w (.fail at_ free) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
+  simp only [fair, Bool.and_eq_true] at f; obtain ⟨r, f⟩ := f
   simp only [apply]
   split
   · rename_i a
-    have nh : w.held = [] := by
-      by_cases h : w.held = []; exact h; have := i.quiet h; simp [this] at a
     have t : Sound M w.real (S.settle (w.mem.on at_) (if free then 0#64 else (w.mem.on at_).reserved)) := by
       cases free
-      · exact (i.mem.on at_).settle hM a (i.mem.call a) (Nat.le_refl _)
+      · exact (i.mem.on r).settle hM a (i.mem.call a) (Nat.le_refl _)
       · have a' : w.mem.asking = true := a
-        simp only [fair, a'] at f; simp at f
-        exact (i.mem.on at_).settle hM a (cost := 0#64) (by simp [f]) (by simp)
-    exact i.step_mem t (nh ▸ t.none) (by simp [nh])
-  · exact i.step_mem (i.mem.on at_) (i.owing.on at_) i.quiet
+        simp only [a'] at f; simp at f
+        exact (i.mem.on r).settle hM a (cost := 0#64) (by simp [f]) (by simp)
+    exact i.step_mem t (i.none a ▸ t.none) (by simp [i.none a])
+  · exact i.step_mem (i.mem.on r) (i.owing.on at_) i.quiet
 
 theorem Inv.cut {w w' : World} (i : Inv M w) (c : Code) {at_} {cost}
-    (f : fair c {} M w (.cut at_ cost)) (s : step c w (.cut at_ cost) = some w') : Inv M w' := by
+    (f : fair {} M w (.cut at_ cost)) (s : step c w (.cut at_ cost) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
+  simp only [fair, Bool.and_eq_true] at f; obtain ⟨r, f⟩ := f
   simp only [apply]
   split
   · rename_i a
-    have nh : w.held = [] := by
-      by_cases h : w.held = []; exact h; have := i.quiet h; simp [this] at a
     have a' : w.mem.asking = true := a
-    simp only [fair, a'] at f; simp at f
-    have t := (i.mem.on at_).cut a f
-    exact i.step_mem t (nh ▸ t.none) (by simp [nh])
-  · exact i.step_mem (i.mem.on at_) (i.owing.on at_) i.quiet
+    simp only [a'] at f; simp at f
+    have t := (i.mem.on r).cut a f
+    exact i.step_mem t (i.none a ▸ t.none) (by simp [i.none a])
+  · exact i.step_mem (i.mem.on r) (i.owing.on at_) i.quiet
 
 theorem Inv.halt {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) {at_}
-    (s : step c w (.halt at_) = some w') : Inv M w' := by
+    (f : fair {} M w (.halt at_)) (s : step c w (.halt at_) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
   simp only [apply]
-  have t := (i.mem.on at_).halt hM
+  have t := (i.mem.on f).halt hM
   by_cases a : w.mem.asking
-  · have nh : w.held = [] := by
-      by_cases h : w.held = []; exact h; have := i.quiet h; simp [this] at a
-    exact i.step_mem t (nh ▸ t.none) (by simp [nh])
-  · have e : S.halt (w.mem.on at_) = (w.mem.on at_) := by
-      simp [S.halt, a]
+  · exact i.step_mem t (i.none a ▸ t.none) (by simp [i.none a])
+  · have e : S.halt (w.mem.on at_) = (w.mem.on at_) := by simp [S.halt, a]
     rw [e] at t ⊢
     exact i.step_mem t (i.owing.on at_) i.quiet
 
-theorem Inv.resume {w w' : World} (i : Inv M w) (c : Code) {at_} {fresh}
-    (f : fair c {} M w (.resume at_ fresh)) (s : step c w (.resume at_ fresh) = some w') : Inv M w' := by
+theorem Inv.resume {w w' : World} (i : Inv M w) {c : Code} (k : c.Days) {at_} {fresh}
+    (f : fair {} M w (.resume at_ fresh)) (s : step c w (.resume at_ fresh) = some w') : Inv M w' := by
   simp only [Budget.step] at s
   split at s; rotate_left; · simp at s
   rename_i nh; simp only [Option.some.injEq] at s; subst s
   have nh := empty_of nh
-  simp only [apply]
+  have on := i.mem.on f
+  simp only [apply, k.resume, if_true]
   split
-  · rename_i fr
-    simp only [fair, fr, Bool.not_true, Bool.false_or, Bool.or_eq_true, List.all_eq_true, bne_iff_ne] at f
-    have t := (i.mem.on at_).fresh c fun r x hx => (f.resolve_left (by simp [r])) x hx
-    exact i.step_mem t (nh ▸ t.none) (by simp [nh])
-  · exact i.step_mem (i.mem.on at_) (nh ▸ (i.mem.on at_).none) (by simp [nh])
+  · exact i.step_mem on.fresh (nh ▸ on.fresh.none) (by simp [nh])
+  · exact i.step_mem on (nh ▸ on.none) (by simp [nh])
 
-theorem Inv.ask_helpers {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) {now} {at_} {r} {costs}
-    (f : fair c {} M w (.helpers now at_ r costs)) (s : step c w (.helpers now at_ r costs) = some w') : Inv M w' := by
+theorem Inv.ask_helpers {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) {c : Code} (k : c.Days) {now} {at_} {r} {costs}
+    (f : fair {} M w (.helpers now at_ r costs)) (s : step c w (.helpers now at_ r costs) = some w') : Inv M w' := by
   simp only [Budget.step] at s
   split at s; rotate_left; · simp at s
   rename_i g; simp only [Bool.and_eq_true, admits, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq] at g
   obtain ⟨⟨⟨na, nh⟩, small⟩, _, g⟩ := g
   simp only [fair, Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq, List.all_eq_true] at f
-  obtain ⟨⟨daily, price⟩, k⟩ := f
-  have rm := room c r now at_ _ hM daily k g
-  have t := i.turned at_ r.offset (by simp [clocks] at k; exact k.1.1)
+  obtain ⟨⟨daily, a⟩, price⟩ := f
+  have rm := room k.clock r now at_ _ hM daily a i.mem.time g
+  have t := i.turned k.clock (after_real a) r.offset
   simp only [Option.some.injEq] at s; subst s
-  have na' : ((w.mem.on at_).turn r.offset).asking = false := by rw [turn_asking]; exact na
+  have na' : ((w.mem.on at_).turn c r.offset).asking = false := by rw [turn_asking]; exact na
   rw [apply_spent]
   exact i.helping t na' price (times r.reserve costs.length small) small rm hM
 
-theorem Inv.helped {w w' : World} (i : Inv M w) (c : Code) {at_} {o}
-    (f : fair c {} M w (.helped at_ o)) (s : step c w (.helped at_ o) = some w') : Inv M w' := by
+theorem Inv.helped {w w' : World} (i : Inv M w) {c : Code} (k : c.Days) {at_} {o}
+    (f : fair {} M w (.helped at_ o)) (s : step c w (.helped at_ o) = some w') : Inv M w' := by
   simp only [Budget.step] at s
   split at s; · simp at s
   rename_i x hs e; simp only [Option.some.injEq] at s; subst s
-  simp only [fair, Bool.not_true, Bool.false_or] at f
-  have t := i.turned at_ o f
+  have t := i.turned k.clock f o
   have ow : Owing w.real w.mem (x :: hs) := e ▸ i.owing
-  have ow' := ow.on at_
-  have ow' := ow'.turn (i.mem.on at_) o
-  have na' : ((w.mem.on at_).turn o).asking = false := by
+  have ow' := (ow.on at_).turn (i.mem.on f) c o
+  have na' : ((w.mem.on at_).turn c o).asking = false := by
     rw [turn_asking]; exact i.quiet (by simp [e])
   rw [apply_spent]
   exact i.helped_by t ow' na'
@@ -625,51 +650,54 @@ theorem Inv.unheard {w w' : World} (i : Inv M w) (c : Code)
   have c := i.helpers; rw [e] at c; simp only [owed] at c
   exact ⟨i.mem, i.disk, by simp only; omega, fun h hh => i.held h (by simp [e, hh]), fun _ => i.quiet (by simp [e]), i.all⟩
 
-theorem Inv.hire {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) {now} {at_} {r} {n} {limit} {cost}
-    (f : fair c {} M w (.hire now at_ r n limit cost)) (s : step c w (.hire now at_ r n limit cost) = some w') : Inv M w' := by
+theorem Inv.hire {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) {c : Code} (k : c.Days) {now} {at_} {r} {n} {limit} {cost}
+    (f : fair {} M w (.hire now at_ r n limit cost)) (s : step c w (.hire now at_ r n limit cost) = some w') : Inv M w' := by
   simp only [Budget.step] at s
   split at s; rotate_left; · simp at s
   rename_i g; simp only [Bool.and_eq_true, affords, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq] at g
-  obtain ⟨nh, ⟨fits, g⟩, _⟩ := g
+  obtain ⟨_, ⟨fits, g⟩, _⟩ := g
   simp only [fair, Bool.and_eq_true, Bool.not_true, Bool.false_or, decide_eq_true_eq] at f
-  obtain ⟨⟨⟨daily, small⟩, price⟩, k⟩ := f
+  obtain ⟨⟨⟨daily, a⟩, small⟩, price⟩ := f
   simp only [Option.some.injEq] at s; subst s
   have g' := room_to_hire c r now limit fits g
-  cases ch : c.hire
-  · simp only [ch, Bool.false_eq_true, if_false, beq_iff_eq] at k
-    rw [today_same c r now k] at g'
-    exact i.hired_now at_ small price daily g' hM
-  · simp only [ch, if_true] at k
-    have t := i.turned at_ r.offset (by simp [clocks] at k; exact k.1.1)
-    have rm := room_later c r now at_ hM daily k g'
-    simp only [if_true]; rw [apply_hired, apply_spent]
-    exact i.hired_later t at_ small price rm hM
+  by_cases d : (dayOf now r.offset).sle w.mem.day
+  · have e : today c w.mem r now = w.mem.spent := by simp [today, Code.counts, k.clock, d]
+    rw [e] at g'
+    simp only [hiring, k.hire, d, Bool.not_true, Bool.and_false, Bool.false_eq_true, if_false]
+    exact i.hired_now (after_real a) small price daily g' hM
+  · have t := i.turned k.clock (after_real a) r.offset
+    have rm := room_later k.clock r now at_ hM daily a i.mem.time g'
+    have d : (dayOf now r.offset).sle w.mem.day = false := by simpa using d
+    simp only [hiring, k.hire, d, Bool.not_false, Bool.and_true, if_true]
+    rw [apply_hired, apply_spent]
+    exact i.hired_later t (after_real a) small price rm hM
 
 theorem Inv.returned {w w' : World} (i : Inv M w) (c : Code) {at_} {n} {cost}
-    (f : fair c {} M w (.returned at_ n cost)) (s : step c w (.returned at_ n cost) = some w') : Inv M w' := by
+    (f : fair {} M w (.returned at_ n cost)) (s : step c w (.returned at_ n cost) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
+  simp only [fair, Bool.and_eq_true] at f; obtain ⟨r, f⟩ := f
   simp only [apply]
   split
-  · exact i.step_mem (i.mem.on at_) (i.owing.on at_) i.quiet
+  · exact i.step_mem (i.mem.on r) (i.owing.on at_) i.quiet
   · rename_i x e
-    simp only [fair, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq] at f
+    simp only [Bool.not_true, Bool.false_or, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq] at f
     have lo := (f x (List.mem_of_find?_eq_some e)).resolve_left (by have := List.find?_some e; simpa using this)
-    have r := (i.mem.on at_).returned n cost x e lo (changed w.mem.total (0#64 - (x.limit - umin cost x.limit)))
-    exact i.step_mem r (i.owing.returned i.mem n cost x e lo _ _) i.quiet
+    have t := (i.mem.on r).returned n cost x e lo (changed w.mem.total (0#64 - (x.limit - umin cost x.limit)))
+    exact i.step_mem t (i.owing.returned i.mem n cost x e lo _ _) i.quiet
 
 theorem Inv.dismiss {w w' : World} (i : Inv M w) (c : Code) {at_} {n}
-    (s : step c w (.dismiss at_ n) = some w') : Inv M w' := by
+    (f : fair {} M w (.dismiss at_ n)) (s : step c w (.dismiss at_ n) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
   simp only [apply]
   have le := slack_erase_le w.mem.epoch (·.n == n) w.mem.workers
   have o := i.owing.covers
-  exact i.step_mem ((i.mem.on at_).fewer (fun x hx => List.mem_of_mem_eraseP hx) le)
+  exact i.step_mem ((i.mem.on f).fewer (fun x hx => List.mem_of_mem_eraseP hx) le)
     ⟨by show w.real w.mem.epoch + slack w.mem.epoch (w.mem.workers.eraseP (·.n == n)) + owed w.mem.epoch w.held ≤ w.mem.spent.toNat + w.mem.running; omega, i.owing.each⟩ i.quiet
 
 theorem Inv.other {w w' : World} (i : Inv M w) (c : Code) {at_}
-    (s : step c w (.other at_) = some w') : Inv M w' := by
+    (f : fair {} M w (.other at_)) (s : step c w (.other at_) = some w') : Inv M w' := by
   simp only [Budget.step, Option.some.injEq] at s; subst s
-  exact i.step_mem (i.mem.on at_) (i.owing.on at_) i.quiet
+  exact i.step_mem (i.mem.on f) (i.owing.on at_) i.quiet
 
 theorem Inv.save {w w' : World} (i : Inv M w) (c : Code)
     (s : step c w .save = some w') : Inv M w' := by
@@ -682,32 +710,32 @@ theorem Inv.crash {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code)
   have r := i.disk.recover hM c
   exact ⟨r, i.disk, r.none.covers, by simp, by simp, i.all⟩
 
-/-- Whatever the program does, if it is fair, the sums stay right. -/
-theorem Inv.step {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) (c : Code) (d : Do)
-    (f : fair c {} M w d) (s : step c w d = some w') : Inv M w' := by
+/-- Whatever the program does, the sums stay right. -/
+theorem Inv.step {w w' : World} (i : Inv M w) (hM : M < 2 ^ 64 - 1) {c : Code} (k : c.Days) (d : Do)
+    (f : fair {} M w d) (s : step c w d = some w') : Inv M w' := by
   cases d with
-  | ask now at_ r cost => exact i.ask hM c f s
-  | drove at_ o => exact i.drove c f s
+  | ask now at_ r cost => exact i.ask hM k f s
+  | drove at_ o => exact i.drove k f s
   | reply at_ cost => exact i.reply hM c f s
   | fail at_ free => exact i.fail hM c f s
   | cut at_ cost => exact i.cut c f s
-  | halt at_ => exact i.halt hM c s
-  | resume at_ fresh => exact i.resume c f s
-  | helpers now at_ r costs => exact i.ask_helpers hM c f s
-  | helped at_ o => exact i.helped c f s
+  | halt at_ => exact i.halt hM c f s
+  | resume at_ fresh => exact i.resume k f s
+  | helpers now at_ r costs => exact i.ask_helpers hM k f s
+  | helped at_ o => exact i.helped k f s
   | unheard => exact i.unheard c s
-  | hire now at_ r n limit cost => exact i.hire hM c f s
+  | hire now at_ r n limit cost => exact i.hire hM k f s
   | returned at_ n cost => exact i.returned c f s
-  | dismiss at_ n => exact i.dismiss c s
-  | other at_ => exact i.other c s
+  | dismiss at_ n => exact i.dismiss c f s
+  | other at_ => exact i.other c f s
   | save => exact i.save c s
   | crash => exact i.crash hM c s
 
 theorem Inv.first (M : Nat) : Inv M {} := by
-  have s : Sound M (fun _ => 0) {} := ⟨by simp [slack], by simp [S.reserving], by simp, by simp, by simp, by simp, by decide⟩
+  have s : Sound M (fun _ => 0) {} := ⟨by simp [slack], by simp [S.reserving], by simp, by simp, by simp, by simp, by decide, by decide⟩
   exact ⟨s, s, by simp [slack, owed], by simp, by simp, by simp⟩
 
-theorem Inv.whole (hM : M < 2 ^ 64 - 1) (c : Code) : ∀ (ds : List Do) {w w' : World}, Inv M w → run c {} M w ds = some w' → Inv M w'
+theorem Inv.whole (hM : M < 2 ^ 64 - 1) {c : Code} (k : c.Days) : ∀ (ds : List Do) {w w' : World}, Inv M w → run c {} M w ds = some w' → Inv M w'
   | [], w, w', i, h => by simp [Budget.run] at h; exact h ▸ i
   | d :: ds, w, w', i, h => by
     simp only [Budget.run] at h
@@ -715,16 +743,18 @@ theorem Inv.whole (hM : M < 2 ^ 64 - 1) (c : Code) : ∀ (ds : List Do) {w w' : 
     · rename_i f
       cases e : Budget.step c w d with
       | none => simp [e] at h
-      | some v => simp [e] at h; exact Inv.whole hM c ds (i.step hM c d f e) h
+      | some v => simp [e] at h; exact Inv.whole hM k ds (i.step hM k d f e) h
     · simp at h
 
-/-- **No allowance pays for more than the limit.** In every life, of any length, with crashes anywhere, on every day
-and after every fresh allowance: what was really spent on it, what runs included, is at most the highest limit there
-was. And the program's own sum, with what it has set aside for a running call, is too. -/
-theorem kept (c : Code) (M : Nat) (hM : M < 2 ^ 64 - 1) (life : List Do) (w : World) (h : run c {} M {} life = some w) :
+/-- **No allowance pays for more than the limit.** In every life, of any length, with crashes anywhere, with a clock that
+jumps, an owner who travels, workers who are hired at midnight and are out when the owner gives a fresh allowance: what was
+really spent on each allowance, what runs included, is at most the highest limit there was. And the program's own sum, with
+what it has set aside for a running call, is too. What is assumed is in `fair`: what things cost, and that nobody puts the
+clock back between a decision and its event. -/
+theorem kept (M : Nat) (hM : M < 2 ^ 64 - 1) (life : List Do) (w : World) (h : run {} {} M {} life = some w) :
     (∀ allowance, w.real allowance ≤ M) ∧
     w.mem.spent.toNat + (if w.mem.asking then w.mem.reserved.toNat else 0) ≤ M := by
-  have i := Inv.whole hM c life (Inv.first M) h
+  have i := Inv.whole hM ⟨rfl, rfl, rfl⟩ life (Inv.first M) h
   exact ⟨i.all, i.mem.within⟩
 
 end Harness.Budget

@@ -60,7 +60,7 @@ def spend (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg0_d
 
 /-- `harness.core.Budget.turn_to` -/
 def turn_to (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg0_d : BitVec 64) (arg0_e : BitVec 64) (arg1 : BitVec 64) : End (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) :=
-  bif (BitVec.ofBool ((arg1.sdiv (86400000#64)) == arg0_a)).getLsbD 0 then
+  bif (BitVec.ofBool ((arg1.sdiv (86400000#64)).sle arg0_a)).getLsbD 0 then
     .is (arg0_a, arg0_b, arg0_c, arg0_d, arg0_e)
   else
     .is ((arg1.sdiv (86400000#64)), 0#64, arg0_c, arg0_d, 0#64)
@@ -83,7 +83,7 @@ def money (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg1_a
     bif (BitVec.ofBool (arg2.saddOverflow ((arg1_b.signExtend 64) * (60000#64)))).getLsbD 0 then
       .trap
     else
-      bif (BitVec.ofBool (arg0_a == ((arg2 + ((arg1_b.signExtend 64) * (60000#64))).sdiv (86400000#64)))).getLsbD 0 then
+      bif (BitVec.ofBool (((arg2 + ((arg1_b.signExtend 64) * (60000#64))).sdiv (86400000#64)).sle arg0_a)).getLsbD 0 then
         bif (BitVec.ofBool ((arg0_b + arg0_c).ult arg0_b)).getLsbD 0 then
           bif (BitVec.ofBool (arg1_a.ult (18446744073709551615#64))).getLsbD 0 then
             bif (BitVec.ofBool (arg1_a.usubOverflow arg1_a)).getLsbD 0 then
@@ -141,7 +141,7 @@ def broke (arg0_a : BitVec 64) (arg0_b : BitVec 64) (arg0_c : BitVec 64) (arg0_d
       bif (BitVec.ofBool (arg2.saddOverflow ((arg1_d.signExtend 64) * (60000#64)))).getLsbD 0 then
         .trap
       else
-        bif (BitVec.ofBool (arg0_a == ((arg2 + ((arg1_d.signExtend 64) * (60000#64))).sdiv (86400000#64)))).getLsbD 0 then
+        bif (BitVec.ofBool (((arg2 + ((arg1_d.signExtend 64) * (60000#64))).sdiv (86400000#64)).sle arg0_a)).getLsbD 0 then
           bif (BitVec.ofBool ((arg0_c + arg1_b).ult arg0_c)).getLsbD 0 then
             bif (BitVec.ofBool (arg1_c.ult (18446744073709551615#64))).getLsbD 0 then
               .is (0#64)

@@ -108,17 +108,35 @@ pub fn Goal.verdict(g: Goal, subject: str, policy: str) -> Verdict {
     if subject == "" { return .Unclear }
     if policy != g.policy { return .Stale }
     let all: Verdict = .Verified
-    for w in g.wants {
-        if !w.must { continue }
-        match w.known(subject) {
-            .Passed => {}
-            .Failed => { return .Failed }
-            .Unclear => all = .Unclear
-            .Open => if !(all is .Unclear) { all = .Stale }
-            .Waits => if all is .Verified { all = .Waits }
-        }
-    }
+    for w in g.wants { if w.must { all = all.with(w.known(subject)) } }
     all
+}
+
+/// The same with one more that has to hold. Lean proves of these and of [[Verdict.next]], as they are compiled, that they do
+/// what `proofs/lean/Completion.lean` says.
+fn Verdict.with(all: Verdict, o: Outcome) -> Verdict {
+    match o {
+        .Passed => all
+        .Failed => .Failed
+        _ if all is .Failed => all
+        .Unclear => .Unclear
+        .Open => if all is .Unclear { all } else { .Stale }
+        .Waits => if all is .Verified { .Waits } else { all }
+    }
+}
+
+/// What becomes of a turn that means to end.
+@derive(Eq, Copy)
+enum Next { Look, Back, Leave }
+
+/// `quiet`: there is nothing to say about the work. `same`: what has to hold is what it was. `may`: the agent can be sent back.
+fn Verdict.next(v: Verdict, quiet: bool, same: bool, may: bool, looks: u64, returns: u64) -> Next {
+    if quiet { return .Leave }
+    match v {
+        .Stale if same && looks < MOST_LOOKS => .Look
+        .Failed if may && returns < MOST_RETURNS => .Back
+        _ => .Leave
+    }
 }
 
 /// So many failures are kept for each. After that nothing new is believed about it.
@@ -139,7 +157,13 @@ fn State.prove(mut s: State, event: Event) {
             if o.goes_on() { g.first = o.first; g.base = o.base.clone(); g.asked = asked || o.asked }
             g.orders = orders_of(o, open)
             if !g.orders.is_empty() { g.asked = true }
-            if open { g.looks = o.looks; g.returns = o.returns; g.refused = o.refused.clone() }
+            if open {
+                g.looks = o.looks
+                g.returns = o.returns
+                g.refused = o.refused.clone()
+                // Asking for more doesn't take back that this work has failed.
+                for w in mut g.wants { for x in o.wants { if x.name == w.name && x.mark == w.mark { w.failed = x.failed.clone() } } }
+            }
         }
         if s.turn is .Some(_) { g.waits = false; g.live = true }
         s.parts.goal = .Some(g)
@@ -176,16 +200,17 @@ fn State.prove(mut s: State, event: Event) {
                 g.last = g.verdict(subject, policy)
                 if g.subject != subject { g.accepted = .None }
                 g.subject = subject.clone()
-                s.send("owner", g.told(subject), "")
+                s.send("owner", "", "", g.told(subject))
             }
         } else {
             let v = g.verdict(subject, policy)
             g.last = v
             // Talk about the work isn't work.
             let quiet = subject == g.base && subject != "" && !g.asked || v is .Unasked
-            if !quiet && v is .Stale && g.looks < MOST_LOOKS && policy == g.policy { g.looks += 1; s.parts.goal = .Some(g); return }
+            let next = v.next(quiet, policy == g.policy, s.may_go_back(g, subject), g.looks, g.returns)
+            if next is .Look { g.looks += 1; s.parts.goal = .Some(g); return }
             let words = std.mem.replace(mut g.claim, .None) ?? ""
-            if !quiet && v is .Failed && s.may_go_back(g, subject) {
+            if next is .Back {
                 let wrong = ""
                 for w in g.wants { if !(w.known(subject) is .Passed) { wrong.push("\n\n`${w.name}`: ${if w.outside { "somebody else was asked, and says that it isn't so. Look for yourself. What they said is only for your owner" } else { w.said.clone() }}") } }
                 g.returns += 1
@@ -199,7 +224,7 @@ fn State.prove(mut s: State, event: Event) {
             if quiet { g.last = .Open }
             let line = if quiet { "" } else { "${if words == "" { "" } else { "\n\n" }}${g.told(subject)}" }
             s.parts.goal = .Some(g)
-            s.leave("$words$line")
+            s.leave(words, line)
             return
         }
         _ => {}
@@ -210,17 +235,16 @@ fn State.prove(mut s: State, event: Event) {
 /// A loop of someone's own is over when it says what it has done. The model goes on by itself, unless the last thing it did
 /// left the work just as it was.
 priv fn State.may_go_back(s: State, g: Goal, subject: str) -> bool {
-    let .Some(t) = s.turn else { return false }
-    g.refused != subject && g.returns < MOST_RETURNS && t.job == 0
+    if s.turn is .Some(t) { t.job == 0 && g.refused != subject } else { false }
 }
 
 /// The turn means to end with these words. If something has to hold first, they wait until somebody has looked.
 fn State.finish(mut s: State, words: str) {
-    if s.parts.goal is .Some(g) && g.live {
+    if s.turn is .Some(_) && s.parts.goal is .Some(g) && g.live {
         let g = std.mem.replace(mut s.parts.goal, .None) ?? { return }
         g.claim = .Some(unsealed(words))
         s.parts.goal = .Some(g)
-    } else { s.leave(unsealed(words)) }
+    } else { s.leave(words, "") }
 }
 
 /// How the line begins that only the harness writes.
@@ -229,9 +253,9 @@ const SEAL: str = "[Checked by the harness"
 /// Words of an agent, which can't have that line in them.
 pub fn unsealed(words: str) -> str { without(words, SEAL) }
 
-priv fn State.leave(mut s: State, words: str) {
+priv fn State.leave(mut s: State, words: str, line: str) {
     let to = s.answers_to()
-    if to != "" && words != "" { s.send(to, words, to) }
+    if to != "" && "$words$line" != "" { s.send(to, words, to, line) }
     s.turn = .None
 }
 

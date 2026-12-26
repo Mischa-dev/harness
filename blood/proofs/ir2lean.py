@@ -327,6 +327,7 @@ WANTED = [
     ("day_of", "core_harness.core.day_of", ["value"]),
     ("money", "core_harness.core.State.money", ["value"]),
     ("broke", "core_harness.core.broke", ["value:2"]),
+    ("short_for", "core_harness.core.State.short_for", ["value:2"]),
 ]
 
 

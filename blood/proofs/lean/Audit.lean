@@ -4,16 +4,17 @@ One line for each: its name and the axioms that it uses. `sorry` would be one of
 -/
 import Lean
 import TotalProof
-import Mended
 import Days
+import Prices
 import BudgetExamples
+import Asking
 import ApprovalExamples
 import Compiled
 open Lean
 
 run_cmd
   let env ← getEnv
-  let ours := [`Machine, `Sums, `Budget, `BudgetProof, `Days, `TotalProof, `Mended, `BudgetExamples, `Approval, `ApprovalProof, `ApprovalExamples, `Lives, `Core, `Compiled]
+  let ours := [`Machine, `Sums, `Budget, `BudgetProof, `Days, `TotalProof, `Prices, `BudgetExamples, `Approval, `ApprovalProof, `Asking, `ApprovalExamples, `Lives, `Core, `Compiled]
   let mut lines : Array String := #[]
   for (name, info) in env.constants.map₁.toList do
     let some i := env.getModuleIdxFor? name | continue

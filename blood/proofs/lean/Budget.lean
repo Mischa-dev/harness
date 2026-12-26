@@ -40,14 +40,32 @@ def S.on (s : S) (at_ : W) : S := { s with time := smax at_ s.time }
 /-- A day begins, with nothing spent. -/
 def S.begins (s : S) (day : W) : S := { s with day, spent := 0#64, epoch := s.epoch + 1 }
 
-/-- `Budget.turn_to` -/
-def S.turn (s : S) (offset : BitVec 32) : S :=
-  if dayOf s.time offset = s.day then s
-  else s.begins (dayOf s.time offset)
-
 /-- `Budget.spend`, for the model call that has just ended -/
 def S.settle (s : S) (cost : W) : S :=
   { s with spent := satAdd s.spent cost, total := satAdd s.total cost, reserved := 0#64, asking := false }
+
+/-- What the proof found missing in core/ at 42abb6d. All of it is there now, so `{}` is the code as it is.
+Without one of them the limit doesn't hold: BudgetExamples.lean has a life for each. -/
+structure Code where
+  /-- What was spent counts until a day begins that is later than the one it was spent on. -/
+  clock : Bool := true
+  /-- A worker that is hired on a new day is paid from that one's allowance. -/
+  hire : Bool := true
+  /-- Workers from before a fresh allowance give nothing back to it. -/
+  resume : Bool := true
+  /-- A worker's limit has to fit into what is left for ever, too. -/
+  total : Bool := true
+  deriving Repr, DecidableEq
+
+/-- On the day `now`, what was spent on `day` still counts. -/
+def Code.counts (c : Code) (day now : W) : Bool := if c.clock then now.sle day else now == day
+
+/-- `Budget.turn_to` -/
+def S.turn_to (c : Code) (s : S) (day : W) : S := if c.counts s.day day then s else s.begins day
+def S.turn (c : Code) (s : S) (offset : BitVec 32) : S := s.turn_to c (dayOf s.time offset)
+
+/-- `std.i64.MAX` -/
+def never : W := 9223372036854775807#64
 
 inductive Event
   /-- `Asked` and `Thinks`. `busy`: there are open calls, or no such job. `cost` is a ghost. -/
@@ -71,18 +89,6 @@ inductive Event
   | other
   deriving Repr, DecidableEq
 
-/-- Which of the changes that this proof led to are in the code. All `false` is core/ as it is. -/
-structure Code where
-  /-- What was spent counts until a day begins that is later than the one it was spent on. -/
-  clock : Bool := false
-  /-- Before a worker's limit is set aside, the day is turned. -/
-  hire : Bool := false
-  /-- Workers from before a fresh allowance give nothing back to it. -/
-  resume : Bool := false
-  /-- A worker's limit has to fit into what is left for ever, too. -/
-  total : Bool := false
-  deriving Repr, DecidableEq
-
 /-- `Budget.reserve` and what goes with it in `State.ask` -/
 def S.ask (s : S) (reserve : W) (cost : Nat) : S :=
   { s with asking := true, reserved := reserve, callCost := cost, callEpoch := s.epoch }
@@ -103,8 +109,8 @@ def apply (c : Code) (s : S) (at_ : W) (e : Event) : S :=
   let s := s.on at_
   match e with
   | .asked reserve offset busy cost =>
-    if s.asking || busy then s else (s.turn offset).ask reserve cost
-  | .drove offset busy => if s.asking || busy then s else (s.turn offset).rest
+    if s.asking || busy then s else (s.turn c offset).ask reserve cost
+  | .drove offset busy => if s.asking || busy then s else (s.turn c offset).rest
   | .replied cost => if s.asking then s.settle cost else s
   | .failed free => if s.asking then s.settle (if free then 0#64 else s.reserved) else s
   | .cut cost => if s.asking then { s with reserved := umin cost s.reserved } else s
@@ -113,9 +119,9 @@ def apply (c : Code) (s : S) (at_ : W) (e : Event) : S :=
   | .resumed fresh =>
     if fresh then
       { s with spent := 0#64, epoch := s.epoch + 1
-               workers := if c.resume then s.workers.map (fun w => { w with day := most }) else s.workers }
+               workers := if c.resume then s.workers.map (fun w => { w with day := never }) else s.workers }
     else s
-  | .spent by_ offset => (s.turn offset).add by_
+  | .spent by_ offset => (s.turn c offset).add by_
   | .hired n limit cost => s.hire n limit cost
   | .returned n cost =>
     match s.workers.find? (·.n == n) with
@@ -143,7 +149,7 @@ structure Rules where
 
 /-- What today's money has gone to already, in `broke` and in `State.money`. -/
 def today (c : Code) (s : S) (r : Rules) (now : W) : W :=
-  if (if c.clock then (dayOf now r.offset).sle s.day else s.day == dayOf now r.offset) then s.spent else 0#64
+  if c.counts s.day (dayOf now r.offset) then s.spent else 0#64
 
 /-- `broke` in core/next.blood says nothing against setting aside `x`. -/
 def admits (c : Code) (s : S) (r : Rules) (now x : W) : Bool :=
@@ -153,10 +159,14 @@ def admits (c : Code) (s : S) (r : Rules) (now x : W) : Bool :=
 def left (c : Code) (s : S) (r : Rules) (now : W) : W :=
   r.daily - umin (satAdd (today c s r now) s.reserved) r.daily
 
-/-- `delegate` in full/crew.blood finds enough for a worker. A sum that is too large traps. -/
+/-- `State.short_for` has nothing against a worker. A sum that is too large traps. -/
 def affords (c : Code) (s : S) (r : Rules) (now limit : W) : Bool :=
   decide (limit.toNat + r.reserve.toNat < 2 ^ 64) && !decide (left c s r now < limit + r.reserve)
-  && (!c.total || !decide (r.total < satAdd (satAdd s.total s.reserved) (limit + r.reserve)))
+  && (!c.total || !decide (r.total < satAdd (satAdd s.total limit) r.reserve))
+
+/-- `State.hiring`, and its events written down: on a new day, that comes first. -/
+def hiring (c : Code) (s : S) (now at_ : W) (r : Rules) (n : Nat) (limit : W) (cost : Nat) : S :=
+  apply c (if c.hire && !(dayOf now r.offset).sle s.day then apply c s at_ (.spent 0#64 r.offset) else s) at_ (.hired n limit cost)
 
 /-- One helper that was asked and hasn't been paid for. All of it is a ghost. -/
 structure Held where
@@ -231,9 +241,8 @@ def step (c : Code) (w : World) : Do → Option World
     | h :: hs => some { w with mem := apply c w.mem at_ (.spent (0#64 - (h.reserve - BitVec.ofNat 64 h.cost)) o), held := hs }
   | .unheard => match w.held with | [] => none | _ :: hs => some { w with held := hs }
   | .hire now at_ r n limit cost =>
-    if w.held.isEmpty && affords c w.mem r now limit then
-      let m := if c.hire then apply c w.mem at_ (.spent 0#64 r.offset) else w.mem
-      some (w.begin (apply c m at_ (.hired n limit cost)) cost)
+    if !w.mem.asking && w.held.isEmpty && affords c w.mem r now limit then
+      some (w.begin (hiring c w.mem now at_ r n limit cost) cost)
     else none
   | .returned at_ n cost => some { w with mem := apply c w.mem at_ (.returned n cost) }
   | .dismiss at_ n => some { w with mem := apply c w.mem at_ (.dismissed n) }
@@ -243,50 +252,40 @@ def step (c : Code) (w : World) : Do → Option World
 
 /-! ### What has to be assumed -/
 
-/-- The owner's day never goes back, as the log has it and as the clock has it. -/
-def clocks (c : Code) (s : S) (now at_ : W) (o : BitVec 32) : Bool :=
-  let d := dayOf (smax at_ s.time) o
-  s.day.sle d && (dayOf now o).sle d && (c.clock || s.day.sle (dayOf now o))
+/-- A time that a clock can show: from 1970 on, and before the year 146 millions. -/
+def real (t : W) : Bool := (0#64).sle t && t.slt 0x4000000000000000#64
 
-def turns (s : S) (at_ : W) (o : BitVec 32) : Bool := s.day.sle (dayOf (smax at_ s.time) o)
+/-- The program reads the clock, decides, and writes an event down with the time it is then. In between, and that is a few
+instructions, nobody puts the clock back. From one event to the next it may jump as it likes. -/
+def after (now at_ : W) : Bool := real now && real at_ && now.sle at_
 
-/-- Which assumptions are made. A false one shows what can happen without. -/
+/-- What may be left out, to show what can happen without. -/
 structure Given where
   /-- Nothing costs more than was set aside for it, or than is said later. -/
   prices : Bool := true
-  clock : Bool := true
-  /-- A worker is hired on the day that the budget is at. -/
-  hire : Bool := true
-  /-- Nobody hired today is still at work when the owner gives a fresh allowance. -/
-  resume : Bool := true
 
-/-- `M` is the most that `daily_limit` ever is in this life. -/
-def fair (c : Code) (g : Given) (M : Nat) (w : World) : Do → Bool
-  | .ask now at_ r cost =>
-    decide (r.daily.toNat ≤ M) && (!g.prices || decide (cost ≤ r.reserve.toNat)) && (!g.clock || clocks c w.mem now at_ r.offset)
-  | .drove at_ o => !g.clock || turns w.mem at_ o
-  | .reply _ cost => !g.prices || !w.mem.asking || decide (w.mem.callCost ≤ cost.toNat) && decide (cost.toNat ≤ w.mem.reserved.toNat)
-  | .fail _ free => !g.prices || !w.mem.asking || !free || w.mem.callCost == 0
-  | .cut _ cost => !g.prices || !w.mem.asking || decide (w.mem.callCost ≤ cost.toNat)
-  | .helpers now at_ r costs =>
-    decide (r.daily.toNat ≤ M) && (!g.prices || costs.all fun k => decide (k ≤ r.reserve.toNat)) && (!g.clock || clocks c w.mem now at_ r.offset)
-  | .helped at_ o => !g.clock || turns w.mem at_ o
-  | .resume _ fresh => !g.resume || !fresh || c.resume || w.mem.workers.all fun k => k.day != w.mem.day
+/-- `M` is the most that `daily_limit` ever is in this life. The owner may change it, and their zone, at any time. -/
+def fair (g : Given) (M : Nat) (w : World) : Do → Bool
+  | .ask now at_ r cost => decide (r.daily.toNat ≤ M) && after now at_ && (!g.prices || decide (cost ≤ r.reserve.toNat))
+  | .reply at_ cost =>
+    real at_ && (!g.prices || !w.mem.asking || decide (w.mem.callCost ≤ cost.toNat) && decide (cost.toNat ≤ w.mem.reserved.toNat))
+  | .fail at_ free => real at_ && (!g.prices || !w.mem.asking || !free || w.mem.callCost == 0)
+  | .cut at_ cost => real at_ && (!g.prices || !w.mem.asking || decide (w.mem.callCost ≤ cost.toNat))
+  | .helpers now at_ r costs => decide (r.daily.toNat ≤ M) && after now at_ && (!g.prices || costs.all fun k => decide (k ≤ r.reserve.toNat))
   | .hire now at_ r _ limit cost =>
-    decide (r.daily.toNat ≤ M) && decide (limit.toNat < 2 ^ 63) && (!g.prices || decide (cost ≤ limit.toNat))
-    && (!g.hire || if c.hire then clocks c w.mem now at_ r.offset else w.mem.day == dayOf now r.offset)
-  | .returned _ n cost => !g.prices || w.mem.workers.all fun k => k.n != n || decide (k.cost ≤ cost.toNat)
-  | .halt _ | .unheard | .dismiss _ _ | .other _ | .save | .crash => true
+    decide (r.daily.toNat ≤ M) && after now at_ && decide (limit.toNat < 2 ^ 63) && (!g.prices || decide (cost ≤ limit.toNat))
+  | .returned at_ n cost => real at_ && (!g.prices || w.mem.workers.all fun k => k.n != n || decide (k.cost ≤ cost.toNat))
+  | .drove at_ _ | .helped at_ _ | .halt at_ | .resume at_ _ | .dismiss at_ _ | .other at_ => real at_
+  | .unheard | .save | .crash => true
 
-/-- For the limit that is never given back, `T` is the most that it ever is. As the code is, it doesn't hold for workers. -/
-def fairTotal (c : Code) (T : Nat) : Do → Bool
-  | .ask _ _ r _ | .helpers _ _ r _ => decide (r.total.toNat ≤ T)
-  | .hire _ _ r _ _ _ => c.total && decide (r.total.toNat ≤ T)
+/-- `T` is the most that `total_limit` ever is. -/
+def fairTotal (T : Nat) : Do → Bool
+  | .ask _ _ r _ | .helpers _ _ r _ | .hire _ _ r _ _ _ => decide (r.total.toNat ≤ T)
   | _ => true
 
 /-- A life: each of these is something the program can do then, and fair. -/
 def run (c : Code) (g : Given) (M : Nat) (w : World) : List Do → Option World
   | [] => some w
-  | d :: ds => if fair c g M w d then (step c w d).bind (run c g M · ds) else none
+  | d :: ds => if fair g M w d then (step c w d).bind (run c g M · ds) else none
 
 end Harness.Budget

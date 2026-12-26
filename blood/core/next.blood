@@ -255,6 +255,12 @@ pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
     rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
 }
 
+/// Which budget hasn't enough left for a worker that may cost `limit`, and for hearing its report after that.
+pub fn State.short_for(s: State, rules: Rules, now: i64, limit: u64) -> Option<str> {
+    if s.money(rules, now) < limit + rules.reserve { return .Some("today's budget") }
+    if s.budget.total.saturating_add(limit).saturating_add(rules.reserve) > rules.total_limit { .Some("the whole budget") } else { .None }
+}
+
 /// What is hired now is paid from the allowance of today, also in a turn that began yesterday.
 pub fn State.hiring(s: State, rules: Rules, now: i64, move worker: Worker) -> Vec<Event> {
     let hired: Event = .Hired { worker }

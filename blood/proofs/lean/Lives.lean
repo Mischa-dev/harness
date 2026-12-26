@@ -23,7 +23,7 @@ inductive Why | assumed | refused deriving DecidableEq
 /-- Where a life can't go on, and whether that is because of an assumption or because the program says no. -/
 def stop (c : Code) (g : Given) (M : Nat) : World → List Do → Nat → Option (Nat × Why)
   | _, [], _ => none
-  | w, d :: ds, n => if !fair c g M w d then some (n, .assumed) else match step c w d with
+  | w, d :: ds, n => if !fair g M w d then some (n, .assumed) else match step c w d with
     | none => some (n, .refused)
     | some v => stop c g M v ds (n + 1)
 

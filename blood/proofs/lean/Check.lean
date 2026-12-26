@@ -4,6 +4,7 @@ A line that differs is printed with what the model makes of it. Fails if there i
 -/
 import Lean.Data.Json
 import Budget
+import Prices
 import Approval
 open Lean
 namespace Harness.Check
@@ -92,7 +93,7 @@ structure Verdict where
 def same {α} [DecidableEq α] [Repr α] (kind : String) (counts : Bool) (model real : α) : Verdict :=
   { kind, counts, wrong := if model = real then none else some s!"the model says {repr model}" }
 
-/-- The code as it is. When one of the changes is made in core/, its switch goes on here too. -/
+/-- The code as it is. -/
 def money_code : Budget.Code := {}
 
 def judge (j : Json) : Got Verdict := do
@@ -112,6 +113,17 @@ def judge (j : Json) : Got Verdict := do
     let real ← match ← a 4 with | .null => pure none | x => some <$> x.getBool?
     let model := Budget.admits money_code s r now r.reserve
     return same kind model ((real.map fun _ => model), Budget.left money_code s r now) (real, ← word (← a 5))
+  | "hiring" =>
+    let s ← money (← a 1); let now ← word (← a 2); let r ← a 3
+    let r : Budget.Rules := { daily := ← word (← field r 0), total := ← word (← field r 1), reserve := ← word (← field r 2), offset := ← zone (← field r 3) }
+    let limit ← word (← a 5); let may ← (← a 6).getBool?
+    let hired := Budget.hiring money_code s now now r (← (← a 4).getNat?) limit 0
+    return same s!"hiring, {if (dayOf now r.offset).sle s.day then "the same day" else "a new day"}" may (Budget.affords money_code s r now limit, bare hired) (may, ← money (← a 7))
+  | "prices" =>
+    let p ← list (·.getNat?) (← a 1); let context ← (← a 2).getNat?; let most ← (← a 3).getNat?
+    let u ← list (·.getNat?) (← a 4); let cost ← (← a 5).getNat?; let reserve ← (← a 6).getNat?
+    let price : Budget.Price := ⟨p.getD 0 0, p.getD 1 0, p.getD 2 0, p.getD 3 0⟩
+    return same kind (cost > 0) (price.cost ⟨u.getD 0 0, u.getD 1 0, u.getD 2 0, u.getD 3 0⟩, price.reserved context most) (cost, reserve)
   | "calls" =>
     let s ← calls (← a 2); let e ← a 3; let t ← calls (← a 4)
     return same s!"calls {← (← field e 0).getStr?}" (s ≠ t) (Approval.apply (← (← a 1).getBool?) s (← callEvent e)) t

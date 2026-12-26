@@ -26,8 +26,8 @@ VERSION = re.search(r"^version=(.+)$", (HERE / "get-tools.sh").read_text(), re.M
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 FILES = {
     "Machine": [], "Sums": ["Machine"], "Budget": ["Machine"], "Approval": ["Machine"], "Lives": ["Budget", "Approval"], "Core": [],
-    "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Mended": ["BudgetProof"], "BudgetExamples": ["TotalProof", "Lives"],
-    "ApprovalProof": ["Approval"], "ApprovalExamples": ["ApprovalProof", "Lives"], "Compiled": ["Budget", "Core"],
+    "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Prices": ["Sums"], "BudgetExamples": ["TotalProof", "Lives"],
+    "ApprovalProof": ["Approval"], "Asking": ["ApprovalProof"], "ApprovalExamples": ["ApprovalProof", "Lives"], "Compiled": ["Budget", "Core"],
 }
 TOO_LONG = 600
 
@@ -53,9 +53,17 @@ BROKEN = [
      BUDGET_LIFE % (AGAIN % (11, ".ask noon noon rules 10, .crash")), True),
     ("a call goes out before it is saved", "Budget", "{ mem := m, disk := m, held,", "{ mem := m, disk := w.disk, held,",
      BUDGET_LIFE % (AGAIN % (11, ".ask noon noon rules 10, .reply noon 10#64, .crash")), False),
-    ("every call begins a new day", "Budget", "if dayOf s.time offset = s.day then s\n  else s.begins", "s.begins",
+    ("every call begins a new day", "Budget", "if c.counts s.day day then s else s.begins day", "s.begins day",
      f"example : ((run {{}} {{}} 100 {{}} [{CALL}]).bind fun w => (run {{}} {{}} 100 w ({AGAIN % (3, CALL)})).map fun v => (v.mem.day == w.mem.day, v.mem.epoch - w.mem.epoch)) = some (true, 3)"
      " := by decide +kernel", True),
+    ("PB-1: a clock that was ahead gives every call a new day", "Budget", "if c.clock then now.sle day else now == day", "now == day",
+     BUDGET_LIFE % (".ask (later 1) (later 1) rules 10 :: .reply (later 1) 10#64 :: " + AGAIN % (12, CALL)), True),
+    ("PB-2: who is hired after midnight is yesterday's", "Budget", "if c.hire && !(dayOf now r.offset).sle s.day then", "if false then",
+     BUDGET_LIFE % f"[{CALL}, .hire (later 1) (later 1) rules 1 80#64 80, .hire (later 1) (later 1) rules 2 80#64 80]", True),
+    ("PB-3: whom an old allowance paid gives back to a new one", "Budget", "if c.resume then s.workers.map (fun w => { w with day := never }) else s.workers", "s.workers",
+     BUDGET_LIFE % (f"[{CALL}, .hire noon noon rules 1 80#64 1, .resume noon true] ++ ({AGAIN % (8, CALL)}) ++ [.returned noon 1 1#64] ++ ({AGAIN % (7, CALL)})"), True),
+    ("PB-4: a worker doesn't ask what is left for ever", "Budget", "(!c.total || !decide (r.total < satAdd (satAdd s.total limit) r.reserve))", "true",
+     f"example : ((run {{}} {{}} 100 {{}} [{CALL}, .hire noon noon {{ rules with total := 50#64 }} 1 80#64 80]).map (·.realTotal)) = some 90 := by decide +kernel", True),
     ("what a call took isn't counted", "Budget", "spent := satAdd s.spent cost, total", "spent := s.spent, total",
      BUDGET_LIFE % (AGAIN % (11, CALL)), True),
     ("a worker's limit isn't set aside", "Budget", "spent := satAdd s.spent limit, total", "spent := s.spent, total",
@@ -65,8 +73,6 @@ BROKEN = [
     ("a worker gives back to another day", "Budget", "if w.day = s.day then changed s.spent left else s.spent", "changed s.spent left",
      BUDGET_LIFE % ("[.drove noon 60#32, .hire noon noon rules 1 50#64 0] ++ (List.range 5).flatMap (fun _ => [.ask (later 1) (later 1) rules 10, .reply (later 1) 10#64]) ++ [.returned (later 1) 1 0#64]"
                     " ++ (List.range 6).flatMap (fun _ => [.ask (later 1) (later 1) rules 10, .reply (later 1) 10#64])"), True),
-    ("a worker may have what a running call needs", "Budget", "umin (satAdd (today c s r now) s.reserved) r.daily", "umin (today c s r now) r.daily",
-     BUDGET_LIFE % "[.ask noon noon { rules with reserve := 60#64 } 60, .hire noon noon rules 1 90#64 90]", True),
 
     ("a call beside the turn counts as approved", "Approval", "| _ => some (c, false)", "| _ => some (c, true)",
      APPROVAL_LIFE % ".other [] [buy] [], .run 1 0 true false 60", True),
@@ -82,6 +88,11 @@ BROKEN = [
      APPROVAL_LIFE % f"{ASKED}, .answer 1 true, .save, .run 1 5 true false 60, .crash, .run 1 6 true false 60", False),
     ("what ran in a crash runs again", "Approval", "if c.say then .again c.n else .finished c.n", ".again c.n",
      APPROVAL_LIFE % ".other [buy] [] [], .run 1 0 false false 60, .crash, .run 1 1 false false 60", True),
+    ("PA-1: one yes for as many looks as there are crashes", "Approval", "if looks && !(c.looks && allowed) then", "if looks then",
+     APPROVAL_LIFE % ".other [look] [] [], .run 1 0 true true 60, .answer 1 true, .save, .run 1 5 true true 60, .crash, .run 1 6 true true 60", False),
+    ("PA-2: words that a crash left can't be asked about", "Approval", "if s.aside.any (fun c => c.n == n && c.phase == .waiting) then", "if !s.calls.any (·.n == n) && s.aside.any (fun c => c.n == n && c.phase == .waiting) then",
+     "example : ((run {} {} ([.other [tell, buy] [] [], .run 1 0 true false 60, .answer 1 true, .run 1 5 true false 60, .crash, .run 1 6 true false 60].map ((false, ·)))).map fun w => "
+     "(ready w.mem 1 7).isSome) = some true := by decide +kernel", True),
 ]
 
 
@@ -192,7 +203,7 @@ def one_broken(tool, i):
         if text.count(old) != 1:
             return f"`{what}`: what it changes in {file}.lean is there {text.count(old)} times"
         (source / f"{file}.lean").write_text(text.replace(old, new))
-        side = ["Sums", "BudgetProof", "Days"] if file != "Approval" else ["ApprovalProof"]
+        side = ["Sums", "BudgetProof", "Days", "TotalProof"] if file != "Approval" else ["ApprovalProof", "Asking"]
         wrong = compile_all(tool, build, source, ["Machine", "Budget", "Approval", "Lives", *side], strict=False)
         if any(good is None for good, _ in wrong.values()):
             return f"`{what}`: no answer in time"

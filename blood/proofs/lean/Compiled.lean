@@ -83,10 +83,10 @@ theorem spend_is (day spent total unasked x : W) :
 /-- **C-TURN.** `Budget.turn_to`, given a time in the owner's zone. -/
 theorem turn_to_is (day spent total reserved unasked at_ : W) :
     Core.turn_to (arg0_a := day) (arg0_b := spent) (arg0_c := total) (arg0_d := reserved) (arg0_e := unasked) (arg1 := at_)
-      = .is (if at_.sdiv Harness.day = day then (day, spent, total, reserved, unasked) else (at_.sdiv Harness.day, 0#64, total, reserved, 0#64)) := by
-  unfold Core.turn_to Harness.day
-  simp only [bit, Bool.cond_eq_ite]
-  by_cases h : at_.sdiv 86400000#64 = day <;> simp [h]
+      = .is (if Budget.Code.counts {} day (at_.sdiv Harness.day) then (day, spent, total, reserved, unasked) else (at_.sdiv Harness.day, 0#64, total, reserved, 0#64)) := by
+  unfold Core.turn_to Harness.day Budget.Code.counts
+  simp only [bit, Bool.cond_eq_ite, if_true]
+  by_cases h : (at_.sdiv 86400000#64).sle day <;> simp [h]
 
 theorem zone_fits (o : BitVec 32) : (o.signExtend 64).smulOverflow 60000#64 = false := by
   have a := BitVec.toInt_signExtend_of_le (x := o) (v := 64) (by omega)
@@ -121,10 +121,12 @@ theorem money_is (s : Budget.S) (r : Budget.Rules) (now : W) (fits : now.saddOve
     Core.money (arg0_a := s.day) (arg0_b := s.spent) (arg0_c := s.reserved)
       (arg1_a := r.daily) (arg1_b := r.offset) (arg2 := now) = .is (Budget.left {} s r now) := by
   unfold ahead at fits
-  unfold Core.money Budget.left Budget.today dayOf ahead day
+  unfold Core.money Budget.left Budget.today Budget.Code.counts dayOf ahead day
   simp only [bit, Bool.cond_eq_ite, zone_fits, fits, ult_is, Bool.false_eq_true, if_false, decide_eq_true_eq, rest_is]
   unfold satAdd most
-  split <;> split <;> simp_all
+  split <;> rename_i d <;> simp only [d, if_true]
+  · by_cases q : s.spent + s.reserved < s.spent <;> simp [q]
+  · simp
 
 /-- **C-BROKE.** `broke` says nothing (`None`, the large number) exactly where `admits` holds. Whether the provider refused
 too often comes first, and then it says so without looking at the money. -/
@@ -135,7 +137,7 @@ theorem broke_is (s : Budget.S) (r : Budget.Rules) (now refused : W) (few : refu
       = .is (if Budget.admits {} s r now r.reserve then 13835058055282163712#64 else 0#64) := by
   unfold ahead at fits
   have few : (4#64).ule refused = false := by simp only [BitVec.ule, BitVec.lt_def] at *; simpa using few
-  unfold Core.broke Budget.admits Budget.today dayOf ahead day
+  unfold Core.broke Budget.admits Budget.today Budget.Code.counts dayOf ahead day
   simp only [bit, Bool.cond_eq_ite, zone_fits, fits, few, ult_is, Bool.false_eq_true, if_false, decide_eq_true_eq]
   unfold satAdd most
   repeat' split

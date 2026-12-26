@@ -54,9 +54,7 @@ priv fn delegate(args: std.json.Value, me: harness.policy.Caller, walls: harness
     let task = harness.own.text(args, "task")
     if task.trim() == "" { fail problem("say what the work is") }
     if me.state.workers.len() >= MOST { fail problem("you already have $MOST workers. Wait for one, or cancel one") }
-    // It has to leave enough to hear the report.
-    if me.state.money(me.rules, me.now) < limit + me.rules.reserve { fail problem("what is left of today's budget isn't enough for a worker") }
-    if me.state.budget.total.saturating_add(limit).saturating_add(me.rules.reserve) > me.rules.total_limit { fail problem("what is left of the whole budget isn't enough for a worker") }
+    if me.state.short_for(me.rules, me.now, limit) is .Some(budget) { fail problem("what is left of $budget isn't enough for a worker") }
     let changes: Vec<str> = []
     if args.get_view("changes") is .Some(list) {
         for i in 0..list.len() {

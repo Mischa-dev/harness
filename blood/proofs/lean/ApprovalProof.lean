@@ -428,7 +428,6 @@ theorem Good.asks (g : Good c asked yes runs s) {n : Nat} {k : Call} (h : k ∈ 
   simp only [apply]
   split
   · -- It waits beside the turn: words to somebody else, or a call that already had a yes once.
-    rename_i no
     have live : ∀ m, ∀ a : Call, (if a.n == n && a.phase == .waiting then { a with phase := .held u } else a : Call).is m → a.is m := fun m a la => by
       split at la
       · rename_i q; simp only [Bool.and_eq_true, beq_iff_eq] at q; exact is_iff.2 ⟨(is_iff.1 la).1, by simp [q.2]⟩
@@ -466,7 +465,9 @@ theorem Good.asks (g : Good c asked yes runs s) {n : Nat} {k : Call} (h : k ∈ 
         · rename_i q; simp only [Bool.and_eq_true, beq_iff_eq] at q
           exact absurd ((is_iff.1 la).1.symm.trans q.1) (fresh r hr o)
         · rename_i q; simp only [q]; exact (more.over r hr o).2 b (by simp [h]) la
-  · rename_i x f
+  · split
+    · exact more
+    rename_i x f
     have xm := List.mem_of_find?_eq_some f
     have xn : x.n = n := by have := List.find?_some f; simpa using this
     split
@@ -648,8 +649,8 @@ theorem Inv.first : Inv c {} := by
 
 1. What needs a yes ran only after the owner said yes to that number, for exactly these words, and before it lapsed.
 2. They were asked about exactly that before.
-3. No yes is used for two runs. As the code is, that is for all but what only looks.
-4. Nothing but `say` and what only looks runs twice, with a yes or without.  -/
+3. No yes is used for two runs.
+4. Nothing runs twice but `say`, and what only looks and needs no yes. -/
 theorem promised (c : Code) (life : List (Bool × Do)) (w : World) (h : run c {} life = some w) :
     (∀ r ∈ w.runs, r.needs → ∃ y ∈ w.yes, y.n = r.n ∧ y.what = r.what ∧ r.now < y.until_) ∧
     (∀ y ∈ w.yes, y ∈ w.asked) ∧
