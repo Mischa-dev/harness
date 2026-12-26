@@ -12,7 +12,7 @@ all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/sdk $(OUT)/shop $(OUT)/telegram $(OUT)/webhoo
 ifneq ($(findstring --opt z,$(FLAGS)),)
 # No turn of a plain agent waits for these, so they are made smaller still, at the cost of some speed. The setting for that is in a
 # copy of the compiler, because Blood keeps what it compiled for as long as the compiler is the same file.
-RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-desk harness-prove telegram webhook)
+RARE := $(addprefix $(OUT)/,chat web harness-part harness-keep harness-shelf harness-desk harness-prove harness-agent telegram webhook)
 $(RARE): export BLOOD_CC := $(abspath $(OUT))/.rare-clang
 $(RARE): $(OUT)/.rare-clang
 $(OUT)/.rare-clang: tools/small-clang
