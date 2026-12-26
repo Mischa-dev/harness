@@ -4,6 +4,8 @@
 # docs/size.md has the measurements. Blood only uses LLVM's own linker if the compiler has `clang` in
 # its name.
 cc=${SMALL_CC:-$(command -v clang-18 || command -v clang)}
+# The Makefile makes a copy of this file with `yes` here, for programs that no turn of an agent waits for.
+rare=no
 
 if [ "$1" = -c ]; then
     for last; do :; done
@@ -12,7 +14,7 @@ if [ "$1" = -c ]; then
     # speed, and a tenth of a small program. Here each of them becomes a call of one function that does the same. What
     # isn't written exactly as expected stays as it is, so with another version of Blood this can become useless and not wrong.
     # It is all in this file because Blood keeps what it compiled for as long as the compiler, this file, is the same.
-    awk -f - "$last" > "$last.small" <<'AWK' && mv "$last.small" "$last" || exit 1
+    awk -v rare=$rare -f - "$last" > "$last.small" <<'AWK' && mv "$last.small" "$last" || exit 1
 # What the most of all instructions run in is compiled for speed, and pays for the calls. `tools/gate.py --exact` counts them.
 BEGIN {
     FAST = "State\\.knows|find_sub_in|small\\.crc32c|std\\.pair_eq32|scan_pair128|bytes\\.find|Pack_for_u64|std\\.json\\.encode|each_entry" \
@@ -47,7 +49,7 @@ function shorter(l,    a) {
 function described(l) {
     sub(/ align 64 /, " ", l); sub(/ alwaysinline /, " ", l)
     split("", lent)
-    if (l ~ FAST) sub(/ #0 /, " #77 ", l)
+    if (rare == "no" && l ~ FAST) sub(/ #0 /, " #77 ", l)
     print l
     return 1
 }
@@ -382,8 +384,9 @@ fi
 
 # Turns code that occurs more than once into functions, and looks for more once that is done. LLVM
 # only does so by itself on ARM. Pieces that save less than 8 bytes aren't worth the calls: opening an
-# agent with a long past took 3.6 ms with them, 2.7 without.
+# agent with a long past took 3.6 ms with them, 2.7 without. Where nobody waits for that, they are.
+least=8; [ $rare = no ] || least=1
 case " $* " in *" -Wl,"*)
-    set -- "$@" -Wl,-mllvm,-enable-machine-outliner=always,-mllvm,-machine-outliner-reruns=1,-mllvm,-outliner-benefit-threshold=8 ;;
+    set -- "$@" -Wl,-mllvm,-enable-machine-outliner=always,-mllvm,-machine-outliner-reruns=1,-mllvm,-outliner-benefit-threshold=$least ;;
 esac
 exec "$cc" "$@"

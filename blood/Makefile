@@ -9,6 +9,15 @@ export BLOOD_CC := $(CURDIR)/tools/small-clang
 endif
 
 all: $(PROGRAMS:%=$(OUT)/%) $(OUT)/sdk $(OUT)/shop $(OUT)/telegram $(OUT)/webhook $(OUT)/libharness.so
+ifneq ($(findstring --opt z,$(FLAGS)),)
+# No turn of a plain agent waits for these, so they are made smaller still, at the cost of some speed. The setting for that is in a
+# copy of the compiler, because Blood keeps what it compiled for as long as the compiler is the same file.
+RARE := $(addprefix $(OUT)/,chat web harness-part harness-prove telegram webhook)
+$(RARE): export BLOOD_CC := $(abspath $(OUT))/.rare-clang
+$(RARE): $(OUT)/.rare-clang
+$(OUT)/.rare-clang: tools/small-clang
+	@mkdir -p $(OUT) && sed 's/^rare=no$$/rare=yes/' $< > $@ && chmod +x $@
+endif
 small:
 	$(MAKE) FLAGS="--release --opt z --lto full" -B all
 # For ARM64 machines. Linking needs an ARM64 C library, such as Debian's gcc-aarch64-linux-gnu.
