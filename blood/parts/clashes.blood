@@ -24,8 +24,13 @@ pub fn clashes(parts: Vec<Part>, own: Vec<str>) -> Vec<str> {
         if p.shape.recall { if recalls == "" { recalls = p.name.clone() } else { out.push("the way of ${p.name} to look things up isn't used as long as that of $recalls works") } }
     }
     for p in parts { for n in p.shape.needs.tools {
-        // Those of servers have two of these in them, and which ones there are is known only to the server.
-        if n == "*" || n.contains("__") || own.contains(n) || tools.any({ t => t.0 == n }) { continue }
+        // Those of servers have two of these in them, and which ones there are is known only to the server. But whether it may use that one is known.
+        let gap: Option<u64> = try n.find("__")
+        if gap is .Some(i) {
+            if i > 0 && !own.contains(n[..i + 2]) { out.push("${p.name} wants to use the tool `$n`, and the agent may not use the server `${n[..i]}`") }
+            continue
+        }
+        if n == "*" || own.contains(n) || tools.any({ t => t.0 == n }) { continue }
         out.push("${p.name} wants to use the tool `$n`, and the agent has none with that name")
     } }
     out

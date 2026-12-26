@@ -966,3 +966,19 @@ none of them had made it. Now the last one takes along what is empty. With one o
 so the owner's time zone and that pack's part were both gone. It keeps the end of the line now. `packs/together.py` tries all this in CI.
 
 Two pieces of work that were tested apart met in the same way. One brings a single agent out of a backup, the other makes agents from definitions in Git. Together the agent came back without its definition, and that is where its checks and prohibitions are. It brings them along now.
+
+## Two developers who had never seen this (26 December 2026)
+
+Two agents got an installed harness and its documents, and no source. One wrote a provider, a channel and a loop, the other a memory of another kind and a page with things to click. Each of the five worked, after 1.5 to 12 minutes and with 43 to 242 lines, and could be packed, installed somewhere else at a fixed version, and
+removed. They aren't people, so those minutes say how much there is to read and to try, and not how long a person takes. What they ran into is worth more:
+
+- `host.random()` gave the same numbers to every agent called `ada`, in every home, and again after `harness remove`. Whoever makes names of things with it had two things with one name. Chance now comes from the life of the agent. A job that starts again still gets the same.
+- A part that keeps words elsewhere, such as in a server, never heard that the owner wanted them forgotten. Only the agent's own use of `forget` could be seen. There is a moment `forget` now. It also comes before `harness remove`.
+- `harness part add SHELF/NAME@1.0.0` took a folder `./NAME` instead, if the part was here already for another agent. It showed what it was about to add, but nobody expects that.
+- A loop that failed said nothing: the agent answered in its usual way. The owner hears of it now.
+- `harness ask` waited without a word if the program that started it left its input open.
+- Whoever followed a life while it happened saw calls without their number, and never got it later.
+
+Looking at the second one we found something of our own. If the owner had words forgotten through the page or a client, and not by asking the agent, files with these words stayed in `kept/`. Phase one has that too. Both ways are the same code now.
+
+A part that sorts a list had sorting compiled again at each call, and copied its whole program for that. With all parts of the assistant a turn went from 3.9 to 3.3 million instructions once that happens when the part is loaded.

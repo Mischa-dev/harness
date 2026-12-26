@@ -41,6 +41,8 @@ on("arrive", ({ from, trust }, host) => {
 });
 
 on("turn", ({ text }, host) => {
+  // Most turns wait for nobody, and this is asked at each one.
+  if (!host.keys().length) return;
   // What nobody settled in the week after its time isn't waited for any more.
   for (const w of all(host)) if (w.by < show(host.now() - 7 * 24 * 3600000, host)) forget(w, host);
   const list = all(host), out = [];

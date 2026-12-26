@@ -144,6 +144,20 @@ const NEEDS_YES: u8 = 3
 const UNPROVEN: u8 = 4
 
 /// `harness ask [NAME] [WORDS] [--file PATH] [--json]`, with standard input after the words if there is any.
+/// Whether something comes on the input within two seconds, or its end does. A program that starts this one and leaves its input open
+/// would otherwise wait for an answer to a question that was never asked, and see nothing.
+priv fn comes_soon() -> bool needs { std.sys.Poll } {
+    try {
+        let poller = std.sys.Poll.open()?
+        let events: Vec<std.sys.PollEvent> = []
+        // A file can't be waited for, and never lets anyone wait.
+        let waits: Result<(), std.sys.IoError> = try std.sys.Poll.register(mut poller, 0, .{ raw: 0 }, std.sys.Interest.of(.Readable))
+        if waits is .Ok(_) { let _ = try std.sys.Poll.wait(mut poller, mut events, .Some(2_000_000_000)) }
+        let _ = try std.sys.Poll.close(mut poller)
+        waits is .Err(_) || !events.is_empty()
+    } catch { _ => true }
+}
+
 fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
     let args = given.clone()
     let json = flag(mut args, "--json")
@@ -167,6 +181,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
     let words = std.text.join(args, " ")
     if !std.sys.Stdio.is_tty(0) {
         let input = std.bytes.Bytes.new()
+        if words != "" && !comes_soon() { std.sys.Stdio.eprintln("Waiting for more on the input, until whoever writes to it closes it. If nothing comes there, add < /dev/null") }
         while std.sys.Stdio.read_in(mut input)? > 0 {}
         let more = std.text.from_utf8_lossy(input.view_of()).trim()
         if more != "" { words = if words == "" { more } else { "$words\n\n$more" } }
@@ -198,6 +213,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
             answers.push(text(v, "said"))
             if !json { say("${if person { harness.line.plain(text(v, "said")) } else { text(v, "said") }}\n") }
             if person { for f in files_of(v) { say("  $f\n") } }
+        } else if has(v, "broke") { std.sys.Stdio.eprintln("The part ${text(v, "part")} has a problem: ${harness.line.plain(text(v, "broke"))}")
         } else if has(v, "proof") { proof = text(v, "proof") } else if has(v, "calling") {
             if text(v, "calling") != "say" { used.push("{\"tool\":${std.json.encode(text(v, "calling"))},\"with\":${std.json.encode(text(v, "with"))}}") }
             if person { say(dim("- ${gist(text(v, "calling"), text(v, "with"))}\n", wants_color())) }

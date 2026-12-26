@@ -55,7 +55,7 @@ pub linear struct Board {
     /// What clients want to know, and by whose token. Someone may be at it already.
     wonders: Vec<(u64, std.json.Value)>
     answering: bool
-    answers: Vec<(u64, str)>
+    answers: Vec<(u64, str, str)>
     /// When strangers wrote in the last hour.
     strangers: Vec<i64>
     /// The last orders to stop or go on that came with a key.
@@ -245,7 +245,7 @@ pub shareable service Office {
     fn wonder(token: u64, ask: std.json.Value) -> bool
     /// All that waits. If there is nothing, whoever asks is done.
     fn wonders() -> Vec<(u64, std.json.Value)>
-    fn reply(token: u64, line: str)
+    fn reply(token: u64, name: str, line: str)
     /// Rings `ring` when something urgent arrives for the agent, or at once if it has.
     fn hang(name: str, move ring: Option<std.sys.Waker>)
 }
@@ -253,7 +253,7 @@ pub shareable service Office {
 pub struct Work {
     pub lines: Vec<(str, str)>
     /// Answers for clients, by their token.
-    pub answers: Vec<(u64, str)>
+    pub answers: Vec<(u64, str, str)>
     pub ended: Vec<u64>
     /// Desks of the agents to wake now. They count as awake from here on.
     pub wake: Vec<u64>
@@ -321,8 +321,8 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
         if all.is_empty() { bell.wake() }
         all
     }
-    fn reply(token: u64, line: str) {
-        board.with_mutex { mut b => b.answers.push((token, line.clone())) }
+    fn reply(token: u64, name: str, line: str) {
+        board.with_mutex { mut b => b.answers.push((token, name.clone(), line.clone())) }
         bell.wake()
     }
     fn take(name: str) -> Vec<harness.core.Event> {

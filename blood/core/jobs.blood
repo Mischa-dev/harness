@@ -37,6 +37,9 @@ priv fn State.place_of(s: State, n: u64) -> Option<u64> { s.parts.jobs.find_inde
 
 pub fn State.job(s: State, n: u64) -> Option<Job> { if s.place_of(n) is .Some(i) { .Some(s.parts.jobs[i].clone()) } else { .None } }
 
+/// What the chance of a life comes from, so that two agents of the same name don't have the same. It is no part's.
+pub const CHANCE: str = "chance"
+
 /// Everything a part keeps in this agent.
 pub fn State.kept_by(s: State, part: str) -> Vec<Thing> { [t.clone() for t in s.parts.things if t.part == part] }
 

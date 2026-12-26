@@ -259,6 +259,26 @@ fn number_calls(mut things: Vec<Thing>) {
     }
 }
 
+/// The same for calls that are still open. Answers whether some have no number even so.
+fn number_open(mut things: Vec<Thing>, s: Option<harness.core.State>) -> bool {
+    let i = things.len()
+    // The last reply with calls. All before it have theirs.
+    while i > 0 && !(things[i - 1].kind == "call" || things[i - 1].more == "by_call") { i -= 1 }
+    if i == 0 || things[i - 1].call != 0 { return false }
+    let at = i - 1
+    while at > 0 && things[at - 1].n == things[at].n && (things[at - 1].kind == "call" || things[at - 1].more == "by_call") { at -= 1 }
+    let .Some(s) = s else { return true }
+    let open = s.calls.clone()
+    open.append_cloned(s.aside)
+    for k in at..i { for c in open {
+        if things[k].kind == "call" && c.arguments == things[k].text && quoted(c.name) == things[k].value && c.n + at > k {
+            for j in at..i { things[j].call = c.n + j - k }
+            return false
+        }
+    } }
+    true
+}
+
 /// The newest things in a life, those before number `before`, or those from number `from` on.
 priv fn life(name: str, ask: std.json.Value, mut f: harness.agent.Fields) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let count = harness.agent.count_of(name)?
@@ -268,14 +288,27 @@ priv fn life(name: str, ask: std.json.Value, mut f: harness.agent.Fields) needs 
     let window = most * 8
     let things: Vec<Thing> = []
     let start: u32 = 0
+    let tries: u64 = 0
     loop {
         things.clear()
+        // What comes right after the page, up to the first that says a number, as the last calls on the page get theirs from it.
+        let more: Vec<Thing> = []
+        let told = false
         start = if from is .Some(f) { std.num.clamp<i64>(f, 0, end.to_i64()).to_u32() } else { end - std.num.min<u64>(end.to_u64(), window).to_u32() }
-        harness.agent.each_of(name, start) { n, e => if n < end && (from is .None || things.len() < most) { things.append_move(things_in(name, n, e)) } }?
-        if from is .Some(_) || start == 0 || things.len() >= most { break }
-        window *= 4
+        harness.agent.each_of(name, start) { n, e =>
+            if n < end && (from is .None || things.len() < most) { things.append_move(things_in(name, n, e)) }
+            else if !told { more.append_move(things_in(name, n, e)); told = more.any({ t => t.call != 0 }) }
+        }?
+        if from is .None && start != 0 && things.len() < most { window *= 4; continue }
+        let shown = things.len()
+        things.append_move(more)
+        number_calls(mut things)
+        // Nothing has come of the last ones yet, so only the agent's state has their numbers. If they were done in between, it is in the log now.
+        let left = number_open(mut things, harness.agent.peek(name)?)
+        things.truncate(shown)
+        tries += 1
+        if !left || tries == 3 { break }
     }
-    number_calls(mut things)
     let skip = if from is .None && things.len() > most {
         // A reply and its calls stay together.
         let at = things.len() - most

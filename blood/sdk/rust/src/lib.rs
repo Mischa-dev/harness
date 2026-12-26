@@ -96,10 +96,10 @@ impl Part {
         self.routines.push((name.into(), when.into(), Box::new(move |_, host| run(host))));
     }
 
-    /// Stands at a moment: `arrive`, `turn`, `ask`, `call`, `result` or `settle`.
+    /// Stands at a moment: `arrive`, `turn`, `ask`, `call`, `result`, `settle` or `forget`.
     pub fn on(&mut self, moment: &str, run: impl Fn(&Value, &Host) -> Result + 'static) {
-        if !["arrive", "turn", "ask", "call", "result", "settle"].contains(&moment) {
-            panic!("there is no moment called `{moment}`. There are arrive, turn, ask, call, result and settle")
+        if !["arrive", "turn", "ask", "call", "result", "settle", "forget"].contains(&moment) {
+            panic!("there is no moment called `{moment}`. There are arrive, turn, ask, call, result, settle and forget")
         }
         self.on.push((moment.into(), Box::new(run)));
     }

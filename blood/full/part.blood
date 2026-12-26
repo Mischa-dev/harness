@@ -408,7 +408,7 @@ priv fn inherits(root: str, agent: str, part: str, old: Vec<harness.parts.Agreed
 
 priv fn add_part(root: str, copies: str, from: str, agent: str, note: str) needs { Machine, harness.parts.Programs } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     if !harness.host.agents_in(root)?.contains(agent) { fail oops("There is no agent called ${plain(agent)}.") }
-    let here = harness.parts.is_name(from) && !std.sys.Fs.exists("$from/${harness.parts.MANIFEST}")?
+    let here = harness.parts.is_name(from) && note == harness.parts.AS_HERE || harness.parts.is_name(from) && !std.sys.Fs.exists("$from/${harness.parts.MANIFEST}")?
     let p = if here { part_here(root, from)? } else { read_part(root, copies, from, true)? }
     show_part(p)
     mend(root, p.name)?

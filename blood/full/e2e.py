@@ -864,6 +864,10 @@ def test_all_a_face_can_see_and_change():
         assert change("model", to="pretend")["changed"] == "model"
         # Someone who looks costs an agent that nobody talks with nothing.
         assert len(h.provider.asked) == 4
+        # One who follows a life while it happens sees the number of each call at once, and not only when something came of it.
+        c.send(to="ada", say="more tea"); seen, there = [], show("life", of="ada")["count"]
+        while not any("resting" in l for l in c.seen[-3:]): seen += [t for t in show("life", of="ada", **{"from": there})["things"] if t["kind"] == "call"]
+        life = show("life", of="ada"); last = [t for t in life["things"] if t["kind"] == "call"][-1]["call"]; assert last > done["call"]["call"] and seen and all(t.get("call") == last for t in seen), (last, seen[:3])
     finally: c.close(); h.close()
 
 def all_in(things, word): return things and all(word in t["text"].lower() for t in things)

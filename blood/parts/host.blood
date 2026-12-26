@@ -401,7 +401,7 @@ fn Run.serve(r: Run, op: std.json.Value, looks: Vec<bool>, mut t: Trace) -> Want
     // The same everywhere: what a part keeps for itself, and what doesn't change while it runs.
     match what {
         "random" => {
-            let n = std.hash.xxh64("${r.part.name} ${r.me.name} ${r.key} ${t.asked}", 0) >> 11
+            let n = std.hash.xxh64("${r.part.name} ${r.me.name} ${r.key} ${t.asked}${std.text.join([" ${k.text}" for k in r.me.state.kept_by("")], "")}", 0) >> 11
             return .Have(json("${n.to_f64() / 9_007_199_254_740_992.0}"))
         }
         // It never changes, so a job that starts again finds the same.

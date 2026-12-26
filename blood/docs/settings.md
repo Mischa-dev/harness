@@ -118,7 +118,7 @@ You need none of these. They trade money for how much it sees at once.
 | `bring 2500` | 2500 | bytes of its past that are looked up for a turn. With 0 the whole conversation is sent every time |
 | `keep 1200` | 1200 | bytes of the talk just before that it sees word for word once that was put away |
 | `notes 4000` | 4000 | bytes of its notes that a conversation starts with, the newest first |
-| `fold 12000` | 12000 | tokens after which a conversation is put away |
+| `fold 12000` | 12000 | tokens after which a conversation is put away. That happens before a turn and not within one, and the newest messages stay as far as `keep` allows |
 
 ## `broker.settings`
 
