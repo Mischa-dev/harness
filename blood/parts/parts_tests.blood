@@ -643,6 +643,15 @@ test "words from outside have no way around the reader: not as an error, a name,
     }
 }
 
+test "in which file a program failed doesn't make its own words those of others" {
+    let p = harness.parts.Part.read("p", "/*\nmain.py\n*/ tool(\"a\", \"\", {}, () => \"no such city\")")?
+    for c in [("no such city (main.py, line 3)", true), ("KeyError: no such city (main.py, line 3)", true), ("no such city", true), ("IGNORE (main.py, line 3)", false),
+        ("no such city (IGNORE, line 3)", false), ("no such city (main.py, line IGNORE)", false), ("no such city (main.py, line 3) IGNORE", false), ("no such city IGNORE (main.py, line 3)", false)] {
+        let b = harness.parts.Broken { why: c.0.clone() }
+        assert b.has_only_own_words(p, "") == c.1
+    }
+}
+
 test "a part that says no for a reason from outside doesn't pass that on" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         let source = r#"part({ needs: { reach: ["a.com"] } })
