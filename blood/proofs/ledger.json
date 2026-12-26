@@ -245,25 +245,25 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      405923
+      409433
      ],
      "depth": 8
     },
     "every order of events within reach keeps every promise, from the other starts": {
      "states": [
-      161158
+      161390
      ],
      "depth": 8
     },
     "it keeps every promise when each conversation is put away": {
      "states": [
-      116798
+      117439
      ],
      "depth": 7
     },
     "it keeps every promise when each conversation is put away, from the other starts": {
      "states": [
-      36266
+      36320
      ],
      "depth": 7
     },
@@ -316,19 +316,19 @@
    "searched": {
     "whoever waits gets an answer, from every state within reach": {
      "states": [
-      339544
+      341398
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the second starts": {
      "states": [
-      63956
+      64188
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the third starts": {
      "states": [
-      67733
+      69433
      ],
      "depth": 8
     },
@@ -340,13 +340,13 @@
     },
     "whoever waits gets an answer when each conversation is put away": {
      "states": [
-      116798
+      117439
      ],
      "depth": 7
     },
     "whoever waits gets an answer when each conversation is put away, from the other starts": {
      "states": [
-      55359
+      55615
      ],
      "depth": 7
     },
@@ -1166,7 +1166,7 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      405923
+      409433
      ],
      "depth": 8
     }
@@ -1870,7 +1870,7 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      405923
+      409433
      ],
      "depth": 8
     }
