@@ -87,7 +87,8 @@
   "all_goes_well": "From then on whatever was started ends, the provider answers with words, time passes, an agent that rests until some time is woken then, and nothing dies.",
   "blood": "Blood 0.0.19 and what comes after it, LLVM and the linker, translate rightly.",
   "machine": "The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given.",
-  "read_only": "A tool that is marked as one that only looks does only that."
+  "read_only": "A tool that is marked as one that only looks does only that.",
+  "small": "`tools/small-clang`, which rewrites the LLVM code that Blood hands on to make programs smaller, leaves what they do as it is. `proofs/small/check.py` compares that block by block with Z3, with assumptions of its own that stand in `proofs/small/same.py`. Nothing here runs it."
  },
  "claims": [
   {
@@ -688,6 +689,30 @@
    "next": "An exhaustive table of effects and rules against a specification in Lean"
   },
   {
+   "id": "A-AREA",
+   "subsystem": "permissions",
+   "method": "tests",
+   "claim": "No work area can have in it what decides about an agent, wherever a link leads and whenever it comes.",
+   "about": "walls/, home/ and hands/",
+   "checks": [
+    "test:walls:no work area can have in it what decides about an agent",
+    "test:walls:in every small home, no work area that is allowed has anything in it but work"
+   ],
+   "assumes": [],
+   "limits": "Small homes, each arrangement of them.",
+   "controls": [
+    "core:a work area may be around the home",
+    "core:a work area may be anywhere in the home",
+    "core:where a link in the home leads doesn't matter"
+   ],
+   "sources": [
+    "walls/policy.blood",
+    "home/home.blood"
+   ],
+   "owner": "walls/policy.blood",
+   "next": ""
+  },
+  {
    "id": "A-LESS",
    "subsystem": "permissions",
    "method": "tests",
@@ -797,7 +822,7 @@
    "checks": [
     "lean:Harness.Budget.one_a_day",
     "traces:money",
-    "test:proofs/traces:a journey to the west, into the day before, gives nobody a second allowance"
+    "test:proofs/traces:a journey to the west, back into yesterday, gives nobody more to spend"
    ],
    "assumes": [],
    "limits": "Nothing is assumed.",
@@ -894,7 +919,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -909,7 +935,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.changed_is": "a5ea38c7232ceb3c"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-SPEND",
@@ -922,7 +949,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -937,7 +965,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.spend_is": "b73260eab2d37ca4"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-TURN",
@@ -950,7 +979,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -965,7 +995,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.turn_to_is": "ae049210be8eb048"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-DAY",
@@ -978,7 +1009,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -993,7 +1025,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.day_of_is": "91c230324a2c674b"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-MONEY",
@@ -1006,7 +1039,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -1021,7 +1055,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.money_is": "f807a30cc400c3c2"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-BROKE",
@@ -1034,7 +1069,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -1049,7 +1085,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.broke_is": "49fe3043cbd308fd"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-HIRE",
@@ -1062,7 +1099,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "What LLVM and the linker make of it isn't looked at.",
    "controls": [],
@@ -1077,7 +1115,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.short_for_is": "48ee5d9d3f257bb1"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "B-PROVIDER",
@@ -1475,7 +1514,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "The loop over what must hold is in `Goal.verdict`, and is compared by traces.",
    "controls": [],
@@ -1489,7 +1529,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.verdict_with_is": "b6b6de29c01b5f37"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "C-NEXT",
@@ -1502,7 +1543,8 @@
     "code"
    ],
    "assumes": [
-    "blood"
+    "blood",
+    "small"
    ],
    "limits": "",
    "controls": [],
@@ -1516,7 +1558,8 @@
    "next": "",
    "statements": {
     "Harness.Compiled.verdict_next_is": "29dec1b44f408130"
-   }
+   },
+   "eased": "What `tools/small-clang` makes of the code was there before and wasn't named. What is compared is what Blood hands to it."
   },
   {
    "id": "V-DIGEST",
@@ -1548,20 +1591,99 @@
    "next": "Random trees against another implementation of the digest"
   },
   {
+   "id": "G-SAME",
+   "subsystem": "git",
+   "method": "tests",
+   "claim": "An agent that is described in files is the same from a folder, an archive or a repository. What comes from elsewhere is taken as the lock has it and no other way. What goes round, leads out, or isn't the same on every machine is refused.",
+   "about": "defs/ and `harness agent`",
+   "checks": [
+    "test:defs:the digest is about names, bytes and whether it is a program",
+    "test:defs:files that aren't the same everywhere aren't taken",
+    "test:defs:an archive comes out as it went in, and a strange one is refused",
+    "test:defs:what goes round or leads out is refused",
+    "test:defs:what comes from elsewhere is taken at the version of the lock and no other",
+    "test:defs:an installed definition is the same when it is put together from its files",
+    "ci:python3 agents/test.py"
+   ],
+   "assumes": [],
+   "limits": "The definitions and the hostile repositories in the tests.",
+   "controls": [
+    "core:a source leads out of the repository",
+    "core:what the lock says is never looked at",
+    "core:definitions go round without an end",
+    "core:whether a file is a program isn't in the digest"
+   ],
+   "sources": [
+    "defs/gather.blood",
+    "defs/tree.blood",
+    "defs/lock.blood",
+    "defs/tar.blood"
+   ],
+   "owner": "defs/gather.blood",
+   "next": ""
+  },
+  {
+   "id": "G-RIGHTS",
+   "subsystem": "git",
+   "method": "tests",
+   "claim": "A definition gives nothing that its owner didn't say yes to. An update gets nothing new by itself, what a base or an earlier version forbids stays forbidden until its owner lets go of it, and a plan that is old does nothing.",
+   "about": "defs/",
+   "checks": [
+    "test:defs:nothing is given before it is said yes to",
+    "test:defs:an update keeps what was given and gets nothing new by itself",
+    "test:defs:what one version takes away the next one doesn't give back by itself",
+    "test:defs:nobody gives back what a base takes away",
+    "test:defs:a plan is old as soon as anything it was made from is another"
+   ],
+   "assumes": [],
+   "limits": "The definitions in the tests.",
+   "controls": [
+    "core:what a base forbids can be left out",
+    "core:what isn't given is given",
+    "core:a new version lets go of what the old one forbade",
+    "core:an old plan is as good as a new one"
+   ],
+   "sources": [
+    "defs/plan.blood",
+    "defs/gather.blood"
+   ],
+   "owner": "defs/plan.blood",
+   "next": "Rights as sets with an order, and a proof that an update without a yes only goes down"
+  },
+  {
+   "id": "G-WHOLE",
+   "subsystem": "git",
+   "method": "tests",
+   "claim": "An install or an update of an agent that is killed at any step is there wholly or not at all.",
+   "about": "`harness agent`, each program that it starts killed one step later each time",
+   "checks": [
+    "ci:python3 agents/test.py"
+   ],
+   "assumes": [],
+   "limits": "Kills of the program and not of the machine. CI runs it for every change. The gate only looks that CI still does.",
+   "controls": [],
+   "sources": [
+    "agents/test.py"
+   ],
+   "owner": "agents/test.py",
+   "next": ""
+  },
+  {
    "id": "G-ALL",
    "subsystem": "git",
    "method": "not covered",
-   "claim": "Agents described in a repository come out the same everywhere, conflicts are said, and a review counts only for what was reviewed.",
+   "claim": "Whatever definition of an agent it is, putting it together gives the same everywhere, and two people who change it at once both hear of it.",
    "about": "-",
    "checks": [],
    "assumes": [],
-   "limits": "Not looked at here. `flake.lock`, `package.lock` and `tools/get-blood.sh` pin what the programs are built from, and that is all that is held.",
+   "limits": "What was tried is in G-SAME, G-RIGHTS and G-WHOLE. That is for the definitions in the tests.",
    "controls": [],
    "sources": [
-    "home/home.blood"
+    "defs/gather.blood",
+    "defs/plan.blood"
    ],
    "owner": "home/home.blood",
-   "next": "State the promises first, once the format is settled. Resolving is a pure function, so it can be proven like money"
+   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money"
   },
   {
    "id": "K-ALONE",
@@ -1606,20 +1728,47 @@
    "next": ""
   },
   {
+   "id": "K-CHOICE",
+   "subsystem": "packages",
+   "method": "tests",
+   "claim": "Of each package that is needed, the largest version that anybody names is taken, no other package comes along, and each comes after what it needs. If that can't be, the answer says who wanted what. A chain without an end ends in an answer.",
+   "about": "shelves/",
+   "checks": [
+    "test:shelves:what is taken is what the definition says, for every small shelf",
+    "test:shelves:whoever can't have it hears who wanted what",
+    "test:shelves:a chain without an end is no reason to wait",
+    "test:shelves:the newest is the newest that can be used"
+   ],
+   "assumes": [],
+   "limits": "All shelves up to a small size, as the test makes them.",
+   "controls": [
+    "core:the least that was named is taken",
+    "core:a pin holds nothing",
+    "core:a version that isn't there is passed over",
+    "core:what a newer harness means is passed over"
+   ],
+   "sources": [
+    "shelves/choose.blood",
+    "shelves/index.blood"
+   ],
+   "owner": "shelves/choose.blood",
+   "next": "A proof that it ends, for shelves of any size"
+  },
+  {
    "id": "K-VERSIONS",
    "subsystem": "packages",
    "method": "not covered",
-   "claim": "Parts with other versions of the interface, that need each other, or in a circle, end in an answer or a clear no.",
+   "claim": "Parts that were made for another version of the interface end in an answer or a clear no.",
    "about": "-",
    "checks": [],
    "assumes": [],
-   "limits": "Not looked at here.",
+   "limits": "Which packages go together is K-CHOICE.",
    "controls": [],
    "sources": [
     "parts/part.blood"
    ],
    "owner": "parts/part.blood",
-   "next": "A table of versions and what each may expect, and a proof that ordering ends"
+   "next": "A table of versions and what each may expect"
   },
   {
    "id": "M-SAME",
@@ -1725,6 +1874,52 @@
    }
   },
   {
+   "id": "M-KNOWN",
+   "subsystem": "memory",
+   "method": "tests",
+   "claim": "Once words from outside were in a conversation, that stays known: when it is made short, when words are struck, and when it is saved and read again.",
+   "about": "core/",
+   "checks": [
+    "test:core:that words from outside were there is known for good"
+   ],
+   "assumes": [],
+   "limits": "One life of each kind.",
+   "controls": [
+    "core:it is forgotten that a worker had words from outside",
+    "core:it is forgotten that a page was read"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "core/state.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "In the search: once it is known, no event takes it back"
+  },
+  {
+   "id": "M-LONG",
+   "subsystem": "memory",
+   "method": "tests",
+   "claim": "One message that is longer than a model takes stops nobody: its start and end are shown, and so are those of all long messages when a provider says that it was sent too much.",
+   "about": "core/",
+   "checks": [
+    "test:core:a message that no model could take is shown by its start and end",
+    "test:core:long messages are shortened when the provider says that it was sent too much"
+   ],
+   "assumes": [],
+   "limits": "The words of three providers for that, and otherwise the last two of four refusals.",
+   "controls": [
+    "core:no long message is made shorter",
+    "core:a refusal for length changes nothing"
+   ],
+   "sources": [
+    "core/words.blood",
+    "core/apply.blood"
+   ],
+   "owner": "core/words.blood",
+   "next": ""
+  },
+  {
    "id": "M-ROOM",
    "subsystem": "memory",
    "method": "not covered",
@@ -1732,7 +1927,7 @@
    "about": "-",
    "checks": [],
    "assumes": [],
-   "limits": "Lengths are estimated from bytes. No provider's way of counting was compared.",
+   "limits": "Lengths are estimated from bytes. No provider's way of counting was compared. A single message that is too long, and a provider that says so, are M-LONG.",
    "controls": [],
    "sources": [
     "core/fold.blood"
@@ -1823,6 +2018,33 @@
    "next": "One recorded life played to every client, and what each shows compared"
   },
   {
+   "id": "T-IMPORT",
+   "subsystem": "learning",
+   "method": "tests",
+   "claim": "An import writes over nothing that was changed here, can be ended anywhere without leaving half a skill, and leaves out what is surely a key.",
+   "about": "full/, shelves/ and moving/",
+   "checks": [
+    "test:full:what somebody changed here is never written over",
+    "test:full:a note that was changed is known by what it still says",
+    "test:shelves:whatever ends it in the middle, a skill is the old one or the new one",
+    "test:moving:what is surely a key is left out of a text",
+    "test:moving:what a program is started with has no keys either"
+   ],
+   "assumes": [],
+   "limits": "A key that looks like nothing known is taken for a word.",
+   "controls": [
+    "core:an import writes over what the owner changed",
+    "core:an import takes what is the owner's own for its own",
+    "core:an import takes a password in an address along"
+   ],
+   "sources": [
+    "full/import.blood",
+    "moving/secret.blood"
+   ],
+   "owner": "full/import.blood",
+   "next": ""
+  },
+  {
    "id": "T-RIGHTS",
    "subsystem": "learning",
    "method": "not covered",
@@ -1830,7 +2052,7 @@
    "about": "-",
    "checks": [],
    "assumes": [],
-   "limits": "`docs/moving.md` says that nothing imported runs before the owner says so. No proof and no broken version of it is here.",
+   "limits": "What an import does to files that are there already is T-IMPORT, and what it takes for a key. That no kind of import gives a right isn't held here.",
    "controls": [],
    "sources": [
     "full/move.blood"
@@ -1887,15 +2109,15 @@
    "about": "chat/ and web/",
    "checks": [
     "test:chat:nothing from a model can move the cursor, hide words or turn them around",
-    "test:web:the right browser gets everything, and the token works without a cookie",
-    "test:web:everyone else gets nothing"
+    "test:front:the right browser gets everything, and the token works without a cookie",
+    "test:front:everyone else gets nothing"
    ],
    "assumes": [],
    "limits": "",
    "controls": [],
    "sources": [
     "chat/talk.blood",
-    "web/ask.blood"
+    "front/ask.blood"
    ],
    "owner": "chat/talk.blood",
    "next": ""
@@ -1911,7 +2133,7 @@
    "limits": "No model of the screens, and no checks for people who don't see or don't use a mouse.",
    "controls": [],
    "sources": [
-    "web/ask.blood"
+    "front/ask.blood"
    ],
    "owner": "web/ask.blood",
    "next": "The page's state as a pure function, every order of clicks and events up to a bound"
