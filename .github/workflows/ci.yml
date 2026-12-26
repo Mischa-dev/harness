@@ -59,7 +59,11 @@ jobs:
       # The searches through all states need more than the usual 30 seconds.
       - run: blood test --timeout=300
       - run: make
+      # Whether a test program was forgotten here.
+      - run: python3 tools/suites.py --missing
       - run: python3 full/e2e.py
+      # What reviewers found, as they found it.
+      - run: python3 reviews/desk.py && python3 reviews/shelf.py
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
       - run: python3 full/desk.py

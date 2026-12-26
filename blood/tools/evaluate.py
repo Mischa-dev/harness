@@ -27,10 +27,11 @@ def skip(what, why): checks[what] = {"passed": None, "says": why}; print(f"--   
 
 print("Checks")
 check("everything compiles", "make")
-check("unit, property and model checks", "blood", "test", says=r"passed=\d+ failed=0")
+check("unit, property and model checks", "blood", "test", "--timeout=300", says=r"passed=\d+ failed=0")
 if QUICK: skip("the tests notice when the core is broken on purpose", "it is slow")
 else: check("the tests notice when the core is broken on purpose", sys.executable, "tools/mutants.py", says=r"\d+ of \d+ caught")
 check("the whole program, with kills", sys.executable, "full/e2e.py", says=r"\d+ of \d+ passed", env={**os.environ, "CRASH_RUNS": "6" if QUICK else "24"})
+check("every other program that plays with it", sys.executable, "tools/suites.py", *(["agents", "proof/", "checks", "consumers", "together", "shelf"] if QUICK else []), says=r"\d+ of \d+ suites passed", env={**os.environ, "HARNESS_BIN": os.environ.get("HARNESS_BIN") or str(HERE / "bin")})
 check("the broker keeps its keys", sys.executable, "broker/e2e.py", "bin/broker", says=r"Ran \d+ tests")
 check("simulated days", "bin/exam", "exam/scenarios", says=r"(\d+ days) in")
 # Or the scores mean nothing.
