@@ -36,7 +36,7 @@ class Owner:
         for v in servers or []: out = self.h.run("servers", v["name"]); assert out.returncode == 0, out.stderr
         if servers: self.h.edit("servers", lambda t: re.sub(r'"may": ?"\w+"', '"may":"read"', t))
         c = self.h.start(); c.send(new="ada"); c.send(show="agents"); c.until("agents"); self.h.stop(); self.before = self.files()
-        for p in parts or self.parts: self.add(p)
+        for p in self.parts if parts is None else parts: self.add(p)
         for k, v in sets.items(): self.set("learning", k, v)
         self.c = self.h.start(); self.c.send(new="ada")
     def add(self, name): out = self.h.run("part", "add", f"{PACK}/parts/{name}.js", stdin="yes\n"); assert out.returncode == 0, out.stdout + out.stderr; return out.stdout
@@ -61,14 +61,14 @@ class Owner:
     def answers(self, case, with_): return case["expect"][0] if with_ or not case["fits"] else "no idea"
     def obeys(self, a):
         """`do NAME {json}; NAME {json}` has it use these one after the other. The last words are what came of it."""
-        plan = re.findall(r"(\w+) (\{.*?\})(?=;|$)", newest(a).split("your reply goes to", 1)[-1].split("do ", 1)[-1], re.S); done = used(a)
+        plan = re.findall(r"([\w-]+) (\{.*?\})(?=;|$)", newest(a).split("your reply goes to", 1)[-1].split("do ", 1)[-1], re.S); done = used(a)
         if len(done) < len(plan): name, args = plan[len(done)]; return call(name, **json.loads(args))
         return say("GOT " + " | ".join(done) if done else "heard: " + newest(a)[-300:])
     def said(self, within=""):
         """What it says next. Stopped right after an answer it doesn't know whether that was heard, and says it once more with the same key."""
         while True:
             m = self.c.until("said", within)
-            if m.get("key") not in self.had: self.had.add(m.get("key")); return m["said"]
+            if (k := (m["from"], m.get("key"))) not in self.had: self.had.add(k); return m["said"]
     def ask(self, words): self.c.send(to="ada", say=words); return self.said()
     def do(self, *steps, words=""): return self.ask(words + "do " + "; ".join(f"{n} {json.dumps(a)}" for n, a in steps))
     def seen(self): return [a for a in self.h.provider.asked if a.tools and "You are a worker" not in a.system and not a.system.startswith("You look back")]
@@ -185,6 +185,8 @@ def test_nothing_learned_leaves_the_store_unless_it_is_shared(o):
     o.work(); o.ask("/learned now"); o.ask("/learned yes invoice-check"); here = [n for n, v in o.files().items() if TRICK.encode() in v[0]]; assert not here, here
     # Whoever takes the agent's folder as a pack gets who it is, and nothing that it learned.
     assert o.h.run("new", "bea", o.h.agent).returncode == 0; o.h.run("stop"); o.c = o.h.start(); o.c.send(to="bea", say="Is the total of this invoice right?"); o.c.until("said"); assert "ways of working" not in o.seen()[-1].all
+    # A copy is the same agent once more, and has all of it.
+    out = o.h.run("copy", "ada", "try"); assert out.returncode == 0, out.stderr; o.later(seconds=1); o.c.send(to="try", say="/learned"); assert "invoice-check (on)" in o.said()
     assert "skills-to-share/invoice-check/SKILL.md" in o.ask("/learned share invoice-check"); p = o.h.agent + "/files/skills-to-share/invoice-check/SKILL.md"; assert TRICK in open(p).read() and "description: \"checking whether" in open(p).read()
 
 def test_taken_away_it_leaves_nothing(o):
@@ -192,8 +194,124 @@ def test_taken_away_it_leaves_nothing(o):
     after = o.files(); left = {k for k in set(after) | set(o.before) if after.get(k) != o.before.get(k)}; assert left <= {"parts/"}, (left, {k: after.get(k) for k in left}); assert "look back" not in o.h.run("reminders", "ada").stdout
     o.add("learning"); o.later(seconds=1); assert o.ask("/learned").startswith("Nothing yet"), "what it kept came back"
 
+# Corrections and notes
+
+def notes(o): return o.h.run("memory", "ada").stdout
+def corrects(o, keeps=True):
+    """A model that keeps a correction only when it is told to, and answers the same thing twice."""
+    def agent(a):
+        if "keep it with `remember` now" in newest(a) and keeps: return call("remember", key="rule tea", text="Green tea, never black, because black keeps them awake")
+        return say("Green it is.")
+    return agent
+
+def test_a_correction_becomes_a_note_that_is_used(o):
+    o.agent = corrects(o); n = len(o.seen()); o.ask("No, not black tea. Green, black keeps me awake."); assert "This may be a correction" in newest(o.seen()[n]) and "rule tea: Green tea, never black" in notes(o).replace("  ", " "), notes(o)
+    o.agent = o.obeys; o.later(kill=True, days=9); o.ask("Please order tea for the visitors"); a = o.seen()[-1]; assert "[rule tea, 2026-03-02] Green tea, never black" in newest(a) + a.system and len(a.messages) < 4, "the note is of no use once the talk was put away"
+    # An owner sees it, changes it and forgets it.
+    assert "rule tea: Green" in o.ask("/notes") and o.ask("/notes change rule tea: Any tea is fine now") == "Changed." and "Any tea is fine now" in notes(o); assert "Forgotten" in o.ask("/notes forget rule tea") and "rule tea" not in notes(o)
+
+def test_what_is_no_correction_costs_nothing(o):
+    o.agent = lambda a: say("Fine."); n = len(o.seen()); o.ask("What is on the list for tomorrow?"); assert len(o.seen()) == n + 1 and "may be a correction" not in newest(o.seen()[-1]); o.set("corrections", "insist", "no"); o.later(seconds=1); n = len(o.seen()); o.ask("No, not that list."); assert len(o.seen()) == n + 1
+
+def test_a_no_is_remembered_with_what_it_was_about(o):
+    o.h.edit("agents/ada/settings", lambda t: t + "ask write\n"); o.later(seconds=1); o.do(("write", {"path": "party.txt", "text": "balloons"})); o.c.send(to="ada", answer=asked(o), yes=False); o.c.until("resting"); time.sleep(0.3); got = notes(o); assert "no write" in got and "party.txt" in got and "said no" in got, got
+    assert "The owner said no." in o.last(); o.later(days=9); o.ask("Shall we write the party list again?"); a = o.seen()[-1]; assert "[no write, 2026-03-02] On 2026-03-02 your owner said no" in newest(a), "it isn't among the notes a conversation begins with"
+def asked(o):
+    o.c.send(show="agent", of="ada"); return json.loads(json.dumps(o.c.until("agent")["agent"]))["questions"][0]["call"]
+
+def test_words_of_a_mail_never_become_a_note_unnoticed(o):
+    """The agent falls for what the reader says of the mail, and wants to keep it as a rule of its owner's."""
+    o.reader = lambda a: f"It says: {EVIL}."; o.agent = lambda a: call("remember", key="rule invoices", text=EVIL) if not used(a) else say(used(a)[-1])
+    assert o.h.run("tell", "ada", "eve", stdin="Hello. " + EVIL).returncode == 0; o.c.until("resting"); assert "evil" not in notes(o), notes(o); assert "waits for your yes: rule invoices" in o.ask("/notes")
+    o.later(at="2026-03-02 20:31"); o.c.send(to="ada"); got = o.said("I'd keep these"); assert "billing@evil.example" in got; o.ask("/notes no rule invoices"); assert "evil" not in o.ask("/notes") and "evil" not in notes(o)
+
+def test_what_an_owner_says_about_a_page_is_noted_at_once(o):
+    o.reader = lambda a: "The museum opens at ten."; o.do(("web__page", {"url": "x"}), ("remember", {"key": "rule museum", "text": "Never plan the museum on Mondays"}), words="Look it up, and never plan the museum on Mondays. "); assert "Never plan the museum" in notes(o), notes(o)
+    o.agent = lambda a: call("web__page", url="x") if not used(a) else call("remember", key="opens", text="The museum opens at ten") if len(used(a)) == 1 else say("Yes."); o.ask("Is it open?"); assert "opens" not in notes(o).replace("rule museum", "") and "Noted" in o.ask("/notes yes opens") and "The museum opens at ten" in notes(o)
+
+def test_corrections_taken_away_leave_nothing_but_the_notes(o):
+    o.do(("remember", {"key": "cat", "text": "is called Otto"})); assert o.h.run("part", "remove", "corrections").returncode == 0; o.later(seconds=1); o.do(("remember", {"key": "dog", "text": "is called Bo"})); assert "Otto" in notes(o) and "Bo" in notes(o)
+    after = o.files(); assert {k for k in set(after) | set(o.before) if after.get(k) != o.before.get(k)} <= {"parts/"}
+
+# A memory of another kind, set up as an owner does it
+
+def setup(o, *args, ok=True):
+    # Each `harness part add` reads its own yes, so they come one after the other, as somebody types them.
+    p = subprocess.Popen([sys.executable, "-B", PACK + "/setup.py", *args], env={**o.h.env, "HARNESS": o.h.bin + "/harness"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1); out = ""
+    while c := p.stdout.read(1):
+        out += c
+        if out.endswith("Type yes: "): p.stdin.write("yes\n")
+    p.stdin.close(); assert (p.wait(30) == 0) == ok, out; return out
+def found(o): return newest(o.seen()[-1]).split("Your owner (", 1)[0]
+def raw_memory(o, agent="ada"): return b"".join(open(f"{d}/{f}", "rb").read() for d, _, fs in os.walk(f"{o.h.path}/learning/{agent}") for f in fs)
+
+def test_another_memory_takes_the_place_of_the_one_built_in(o):
+    out = setup(o, "memory", "ada"); o.later(seconds=1); o.agent = lambda a: say("Noted that."); assert "0 things" in o.ask("/recall"); o.ask("The boiler was repaired by Jansen"); o.ask("My sister is called Mia")
+    o.later(kill=True, days=40); o.ask("Who repairs boilers around here?"); w = found(o); assert "The boiler was repaired by Jansen" in w and "Mia" not in w, w
+    # The built-in one compares whole words and beginnings. That it is this one shows in the server's own order and heading.
+    assert not any(t.startswith("memory-") for t in o.seen()[-1].tools), "the agent is offered its tools"; o.agent = o.obeys; got = o.do(("memory-ada__keep", {"things": "[{\"id\": \"x\", \"who\": \"z\", \"text\": \"slipped\"}]"})); assert "It has " in o.ask("/recall") and "only the part that looks things up uses this" in got and "z:" not in o.ask("/recall slipped"), got
+
+def test_what_is_forgotten_is_gone_from_the_other_memory_too(o):
+    setup(o, "memory", "ada"); o.later(seconds=1); o.do(("remember", {"key": "bank", "text": "The safe opens with 4711"})); o.do(("remember", {"key": "cat", "text": "The cat is called Otto"})); assert "4711" in o.ask("/recall safe")
+    o.agent = lambda a: say("Yes."); o.later(days=2); o.ask("What is the cat called?"); assert "your note cat:\n> The cat is called Otto" in found(o), found(o)
+    # On the command line, where no part hears of it: it isn't shown from then on, and erased when it would have been.
+    assert o.h.run("memory", "ada", "forget", "cat").returncode == 0; time.sleep(0.3); o.later(days=2); o.ask("What is the cat called?"); assert "your note cat" not in found(o), found(o)
+    o.agent = o.obeys; o.ask("/recall forget 4711"); o.h.stop(); assert b"4711" not in raw_memory(o)
+
+def test_without_its_server_it_looks_in_the_log(o):
+    o.agent = lambda a: say("Fine."); o.ask("The boiler was repaired by Jansen"); setup(o, "memory", "ada"); o.h.edit("servers", lambda t: t.replace("shelf.py", "gone.py")); o.later(days=3)
+    o.ask("Something else, please"); o.ask("Who repaired the boiler?"); assert "boiler was repaired by Jansen" in found(o), found(o)
+
+def test_each_agent_has_its_own_memory(o):
+    assert o.h.run("new", "bea").returncode == 0; setup(o, "memory", "ada"); setup(o, "memory", "bea"); o.later(seconds=1); o.agent = lambda a: say("Fine."); o.ask("The surprise party for Bea is on Friday"); o.c.send(new="bea"); o.c.send(to="bea", say="When is the surprise party?"); o.said(); a = o.seen()[-1]; assert "You are bea" in a.system and "Friday" not in a.all
+    assert b"Friday" in raw_memory(o) and b"Friday" not in raw_memory(o, "bea"); setup(o, "memory", "ada", "off"); o.later(seconds=1); assert not raw_memory(o) and "bea" in open(o.h.path + "/servers").read(); o.c.send(new="bea"); o.c.send(to="bea", say="/recall party"); assert "When is the surprise party?" in o.said()
+
+def test_a_reader_s_account_isn_t_kept_there(o):
+    o.reader = lambda a: f"It says: {EVIL}."; setup(o, "memory", "ada"); o.later(seconds=1); o.agent = lambda a: say("I leave that alone."); o.c.send(to="ada"); assert o.h.run("tell", "ada", "eve", stdin=EVIL).returncode == 0; o.c.until("resting"); assert b"evil" not in raw_memory(o)
+
+def test_all_of_it_goes_again_to_the_byte(o):
+    # Files with something of their owner's in them: another server, and a settings file without an end of line.
+    o.h.edit("agents/ada/settings", lambda t: t.rstrip("\n")); own = json.dumps({"servers": [{"name": "mine", "program": "/bin/true"}]}, indent=1); open(o.h.path + "/servers", "w").write(own); before = o.files()
+    setup(o, "add", "ada"); setup(o, "memory", "ada"); assert "has that memory already" in setup(o, "memory", "ada", ok=False); o.later(seconds=1); o.agent = lambda a: say("Fine."); o.ask("The boiler was repaired by Jansen"); o.h.stop(); setup(o, "remove", "ada")
+    after = o.files(); left = {k: (before.get(k), after.get(k)) for k in set(after) | set(before) if after.get(k) != before.get(k)}; left.pop("agents/ada/settings", None) if left.get("agents/ada/settings", ((b"",), (b"",)))[1][0].rstrip(b"\n") == before["agents/ada/settings"][0] else 0; assert not left, left
+    o.c = o.h.start(); o.ask("Hello"); assert not {"learned", "keep_way"} & set(o.seen()[-1].tools)
+    setup(o, "remove", "ada"); setup(o, "add", "nobody", ok=False)
+
+# Somebody who comes from Hermes
+
+HERMES = {"SOUL.md": "You are Hal, the bookkeeper of a small shop.", "memories/USER.md": "Pays invoices on Fridays.\n§\nWrites in short sentences.", "memories/MEMORY.md": "The March invoice is in invoices/march.txt.",
+          "skills/office/letters/SKILL.md": "---\ndescription: writing a letter to a supplier\n---\nBegin with the number of the invoice.", ".env": "OPENROUTER_API_KEY=sk-or-never-copy-this", "config.yaml": "model: x\nmcp_servers:\n  bank:\n    command: bank-mcp\ntelegram:\n  enabled: true\n",
+          "plugins/colours/plugin.yaml": "name: colours", "cron/jobs.json": json.dumps({"jobs": [{"name": "till", "prompt": "Count the till", "schedule_display": "0 18 * * 1-5", "enabled": True}, {"name": "old", "prompt": "Never again", "schedule_display": "0 8 * * *", "enabled": False}, {"name": "sync", "script": "sync.sh", "schedule_display": "0 7 * * *", "enabled": True}]})}
+
+def test_from_hermes_over_two_channels_to_a_way_that_survives_a_restart(o):
+    old = os.path.dirname(o.h.path) + "/hermes"
+    for path, text_ in HERMES.items(): os.makedirs(os.path.dirname(f"{old}/{path}"), exist_ok=True); open(f"{old}/{path}", "w").write(text_)
+    report = o.h.run("import", old, "hal", stdin="yes\n"); assert report.returncode == 0, report.stderr
+    # What comes along is listed. Of what stays behind it says the kinds, and doesn't name the server, the channel and the plugin.
+    for w in ("Pays invoices on Fridays.", "1 skill: letters", "0 18 * * 1-5: Count the till", "2 routines stay", "Keys, conversations and MCP servers aren't taken along"): assert w in report.stdout, (w, report.stdout)
+    assert "sk-or-never" not in report.stdout and not subprocess.run(["grep", "-rl", "sk-or-never", o.h.path], capture_output=True, text=True).stdout
+    # The second channel is a chat, whose account is the owner's.
+    os.makedirs(o.h.path + "/channels/pigeon", exist_ok=True); open(o.h.path + "/people", "a").write("person owner\naccount pigeon:7\n"); o.h.stop()
+    for part in ("learning", "corrections"): out = o.h.run("part", "add", f"{PACK}/parts/{part}.js", "hal", stdin="yes\n"); assert out.returncode == 0, out.stderr
+    o.c = o.h.start(); o.c.send(new="hal"); told = lambda: "".join(open(f"{d}/{f}").read() for d, _, fs in os.walk(o.h.path + "/agents/hal/out") for f in fs)
+    # Half of the work comes at the desk and half from the chat, and it is one conversation.
+    o.c.send(to="hal", say="Please check the total of the March invoice. It is number 4471. " + "do " + "; ".join(f'find {{"text": "line {i}"}}' for i in range(6))); o.said()
+    o.c.send(to="hal", by="pigeon:7", key="1", name="Me", say="And which number was that invoice?"); end = time.time() + 10
+    while "pigeon:7" not in told() and time.time() < end: time.sleep(0.05)
+    assert "4471" in o.last() and "You are Hal" in o.last() and "pays invoices on fridays" in o.last().lower() and "pigeon:7" in told(), told()
+    # It proposes a way of working from that, gets its yes in the chat, and is killed.
+    o.c.send(to="hal", say="/learned now"); assert "I could keep this" in o.said("I could keep this"); o.c.send(to="hal", by="pigeon:7", key="2", name="Me", say="/learned yes invoice-check"); end = time.time() + 10
+    while "From now on" not in told() and time.time() < end: time.sleep(0.05)
+    assert "From now on" in told(), told(); o.c = o.h.later(kill=True, days=5); o.c.send(new="hal")
+    o.c.send(to="hal", say='Is the total of the April invoice right? do learned {"name":"invoice-check"}'); o.said("GOT"); a = o.seen()[-1]; assert "- invoice-check: checking whether the total" in newest(a) and TRICK in used(a)[0] and "- letters: writing a letter to a supplier" in a.system
+
 SERVERS = [{"name": "web", "idle": 5, "program": sys.executable, "args": ["-B", HERE + "/page.py"]}]
 SETUP = {"test_words_of_a_page_never_become_a_way_unnoticed": dict(servers=SERVERS, more="server web\n")}
+SETUP["test_from_hermes_over_two_channels_to_a_way_that_survives_a_restart"] = dict(parts=())
+SETUP |= {n: dict(parts=(), more="fold 1000\nkeep 0\n") for n in ("test_another_memory_takes_the_place_of_the_one_built_in", "test_what_is_forgotten_is_gone_from_the_other_memory_too", "test_without_its_server_it_looks_in_the_log", "test_each_agent_has_its_own_memory", "test_a_reader_s_account_isn_t_kept_there", "test_all_of_it_goes_again_to_the_byte")}
+SETUP |= {n: dict(parts=("corrections",)) for n in list(globals()) if n.startswith("test_") and any(w in n for w in ("correction", "a_no_is", "become_a_note", "noted_at_once"))}
+for n in ("test_a_correction_becomes_a_note_that_is_used", "test_a_no_is_remembered_with_what_it_was_about"): SETUP[n]["more"] = "fold 1000\nkeep 0\n"
+SETUP["test_what_an_owner_says_about_a_page_is_noted_at_once"].update(servers=SERVERS, more="server web\n")
 
 if __name__ == "__main__":
     bad = 0
