@@ -24,8 +24,8 @@
   "agent/spoken.blood": "d2ea956c1cfc1e6a",
   "core/acts.blood": "ae50757119bbce2e",
   "core/acts_tests.blood": "b88887725c194542",
-  "core/apply.blood": "5e8468e2a6fbf446",
-  "core/apply_tests.blood": "14710b949791e5d3",
+  "core/apply.blood": "8cf5398b496f4c98",
+  "core/apply_tests.blood": "96008915dd3b8a4a",
   "core/cron.blood": "bed583a0117726ee",
   "core/cron_tests.blood": "65a56eafe15e2b5e",
   "core/event.blood": "4d30f106c87ade25",
@@ -85,7 +85,7 @@
   "full/replay.blood": "60cae3b7fcff1b52",
   "full/report.blood": "0bd71e453b4440a4",
   "full/report_tests.blood": "768bada5db30f09a",
-  "full/run.blood": "3a2c876e7cfa59b3",
+  "full/run.blood": "2096091014de6309",
   "full/says.blood": "7aafcc2c94139d18",
   "full/seen.blood": "a73f221380808c98",
   "full/service.blood": "37445ab77f00ca4c",
@@ -96,7 +96,7 @@
   "full/shown.blood": "12612a5e81d7c202",
   "full/shown_tests.blood": "a5b38bff9fbe7b0e",
   "full/sign.blood": "2de69e83295dbce6",
-  "full/staff.blood": "7839d82fc0202069",
+  "full/staff.blood": "b6cbbf3a6ac1e12d",
   "full/trace.blood": "e102fd3db13517fd",
   "hands/area.blood": "3ad0a0e6d939b34b",
   "hands/area_tests.blood": "204170d60921d5a8",
@@ -217,7 +217,7 @@
   "store/store.blood": "03aa9b9899d459c8",
   "store/store_tests.blood": "6810e37de8cd3e65",
   "store/table.blood": "260b0603b0decd96",
-  "tools/mutants.py": "9aacbfec8f98e507",
+  "tools/mutants.py": "15fe87c47fb88c45",
   "walls/gate.blood": "aa08fcf296243cb5",
   "walls/gate_tests.blood": "500f9eb749d1f110",
   "walls/package.blood": "f6f321cbc71e49ac",
@@ -381,42 +381,42 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      409433
+      407356
      ],
      "depth": 8
     },
     "every order of events within reach keeps every promise, from the other starts": {
      "states": [
-      161390
+      160659
      ],
      "depth": 8
     },
     "it keeps every promise when each conversation is put away": {
      "states": [
-      117439
+      117480
      ],
      "depth": 7
     },
     "it keeps every promise when each conversation is put away, from the other starts": {
      "states": [
-      36320
+      36323
      ],
      "depth": 7
     },
     "every order of events keeps every promise when a part runs the turns": {
      "states": [
-      42008
+      41846
      ],
      "depth": 8
     },
     "every order of events keeps every promise when a part runs the turns, from the other starts": {
      "states": [
-      22756
+      22755
      ],
      "depth": 8
     }
    },
-   "eased": "`say` goes out again after a crash, which the words left out."
+   "eased": "`say` goes out again after a crash, which the words left out. The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "S-ANSWER",
@@ -453,53 +453,54 @@
    "searched": {
     "whoever waits gets an answer, from every state within reach": {
      "states": [
-      341398
+      339444
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the second starts": {
      "states": [
-      64188
+      63715
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the third starts": {
      "states": [
-      69433
+      69310
      ],
      "depth": 8
     },
     "whoever waits gets an answer, from every state within reach of the fourth starts": {
      "states": [
-      97202
+      96944
      ],
      "depth": 8
     },
     "whoever waits gets an answer when each conversation is put away": {
      "states": [
-      117439
+      117480
      ],
      "depth": 7
     },
     "whoever waits gets an answer when each conversation is put away, from the other starts": {
      "states": [
-      55615
+      55623
      ],
      "depth": 7
     },
     "whoever waits gets an answer when a part runs the turns": {
      "states": [
-      42008
+      41846
      ],
      "depth": 8
     },
     "whoever waits gets an answer when a part runs the turns, from the other starts": {
      "states": [
-      22756
+      22755
      ],
      "depth": 8
     }
-   }
+   },
+   "eased": "The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "S-CLOCK",
@@ -1320,7 +1321,7 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      409433
+      407356
      ],
      "depth": 8
     }
@@ -1328,7 +1329,7 @@
    "statements": {
     "Harness.Approval.not_again": "f356fbc0829a5863"
    },
-   "eased": "`say` goes out again after a crash, which the words left out."
+   "eased": "`say` goes out again after a crash, which the words left out. The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "R-DOUBT",
@@ -2039,11 +2040,12 @@
    "searched": {
     "every order of events within reach keeps every promise": {
      "states": [
-      409433
+      407356
      ],
      "depth": 8
     }
-   }
+   },
+   "eased": "The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
   },
   {
    "id": "M-KNOWN",
