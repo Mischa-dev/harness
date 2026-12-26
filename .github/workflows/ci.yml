@@ -70,6 +70,8 @@ jobs:
       - run: python3 consumers/test.py
       # The messengers, with a stand-in for each service.
       - run: python3 packs/communication/test_websocket.py && python3 packs/communication/test.py
+      # Editors, programs that expect a model, and agents of others.
+      - run: python3 packs/protocols/test.py
       - run: python3 sdk/tests/sdks.py
       # Mail, calendar and documents, with servers that are only pretended.
       - run: for t in test test_mail test_diary test_documents; do python3 packs/office/tests/$t.py || exit 1; done

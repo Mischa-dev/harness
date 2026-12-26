@@ -113,3 +113,10 @@ What isn't proved: that a check is a good one, that the work does what you meant
 ## What it costs
 
 `harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks.
+
+## What it is worth
+
+The word is as good as the check. We took a function out of 42 real libraries, with the tests that would show it, and let a cheap model repair them. Held to half of those tests, 82% of the other half passed too, against 74% without any check. That costs 1.4 times as much.
+Held only to the tests that were still there, nothing changed. "Verified" stood on work that was right in 58 of 76 turns with the first kind of check and in 20 of 40 with the second. "Failed" was right each time. The [journal](journal.md#what-a-check-is-worth-with-a-real-model-26-december-2026) has it all.
+
+So write a check that would fail today. One that passes already tells you only that nothing else broke.
