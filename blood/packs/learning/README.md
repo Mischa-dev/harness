@@ -89,7 +89,7 @@ They are the agent's ordinary notes, so `harness memory ada` shows them too, and
 
 - **A correction.** The agent is told that this may be one. If it keeps no note, it is sent back once, which costs two requests. `harness part set corrections insist no ada` saves those.
 - **A no** to a question becomes a note `no TOOL` with what it was about. Two different things that you said no to for the same tool share one note, and the later one counts.
-- **After a page or a mail** a note waits: `/notes` shows it, `/notes yes KEY` keeps it. If you said most of it yourself in the same message, it is kept at once. `harness part set corrections outside mark ada` keeps all of them at once, and tells you in the evening.
+- **After a page or a mail**, and as long as that is in sight, a note waits: `/notes` shows it, `/notes yes KEY` keeps it. If it is a whole sentence of what you just said, word for word, it is kept at once. One word more or less can turn a rule around. Once the conversation was made shorter the page isn't in sight any more, but what is left may come from it: then a note is kept, and you are told in the evening. `harness part set corrections outside mark ada` does that always.
 - `/notes change KEY: TEXT` and `/notes forget KEY`.
 
 A note that says something else than an older one under another key doesn't replace it. The agent sees both, with their dates.

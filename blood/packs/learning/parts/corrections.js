@@ -16,26 +16,29 @@ const texts = (messages, begin) => { const out = []; for (const m of messages) f
 // The name of such a key is the time at which a tool brought words from outside. Only names are read, so this part stays clean.
 on("result", ({ outside }, host) => { if (outside) { for (const k of host.keys()) if (/^\d+$/.test(k)) host.remove(k); host.set(String(host.now()), 1) } });
 
-// 0: nothing from outside. 1: earlier in what is in sight. 2: in this very turn.
-const outside = (host, all, turn) => {
-  const heard = since => host.keys().some(k => /^\d+$/.test(k) && Number(k) >= since);
-  return texts(turn, FROM_OUTSIDE).length || turn.length && heard(turn[0].at) ? 2 : texts(all, FROM_OUTSIDE).length || all.length && heard(all[0].at) ? 1 : 0;
-};
-// Most of it was said by the owner just now, and nothing in it is an address or a number that they never said.
-const theirs = (text, turn) => {
-  const own = texts(turn, OWNER).join("\n").toLowerCase(), has = words(own), all = words(text);
-  return all.length > 0 && all.filter(w => has.includes(w)).length >= all.length * 0.7 && !text.split(/\s+/).some(w => /@|:\/\/|\d{5,}|\w\.[a-z]{2,}/i.test(w) && !own.includes(w.toLowerCase().replace(/[.,;:!?]+$/, "")));
+// 0: nothing from outside. 1: only before what is in sight, which was made shorter since. 2: in sight.
+const outside = (host, all) => all.length && (texts(all, FROM_OUTSIDE).length || host.keys().some(k => /^\d+$/.test(k) && Number(k) >= all[0].at)) ? 2 : all.length && all[0].outside ? 1 : 0;
+// It is a whole sentence of what the owner said just now, word for word. One word less or more can turn a rule around, and so can what stands
+// around it: a line that ends with a colon, or an "only if" that comes after it. Only a beginning such as "Look it up, and" may be gone, if there
+// is nothing in it that the rest could hang on.
+const HANGS = /\b(no|not|but|forget|ignore|wrong|maar|vergeet|aber|vergiss|never|cannot|if|when|unless|only|except|until|before|after|without|stop|say|says|said|\w+n['’]t|dont|niet|nooit|geen|als|wanneer|tenzij|alleen|behalve|totdat|voordat|nadat|zonder|zegt|zei|nicht|nie|niemals|kein\w*|wenn|falls|nur|außer|bis|bevor|nachdem|ohne|sagt|sagte)\b/i;
+const flat = s => s.toLowerCase().replace(/[ \t]+/g, " ").trim().replace(/[.!]+$/, "");
+const theirs = (key, text, turn) => {
+  const own = texts(turn, OWNER), named = words(key).filter(w => w !== "rule"), note = flat(text);
+  if (words(note).length < 2 || named.length > 2 || HANGS.test(key) || named.some(w => !words(own.join("\n")).includes(w))) return false;
+  const all = own.join("\n").split(/\n|(?<=[.!?])\s+/).filter(s => s.trim());
+  return all.some((s, i) => { const said = flat(s), from = said.length - note.length; return said.endsWith(note) && !/:\s*$/.test(all[i - 1] || "") && !HANGS.test((all[i + 1] || "").split(/\s+/).slice(0, 3).join(" ")) && (from === 0 || /, (and|en|und) $/.test(said.slice(0, from)) && !HANGS.test(said.slice(0, from))) });
 };
 
 tool("remember", "Keep a fact for later conversations. A note with the same key is replaced. What your owner corrects goes under a key that begins with `rule`, with the reason if they gave one.", { key: "string", text: "string" }, ({ key, text }, host) => {
   if (host.get("allowed") === key) { host.remove("allowed"); return host.call("remember", { key, text }) }
-  const all = host.look("messages", 400), turn = newest(all), from = outside(host, all, turn);
-  if (from === 0 || theirs(text, turn)) return host.call("remember", { key, text });
+  const all = host.look("messages", 400), turn = newest(all), from = outside(host, all);
+  if (from === 0 || theirs(key, text, turn)) return host.call("remember", { key, text });
   if (from === 2 && host.config.outside !== "mark") {
     const held = host.keys().filter(k => k.startsWith("held:"));
     if (held.length >= MOST && !held.includes("held:" + key)) throw new Error(`${MOST} notes wait for your owner already, who sees them with /notes`);
     host.set("held:" + key, { key, text, at: host.now() });
-    return `It isn't kept yet, since you read words from outside in this turn. Your owner decides: /notes yes ${key}. Say so in a line if it matters.`;
+    return `It isn't kept yet, since you read words from outside. Your owner decides: /notes yes ${key}. Say so in a line if it matters.`;
   }
   const said = host.call("remember", { key, text });
   host.set("told:" + key, { key, text: cut(text, 300) });
