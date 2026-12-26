@@ -22,7 +22,7 @@ BREAKS = [
     ("an answer begins a new life", "board.py", 'json.dumps({**j["paper"], "turns": [*j["paper"].get("turns", []), words], "needs": None})', 'json.dumps({"words": words})', "goes_to_a_person"),
     ("a limit is only written down", "board.py", 'if self.over(j["run"]): return', "if False: return", "spent_its_limit"),
     ("one id for two things in the workspace", "workspace.py", 'f"status-{t.get(', 'f"said-1" or f"{t.get(', "a_task_that"),
-    ("a claim that is lost isn't noticed", "workspace.py", "if time.time() > r[\"claimed\"] + self.minutes * 60 / 2:", "if False:", "a_claim_that"),
+    ("a claim that is lost isn't noticed", "workspace.py", "if r[\"state\"] == \"left\" or time.time() > r[\"claimed\"] + self.minutes * 60 / 2:", "if False:", "a_claim_that"),
     ("a stopped job lets others in at once", "board.py", 'or any(l["job"] == j["id"] for l in there)', "", "waits_until_it_has_stopped"),
     ("letters to the board are left behind", "teams.py", "if mine or", "if False and", "to_the_byte"),
     ("the lines in the settings stay", "teams.py", "else ours(t))", "else t)", "somebody_changed"),

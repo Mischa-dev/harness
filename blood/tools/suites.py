@@ -52,6 +52,7 @@ packs/teams/tests/controls.py
 reviews/desk.py
 reviews/shelf.py
 reviews/packs.py
+reviews/daily.py
 profiles/test.py
 demo/demo.py --fast
 demo/git.py
