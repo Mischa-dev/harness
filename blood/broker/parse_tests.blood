@@ -42,7 +42,7 @@ test "a request goes out with the route's key, and without the caller's" {
 }
 
 /// Whether the key is taken out of the answer to this.
-fn hidden(head: [u8]) -> bool {
+fn out_of_answer(head: [u8]) -> bool {
     let settings = one_route()
     let got: Option<Request> = try admit(head, settings, false)
     let yes = if got is .Some(r) { r.hides } else { false }
@@ -51,7 +51,7 @@ fn hidden(head: [u8]) -> bool {
 }
 
 test "whoever may not see the key says for which host it is, or that it may be any" {
-    assert !hidden(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\n\r\n") && hidden(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\nx-harness-for: *\r\n\r\n")
+    assert !out_of_answer(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\n\r\n") && out_of_answer(b"GET /p/x HTTP/1.1\r\nhost: localhost\r\nx-harness-for: *\r\n\r\n")
     assert sent_for("GET /p/x HTTP/1.1\r\n${LOCAL}x-harness-for: *\r\n\r\n", false) == sent_for("GET /p/x HTTP/1.1\r\n$LOCAL\r\n", false)
     for other in ["", "**", "*.example", "b.example"] { assert sent_for("GET /p/api/x HTTP/1.1\r\n${LOCAL}x-harness-for: $other\r\n\r\n", false) == "403" }
     // A part names a host, and can't add this to it.

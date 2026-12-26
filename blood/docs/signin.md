@@ -82,9 +82,9 @@ A program of yours that runs as you, outside the sandbox, can read these files, 
 
 ## Getting the next one
 
-The next key is due 10 minutes before the end, or after three quarters of its life if that is later. `harness` starts `harness-sign` then, which ends again when it is done. A home without a sign-in has none of this. If a service refuses a key before its time, tools of MCP servers and parts have the next one fetched and ask once more. Calls to a model don't: there the next one comes when it is due.
+The next key is due 10 minutes before the end, or after three quarters of its life if that is later. `harness` starts `harness-sign` then, which ends again when it is done. A home without a sign-in has none of this. If a service refuses a key before its time, nobody gets another by themselves. For an MCP server `harness servers NAME` does, and for anything else `harness sign in NAME` again. The agent is told that it isn't let in.
 
-After signing in, restart a harness that runs. Until then it doesn't know when the key ends, unless it has an MCP server anyway, and gets the next one only when one was refused.
+After signing in, restart a harness that runs. Until then it doesn't know when the key ends, unless it has an MCP server anyway. After a renewal it looks a minute later when the next one is due, so a key that lives less than some four minutes can be over for up to a minute.
 
 **Many services take back what a key was renewed with as they answer.** If that answer is lost, the sign-in is over. So `curl` writes it to the disk itself, and holds the lock while it does. `harness-sign` can be killed at any moment, and whoever comes next waits for `curl`, reads what is there and goes on. Tried by killing it before each of its calls to the system of eleven kinds, over a hundred times in all, and in the middle of an answer.
 
@@ -105,6 +105,7 @@ What can't be saved: `curl` is killed too, or the machine loses power, after the
 - More rights on the way. A server that wants more later says no, and you sign in again with `--scopes`.
 - Clients with a certificate or a signed key instead of a secret, DPoP, and pushed requests.
 - A key for each agent. All agents that may use a server or a route are the same person there. Sign in twice with `--as` to have two.
+- Asking once more by itself after a refused key. It was there and worked, and took 0.9 KB in `harness` for MCP servers and as much again for parts, which is more than there was room for.
 - A message to you when one ends. You see it in `harness status`.
 - Behind a proxy it works only where `HTTPS_PROXY` is set for `harness` itself, and the broker knows no proxy.
-- Another user of this machine can see the address that is opened, as it is a word on a command line. It has no key, but whoever sees it in time could answer first with a yes of their own, and you would be signed in as them.
+- Another user of this machine can see the address that is opened, as it is a word on a command line. It has no key in it, but whoever sees it in time could answer first with a yes of their own, and you would be signed in as them.
