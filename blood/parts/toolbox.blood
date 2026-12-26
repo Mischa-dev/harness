@@ -128,17 +128,30 @@ priv fn own_effects(parts: Vec<Part>, walls: harness.policy.Policy, name: str, a
     for p in parts {
         if name == fetch_name(p.name) {
             let method = harness.own.text(arguments, "method").upper()
-            return .Some(if method == "" || method == "GET" { [] } else { [.Action { name: name.clone() }] })
+            return .Some(if only_looks(method) { [] } else { [.Action { name: name.clone() }] })
         }
     }
     let .Some((p, t)) = owner_of(parts, name) else { return .None }
     let tool = parts[p].shape.tools[t]
     let all: Vec<harness.policy.Effect> = if tool.reads { [] } else { [.Action { name: name.clone() }] }
     if tool.asks {
-        let (why, _) = look(parts[p], walls, "asks", name, std.json.encode(arguments)) catch { b => fail failed(parts[p], b) }
-        if json(why) is .Str { value } { all.push(.Ask(value.clone())) }
+        let (why, raw) = look(parts[p], walls, "asks", name, std.json.encode(arguments)) catch { b => fail failed(parts[p], b) }
+        if json(why) is .Str { .. } | .List { .. } { all.push(.Ask(reason(parts[p], json(why), raw))) }
     }
     .Some(all)
+}
+
+/// Why the owner has to say yes. The agent reads that too, so with words from outside in it there is only that it has some.
+/// A list is one text in pieces, and with those a part can say what it found without a word of anyone else: `["at ", "09:00"]`.
+priv fn reason(p: Part, why: std.json.Value, raw: bool) -> str {
+    if raw { return "the part `${p.name}` wants a yes for it, for a reason with words from outside in it" }
+    let out = ""
+    match why {
+        .Str { value } => out = value.clone()
+        .List { items } => for i in 0..items.len() { out.push(words_of(items.get(i))) }
+        _ => {}
+    }
+    if out == "" { "the part `${p.name}` wants a yes for it" } else { out }
 }
 
 /// Words as they are, and anything else as JSON.
@@ -156,10 +169,23 @@ priv fn look(p: Part, walls: harness.policy.Policy, what: str, name: str, input:
 
 /// Whether there are no words from outside in why it failed.
 fn Broken.has_only_own_words(b: Broken, p: Part, input: str) -> bool {
+    let all: view str = b.why[..own_end(b.why, p.source)]
     // `TypeError: what was thrown`
-    let colon = b.why.find(": ") ?? 0
-    let why: view str = if b.why[..colon].ends_with("Error") && colon < 30 && !b.why[..colon].contains(" ") { b.why[colon + 2..] } else { b.why }
+    let colon = all.find(": ") ?? 0
+    let why: view str = if all[..colon].ends_with("Error") && colon < 30 && !all[..colon].contains(" ") { all[colon + 2..] } else { all }
     why == AFTER_OUTSIDE || why == ONLY_READS || is_plain(.Str(why.to_owned()), p.source, input)
+}
+
+/// Where a program says in which of its files it failed, as in `no tea (tea.py, line 7)`, that isn't part of why.
+priv fn own_end(why: str, source: str) -> u64 {
+    let at = why.rfind(" (") ?? why.len()
+    if at == why.len() { return at }
+    let place: view str = why[at + 2..]
+    let comma = place.find(", line ") ?? 0
+    if comma == 0 { return why.len() }
+    let line: view str = place[comma + 7..]
+    if !line.ends_with(")") || !is_known(line[..line.len() - 1].clone(), "", "") || !source.contains("\n${place[..comma]}\n") { return why.len() }
+    at
 }
 
 /// The same, for the agent to hear at once. Why something failed can have words from outside in it, and then it only hears
@@ -184,7 +210,11 @@ priv fn guard(parts: Vec<Part>, walls: harness.policy.Policy, name: str, argumen
         let v = json(said)
         if raw && v.get_view("refuse") is .Some(_) { fail harness.policy.ToolFailed { why: "the part `${p.name}` refused it, for a reason with words from outside in it" } }
         if v.get_view("refuse") is .Some(why) { fail harness.policy.ToolFailed { why: why.as_str() ?? "the part `${p.name}` refused it" } }
-        if v.get_view("ask") is .Some(why) { all.push(.Ask(why.as_str() ?? "the part `${p.name}` wants a yes for it")) }
+        // The owner is told one reason. Whoever looked at this very call has a better one than that its tool always asks.
+        if v.get_view("ask") is .Some(why) {
+            let rest = std.mem.replace(mut all, [.Ask(reason(p, why, raw))])
+            all.append_move(rest)
+        }
     }
 }
 

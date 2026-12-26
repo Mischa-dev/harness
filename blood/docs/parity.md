@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 38 | 11 | 5 | 30 | 10 |  | 13 |  |  |
+| **Blood** | 38 | 11 | 8 | 29 | 10 |  | 11 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 47 | 14 | 9 | 36 | 19 |  | 20 |  |  |
+| **Blood** | 47 | 14 | 12 | 35 | 19 |  | 18 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -136,6 +136,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | I write to it on Signal, iMessage or Matrix (reach-signal-imessage-matrix) | 4 | Python; a Matrix server, or signal-cli and a phone number |  | signal-cli; a phone number |
 | It has a mail address, and I write to it there (reach-mail) | 4 | Python; a mailbox with IMAP and SMTP |  | a mailbox with a password for apps |
 | I give it an address and it reads what is there (web-read) | 4 | curl |  |  |
+| It reads my mail and tells me what needs me (office-mail-read) | 4 | a mailbox with IMAP and SMTP that takes a password |  | a Google project of your own with OAuth, or a paid gateway |
 | I send a voice note, and it understands (media-voice-in) | 4 | a speech engine |  | faster-whisper on the machine, or a key |
 | It says "done" only when the checks really passed (code-done-means-tested) | 4 | bubblewrap |  |  |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | 4 |  | 2 |  |
@@ -168,13 +169,13 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I get it running with one command, without building anything (start-install) | an hour | ◔ | 5 | 5 | 3 | 2 | 11 | Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them. | Release archives for x86-64 and ARM64 with checksums, and a short install script that a test runs in an empty container. |
 | I connect a server with tools that somebody else made (ext-mcp) | an hour | ◔ | 5 | 4 | 3 | 2 | 10 | The largest shelf of ready things there is, and we make people walk around it three times. | `harness server add` with a command or an address, which asks for the tools, shows them and writes both files. Then the sign-in. |
 | What my old agent knew, could do and did by the clock comes along (start-import) | an hour | ◔ | 5 | 4 | 4 | 3 | 10 | This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken. | One importer that makes a list of all it found: taken, changed, left, and why. The fixtures here are its first tests. |
-| It reads my mail and tells me what needs me (office-mail-read) | a week | – | 5 | 4 | 4 | 3 | 10 | Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have. | A server or channel that only reads over IMAP, through the reader, with a password for one app. A part can't yet: `host.fetch` speaks only HTTP. |
+| It reads my mail and tells me what needs me (office-mail-read) | a week | ◐ | 5 | 4 | 4 | 3 | 10 | Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have. | One real mailbox from each of three providers. Then signing in with OAuth. |
 | I take a whole ready-made agent from somebody, and it works after I put in my keys (share-install) | a week | ◔ | 4 | 5 | 4 | 3 | 10 | Whoever shares one brings the next people. OpenClaw has a good format for it, and Hermes a simple one. | A pack that says its name, version, keys, servers and routines, taken from a Git address at a commit. |
 | I back it up, and bring it back on a new machine (share-backup) | a month | ◇ | 4 | 2 | 5 | 1 | 10 | Years in one folder and no command for a backup. | `harness backup FILE` while it runs, without keys unless asked for, and `harness restore`, tested by going on with the copy. |
 | I connect Google, GitHub or Linear by signing in, without making keys (office-connect) | an hour | – | 5 | 5 | 3 | 4 | 9 | Mail, calendar, notes and many MCP servers wait behind this one door. | Sign-in with OAuth in the broker, which keeps and renews the keys. First for MCP servers, because one way serves many. |
 | It asks before something risky, and I press yes on my phone (reach-approve-phone) | an hour | ◐ | 3 | 2 | 5 | 1 | 9 | It is what makes an agent with rights usable, so it has to be seen once for real. | Part of the first try with a real bot. |
 | It knows what is in my calendar (office-calendar-read) | a week | ◐ | 4 | 3 | 3 | 1 | 9 | Half of every morning. It is written and nobody has seen it with a real one. | Try it with one real calendar from each of two providers. |
-| It writes a mail for me and sends it after I have seen it (office-mail-send) | a week | ◔ | 4 | 2 | 5 | 2 | 9 | A draft in your own mailbox is nearly as good and can't go wrong. | Write drafts into your mailbox first. Sending as you only later, one yes for each mail. |
+| It writes a mail for me and sends it after I have seen it (office-mail-send) | a week | ◐ | 4 | 2 | 5 | 2 | 9 | A draft in your own mailbox is nearly as good and can't go wrong. | One real mailbox from each of three providers. Then files that go with a mail. |
 | Before I take or update something, I see what changes, and above all which rights (share-preview) | a week | ◔ | 3 | 4 | 4 | 2 | 9 | OpenClaw shows a plan with what gains rights and what blocks. We ran it. That is the mark to reach. | One plan for all kinds: made first, shown, agreed to, and then carried out exactly. |
 | I reach it from another computer, safely (talk-remote) | a week | ◇ | 4 | 3 | 5 | 3 | 9 | An agent that is always on lives elsewhere. Opening the page without care gives it to strangers, so this has to be right. | A recipe for ssh and Tailscale that a test follows. Then an address of its own with a login, after a security review. |
 | I get exactly the version that was looked at, and it doesn't change under me (share-pin) | a month | ◔ | 3 | 4 | 4 | 2 | 9 | The mark is a good beginning for a file that locks everything. | One file beside the settings with source, commit and mark of all that was taken, and a check that it is still so. |
@@ -198,7 +199,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | – | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | A worker that is a program, over ACP because most of them speak it, in a copy of its own, tested with a pretend one. |
 | I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Keep each no with the call it was for, and show it when the same kind of call comes up. |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The tools are there. What is missing is the moment to use them, and a measure. | A look back when a long task ends, by the helper model, that suggests one skill. Measured on tasks that come again. |
-| It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | – | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | New appointments over CalDAV with a password for one app, each after a yes that shows the time in words. Reading that way needs `REPORT`, which `host.fetch` refuses. |
+| It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | ◐ | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | One real calendar from each of two providers. |
 | It reads and writes my notes in Obsidian, Notion or the like (office-notes) | a week | ◇ | 3 | 2 | 2 | 1 | 6 | Much used by those who like such agents, and nearly free for us. | Try both once and write the recipe. A test with a small vault of our own. |
 | It has a mail address, and I write to it there (reach-mail) | a week | ◐ | 3 | 2 | 3 | 2 | 6 | Close to done. It is its own mailbox and not yours, which people will confuse. | Try it with a real mailbox made for it, and bring it along with a unit of its own. |
 | I see all that is planned, and change, pause or delete it (time-manage) | a week | ◔ | 3 | 2 | 3 | 2 | 6 | Trust in a routine comes from seeing when it ran last. | The last run and its end beside each, and a pause, through the socket for every face. |
@@ -376,20 +377,20 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| It reads my mail and tells me what needs me | **–** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ◇ | ◇ | ◔ | – |
-| It writes a mail for me and sends it after I have seen it | **◔** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ○ | ○ | – |
+| It reads my mail and tells me what needs me | **◐** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ◇ | ◇ | ◔ | – |
+| It writes a mail for me and sends it after I have seen it | **◐** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ○ | ○ | – |
 | It knows what is in my calendar | **◐** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ◔ | – |
-| It puts an appointment in my calendar, and moves one | **–** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ? | – |
+| It puts an appointment in my calendar, and moves one | **◐** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ? | – |
 | It reads and makes Word, Excel and PowerPoint files, and PDFs | **◔** | ○ | ◔ | ◇ | ◇ | ○ | ? | ? | ? | ? | ? | ◔ |
 | It reads and writes my notes in Obsidian, Notion or the like | **◇** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ◇ | – |
 | I connect Google, GitHub or Linear by signing in, without making keys | **–** | ○ | ◔ | ◔ | ○ | ○ | ○ | ◔ | ○ | ◔ | ◔ | – |
 | It switches the lights and tells me when the washing is done | **◇** | ○ | ◇ | ◇ | · | · | · | ◇ | ◇ | ◔ | ◔ | – |
 
-- `office-mail-read` missing. No test. Only a mailbox of its own. A server with tools for mail could be connected, and none was tried.
-- `office-mail-send` partial. Use: its own mailbox. 2 tests. From its own address, with a yes for people it doesn't know. Not from yours.
-- `office-calendar-read` fixture-only. Use: harness part add calendar.js; the secret address of the calendar. 2 tests. From an address in the iCal format, with written examples. Never tried with a real calendar. New entries can take hours to show up there, depending on the provider.
-- `office-calendar-write` missing. No test. It only reads.
-- `office-docs` partial. Use: attach a file; look. 1 test. The text of PDFs, if pdftotext is there. No Office files, no scans, and it makes none. With Python in the sandbox it could, if the libraries are installed.
+- `office-mail-read` fixture-only. Use: packs/office/setup.py mail AGENT. 5 tests. Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.
+- `office-mail-send` fixture-only. Use: packs/office/setup.py mail AGENT; or a mailbox of its own. 6 tests. From your address, with a yes for each mail, or from its own. Tried with servers on this machine, some pretended and some real, and never with a provider. No files with it.
+- `office-calendar-read` fixture-only. Use: harness part add calendar.js; the secret address of the calendar. Or packs/office/setup.py calendar AGENT. 3 tests. From an address in the iCal format, with written examples. Or over CalDAV. Never tried with a provider's calendar. New entries can take hours to show up there, depending on the provider.
+- `office-calendar-write` fixture-only. Use: packs/office/setup.py calendar AGENT. 5 tests. Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones.
+- `office-docs` partial. Use: attach a file; look; the skill `documents`. 3 tests. Reads and changes Word, Excel and CSV files, and the text of PDFs, if pdftotext is there. No PowerPoint, no scans, no .doc or .xls. Never opened in Word or Excel itself.
 - `office-notes` possible through existing interfaces. Use: files FOLDER for Obsidian; server NAME for Notion. No test. Obsidian is a folder of Markdown, so its file tools do. Notion has a server of its own. Neither was tried.
 - `office-connect` missing. No test. A key that you make and put into a file. The broker can't renew one, and servers that want a sign-in can't be used.
 - `office-home` possible through existing interfaces. Use: server NAME; a route and a part. No test. Home Assistant has a server for it. Not tried.

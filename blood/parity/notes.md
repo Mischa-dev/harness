@@ -65,12 +65,12 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 *What is lacking:* nothing.
 
 **12. It doesn't read my mail** (`office-mail-read`, `office-mail-send`). Hermes and OpenClaw users name this first.
-*Smallest:* a part or a small MCP server that only reads over IMAP, through the reader, and writes drafts and sends nothing.
-*What is lacking:* a part may `fetch` over HTTP, and mail isn't HTTP. The mailbox in `consumers/mail` speaks IMAP itself, outside of the sandbox, and reads its own password. So for now it is an MCP server or a channel until a part can ask for a host and a port.
+*Built:* `packs/office` reads over IMAP through the reader, writes drafts, and sends over SMTP after a yes that shows the mail in words. It is an MCP server, since a part can `fetch` over HTTP only, and mail isn't HTTP.
+*What is lacking:* one real mailbox from each of three providers. Dovecot is all that it met so far. And signing in with OAuth, which Microsoft asks for.
 
 **13. The calendar is read from an address, untried, and never written** (`office-calendar-read`, `office-calendar-write`).
-*Smallest:* one real calendar from each of two providers. Then writing over CalDAV with a password for one app. Each change asks.
-*What is lacking:* `host.fetch` knows GET, POST, PUT, PATCH and DELETE. A new appointment is a PUT, so that works. Looking through a calendar in CalDAV is a REPORT, which it refuses. And a yes should show the time in words, where it shows the arguments as they are.
+*Built:* `packs/office` reads and writes over CalDAV, and each change asks with the time in words. For that `host.fetch` got REPORT, which counts as reading.
+*What is lacking:* one real calendar from each of two providers. Radicale and Xandikos are all that it met so far. Google's calendar takes only OAuth, so there it stays with reading from an address.
 
 **14. "On the first of the month" can't be said** (`time-words`). `repeat` knows once, daily, weekdays, weekly and minutes.
 *Smallest:* a cron line in `repeat`, in the zone of the owner.
