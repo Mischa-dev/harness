@@ -86,8 +86,8 @@ pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal
     let .Some(route) = s.route_named(target[1..slash]) else { fail Refusal { status: 404, why: "no such route" } }
     // TRACE above all would send the request back, key included.
     let get = method.eq(b"GET")
-    if !get && !(method.eq(b"POST") || method.eq(b"PUT") || method.eq(b"PATCH") || method.eq(b"DELETE")) {
-        fail Refusal { status: 405, why: "only GET, POST, PUT, PATCH and DELETE" }
+    if !get && !(method.eq(b"POST") || method.eq(b"PUT") || method.eq(b"PATCH") || method.eq(b"DELETE") || method.eq(b"REPORT")) {
+        fail Refusal { status: 405, why: "only GET, REPORT, POST, PUT, PATCH and DELETE" }
     }
     let query = target.find_byte(slash, target.len(), '?')
     if !stays_below(target[slash..query]) || !is_safe_query(target[query..]) {
