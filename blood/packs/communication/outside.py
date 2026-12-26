@@ -115,8 +115,7 @@ class Door:
                 finally: room.release()
             def handle_error(self, *_): pass
         self.server = Server(("127.0.0.1", port), Handler); self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-    def close(self): self.server.shutdown(); self.server.server_close()
+        threading.Thread(target=self.server.serve_forever, args=(3600,), daemon=True).start()       # By itself it would look twice a second whether it should end.
 
 
 def signed(raw, secret, said):

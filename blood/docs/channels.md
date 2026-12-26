@@ -6,7 +6,7 @@ A channel is a program that carries messages between an agent and a place where 
 | --- | --- | --- | --- |
 | `telegram`, or `harness phone` | A Telegram bot of your own | It asks Telegram for news | One request for each message, with buttons for a yes |
 | `webhook` | A service of yours: a mail gateway, a form, a chat on a page | The service calls it, with a signature | It calls the service, with a key |
-| [`packs/communication/`](messengers.md) | Discord, Slack, Matrix without encryption, and Signal. Tried with stand-ins only | They keep a connection open | Requests, with buttons where there are some |
+| [`packs/communication/`](messengers.md) | Discord, Slack, Matrix without encryption, Signal, WhatsApp, text messages through Twilio, and Google Chat. Tried with stand-ins only | They keep a connection open, or ask. WhatsApp is called, and needs an address of yours | Requests, with buttons where there are some |
 | [`consumers/teammate/workspace.py`](../consumers/teammate/workspace.py) | Agent Workspace | It waits for events | It answers in the group or privately |
 | [`consumers/mail/mail.py`](../consumers/mail/mail.py) | A mailbox of its own, over IMAP and SMTP | It looks every half minute | It answers in the same thread |
 
@@ -132,7 +132,7 @@ channel.run()
 - `harness part set pigeon to ada` says which agent people reach. With several names the first one is reached if a message names none.
 - [`sdk/examples/channel/loft`](../sdk/examples/channel/loft) has questions, a yes, files both ways and long waits in 33 lines, and a test for each.
 
-The channels above stay as they are: `telegram` and `webhook` are programs of ours that come with the harness, and those in `packs/communication` keep a connection open, which a package can't, because its only way out is HTTP through its broker. They talk to `harness.sock`, and so does any that you start yourself.
+The channels above stay as they are: `telegram` and `webhook` are programs of ours that come with the harness, and those in `packs/communication` mostly keep a connection open or are called from outside, which a package can't, because its only way out is HTTP through its broker ([more about that](messengers.md#why-none-of-the-last-three-is-a-package)). They talk to `harness.sock`, and so does any that you start yourself.
 
 ### The narrow socket, for any other language
 

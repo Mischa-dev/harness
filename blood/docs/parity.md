@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 31 |  | 3 | 16 | 4 |  | 3 |  |  |
+| **Blood** | 31 |  | 4 | 16 | 3 |  | 3 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 59 | 8 | 21 | 36 | 11 |  | 10 |  |  |
+| **Blood** | 59 | 8 | 25 | 36 | 7 |  | 10 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -122,10 +122,13 @@ What you do before it works, after the harness itself is built. Counted where th
 
 | | Steps | Needs | Hermes: steps | Hermes: needs |
 |---|---:|---|---:|---|
+| I write to it on WhatsApp (reach-whatsapp) | 7 | a business account at Meta; a phone number of its own; an address that others can reach; a way to pay; Python |  | a number of its own is advised |
 | What my old agent knew, could do and did by the clock comes along (start-import) | 6 |  | 2 |  |
 | I write to it on Discord (reach-discord) | 6 | an account at Discord; Python |  | a bot's token |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | 5 | an account at Telegram | 3 | a bot's token |
 | It is in our Slack (reach-slack) | 5 | a workspace where you may add an app; Python |  | an app in the workspace |
+| It is in Teams, Google Chat, Feishu or the like (reach-work-chat) | 5 | a Google Workspace account; a Google Cloud project with billing; Python |  |  |
+| It reaches me by text message or by phone (reach-sms-call) | 5 | an account at Twilio; money for the number and each message; Python |  |  |
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar with an address in the iCal format |  | as for mail |
 | I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
@@ -337,11 +340,11 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I write to it on Telegram, with pictures and files, and it answers there | **◐** | ○ | ○ | – | ? | ◔ | ? | ◔ | ○ | ○ | ○ | – |
 | I write to it on Discord | **◐** | ○ | ○ | – | ? | ◔ | ? | ? | ○ | ○ | ○ | – |
 | It is in our Slack | **◐** | ○ | ○ | – | ? | ○ | ? | ? | ○ | ○ | ○ | – |
-| I write to it on WhatsApp | **◇** | ○ | ○ | – | ? | ? | ? | ? | ○ | ○ | ○ | – |
+| I write to it on WhatsApp | **◐** | ○ | ○ | – | ? | ? | ? | ? | ○ | ○ | ○ | – |
 | I write to it on Signal, iMessage or Matrix | **◐** | ○ | ○ | – | ? | ◔ | ? | ? | ◔ | ○ | ◔ | – |
-| It is in Teams, Google Chat, Feishu or the like | **◇** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
+| It is in Teams, Google Chat, Feishu or the like | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It has a mail address, and I write to it there | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
-| It reaches me by text message or by phone | **◇** | ○ | ○ | – | ? | ? | ? | ? | ? | ? | ◔ | – |
+| It reaches me by text message or by phone | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ? | ◔ | – |
 | It sits in a group, knows who is who, and speaks only when it is meant | **◔** | ○ | ○ | · | · | ? | · | · | ○ | ○ | ○ | · |
 | Only people I let in can use it, and that is easy to do | **●** | ○ | ○ | · | · | ○ | · | ◔ | ○ | ○ | ○ | · |
 | I say where an answer goes: "send the summary to my phone, not here" | **◔** | ○ | ○ | – | ◔ | ◔ | ? | ? | ○ | ○ | ○ | – |
@@ -352,11 +355,11 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `reach-telegram` fixture-only. Use: harness phone. 4 tests. Never tried with the real Telegram. One agent for each home, private chats only, no groups. It runs until you close the terminal, so it is gone after a restart.
 - `reach-discord` fixture-only. Use: python3 packs/communication/discord.py. 5 tests. Never tried with the real Discord. You start it yourself, from this repository. No formatting of its own, no calls, no reactions.
 - `reach-slack` fixture-only. Use: python3 packs/communication/slack.py. 5 tests. Never tried with the real Slack, and built without its own documentation, which couldn't be reached. She writes Markdown, and Slack shows the stars.
-- `reach-whatsapp` possible through existing interfaces. Use: harness hook with a service in between. No test. Nobody has written it. Others use an unofficial way in that can cost you the account, or the business service with its own costs.
+- `reach-whatsapp` fixture-only. Use: python3 packs/communication/whatsapp.py. 9 tests. Never tried with the real WhatsApp. Meta's own Cloud API only. Its terms forbid general AI assistants, and Meta decides what is one, so it can close the number. It needs an address that Meta can reach. After 24 hours without a word from you she can't write freely. No groups. Each message costs after the first 1,000 a month.
 - `reach-signal-imessage-matrix` fixture-only. Use: python3 packs/communication/matrix.py; python3 packs/communication/signal_cli.py. 5 tests. Never tried with a real server or the real signal-cli. Matrix only without encryption. Nothing for iMessage.
-- `reach-work-chat` possible through existing interfaces. Use: harness hook. 2 tests. Agent Workspace is there as an example, tried with a pretend one. None of the others.
+- `reach-work-chat` fixture-only. Use: python3 packs/communication/googlechat.py. 7 tests. Google Chat, never tried with the real one. Not Teams: without an address that others can reach it only has a preview for development. Not Feishu. Agent Workspace is there as an example, tried with a pretend one.
 - `reach-mail` fixture-only. Use: python3 consumers/mail/mail.py. 1 test. An example in Python with a pretend mail server. It looks at who really wrote.
-- `reach-sms-call` possible through existing interfaces. Use: harness hook. No test. Nobody has written it. It costs money for each message.
+- `reach-sms-call` fixture-only. Use: python3 packs/communication/sms.py. 8 tests. Text messages through Twilio, never tried with the real one. No calls. Who sent a text can be forged. Each part costs, both ways, and only what she sends has a limit. Pictures in the US and Canada only, and out only with an address that others can reach.
 - `reach-group` partial. Use: wake_for worth; the file people. 6 tests. The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out.
 - `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand.
 - `reach-deliver` partial. Use: the agent's own `message` tool, with an address from people. 3 tests. It can write to any address it knows. A reminder can go to somebody else as it is. No setting for one routine.
@@ -501,7 +504,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I add a view of my own to the page or the terminal | **–** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ○ | ? | ? | – |
 | What I changed counts at once, without a restart | **●** | ◔ | ◔ | ○ | ◔ | ○ | ? | ? | ○ | ? | ◔ | – |
 | I test what I wrote without a model and without cost | **●** | ◔ | ○ | ◔ | ? | ○ | ? | ◔ | ? | ? | ◔ | – |
-| Another program or agent uses mine as a tool | **◇** | ○ | ○ | ◔ | ◔ | ○ | ○ | ◔ | ◔ | ◔ | ◔ | – |
+| Another program or agent uses mine as a tool | **◐** | ○ | ○ | ◔ | ◔ | ○ | ○ | ◔ | ◔ | ◔ | ◔ | – |
 | A chat app that I have already talks with my agent | **◐** | ○ | ○ | ? | ? | ? | ? | ? | ? | ? | ? | – |
 
 - `ext-tool-fast` verified end-to-end. Use: harness part new NAME; harness part try. 3 tests. The five minutes are a guess. No stranger was watched.
@@ -515,7 +518,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `ext-panel` missing. No test. You can write a whole face of your own. You can't add to ours.
 - `ext-reload` verified end-to-end. Use: save the file, with `any` as its mark. 2 tests. Servers, people and channels need `harness restart`.
 - `ext-test` verified end-to-end. Use: harness part test; bin/exam. 3 tests. Scenarios need the program `exam`, which isn't in what is installed.
-- `ext-serve` possible through existing interfaces. Use: the socket; harness line JSON. 1 test. It isn't a server for MCP. A program that knows the socket can do all of it.
+- `ext-serve` fixture-only. Use: packs/protocols/mcp_server.py NAME [AGENT], as an MCP server in the settings of the other program. 6 tests. Tried with the official Python library of the protocol and with no program that people use. It can ask and look for the answer later, and nothing else: no recall of its own, no files, one open question for each name. The name isn't proved, so any program of yours can take it. A program that knows the socket can do all of it.
 - `ext-openai-api` fixture-only. Use: packs/protocols/api.py, then http://127.0.0.1:8317/v1 with the key in api.key. 4 tests. Tried with the libraries of OpenAI and Anthropic, and with no chat app. Only the newest words are passed on, so changing the history does nothing. An app that asks for a title behind your back says that to the agent.
 
 ## Sharing and moving
