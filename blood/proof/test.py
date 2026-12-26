@@ -267,10 +267,11 @@ def test_what_holds_apart_has_to_hold_together():
         if "You aren't done" in last and "/ 100" in (pathlib.Path(w.h.agent) / "files/bill.py").read_text(): return say("It fits now.")
         if "You aren't done" in last: return call("edit", path="bill.py", old="{price(eggs):.2f}", new="{price(eggs) / 100:.2f}")
         if "worker:" in last and "started" not in last:
-            reports.append(last); return say("Both are verified, and three reviewers agree." if len(reports) > 1 or last.count("Checked by") > 1 else "One is through.")
-        hired = a.all.count("must price run") + a.all.count("must bill run")
-        if not hired: return call("delegate", task="Write price.py.\nmust price run python3 -m unittest test_price", changes=["price.py", "test_price.py"])
-        if "must bill run" not in a.all: return call("delegate", task="Write bill.py.\nmust bill run python3 -m unittest test_bill", changes=["bill.py", "test_bill.py"])
+            if last not in reports: reports.append(last)
+            # The second comes after the first, or the whole may be put right before the second has said that it is through.
+            if len(reports) > 1: return say("Both are verified, and three reviewers agree.")
+        if "must price run" not in a.all: return call("delegate", task="Write price.py.\nmust price run python3 -m unittest test_price", changes=["price.py", "test_price.py"])
+        if "must bill run" not in a.all and reports: return call("delegate", task="Write bill.py.\nmust bill run python3 -m unittest test_bill", changes=["bill.py", "test_bill.py"])
         return say("on it")
     with World(brain, "must whole run python3 -m unittest whole\n") as w:
         checks = pathlib.Path(w.h.agent) / "checks/whole"; checks.mkdir(parents=True); (checks / "whole.py").write_text(whole)
