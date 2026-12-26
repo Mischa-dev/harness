@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 54 | 7 | 14 | 25 | 3 |  | 4 |  |  |
+| **Blood** | 54 | 7 | 15 | 25 | 3 |  | 3 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 70 | 8 | 21 | 30 | 9 |  | 7 |  |  |
+| **Blood** | 70 | 8 | 22 | 30 | 9 |  | 6 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -156,6 +156,7 @@ What you do before it works, after the harness itself is built. Counted where th
 | I talk with it, answer its questions and see its life in a browser (talk-browser) | 2 | a browser | 1 |  |
 | I reach it from another computer, safely (talk-remote) | 2 | a server with ssh | 2 |  |
 | I give it a goal for weeks, and it keeps going until it is reached (time-goal) | 2 |  |  |  |
+| I connect Google, GitHub or Linear by signing in, without making keys (office-connect) | 2 | an account there; curl |  | a paid plan for the gateway |
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It shows me a plan first, and touches nothing before I agree (code-plan) | 2 |  |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
@@ -189,10 +190,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It comes back by itself after the machine restarts (start-service) | a week | ○ | 5 | 3 | 5 | 1 | 12 | After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file. | Restart a machine or a container with a real systemd, and look who is there. |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | an hour | ◐ | 5 | 3 | 4 | 1 | 11 | The first channel nearly everybody asks for. It is written and hardened, and nobody has seen it work. | The owner tries it once with a real bot, with a list of ten things to look at. Then `harness service` keeps it up. |
 | I get it running with one command, without building anything (start-install) | an hour | ◔ | 5 | 5 | 3 | 2 | 11 | Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them. | Choose a licence, sign the archives and offer them. Then let a few people who never saw it install it, with a watch. |
-| I connect a server with tools that somebody else made (ext-mcp) | an hour | ◔ | 5 | 4 | 3 | 2 | 10 | The largest shelf of ready things there is, and we make people walk around it three times. | `harness server add` with a command or an address, which asks for the tools, shows them and writes both files. Then the sign-in. |
+| I connect a server with tools that somebody else made (ext-mcp) | an hour | ◔ | 5 | 4 | 3 | 2 | 10 | The largest shelf of ready things there is, and we make people walk around it three times. | `harness server add` with a command or an address, which asks for the tools, shows them and writes both files. `harness sign in ADDRESS` writes the first of them already. |
 | What my old agent knew, could do and did by the clock comes along (start-import) | an hour | ◔ | 5 | 4 | 4 | 3 | 10 | This is the door for the people we compare ourselves with. What is dropped silently is a promise that nobody knows is broken. | OpenClaw's routines without a command of its own, so out of its SQLite file. Then somebody's own profile, with their yes. |
 | It reads my mail and tells me what needs me (office-mail-read) | a week | ◐ | 5 | 4 | 4 | 3 | 10 | Without mail an assistant doesn't know what is going on. Mail is also where strangers write orders, and that part we have. | One real mailbox from each of three providers. Then signing in with OAuth. |
-| I connect Google, GitHub or Linear by signing in, without making keys (office-connect) | an hour | – | 5 | 5 | 3 | 4 | 9 | Mail, calendar, notes and many MCP servers wait behind this one door. | Sign-in with OAuth in the broker, which keeps and renews the keys. First for MCP servers, because one way serves many. |
+| I connect Google, GitHub or Linear by signing in, without making keys (office-connect) | an hour | ◐ | 5 | 5 | 3 | 4 | 9 | Mail, calendar, notes and many MCP servers wait behind this one door. | One real sign-in with each service of the list. Then mail and calendar with such a key. |
 | It asks before something risky, and I press yes on my phone (reach-approve-phone) | an hour | ◐ | 3 | 2 | 5 | 1 | 9 | It is what makes an agent with rights usable, so it has to be seen once for real. | Part of the first try with a real bot. |
 | It knows what is in my calendar (office-calendar-read) | a week | ◐ | 4 | 3 | 3 | 1 | 9 | Half of every morning. It is written and nobody has seen it with a real one. | Try it with one real calendar from each of two providers. |
 | It writes a mail for me and sends it after I have seen it (office-mail-send) | a week | ◐ | 4 | 2 | 5 | 2 | 9 | A draft in your own mailbox is nearly as good and can't go wrong. | One real mailbox from each of three providers. Then files that go with a mail. |
@@ -405,7 +406,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It puts an appointment in my calendar, and moves one | **◐** | ○ | ◇ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ? | – |
 | It reads and makes Word, Excel and PowerPoint files, and PDFs | **◔** | ○ | ◔ | ◇ | ◇ | ○ | ? | ? | ? | ? | ? | ◔ |
 | It reads and writes my notes in Obsidian, Notion or the like | **◇** | ○ | ◔ | ◇ | ◇ | ◔ | ◇ | ◇ | ◇ | ◇ | ◇ | – |
-| I connect Google, GitHub or Linear by signing in, without making keys | **–** | ○ | ◔ | ◔ | ○ | ○ | ○ | ◔ | ○ | ◔ | ◔ | – |
+| I connect Google, GitHub or Linear by signing in, without making keys | **◐** | ○ | ◔ | ◔ | ○ | ○ | ○ | ◔ | ○ | ◔ | ◔ | – |
 | It switches the lights and tells me when the washing is done | **◇** | ○ | ◇ | ◇ | · | · | · | ◇ | ◇ | ◔ | ◔ | – |
 
 - `office-mail-read` fixture-only. Use: packs/office/setup.py mail AGENT. 5 tests. Over IMAP with a password for one program, so not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. Nobody looks for new mail by itself.
@@ -414,7 +415,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `office-calendar-write` fixture-only. Use: packs/office/setup.py calendar AGENT. 5 tests. Over CalDAV with a password, so not Google's and not Microsoft's. Tried with servers on this machine, some pretended and some real, and never with a provider. It can't change one event and all later ones.
 - `office-docs` partial. Use: attach a file; look; the skill `documents`. 3 tests. Reads and changes Word, Excel and CSV files, and the text of PDFs, if pdftotext is there. No PowerPoint, no scans, no .doc or .xls. Never opened in Word or Excel itself.
 - `office-notes` possible through existing interfaces. Use: files FOLDER for Obsidian; server NAME for Notion. No test. Obsidian is a folder of Markdown, so its file tools do. Notion has a server of its own. Neither was tried.
-- `office-connect` missing. No test. A key that you make and put into a file. The broker can't renew one, and servers that want a sign-in can't be used.
+- `office-connect` fixture-only. Use: harness sign in NAME; harness sign out NAME. 4 tests. Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key. The packs for mail and calendar don't yet.
 - `office-home` possible through existing interfaces. Use: server NAME; a route and a part. No test. Home Assistant has a server for it. Not tried.
 
 ## Pictures, sound and files
@@ -519,7 +520,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 - `ext-tool-fast` verified end-to-end. Use: harness part new NAME; harness part try. 3 tests. The five minutes are a guess. No stranger was watched.
 - `ext-any-language` verified end-to-end. Use: harness part new --python, --node, --rust; lines of JSON. 3 tests. Kits for JavaScript, TypeScript, Python and Rust. For others you read and write lines.
-- `ext-mcp` partial. Use: the file servers; harness servers NAME. 3 tests. By hand: a file, a command and a line for each agent. No servers that want a sign-in. Only tools, no resources or prompts.
+- `ext-mcp` partial. Use: the file servers; harness servers NAME; harness sign in ADDRESS. 4 tests. By hand: a file, a command and a line for each agent. Servers that want a sign-in were tried only with a pretended one. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.
 - `ext-skills` partial. Use: the folder skills/. 3 tests. You copy the folder. What a skill needs, such as a program, a key or another system, isn't read. Places filled in by Hermes, such as `${HERMES_SKILL_DIR}`, stay as they are.
 - `ext-catalogue` partial. Use: harness part search WORDS; harness part shelf add ADDRESS. 3 tests. Search, versions and a way back are there. What there is to find is not: one shelf with 26 things, all by us, and none that comes with the installation. Others have hundreds.
 - `ext-hooks` verified end-to-end. Use: on("arrive", "turn", "ask", "call", "result", "settle"). 3 tests. Ready hooks from Claude Code don't run here.

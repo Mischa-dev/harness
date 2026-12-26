@@ -10585,14 +10585,27 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "fixture-only",
     "path": [
-     "broker/",
-     "mcp/"
+     "signin/",
+     "broker/"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "A key that you make and put into a file. The broker can't renew one, and servers that want a sign-in can't be used."
+    "interface": "harness sign in NAME; harness sign out NAME",
+    "test": [
+     "full/signin.py::test_a_service_of_the_list_with_a_client_of_the_owner",
+     "full/signin.py::test_nobody_but_the_broker_can_see_a_token",
+     "full/signin.py::test_a_renewal_that_is_killed_anywhere_loses_nothing",
+     "full/signin.py::test_a_machine_without_a_browser"
+    ],
+    "limits": "Tried only with a pretended service. For Google, GitHub, Microsoft and GitLab you register a client of your own first. Parts can use the key. The packs for mail and calendar don't yet.",
+    "setup": [
+     "register a client at the service, unless it is an MCP server",
+     "harness sign in NAME"
+    ],
+    "needs": [
+     "an account there",
+     "curl"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -10711,7 +10724,7 @@
     "score": 9,
     "why": "Mail, calendar, notes and many MCP servers wait behind this one door."
    },
-   "next": "Sign-in with OAuth in the broker, which keeps and renews the keys. First for MCP servers, because one way serves many."
+   "next": "One real sign-in with each service of the list. Then mail and calendar with such a key."
   },
   {
    "id": "office-home",
@@ -15805,13 +15818,14 @@
     "path": [
      "mcp/"
     ],
-    "interface": "the file servers; harness servers NAME",
+    "interface": "the file servers; harness servers NAME; harness sign in ADDRESS",
     "test": [
      "mcp/online/online_tests.blood::calls go over a real socket, as JSON and as events",
      "mcp/program_tests.blood::a tool that changed is off, also when the server only then says so",
-     "full/e2e.py::test_a_page_of_the_web_goes_to_the_reader"
+     "full/e2e.py::test_a_page_of_the_web_goes_to_the_reader",
+     "full/signin.py::test_an_mcp_server_that_wants_a_sign_in_works_from_the_first_word_to_the_call"
     ],
-    "limits": "By hand: a file, a command and a line for each agent. No servers that want a sign-in. Only tools, no resources or prompts.",
+    "limits": "By hand: a file, a command and a line for each agent. Servers that want a sign-in were tried only with a pretended one. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.",
     "setup": [
      "write the server into the file servers",
      "harness servers NAME",
@@ -15932,7 +15946,7 @@
     "score": 10,
     "why": "The largest shelf of ready things there is, and we make people walk around it three times."
    },
-   "next": "`harness server add` with a command or an address, which asks for the tools, shows them and writes both files. Then the sign-in."
+   "next": "`harness server add` with a command or an address, which asks for the tools, shows them and writes both files. `harness sign in ADDRESS` writes the first of them already."
   },
   {
    "id": "ext-skills",

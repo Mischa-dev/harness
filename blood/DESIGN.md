@@ -63,6 +63,7 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `channel` | What every way in from elsewhere needs: a line to the harness, pairing, and sending each thing once | clock, files, network, programs |
 | `channel/telegram`, `channel/webhook` | Two of them, each a program of its own | clock, files, network, programs |
 | `beside` | Looks after channels and models that somebody packed. A program of its own, `harness-beside`, started only in a home that has one | clock, files, network, programs |
+| `signin` | Gets a key by a sign-in in the browser, and the next one before it ends. A program of its own, `harness-sign`, started for that and never staying | clock, files, network, programs, `curl` |
 | `hook` | Signed webhooks, in a process of its own but the same file: `harness hook` | files, network |
 | `page` | Reads public web pages, as an MCP server of its own in the same file: `harness page` | network, `curl` |
 | `index` | An earlier way to search a million messages. It ranks whole messages, no program uses it, and it stays to compare with. [The journal](docs/journal.md) says why | files |

@@ -234,7 +234,7 @@ def test_nobody_but_the_broker_can_see_a_token():
         for words in (["status"], ["check"], ["sign", "in"], ["health"], ["report"], ["log"], ["export"], ["export", "--json"], ["backup", h.path + "/b.tar"]): said.append(str(h.run(*words)))
         said += [str(c.seen), json.dumps([a.body for a in h.provider.asked]), open(f"/proc/{h.host.pid}/environ").read()]; c.close(); h.stop()
         assert not seen, seen
-        hidden = [f"{d}/{f}" for d, _, fs in os.walk(h.path) for f in fs if not d.startswith(h.path + "/keys/signin")]
+        hidden = [f"{d}/{f}" for d, _, fs in os.walk(h.path) for f in fs if not d.startswith(h.path + "/keys/signin") and os.path.isfile(f"{d}/{f}")]
         assert len(g.given) >= 8 and len(hidden) > 5
         for t in g.given:
             assert not any(t in x for x in said), [x for x in said if t in x][0][:2000]
