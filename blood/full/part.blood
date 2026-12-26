@@ -39,6 +39,7 @@ pub fn part_program() -> u8 needs { Machine } {
             // What someone types about the whole home, and not about parts. `harness` gives some of it another name on the way, because `check`,
             // `remove` and `set` mean something else after `harness part`.
             "import" => move_in(root, args)?
+            "reminders" => { reminders_command(root, args[1..].to_vec())?; 0 }
             "copy" => { copy_agent(root, args[1..].to_vec())?; 0 }
             "settings" => { set_command(root, args[1..].to_vec())?; 0 }
             "check-home" => if check(root)? { 0 } else { 1 }

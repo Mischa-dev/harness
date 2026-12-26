@@ -96,6 +96,8 @@ All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines dis
 
 ### When it leaves you alone
 
+`harness reminders ada` shows what is planned and how each went last. `harness reminders ada pause KEY` puts one away until `resume`, `drop` takes it away, and `add KEY WHEN WORDS` plans one without a model.
+
 | | If it isn't there | |
 | --- | --- | --- |
 | `quiet 22:00-08:00` | never | when nothing comes that you didn't ask for |

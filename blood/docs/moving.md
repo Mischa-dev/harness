@@ -7,8 +7,9 @@
 - who the agent is, into `agent.md`
 - short notes, as notes. Longer ones go into its folder `before/`, where it looks when it needs them
 - skills, with all their files
+- what it did by the clock, as reminders that are paused. `harness reminders NAME` shows them, and `harness reminders NAME resume "routine 1"` lets one come. One for a single time stays behind, and is shown so that you can ask for it. The time zone they went by there becomes `zone` in the settings of the new agent. What was switched off there, and what only runs a script, stays behind, and it says so
 
-It shows the routines it finds, so that you can tell the agent which of them you still want. Keys, conversations, plugins, MCP servers and channels stay behind: a key goes in with `harness key`, and your phone is paired with `harness phone`.
+Keys, conversations, plugins, MCP servers and channels stay behind: a key goes in with `harness key`, and your phone is paired with `harness phone`.
 
 | There | Here |
 | --- | --- |
@@ -17,7 +18,7 @@ It shows the routines it finds, so that you can tell the agent which of them you
 | Learning skills by itself | `learns yes`, each with your yes |
 | Plugins | [Parts](parts.md), each in a sandbox and with what it may do agreed to by you |
 | Plugins that are reloaded | A part that is a file counts from the next turn on, after your yes to the change |
-| `cron` | Say it: "every weekday at eight, …" |
+| `cron` | Say it: "every weekday at eight, …", or `harness reminders ada add rent "0 9 1 * *" "send the rent"` |
 | A choice of many providers | Anthropic, OpenAI, and whatever speaks like either of them |
 
 ## From an earlier version in this repository

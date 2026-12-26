@@ -17,6 +17,7 @@ harness tell NAME FROM        tell it something from outside, given as standard 
 harness log [NAME] [LINES]    what happened. --follow, --search WORDS
 harness usage [NAME]          tokens and money, by day and model
 harness memory [NAME]         what it noted, to see, change or forget
+harness reminders [NAME]      what is planned and how it went last. pause KEY, resume KEY, drop KEY, add KEY WHEN WORDS
 harness proof [NAME]          what was found when its work was checked. yes CHECK, no CHECK WHY, accept WHY
 harness export [NAME]         a whole life as Markdown, or --json
 harness model                 the models: offers, add, use, price, try
@@ -86,7 +87,7 @@ pub fn main() -> u8 {
                 "part" => return part(args)?
                 // `harness part set` is another one, and both end up in the same program.
                 "set" => { let more: Vec<str> = ["settings"]; for a in args[1..] { more.push(a.clone()) }; become("harness-part", more)? }
-                "copy" => become("harness-part", args.clone())?
+                "copy" | "reminders" => become("harness-part", args.clone())?
                 "import" if given == 2 || given == 3 => become("harness-part", args.clone())?
                 "proof" => become("harness-prove", args.clone())?
                 "check" if given == 1 => become("harness-part", ["check-home"])?
