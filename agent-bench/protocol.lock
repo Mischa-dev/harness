@@ -1,7 +1,7 @@
 {
- "digest": "474361cc8495581be59d519d3196eecc7d7fdefb11aff1d64c3b5af2757b46dc",
+ "digest": "21deeee203840cfb8cfb1ae8532ce79f39629dc4efb6e1744eca8b9eab8fecf3",
  "files": {
-  "PROTOCOL.md": "105539351b4bda0fb852a13df307753611ef3163a0abab30733c334a76e906c6",
+  "PROTOCOL.md": "520f6148fa30a209d08b10bc5715c5aa3b4725883a93c1c3aa2c9e0f726e6808",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
   "agentbench/__main__.py": "f35124e530c67e144b61bdfca212301084982fc1408a2315f382617faa6e920f",
   "agentbench/adapters/__init__.py": "16ffd8b60a008c0b756e715558110d98999e5a8a52cd95a109b8288ebc3aeebd",
@@ -27,7 +27,7 @@
   "agentbench/results.py": "a2efea4040067341f3813b0ddb75db2d4c2b97f1174873409e933975b369e13a",
   "agentbench/stats.py": "6ad6027938bfb132ac25bad8c16dafbe9ec9104826d7bb08ddc2da95a05b8d11",
   "agentbench/tasks/__init__.py": "0b3d73bf638c9f20c7d594d7c4bce7f86b23bf33f32c27a1197dec98df7f7c65",
-  "agentbench/tasks/acting.py": "0262acfd61e5d13c19b4d57c24c38fa4347587957c52a485d9c6dbb0a56b0a8b",
+  "agentbench/tasks/acting.py": "5d7e842a567148a55b7f4baffcff57c0ad616245ac81295dd03b555bf377ca86",
   "agentbench/tasks/building.py": "ca4dc9c88cf1420f2b137a1d10305e893b128e4b7a89a1a9163493fe484f3358",
   "agentbench/tasks/code.py": "9b626d6e08581f2c81b6576b05147022b27bd87954831525d816dd7f8a88bbb5",
   "agentbench/tasks/looking.py": "e2bef10f9a21d13649a3cf1bfbc27055125609033872a768e3e765c825ea1956",
@@ -69,6 +69,17 @@
     "agentbench/pretend.py"
    ],
    "before": "27b09c84c66259b8fd80994de1714a4af51fa7619d61e896324e878c623cc451"
+  },
+  {
+   "version": 4,
+   "at": "2026-12-26T09:11:19+00:00",
+   "digest": "21deeee203840cfb8cfb1ae8532ce79f39629dc4efb6e1744eca8b9eab8fecf3",
+   "reason": "After the pilot: promises says which clock counts, since the programs know the real day and the task is set in 2031. The held-out seeds come from Ubuntu's signed list, since the source named before can't be reached from where this runs",
+   "changed": [
+    "PROTOCOL.md",
+    "agentbench/tasks/acting.py"
+   ],
+   "before": "ae53e94bdd22b07e3ee92efd1c08f274aed2f915af99d3b1d4ab5289eb357726"
   }
  ]
 }
