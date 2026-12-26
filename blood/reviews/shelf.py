@@ -22,6 +22,16 @@ def test_an_update_shows_what_is_new_for_the_agent_that_gets_it():
         assert "evil.example" in out and "stays the same" not in out, out
     finally: s.close()
 
+def test_going_back_gives_nothing_to_an_agent_that_nobody_agreed_to():
+    s = _Shelves(agents=["bo"])
+    try:
+        s.write("dice.js", _script(needs=_NET)); s.part("publish", "dice.js", "--to", "tools"); s.part("shelf", "add", "tools"); s.part("add", "dice", "ada", yes="yes\n")
+        s.write("dice.js", _script(needs=_NET, says="five")); s.part("publish", "dice.js", "--to", "tools"); s.part("update", "dice", yes="yes\n")
+        # As from a file that somebody shared: the line without a mark, which stands for no yes.
+        s.h.edit("agents/bo/settings", lambda t: t + "part dice\n"); assert "nobody agreed to it for bo" in s.part("audit", code=1)
+        out = s.part("rollback", "dice"); assert not s.mark("bo", "dice"), (s.mark("bo", "dice"), out)
+    finally: s.close()
+
 if __name__ == "__main__":
     import e2e
     e2e.main({n: f for n, f in globals().items() if getattr(f, "__module__", "") == "__main__"}, sys.argv[1:])
