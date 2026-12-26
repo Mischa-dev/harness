@@ -18,6 +18,7 @@ A part adds something to an agent: a tool, a command, a routine, a look at what 
 - [The commands](#the-commands)
 - [Any other language](#any-other-language)
 - [Versions](#versions)
+- [What parts cost](#what-parts-cost)
 
 Every example here is run by a test, `python3 full/e2e.py guide`.
 
@@ -621,3 +622,21 @@ A program does one play after the other. It ends when its input ends. [sdks.py](
 ## Versions
 
 `"api": 1` in `part.json` is the version of everything on this page. New things may be added to it, so leave what you don't know alone. If something has to change or go, the number goes up, and a part for another version is refused with words that say so. A script can say it too, with `part({ api: 1 })`.
+
+## What parts cost
+
+A part that nobody has, or that is off, costs nothing. Each one that is on is read once, when its agent wakes for the first time, and looked at again at each turn in case its file changed. Counted with `python3 tools/parts.py`, with parts of three lines:
+
+| Parts | Millions of instructions of the first turn | Of each turn after it | Bytes that go to the model | Memory at rest |
+| --- | --- | --- | --- | --- |
+| none | 7 | 1 | 8,594 | 1.1 MB |
+| 10 that nobody calls | 56 | 3 | 10,404 | 2.1 MB |
+| 100 | 491 | 32 | 26,784 | 9.4 MB |
+| 1,000 | 5,068 | 488 | 191,406 | 80 MB |
+| 10 that say something at each turn | 54 | 5 | 9,714 | 2.1 MB |
+| 100 | 481 | 40 | 20,424 | 9.4 MB |
+| 1,000 | 4,875 | 477 | 66,797 | 80 MB |
+| 1,000 that are off | 60 | 45 | 8,594 | 1.4 MB |
+| 1,000 in `parts/` that nobody has | 7 | 1 | 8,594 | 0.9 MB |
+
+A million instructions are about a third of a millisecond. At rest none of them wakes the processor. With a thousand tools, what goes to the model costs far more than the parts do.
