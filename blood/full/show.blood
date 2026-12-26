@@ -102,6 +102,7 @@ fn standing(name: str, me: harness.home.Agent, s: harness.core.State) -> Standin
     let questions = [Question { call: c.n, tool: c.name.clone(), with: plain(c.arguments) } for c in s.aside if c.phase is .Held { .. }]
     for q in questions { what.push("needs your yes for ${q.tool} (${q.call})") }
     if s.paused is .Some(why) { what.push("paused, because $why") } else if s.turn is .Some(_) || s.aside.any({ c => c.phase is .Started | .Allowed { .. } }) { what.push("at work") }
+    if s.paused is .None && s.failures > 0 && s.retry_at > now() { what.push("no answer from the model ${if s.failures == 1 { "once" } else { "${s.failures} times" }}, so it is asked again in ${(s.retry_at - now()) / 1_000 + 1} s") }
     if !s.workers.is_empty() { what.push("${s.workers.len()} workers") }
     let due = [d.clone() for d in s.due]
     harness.small.sort(mut due) { a, b => a.at < b.at || a.at == b.at && a.key < b.key }

@@ -38,7 +38,8 @@ A running harness also uses these:
 
 ## Weak spots
 
-- **One failure of a test has no explanation.** The test kills the harness at random moments while bills are paid. In 2 of some 660 lives an agent stopped answering until the test gave up. No bill was paid twice. A busy provider, many kills in a row and a broker that ends late were tried as causes, and none of them did it. The test now keeps all it needs to explain the next one.
+- **A clock that is moved moves the waiting.** Set back by an hour while an agent waits for a busy provider, it adds that hour, unless the owner writes. Set forward, or stopped while the machine sleeps, a harness at rest doesn't notice until something wakes it, so a reminder can come late by as long as the machine slept.
+- **A provider that is down makes an agent wait** for 2 seconds, then 4, up to 10 minutes. `harness status` says so, and when it asks again. It asks at once when its owner writes something new, and not when the same message is sent again under its key.
 - **Blood is a pre-alpha** and promises no compatibility before 1.0. The compiler is pinned for that reason. Its HMAC is used for webhooks, and it isn't audited either.
 - **The limits on a sandboxed program are for accidents:** 4 GB for each process, 1,024 processes, 1 GB in `/tmp`, and 10 minutes. Many processes together can still fill the memory, and root may start any number. The limits need `prlimit` from util-linux. A program can see `/etc`.
 - **A part that is a program can fill the memory too.** Its limit is for each of its processes. It sees all that is in `/usr`, and nothing of `/etc` but where libraries are.

@@ -64,11 +64,35 @@ fn with_host(what: str)
                 "halted" => halted(root, mut a)?
                 "twice" => twice(root, mut a)?
                 "many" => many(root)?
+                "cut" => cut(root, mut a)?
                 _ => removed(root, mut a)?
             }
         }
     }
 }
+
+/// Someone writes right after a question was sent, while the watching thread is looking at what was sent before.
+fn cut(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+    let _ = Office.leave("a", said("1", "first question"))
+    let w = Office.work(1, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    let before = Office.cuts()
+    once(root, mut a)?
+    assert Office.rest(desk)
+    Office.asleep(desk)
+    let _ = Office.leave("a", said("2", "URGENT second question"))
+    let poller = std.sys.Poll.open()?
+    let calls = Calls.new()
+    calls.catch_up(before, mut poller)
+    let out = calls.all.len()
+    calls.catch_up(Office.cuts(), mut poller)
+    let left = calls.all.len()
+    calls.close()
+    let _ = try std.sys.Poll.close(mut poller)
+    assert out == 1 && left == 0
+}
+
+test "words that come right after a question was sent cut it" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("cut")? } } }
 
 /// A life of one message, as it was kept before there was a store.
 fn old_log(path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
