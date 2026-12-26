@@ -69,6 +69,13 @@ MUTANTS = [
     ("a late result forgets who asked for it", "apply.blood", "phase: .Held { until }, reply_to: s.answers_to(), ..", "phase: .Held { until }, .."),
     ("a worker's report forgets who asked for it", "apply.blood", "let back = s.answers_to()", "let back = \"\""),
 
+    # Whoever waits gets an answer.
+    ("a reader is asked about the same words for ever", "apply.blood", "                    a.read = true\n", ""),
+    ("only the owner can end a day without money", "next.blood", "if why == NO_MONEY || s.refused", "if s.refused"),
+    ("only the owner can end a day of refusals", "next.blood", "if why == NO_MONEY || s.refused >= MOST_REFUSED {", "if why == NO_MONEY {"),
+    ("an outage goes on after a reader got through", "apply.blood", "if s.unread().any({ u => u.0 == call }) { s.failures = 0 }", ""),
+    ("a clock that was put back makes a wait longer", "apply.blood", "s.retry_at = at + backoff", "s.retry_at = s.at + backoff"),
+
     # Putting a conversation away.
     ("what outside words led to comes back raw", "agent/past.blood", ".Heard { trust: .Outside, .. } => .None", ".Heard { trust: .Outside, key: \"?\", .. } => .None"),
     ("wiped words stay in the conversation", "core/fold.blood", "    if s.tainted { turns.clear() }\n", ""),
@@ -145,6 +152,7 @@ MUTANTS = [
     ("whoever can't ask is woken again and again", "host/board.blood", "let _ = b.unreached(name); b.ended.push(desk)", "b.ended.push(desk)"),
     ("someone goes round and round when no model is there", "host/board.blood", "            let _ = b.away.remove(name)\n            a.model + 1", "            a.model + 1"),
     ("a start leaves out everyone who is new", "host/board.blood", "{ fresh.push(name.clone()); return \"\" }", "{ return \"\" }"),
+    ("a cut that comes before its call is lost", "host/away.blood", "for n in cuts { c.over(n, .Err(.{ why: .Interrupted })) }\n", ""),
     ("a stop to many stops nobody", "host/board.blood", "    if stop { b.desks[i].stop = true }\n", ""),
     ("workers stay when whoever hired them is gone", "host/board.blood", "                all.push(worker)\n", "                if n > 0 { break }\n"),
     ("second thoughts: a repeat isn't noticed", "acts.blood", "if a.mark != mark || a.asked", "if true || a.mark != mark || a.asked"),

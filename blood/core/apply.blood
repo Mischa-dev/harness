@@ -31,7 +31,10 @@ pub fn State.apply(mut s: State, entry: Entry) {
                 if s.refused >= MOST_REFUSED { s.refused = MOST_REFUSED - 1; s.paused = .None }
             }
         }
-        .Sifted { worth } => for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
+        .Sifted { worth } => {
+            for a in mut s.inbox { if a.is_talk() { a.worth = if worth { .Yes } else { .No } } }
+            s.failures = 0
+        }
         .Digested { key, account } => {
             for a in mut s.inbox {
                 if a.key == key && !a.read {
@@ -77,9 +80,9 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Refused { said } => {
             s.refusal = said.clone()
             s.refused_at = s.at
-            s.failed(.Rejected, 0)
+            s.failed(entry.at, .Rejected, 0)
         }
-        .Failed { why, retry_after_ms } => s.failed(why, retry_after_ms)
+        .Failed { why, retry_after_ms } => s.failed(entry.at, why, retry_after_ms)
 
         .Started { call, messages } => {
             for _ in 0..std.num.min<u64>(messages, 1_000) { s.budget.messages.push(s.at) }
@@ -91,6 +94,8 @@ pub fn State.apply(mut s: State, entry: Entry) {
         .Again { call } => s.set_phase(call, .Waiting)
         .Acts { call, mark, held_back } => if held_back { s.doubt(mark) } else { s.act(call, mark) }
         .Finished { call, text, failed } => {
+            // A reader got through, so the provider is back, and the next wait is a short one again.
+            if s.unread().any({ u => u.0 == call }) { s.failures = 0 }
             s.acted(call, text, failed)
             let code = s.calls.any({ c => c.n == call && c.for_code() }) || s.aside.any({ c => c.n == call && c.for_code() })
             s.set_phase(call, .Done { text: if code { text.clone() } else { view(text, call) }, failed })
@@ -538,7 +543,7 @@ fn State.edit_turn(mut s: State, edit: (mut Turn) -> ()) {
 }
 
 /// A model gave no answer.
-priv fn State.failed(mut s: State, why: Failure, retry_after_ms: u64) {
+priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
     if s.asking {
         s.asking = false
         // The provider may have done the work before it failed, unless it said it didn't.
@@ -559,7 +564,8 @@ priv fn State.failed(mut s: State, why: Failure, retry_after_ms: u64) {
     s.refused = if why is .Rejected { s.refused + 1 } else { 0 }
     if why is .Busy | .Rejected {
         s.failures += 1
-        s.retry_at = s.at + backoff(s.failures, retry_after_ms)
+        // By the clock as it is now, since a clock that was put back would add all of that to the wait.
+        s.retry_at = at + backoff(s.failures, retry_after_ms)
     }
 }
 

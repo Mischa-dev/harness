@@ -79,8 +79,54 @@ enum Says { Nothing, Words, OneCall, TwoCalls, RiskyCall, Error }
 struct Agent {
     folds: bool = false
     driven: bool = false
-    /// Which of the starts this search takes: every second one from here. Each half has a time limit of its own.
+    /// Which of the starts this search takes: every second one from here, or every `of`th. Each search has a time limit of its own.
     half: u64 = 0
+    of: u64 = 2
+    /// Whether to follow each state on until whoever waits has an answer, and nothing else.
+    ends: bool = false
+}
+
+/// So many steps lead from any state to an answer. 48 are too few for some.
+const PATIENCE: u64 = 50
+
+/// What is in the way of an answer here, or nothing. From now on all goes well, and this is all that is taken for granted:
+///
+/// - whatever was started ends: the provider answers with words, and tools and readers come to an end
+/// - time passes, and an agent that rests until some time is woken then
+/// - nobody writes, stops, resumes or says yes any more, and nothing dies
+///
+/// So an agent that needs any of these to answer isn't fine.
+fn Agent.in_the_way(m: Agent, from: World) -> str {
+    let w = from.clone()
+    let (owner, bo) = (w.owner_waits, w.waiting)
+    for _ in 0..PATIENCE {
+        let telling = w.s.aside.any({ c => c.name == harness.core.SAY })
+        if !w.owner_waits && !w.waiting && !telling && w.doing is .Nothing {
+            return if owner || bo { "a turn ended without a word to whoever waited" } else { "" }
+        }
+        let act = Act.Go
+        if w.doing is .Asking { act = .End(.Words) } else if w.doing is .Running { call } {
+            act = .End(.Nothing)
+            if call.name == harness.core.SAY && call.reply_to == "bo" { bo = false }
+            if call.is_reply_to_owner() { owner = false }
+        } else {
+            match harness.core.next(w.s, w.rules(), w.now) {
+                .Sift { .. } => act = .Sifts { worth: false }
+                .Rest { until: .Some(at) } => {
+                    if at <= w.now { return "it rests until a time that has gone" }
+                    w.now = at
+                    continue
+                }
+                .Rest { .. } => { return "it rests, and nothing will wake it" }
+                _ => {}
+            }
+        }
+        match verify.Model.step(m, w, act) {
+            .Some(to) => w = to
+            .None => { return "nothing comes of the next step" }
+        }
+    }
+    "it goes on and on without an answer"
 }
 
 fn World.rules(w: World) -> harness.core.Rules {
@@ -253,13 +299,15 @@ fn Agent.starts(m: Agent) -> Vec<World> {
     out.push(middle)
     let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40, folds: m.folds }
     out.push(poor)
+    // One more refusal and nobody asks the provider any more until tomorrow.
+    if m.ends && m.folds { let refused = m.after(new, [.OwnerWrites]); refused.s.refused = 3; out.push(refused) }
     out
 }
 
 impl verify.Model<World, Act> for Agent {
     fn init(m: Self, mut out: Vec<World>) {
         let all = m.starts()
-        for i in 0..all.len() { if i % 2 == m.half { out.push(all[i].clone()) } }
+        for i in 0..all.len() { if i % m.of == m.half { out.push(all[i].clone()) } }
     }
 
     fn actions(_m: Self, w: World, mut out: Vec<Act>) {
@@ -371,7 +419,12 @@ impl verify.Model<World, Act> for Agent {
         if did || w.wrong != "" { .Some(w) } else { .None }
     }
 
-    fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+    fn check(m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if m.ends {
+            let why = m.in_the_way(w)
+            if why != "" { broken.push(bad("someone waits for an answer, and $why")) }
+            return
+        }
         if w.wrong != "" { broken.push(bad(w.wrong.clone())) }
         if w.ran.any({ n => n > 1 }) { broken.push(bad("a call ran twice")) }
         if w.cost > RULES.daily_limit { broken.push(bad("it spent more than the owner allows")) }
@@ -430,6 +483,31 @@ test "it keeps every promise when each conversation is put away, from the other 
 
 test "every order of events keeps every promise when a part runs the turns" { assert broken_by(Agent { driven: true }, DEPTH) == "" }
 test "every order of events keeps every promise when a part runs the turns, from the other starts" { assert broken_by(Agent { driven: true, half: 1 }, DEPTH) == "" }
+
+// The same states, each followed until whoever waits has an answer.
+test "whoever waits gets an answer, from every state within reach" { assert broken_by(Agent { ends: true, of: 4 }, DEPTH) == "" }
+test "whoever waits gets an answer, from every state within reach of the second starts" { assert broken_by(Agent { ends: true, of: 4, half: 1 }, DEPTH) == "" }
+test "whoever waits gets an answer, from every state within reach of the third starts" { assert broken_by(Agent { ends: true, of: 4, half: 2 }, DEPTH) == "" }
+test "whoever waits gets an answer, from every state within reach of the fourth starts" { assert broken_by(Agent { ends: true, of: 4, half: 3 }, DEPTH) == "" }
+test "whoever waits gets an answer when each conversation is put away" { assert broken_by(Agent { ends: true, folds: true }, DEPTH - 1) == "" }
+test "whoever waits gets an answer when each conversation is put away, from the other starts" { assert broken_by(Agent { ends: true, folds: true, half: 1 }, DEPTH - 1) == "" }
+test "whoever waits gets an answer when a part runs the turns" { assert broken_by(Agent { ends: true, driven: true }, DEPTH) == "" }
+test "whoever waits gets an answer when a part runs the turns, from the other starts" { assert broken_by(Agent { ends: true, driven: true, half: 1 }, DEPTH) == "" }
+
+test "an agent that would never answer is seen" {
+    let m = Agent { ends: true }
+    let asked = m.after(World { s: .{} }, [.OwnerWrites, .Go])
+    assert m.in_the_way(asked) == ""
+    // Nobody will say how the model call ended.
+    let lost = asked.clone()
+    lost.doing = .Nothing
+    assert m.in_the_way(lost) == "it rests, and nothing will wake it"
+    let paused = asked.clone()
+    paused.s.paused = .Some("only the owner can end this")
+    paused.s.asking = false
+    paused.doing = .Nothing
+    assert m.in_the_way(paused) == "it rests, and nothing will wake it"
+}
 
 fn broken_by(move agent: Agent, depth: u64) -> str {
     let r = verify.spec<Agent, World, Act>(move agent).try_explore(.{ name: "agent", max_depth: .Some(depth), max_states: .Some(3_000_000) })

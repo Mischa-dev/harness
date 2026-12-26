@@ -1016,7 +1016,11 @@ def test_workers_change_code_and_the_agent_commits_it():
 
 def crash(seed):
     """Kills the harness at random moments while messages come in and payments go out. Every message
-    must be answered, and no payment may be made twice."""
+    must be answered, and no payment may be made twice.
+
+    A kill is a try too, so 40 tries can be over after 20 seconds. The provider here says no to one request in ten, and
+    after four of those in a row the harness rightly waits for 16. So whoever is out of tries looks whether the harness says
+    that it waits for the provider, and only then goes on. Anyone who is silent for another reason fails."""
     dice = random.Random(seed)
     def brain(a):
         if dice.random() < 0.1: return 529
@@ -1029,9 +1033,11 @@ def crash(seed):
         paid = with_server(h, {"pay": "act"}); answered, kills = set(), 0
         c = h.start()
         for i in range(12):
-            bill, tries = f"bill-{i}", 0
+            bill, tries, more = f"bill-{i}", 0, 0
             while bill not in answered:
-                tries += 1; assert tries < 40, f"{bill} was never answered"
+                tries += 1; assert h.host.poll() is None, f"the harness ended by itself, and {bill} has no answer"
+                if tries == 40 and more < 4 and "asked again in" in h.run("status").stdout: more += 1; tries = 20
+                assert tries < 40, f"{bill} was never answered"
                 try:
                     c.send(to="ada", say=f"pay {bill}", key=bill)
                     if dice.random() < 0.6 and kills < 25:
@@ -1051,7 +1057,7 @@ def crash(seed):
         done = paid(); assert len(done) == len(set(done)), f"paid twice: {done}"
         return kills
     except AssertionError as e:
-        # It has happened twice in some 660 lives, and nobody knows why. So whoever sees it next sees all there is.
+        # Whoever sees this sees all there is.
         state = {n: open(h.path + "/" + n).read()[-3000:] for n in ("harness.log", "broker.settings", "settings")}
         raise AssertionError(f"seed {seed}, after {kills} kills: {e}\nstatus: {h.run('status').stdout}\nlast asked: {h.provider.asked[-1].all[-800:] if h.provider.asked else None}\n{state}\nlog:\n{h.run('log', 'ada', '60').stdout[-4000:]}")
     finally: h.close()
@@ -1359,6 +1365,60 @@ def test_work_that_a_kill_broke_off_goes_on_side_by_side():
         while not all("done" in h.run("log", f"a{i}").stdout for i in range(8)):
             assert time.time() - start < 2, "they went one after another"
             time.sleep(0.05)
+    finally: h.close()
+
+def slow_brokers(folder):
+    """The programs, with a broker that waits. From when `on` is there, the one started as number n says so in `turnN`,
+    begins once there is a `goN`, and takes `inN` for its input if there is one."""
+    shutil.copytree(BIN, folder, ignore=lambda d, names: [n for n in names if d != BIN or n not in ("harness", "broker", "harness-part", "chat", "sdk")])
+    os.rename(folder + "/broker", folder + "/real")
+    open(folder + "/broker", "w").write('''#!/bin/sh
+d=$(dirname "$0"); [ -e $d/on ] || exec $d/real "$@"
+n=$(ls $d | grep -c ^turn); : > $d/turn$n
+while [ ! -e $d/go$n ]; do sleep 0.01; done
+[ -p $d/in$n ] && exec $d/real "$@" < $d/in$n
+exec $d/real "$@"
+''')
+    os.chmod(folder + "/broker", 0o755)
+
+def test_a_broker_that_is_about_to_end_doesnt_keep_the_next_harness_from_starting():
+    """A harness is killed while its broker starts. The next one finds that broker at its place, just before it ends."""
+    def wait(there):
+        end = time.time() + 10
+        while not there(): assert time.time() < end, open(h.path + "/harness.log").read(); time.sleep(0.005)
+    def touch(name): open(f"{folder}/{name}", "w").close()
+    def begin(): h.host = subprocess.Popen([h.bin + "/harness", "start"], env=h.env, stderr=open(h.path + "/harness.log", "a"))
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = tmp + "/bin"; slow_brokers(folder)
+        h = Home(lambda a: say("hello"), programs=folder)
+        try:
+            os.mkfifo(folder + "/in0"); parent = os.open(folder + "/in0", os.O_RDWR); touch("on")
+            begin(); wait(lambda: os.path.exists(folder + "/turn0")); h.kill()
+            begin(); wait(lambda: os.path.exists(folder + "/turn1"))
+            os.kill(h.host.pid, signal.SIGSTOP)  # So it doesn't see the first one while that is there.
+            touch("go0"); wait(lambda: os.path.exists(h.path + "/broker.sock"))
+            touch("go1"); wait(lambda: "another broker is running" in open(h.path + "/harness.log").read())
+            os.close(parent); wait(lambda: not os.path.exists(h.path + "/broker.sock"))
+            for i in range(2, 9): touch(f"go{i}")
+            os.kill(h.host.pid, signal.SIGCONT)
+            wait(lambda: h.host.poll() is not None or os.path.exists(h.path + "/harness.sock"))
+            assert h.host.poll() is None, open(h.path + "/harness.log").read()
+            assert Client(h.path + "/harness.sock").ask("hi") == "hello"
+        finally: h.close()
+
+def test_a_start_that_fails_says_so():
+    h = Home(lambda a: say("hello"))
+    try:
+        h.edit("broker.settings", lambda s: s + "nonsense 1\n")
+        up = h.run("up"); assert up.returncode == 1 and "this isn't a setting" in up.stderr, (up.returncode, up.stderr)
+    finally: h.close()
+
+def test_status_says_that_it_waits_for_the_provider():
+    h = Home(lambda a: 529)
+    try:
+        c = h.start(); c.send(to="ada", say="hi"); end = time.time() + 10
+        while "no answer from the model once, so it is asked again in" not in h.run("status").stdout: assert time.time() < end; time.sleep(0.05)
+        while "no answer from the model 2 times, so it is asked again in" not in h.run("status").stdout: assert time.time() < end; time.sleep(0.05)
     finally: h.close()
 
 def test_crashes_lose_no_message_and_repeat_no_payment():
