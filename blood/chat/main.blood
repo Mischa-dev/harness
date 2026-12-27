@@ -44,6 +44,7 @@ priv fn run(root: str, command: str, args: Vec<str>) -> u8
         "usage" => usage(root, args)?
         "memory" => memory(root, args)?
         "export" => export(root, args)?
+        "how" if given > 0 => return usage_for(args)
         "help" if given == 1 => {
             let about = topic(args[0])
             if about == "" { fail Oops { what: "There is nothing about `${harness.line.plain(args[0])}`. There is something about ${TOPICS}.", code: 2 } }

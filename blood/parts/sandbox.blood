@@ -27,11 +27,11 @@ const MOST_NOTED: u64 = 131_072
 
 /// What a program sees of the machine. The last file says where libraries are, and nothing else is shown of what `/etc` says
 /// about this machine.
-const SYSTEM: str = "/usr:/bin:/sbin:/lib:/lib32:/lib64:/nix/store:/run/current-system:/etc/alternatives:/etc/ld.so.cache"
+pub const SYSTEM: str = "/usr:/bin:/sbin:/lib:/lib32:/lib64:/nix/store:/run/current-system:/etc/alternatives:/etc/ld.so.cache"
 const PLACES: str = "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
 const WALLS: str = "--die-with-parent --new-session --unshare-all --cap-drop ALL --clearenv --setenv HOME /tmp --setenv LANG C.UTF-8 --dev /dev --remount-ro /dev --proc /proc --remount-ro /proc --size 67108864 --tmpfs /tmp --setenv PATH"
 /// Sets limits for what it starts. It comes with util-linux, which nearly every Linux has.
-const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
+pub const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
 
 /// A program that has nothing to do.
 linear struct Resting { whose: str, talk: harness.child.Talk, since: u64 }

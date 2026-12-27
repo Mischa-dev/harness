@@ -139,6 +139,7 @@ store/                   everything that ever happened to anyone
 - [docs/proof.md](docs/proof.md): say what has to hold before work counts as done
 - [docs/clients.md](docs/clients.md): write another face, or have your own program talk to it
 - [consumers/README.md](consumers/README.md): a coder, a crew, a shop with an agent for every customer, and others to start from
+- [docs/servers.md](docs/servers.md): MCP servers and skills that somebody else made, in one command, and which were tried
 - [docs/signin.md](docs/signin.md): signing in to Google, GitHub or an MCP server, instead of making a key
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
 - [docs/guarantees.md](docs/guarantees.md): every claim about safety, how it is held, and what isn't covered

@@ -2,57 +2,6 @@
 /// otherwise.
 namespace harness.full
 
-const USAGE: str = """
-harness                       talk. The first time, it helps you set up
-harness init PROVIDER MODEL   the same without questions. The key is standard input
-harness status                how everyone is doing
-
-harness chat [NAME]           talk in the terminal
-harness web [PORT]            talk in a browser on this machine
-harness desk [PORT]           everything there is, in a browser: questions, settings, plans, costs. A program of its own
-harness phone                 talk on your phone, through a Telegram bot of your own
-harness phone pair NAME       a number that lets someone else write to it from theirs
-harness ask [NAME] WORDS      one question, one answer. For scripts and pipes
-harness tell NAME FROM        tell it something from outside, given as standard input
-
-harness log [NAME] [LINES]    what happened. --follow, --search WORDS
-harness usage [NAME]          tokens and money, by day and model. With --json for programs
-harness memory [NAME]         what it noted, to see, change or forget
-harness reminders [NAME]      what is planned and how it went last. pause KEY, resume KEY, drop KEY, add KEY WHEN WORDS
-harness proof [NAME]          what was found when its work was checked. yes CHECK, no CHECK WHY, accept WHY
-harness export [NAME]         a whole life as Markdown, or --json
-harness model                 the models: offers, add, use, price, try
-harness set [NAME] KEY VALUE  one of its settings: quiet 22:00-08:00, daily_limit 5, run git. Alone it shows them
-harness key                   give the provider another key
-harness sign in [NAME]        a key for GitHub or an MCP server, by a yes in your browser. Also sign out NAME
-harness agent                 agents from a folder or a Git repository: look, install, update, go back
-harness part                  parts: what others or you add to an agent
-harness reach [NAME]          which hosts its programs may reach, and which ones they reached or were refused
-harness servers NAME          ask an MCP server for its tools, so you can allow them
-harness new NAME [PACK]       another agent, from the folder PACK if you give one
-harness import FOLDER [NAME]  an agent from Hermes, OpenClaw, Codex or Claude Code. --preview only looks
-harness copy NAME NEW         try something out on a copy, --before WORDS to go back to before you said them
-harness backup FILE           all that they are and know in one file, without the keys, while they go on
-harness restore FILE          a home from it. What came due since then doesn't come all at once
-harness rename NAME NEW       call it something else. It remembers everything
-harness remove NAME           erase its life for good: all it ever heard, said and noted
-
-harness check                 look for mistakes in the settings
-harness doctor                the same, and see if everything works
-harness up                    run in the background. Talking does that by itself
-harness service install       start it with the machine, and again when it breaks. status, remove
-harness restart               stop it and run it again, for what it reads only at the start: `servers`, channels
-harness update ARCHIVE        newer programs in place of these. If they don't work, or with `harness update back`, these are back
-harness start                 run in this terminal
-harness stop                  stop it. Nothing is lost: everyone goes on from where they were
-harness line JSON             one line of the protocol, and its answer. docs/clients.md
-harness hook SETTINGS         let other systems wake an agent, with signed webhooks
-harness page [HOST ...]       an MCP server that reads web pages, for the settings in `servers`
-harness completion SHELL      for bash, zsh or fish
-harness help TOPIC            more about chat, keys, models, memory, money, web, scripts, files
-harness help server           cost, health, trace, replay, report: for several agents on a server
-"""
-
 pub const VERSION: str = "0.1.0"
 
 /// What the program `chat` does. It is one of its own, so that a harness nobody sits at has none of it.
@@ -105,6 +54,8 @@ pub fn main() -> u8 {
                 "desk" => become("harness-desk", args[1..].to_vec())?
                 "phone" => { ensure_running(root)?; become("telegram", args[1..].to_vec())? }
                 "tell" if given == 3 => tell(root, args[1], args[2])?
+                "server" => become("harness-part", args.clone())?
+                "skill" => become("harness-shelf", args.clone())?
                 "servers" if given == 2 => become("harness-part", ["review", args[1].clone()])?
                 "part" => return part(root, args)?
                 // `harness part set` is another one, and both end up in the same program.
@@ -115,12 +66,8 @@ pub fn main() -> u8 {
                 "up" if given == 1 => ensure_running(root)?
                 "start" if given == 1 => start(root)?
                 "stop" if given == 1 => stop(root)?
-                "help" | "--help" | "-h" => say(USAGE)
-                _ => {
-                    let known = USAGE.contains("\nharness $command ") || command == "status"
-                    std.sys.Stdio.eprintln(if known { "`harness $command` doesn't go like that. This is how:\n${usage_of(command)}" } else { "There is no command `${harness.line.plain(command)}`.${harness.line.did_you_mean(command, commands())} `harness help` lists them all." })
-                    return 2
-                }
+                // All words about how to say something are there: `help`, and what to do about a word that isn't known.
+                _ => { let more: Vec<str> = ["how"]; for a in args { more.push(a.clone()) }; become("chat", more)? }
             }
             0
         } catch {
@@ -148,16 +95,6 @@ fn oops(what: str) -> Oops { Oops { what: what.clone() } }
 
 /// Whoever closed the terminal doesn't read this any more, and nothing depends on it.
 fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
-
-/// The lines of the help that are about one command.
-/// What `harness` can be told to do, from its own description.
-priv fn commands() -> Vec<str> {
-    let all: Vec<str> = []
-    for l in USAGE.lines() { if l.starts_with("harness ") { let w = l.split(" ")[1].clone(); if w != "" && !all.contains(w) { all.push(w) } } }
-    all
-}
-
-priv fn usage_of(command: str) -> str { std.text.join([l.clone() for l in USAGE.lines() if l.starts_with("harness $command ")], "\n") }
 
 /// Goes on as another program of this harness, in this same process.
 fn become(name: str, args: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {

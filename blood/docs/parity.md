@@ -131,7 +131,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | It reaches me by text message or by phone (reach-sms-call) | 5 | an account at Twilio; money for the number and each message; Python |  |  |
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar at Google or Outlook and a client that you register there, or one over CalDAV with a password, or one with an address in the iCal format |  | as for mail |
-| I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
 | Several agents work through one list of tasks, and I see how far they are (team-board) | 5 |  |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
@@ -165,6 +164,8 @@ What you do before it works, after the harness itself is built. Counted where th
 | It shows me a plan first, and touches nothing before I agree (code-plan) | 2 |  |  |  |
 | I say which addresses its programs may reach (safe-network-list) | 2 | bubblewrap |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
+| I connect a server with tools that somebody else made (ext-mcp) | 2 | what the server itself needs |  |  |
+| Skills that people wrote for other agents work here (ext-skills) | 2 |  |  |  |
 | I look for something ready-made, and take it (ext-catalogue) | 2 |  |  |  |
 | I share one skill, and others install it by its address (share-skill) | 2 |  |  |  |
 | I see in my own monitoring what it did and how long it took (ops-traces) | 2 |  |  |  |
@@ -176,7 +177,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | Several work on the same project at once without getting in each other's way (code-worktrees) | 1 | git |  |  |
 | The work runs in a container or on another machine, and not on mine (code-elsewhere) | 1 | Docker, or a machine with ssh and Python 3 |  |  |
 | A program it runs can't reach my other files or the network, without my doing anything (safe-sandbox-default) | 1 | bubblewrap; util-linux |  |  |
-| Skills that people wrote for other agents work here (ext-skills) | 1 |  |  |  |
 | I use any company's models, also one that nobody here has heard of (ext-provider) | 1 |  |  |  |
 | I get exactly the version that was looked at, and it doesn't change under me (share-pin) | 1 |  |  |  |
 | Before I take or update something, I see what changes, and above all which rights (share-preview) | 1 |  |  |  |
@@ -316,7 +316,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `mem-provider` verified end-to-end. Use: packs/learning/setup.py memory ada; recall(), settle() in a part. 5 tests. The example keeps everything in an SQLite file on this machine. Whatever stands there has to be an MCP server that the owner calls trusted. A service on the web that others write to can't be used for what comes up by itself. No known memory service was tried, and nobody compared the example with what is built in.
 - `mem-learn-skill` partial. Use: packs/learning/setup.py add ada; /learned. Or learns yes. 5 tests. With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. With GPT-6 Luna the whole pack kept 94 of 100 house rules where an agent without it kept 89, for 1.5 times the money, which is less than we had asked for beforehand, so no profile switches it on. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them. That was 91 of 100, which can be chance.
 - `mem-skill-care` partial. Use: /learned; /learned off, back, forget. 4 tests. Only for what the learning pack learned: it counts uses and how they went, switches off what goes badly or isn't used for 120 days, and keeps two versions. It goes by failed calls and by corrections it recognises. Skills in files are counted by nobody, and two that say nearly the same under two names aren't found.
-- `mem-project-rules` partial. Use: AGENTS.md in the folder it works in. 1 test. It is told that the file is there and to read it before it changes anything. The test sees that it is told, not that it reads. CLAUDE.md, rules in folders below and rules of your own for all projects aren't looked for.
+- `mem-project-rules` partial. Use: AGENTS.md in the folder it works in; packs/developer/setup.py rules AGENT. 4 tests. Alone it is told that an AGENTS.md is there and to read it before it changes anything. With the part from the developer pack nothing is changed before the rules were seen, also those of folders below and in CLAUDE.md, GEMINI.md, .cursorrules and the like. That was tried with a pretended model that goes by what it sees, never with a real one. Not `.cursor/rules/`, and no rules of your own for all projects.
 - `mem-corrections` partial. Use: say it; /notes with the learning pack. 6 tests. With GPT-6 Luna, eight kinds of work that came six times: rules that the owner had named once were kept at the first try in 89 of 100, and in 10 of 100 before that. With the learning pack, where a correction is asked for as a note and a no to a question becomes one, in 94 of 100, for 1.5 times the money. It recognises corrections by how they begin, in English, Dutch and German. Without the pack a no teaches it nothing. No real person has corrected it for a week.
 - `mem-documents` partial. Use: files FOLDER; find; look with ask. 3 tests. It looks for words in text files, and has a file read. PDFs only one by one. No index of a large folder.
 
@@ -524,8 +524,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 - `ext-tool-fast` verified end-to-end. Use: harness part new NAME; harness part try. 3 tests. The five minutes are a guess. No stranger was watched.
 - `ext-any-language` verified end-to-end. Use: harness part new --python, --node, --rust; lines of JSON. 3 tests. Kits for JavaScript, TypeScript, Python and Rust. For others you read and write lines.
-- `ext-mcp` partial. Use: the file servers; harness servers NAME; harness sign in ADDRESS. 4 tests. By hand: a file, a command and a line for each agent. Servers that want a sign-in were tried only with a pretended one. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.
-- `ext-skills` partial. Use: the folder skills/. 3 tests. You copy the folder. What a skill needs, such as a program, a key or another system, isn't read. Places filled in by Hermes, such as `${HERMES_SKILL_DIR}`, stay as they are.
+- `ext-mcp` partial. Use: harness server add NAME -- COMMAND or ADDRESS or FILE.json; harness server list, test, remove; the file servers. 9 tests. 18 of 19 public servers from npm and PyPI were added in the sandbox, and 10 did what a pretended model asked. One broke by itself, and three need Chrome. Addresses with a key or a sign-in were tried only with a pretended server. A program that insists on a key gets it only from its owner's environment. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.
+- `ext-skills` partial. Use: harness skill check, add and remove PLACE; the folder skills/. 6 tests. What is missing is read from words and programs, so it is a guess: right for 14 of 16 public skills that it wasn't made with, and too kind for the other two. A program that a script starts by itself isn't seen. `$ARGUMENTS` and commands in the text of a skill stay as they are. No real model has used one.
 - `ext-catalogue` partial. Use: harness part search WORDS; harness part shelf add ADDRESS. 3 tests. Search, versions and a way back are there. What there is to find is not: one shelf with 26 things, all by us, and none that comes with the installation. Others have hundreds.
 - `ext-hooks` verified end-to-end. Use: on("arrive", "turn", "ask", "call", "result", "settle"). 3 tests. Ready hooks from Claude Code don't run here.
 - `ext-loop` verified end-to-end. Use: loop() in a part. 3 tests. None that we know of.

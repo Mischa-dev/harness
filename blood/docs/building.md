@@ -93,7 +93,9 @@ description: how to check an invoice before it is paid
 
 With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`. [The learning pack](../packs/learning/README.md) goes another way: it looks back at finished work by itself, tries what it proposes on new cases, and shows a way of working only when it fits.
 
-An `AGENTS.md` in the folder she works in is read before she changes anything there, as with other agents.
+Skills that were written for other agents come with [`harness skill add`](servers.md#a-skill-that-was-written-for-another-agent), which says first what they would lack here.
+
+She is told of an `AGENTS.md` in the folder she works in, and to read it before she changes anything there. With [a part of the developer pack](../packs/developer/README.md#the-rules-of-your-project) nothing is changed before she has seen it, also one in a folder below or a `CLAUDE.md`.
 
 ## 4. Connect her
 

@@ -1,0 +1,66 @@
+/// What `harness` can be told to do, and what it says to a word that it doesn't know.
+namespace harness.chat
+
+const USAGE: str = """
+harness                       talk. The first time, it helps you set up
+harness init PROVIDER MODEL   the same without questions. The key is standard input
+harness status                how everyone is doing
+
+harness chat [NAME]           talk in the terminal
+harness web [PORT]            talk in a browser on this machine
+harness desk [PORT]           everything there is, in a browser: questions, settings, plans, costs. A program of its own
+harness phone                 talk on your phone, through a Telegram bot of your own
+harness phone pair NAME       a number that lets someone else write to it from theirs
+harness ask [NAME] WORDS      one question, one answer. For scripts and pipes
+harness tell NAME FROM        tell it something from outside, given as standard input
+
+harness log [NAME] [LINES]    what happened. --follow, --search WORDS
+harness usage [NAME]          tokens and money, by day and model. With --json for programs
+harness memory [NAME]         what it noted, to see, change or forget
+harness reminders [NAME]      what is planned and how it went last. pause KEY, resume KEY, drop KEY, add KEY WHEN WORDS
+harness proof [NAME]          what was found when its work was checked. yes CHECK, no CHECK WHY, accept WHY
+harness export [NAME]         a whole life as Markdown, or --json
+harness model                 the models: offers, add, use, price, try
+harness set [NAME] KEY VALUE  one of its settings: quiet 22:00-08:00, daily_limit 5, run git. Alone it shows them
+harness key                   give the provider another key
+harness sign in [NAME]        a key for GitHub or an MCP server, by a yes in your browser. Also sign out NAME
+harness agent                 agents from a folder or a Git repository: look, install, update, go back
+harness part                  parts: what others or you add to an agent
+harness reach [NAME]          which hosts its programs may reach, and which ones they reached or were refused
+harness server add NAME       somebody's MCP server, and which of its tools who gets. list, test, remove
+harness skill add PLACE       somebody's skill, and what it lacks here. check, remove
+harness servers NAME          ask an MCP server for its tools, so you can allow them
+harness new NAME [PACK]       another agent, from the folder PACK if you give one
+harness import FOLDER [NAME]  an agent from Hermes, OpenClaw, Codex or Claude Code. --preview only looks
+harness copy NAME NEW         try something out on a copy, --before WORDS to go back to before you said them
+harness backup FILE           all that they are and know in one file, without the keys, while they go on
+harness restore FILE          a home from it. What came due since then doesn't come all at once
+harness rename NAME NEW       call it something else. It remembers everything
+harness remove NAME           erase its life for good: all it ever heard, said and noted
+
+harness check                 look for mistakes in the settings
+harness doctor                the same, and see if everything works
+harness up                    run in the background. Talking does that by itself
+harness service install       start it with the machine, and again when it breaks. status, remove
+harness restart               stop it and run it again, for what it reads only at the start: `servers`, channels
+harness update ARCHIVE        newer programs in place of these. If they don't work, or with `harness update back`, these are back
+harness start                 run in this terminal
+harness stop                  stop it. Nothing is lost: everyone goes on from where they were
+harness line JSON             one line of the protocol, and its answer. docs/clients.md
+harness hook SETTINGS         let other systems wake an agent, with signed webhooks
+harness page [HOST ...]       an MCP server that reads web pages, for the settings in `servers`
+harness completion SHELL      for bash, zsh or fish
+harness help TOPIC            more about chat, keys, models, memory, money, web, scripts, files
+harness help server           cost, health, trace, replay, report: for several agents on a server
+"""
+
+/// `args` is what was typed after `harness`. Answers with what it ends.
+fn usage_for(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let command = args[0].clone()
+    if command == "help" || command == "--help" || command == "-h" { say(USAGE); return 0 }
+    let lines = [l.clone() for l in USAGE.lines() if l.starts_with("harness $command ")]
+    let known: Vec<str> = []
+    for l in USAGE.lines() { if l.starts_with("harness ") { let w = l.split(" ")[1].clone(); if w != "" && !known.contains(w) { known.push(w) } } }
+    std.sys.Stdio.eprintln(if !lines.is_empty() || command == "status" { "`harness $command` doesn't go like that. This is how:\n${std.text.join(lines, "\n")}" } else { "There is no command `${harness.line.plain(command)}`.${harness.line.did_you_mean(command, known)} `harness help` lists what there is." })
+    2
+}

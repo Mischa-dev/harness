@@ -75,6 +75,10 @@ jobs:
       - run: python3 full/signin.py
       # Out of the sandbox to hosts that weren't named, in a network of its own with a pretend internet.
       - run: python3 reach/test.py
+
+      # A server and a skill of somebody else: exactly the tools that were agreed to, no key where the agent could see it, and what is missing here is said first.
+      - run: python3 full/servers.py
+      - run: python3 full/skills.py
       # And how a reviewer got past that: by what a stranger's server says, a full disk, a clock that is set, an older curl.
       - run: python3 reviews/signin.py
       - run: python3 tools/shelf.py --check
@@ -146,7 +150,7 @@ jobs:
       - run: python3 packs/together.py --orders 6
       # Where programs run, with stand-ins for Docker and the other machine, and what a developer needs, with real git and a pretend model.
       - run: EXECUTION_STANDIN=1 python3 packs/execution/tests/test.py
-      - run: for t in test test_server test_forge test_runners test_coders; do python3 packs/developer/tests/$t.py || exit 1; done
+      - run: for t in test test_server test_forge test_runners test_coders test_rules; do python3 packs/developer/tests/$t.py || exit 1; done
       # Each guard is taken out once, and a test has to notice.
       - run: python3 packs/execution/tests/broken.py --quick
       # Crews and their board, which is stopped at each step it takes. The last line plays one agent against a crew, for free.

@@ -3102,7 +3102,7 @@
     "path": [
      "chat/",
      "web/script.blood",
-     "full/set.blood"
+     "full/server_script.blood"
     ],
     "interface": "/model; the list in the page; harness set model NAME",
     "test": [
@@ -4796,13 +4796,17 @@
     "status": "partial",
     "path": [
      "full/staff.blood",
-     "docs/building.md"
+     "docs/building.md",
+     "packs/developer/parts/project-rules.js"
     ],
-    "interface": "AGENTS.md in the folder it works in",
+    "interface": "AGENTS.md in the folder it works in; packs/developer/setup.py rules AGENT",
     "test": [
-     "full/e2e.py::test_workers_change_code_and_the_agent_commits_it"
+     "full/e2e.py::test_workers_change_code_and_the_agent_commits_it",
+     "packs/developer/tests/test_rules.py::test_a_rule_is_followed_before_the_first_change",
+     "packs/developer/tests/test_rules.py::test_each_change_waits_until_the_rules_for_it_were_seen",
+     "packs/developer/tests/test_rules.py::test_a_worker_sees_them_too"
     ],
-    "limits": "It is told that the file is there and to read it before it changes anything. The test sees that it is told, not that it reads. CLAUDE.md, rules in folders below and rules of your own for all projects aren't looked for."
+    "limits": "Alone it is told that an AGENTS.md is there and to read it before it changes anything. With the part from the developer pack nothing is changed before the rules were seen, also those of folders below and in CLAUDE.md, GEMINI.md, .cursorrules and the like. That was tried with a pretended model that goes by what it sees, never with a real one. Not `.cursor/rules/`, and no rules of your own for all projects."
    },
    "competitors": {
     "hermes": {
@@ -14071,7 +14075,7 @@
     "status": "verified end-to-end",
     "path": [
      "walls/",
-     "full/set.blood"
+     "full/server_script.blood"
     ],
     "interface": "allow, ask, forbid, protect in settings; /always",
     "test": [
@@ -15928,22 +15932,27 @@
    "ours": {
     "status": "partial",
     "path": [
-     "mcp/"
+     "mcp/",
+     "full/server.blood",
+     "full/server_script.blood",
+     "docs/servers.md"
     ],
-    "interface": "the file servers; harness servers NAME; harness sign in ADDRESS",
+    "interface": "harness server add NAME -- COMMAND or ADDRESS or FILE.json; harness server list, test, remove; the file servers",
     "test": [
      "mcp/online/online_tests.blood::calls go over a real socket, as JSON and as events",
      "mcp/program_tests.blood::a tool that changed is off, also when the server only then says so",
      "full/e2e.py::test_a_page_of_the_web_goes_to_the_reader",
-     "full/signin.py::test_an_mcp_server_that_wants_a_sign_in_works_from_the_first_word_to_the_call"
+     "full/signin.py::test_an_mcp_server_that_wants_a_sign_in_works_from_the_first_word_to_the_call",
+     "full/servers.py::test_an_agent_gets_exactly_the_tools_that_its_owner_named",
+     "full/servers.py::test_a_tool_that_changes_or_comes_later_waits_for_its_owner",
+     "full/servers.py::test_a_key_is_never_written_down_for_a_program",
+     "full/servers.py::test_what_a_readme_prints_is_taken_as_it_is",
+     "full/servers.py::test_an_address_that_wants_a_sign_in_gets_one_on_the_way"
     ],
-    "limits": "By hand: a file, a command and a line for each agent. Servers that want a sign-in were tried only with a pretended one. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.",
+    "limits": "18 of 19 public servers from npm and PyPI were added in the sandbox, and 10 did what a pretended model asked. One broke by itself, and three need Chrome. Addresses with a key or a sign-in were tried only with a pretended server. A program that insists on a key gets it only from its owner's environment. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.",
     "setup": [
-     "write the server into the file servers",
-     "harness servers NAME",
-     "set each tool to read, act or ask",
-     "add server NAME to the agent",
-     "harness restart"
+     "harness server add NAME -- what its README says",
+     "say yes, and which tools"
     ],
     "needs": [
      "what the server itself needs"
@@ -16077,17 +16086,24 @@
    "ours": {
     "status": "partial",
     "path": [
-     "skills/"
+     "skills/",
+     "shelves/skill.blood",
+     "full/needs_script.blood",
+     "docs/servers.md"
     ],
-    "interface": "the folder skills/",
+    "interface": "harness skill check, add and remove PLACE; the folder skills/",
     "test": [
      "skills/skills_tests.blood::what a skill says about itself is read in every way that people write it",
      "skills/skills_tests.blood::skills are found in folders that sort them, and the same name twice stays apart",
-     "full/e2e.py::test_skills_can_be_sorted_have_files_and_be_written_by_itself"
+     "full/e2e.py::test_skills_can_be_sorted_have_files_and_be_written_by_itself",
+     "full/skills.py::test_what_a_skill_lacks_is_said_before_it_is_taken",
+     "full/skills.py::test_a_skill_of_another_agent_works_once_it_is_taken",
+     "full/needs_tests.blood::what a skill says at its top is needed for sure"
     ],
-    "limits": "You copy the folder. What a skill needs, such as a program, a key or another system, isn't read. Places filled in by Hermes, such as `${HERMES_SKILL_DIR}`, stay as they are.",
+    "limits": "What is missing is read from words and programs, so it is a guess: right for 14 of 16 public skills that it wasn't made with, and too kind for the other two. A program that a script starts by itself isn't seen. `$ARGUMENTS` and commands in the text of a skill stay as they are. No real model has used one.",
     "setup": [
-     "copy the folder into agents/NAME/skills"
+     "harness skill add PLACE",
+     "say yes"
     ],
     "needs": []
    },

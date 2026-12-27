@@ -85,6 +85,8 @@ struct Given {
     client: str = ""
     secret: bool = false
     port: u16 = 0
+    /// `harness server add` asked for this, and says itself what comes next.
+    goes_on: bool = false
 }
 
 fn read_given(args: Vec<str>) -> Given fails { Oops } {
@@ -93,7 +95,7 @@ fn read_given(args: Vec<str>) -> Given fails { Oops } {
     while at < args.len() {
         let a = args[at].clone()
         at += 1
-        match a { "--change" => { g.change = true; continue }, "--device" => { g.device = true; continue }, "--secret" => { g.secret = true; continue }, _ => {} }
+        match a { "--change" => { g.change = true; continue }, "--device" => { g.device = true; continue }, "--secret" => { g.secret = true; continue }, "--on" => { g.goes_on = true; continue }, _ => {} }
         if !a.starts_with("-") { if g.what != "" { fail oops("One at a time. It goes like this:\n$USAGE") }; g.what = a; continue }
         if at == args.len() || args[at].starts_with("--") { fail oops("`$a` doesn't go like that. It goes like this:\n$USAGE") }
         let value = args[at].clone()
@@ -202,7 +204,9 @@ fn sign_in(root: str, args: Vec<str>) needs { Plain } fails { std.sys.IoError, O
     let less = [w.clone() for w in wanted.split(" ") if w != "" && w != "offline_access" && !harness.small.swap(" ${h.scope} ", ",", " ").contains(" $w ")]
     if !less.is_empty() { say("The service gave less than was asked for. Not: ${harness.line.brief_in(std.text.join(less, " "), 300)}\n") }
     if server == "" { say("Parts can use ${std.text.join(["the route `${r.name}` for ${r.upstream}" for r in routes], ", ")}. They get what they ask for there, and never the key.\n\n  harness restart           so that the next key is there before this one ends, and not only once it was refused\n"); return }
-    if h.add_server(root, at)? { say("It is in `servers` now. ") } else { say("Put it into `servers` yourself, since that file has a mistake or another server with this name: {\"name\":\"$name\",\"url\":\"${path_at(name, at)}\"}\n") }
+    let added = h.add_server(root, at)?
+    if added && g.goes_on { return }
+    if added { say("It is in `servers` now. ") } else { say("Put it into `servers` yourself, since that file has a mistake or another server with this name: {\"name\":\"$name\",\"url\":\"${path_at(name, at)}\"}\n") }
     say("Next:\n\n${if harness.line.answers("$root/broker.sock") { "" } else { "  harness up\n" }}  harness servers $name     look at its tools, and say what each may do\n  server $name              goes into the settings of each agent that may use it\n  harness restart           `servers` is read at the start\n")
 }
 
@@ -265,8 +269,8 @@ fn Held.add_server(h: Held, root: str, at: std.url.Url) -> bool needs { std.sys.
     if !problems.is_empty() { return false }
     let url = path_at(h.name, at)
     if all.any({ s => s.name == h.name }) { return all.any({ s => s.name == h.name && s.reach == .Web { url: url.clone() } }) }
-    all.push(harness.mcp.Server { name: h.name.clone(), reach: .Web { url } })
-    harness.line.put(path, harness.mcp.write_servers(all))?
+    let .Some(new) = harness.mcp.with_server(text, h.name, "{\"name\":\"${h.name}\",\"url\":${std.json.encode(url)},\"trusted\":false,\"tools\":[]}") else { return false }
+    harness.line.put(path, new)?
     true
 }
 

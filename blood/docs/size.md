@@ -141,6 +141,18 @@ A review of it on the same day added 64 bytes to `harness`, for a clock that is 
 
 The rest of `harness update` is `profiles/install.sh`, 23 KB of text that comes with each archive.
 
+**Servers and skills of somebody else.** As they are shipped, before (`f0c05f4`) and after, on 27 December 2026:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,444,864 | 2,445,696 | +832: a server's tools are listed again after 10 minutes, the places that other agents fill in in a skill, and two lines of help |
+| `harness-part` | 1,628,840 | 1,699,872 | +71,032: `harness server`, and what a skill needs. **128 bytes are left of its budget** |
+| `harness-shelf` | 828,784 | 847,888 | +19,104: `harness skill`, which takes one out of a repository |
+| `harness-keep` | 1,461,872 | 1,461,256 | −616 |
+| `harness-sign` | 648,136 | 645,200 | −2,936 |
+
+Both are mostly two scripts that the interpreter of parts runs, 40 and 18 KB of text. As Blood, `harness server` was 180 KB and all of `harness skill` 94. The comments of the scripts stand above them, since in them they would be shipped.
+
 ## What was won back, 26 December 2026
 
 Verified completion had put all sizes over their budgets again. No budget was raised this time. Blood writes short things out in full wherever they happen, and `tools/small-clang` now makes calls of them, before LLVM compiles the code. Nothing in the harness itself was changed for it. All in bytes, each step on top of the one before, built in the same folder. The library after each step was built whole, the others were linked again from what was kept:

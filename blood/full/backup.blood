@@ -12,7 +12,7 @@ harness restore FILE --only NAME [--as NEW]        one agent out of it, into the
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 13] = ["settings", "broker.settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "channels", "shelf", "proof"]
+const WHOLE_HOME: [str; 14] = ["settings", "broker.settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 
@@ -135,6 +135,8 @@ priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoE
             if path == "proof" && !b.files { b.left.push("Copies and pictures of work that was checked, in $full (--with-files takes them)"); return }
             // Sockets and what is made anew at each start.
             if words.len() == 2 && words[0] == "beside" && name.starts_with(".") { return }
+            // Tens of megabytes that npm or PyPI have as well. What the server keeps is in the folder next to it.
+            if words.len() == 3 && words[0] == "served" && name == "code" { b.left.push("The program of the server ${words[1]}, in $full. After a restore: harness server remove ${words[1]}, and add it again. What it wrote is in own/ next to that, so copy it first"); return }
             // Somebody is just looking at that one.
             if words.len() == 2 && words[0] == "proof" && name != "before" && name != "evidence" { return }
             b.pack.add("home/$path", is.mode.to_u32() & 0o777, true, [])?
@@ -144,8 +146,8 @@ priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoE
                 if name == "back" || name == "store" || name == "out" || name == "mail" { return }
             }
             // A program is at work in there, so something may be gone by now, or be made so that nobody can read it.
-            let theirs = words[0] == "beside" && words.len() > 1 && words[1].ends_with(".data")
-            for e in std.sys.Fs.list(full)? { b.take("$path/${e.name}") catch { std.sys.IoError { kind, .. } if theirs => { if !(kind is .NotFound) { b.left.push("Something in ${b.root}/beside/${words[1]}, which can't be read: ${kind.message()}") } }, e => fail e } }
+            let theirs = words[0] == "beside" && words.len() > 1 && words[1].ends_with(".data") || words[0] == "served" && words.len() > 2
+            for e in std.sys.Fs.list(full)? { b.take("$path/${e.name}") catch { std.sys.IoError { kind, .. } if theirs => { if !(kind is .NotFound) { b.left.push("Something in ${b.root}/${words[0]}/${words[1]}, which can't be read: ${kind.message()}") } }, e => fail e } }
         }
         .File => {
             if name.ends_with(".log") || name.ends_with(".lock") || name.starts_with(".draft-") { return }
