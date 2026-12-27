@@ -848,6 +848,23 @@ test "a line of cron as models write it, and a day that is long gone" {
     }
 }
 
+test "what a reminder leaves out is said" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        // Thursday 1 January 2026, 01:00 in Amsterdam.
+        std.sys.Clock.Test.advance(std.time.seconds(1_767_225_600))
+        Lab.arrive(owner("1", "Every Thursday, and on some others."))
+        for r in [r#"{"key":"a","text":"skips one","at":"2026-01-08 19:15","repeat":"weekly"}"#, r#"{"key":"b","text":"skips the first Monday","at":"2026-02-02 09:00","repeat":"0 9 * * mon#1"}"#,
+            r#"{"key":"c","text":"half an hour off","at":"2026-01-05 08:30","repeat":"0 8 * * mon#1"}"#, r#"{"key":"d","text":"is right","at":"2026-01-01 20:00","repeat":"weekly"}"#, r#"{"key":"e","text":"is right too","at":"2026-01-05 07:00","repeat":"0 7 * * mon#1"}"#,
+            r#"{"key":"f","text":"tomorrow","at":"2026-01-02 06:00","repeat":"daily"}"#, r#"{"key":"g","text":"once","at":"2026-03-02 06:00"}"#] { Lab.script(calls("remind", r)) }
+        let _ = live_with(WINTER)?
+        let told = std.text.join([text_of(m) for m in last_asked().messages], "\n")
+        assert told.contains("Set for Thu 2026-01-08 19:15, weekly. That leaves out Thu 2026-01-01 19:15. If it counts too, set this again from then.")
+        assert told.contains("Set for Mon 2026-02-02 09:00, by the cron line 0 9 * * 1#1. That leaves out Mon 2026-01-05 09:00.")
+        assert told.contains("Set for Mon 2026-02-02 08:00, by the cron line 0 8 * * 1#1. That isn't the `at` you gave, when the line doesn't come.")
+        assert told.split("leaves out").len() == 4 && told.split("isn't the `at`").len() == 2
+    }
+}
+
 test "so many minutes from now are that many, also past the change of the clocks" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         std.sys.Clock.Test.advance(std.time.seconds(1_767_225_600))

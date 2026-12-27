@@ -136,3 +136,12 @@ These 20 have been used now. So 13 others were written after the repair and befo
 the owner is told "every third Wednesday" and would be reminded on ten days of the month. That is the harness's to prevent: such a line is now refused with the form that says it, `wed#3`. The other two are the model's (`weekly` for two days
 of the week, and a first Thursday that is a week late), and the tool now shows a line for two days. Used up, both sets. The third, `--split when-third`, has 14 sentences that were written after that and before anything was run on them.
 Same rule, three times each, $0.10 at most. This is the third try, so if it says 95 it says it after two repairs, and that is how it is reported.
+
+**What came of it: 36 of 42, 86%, $0.008.** Not done. All eight lines that were refused came back right. Three misses are mine: "five to nine in the morning" can be read as from five to nine. Three are "the last Wednesday" or "Friday", planned once
+with a note to plan the next one then, since the tool didn't show that there is a form for it.
+
+Then the tool shows that form. All 47 used sentences again, as a check and not as a result: 122 of 141. What stood out: in seven of 19 misses the plan began one time too late (28 December is a fourth Monday) and nobody noticed. The answer
+of the tool now says which time is left out, and that a line doesn't come at the `at` that was given. The same 47 again: 133 of 141, $0.02 each time.
+
+**The one that counts, written down on 27 December 2026 at 01:10 UTC:** `--split when-fresh`, 30 sentences by an author who saw neither the harness nor any of these results, and who was asked to leave out whatever has two readings. The harness as
+it is in this commit, three times each, $0.10 at most. Done with 95 of 100, as before. Nothing is repaired on these: whatever fails is reported, and the row of the table says what it says.

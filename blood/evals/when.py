@@ -3,7 +3,7 @@
 What counts are the moments at which the agent will be woken, and never how it wrote them down: the next eight of them, or all that
 there are. "Every other Tuesday" isn't among them, because the harness has no
 word for it."""
-import calendar, datetime, json, re, time
+import calendar, datetime, json, re, time, when_fresh
 from tasks import Solution, Task, call, say
 
 UTC = datetime.timezone.utc; one_day = datetime.timedelta(1); TEXT = "water the ferns"
@@ -127,6 +127,9 @@ THIRD = [
 class When(Task):
     def __init__(self, name, words, fits, clocks, line):
         self.fits, self.clocks = fits, clocks
+        if hasattr(fits, "once"): self.fits = fits = once(fits.once)
+        # Without a line for it, a pretend model sets one for each of the times that are looked at.
+        def each(n): return lambda asked: (lambda t: call("remind", key=f"ferns{n}", text=TEXT, at=f"{t:%Y-%m-%d %H:%M}"))(coming(time.time(), fits, clocks)[n])
         def plan(line_, shift=0):
             def step(asked):
                 # A pretend model has the line that a good one would write. For what comes once it takes the moment itself.
@@ -136,7 +139,7 @@ class When(Task):
             return step
         wrong = {"forgets it": Solution(say("I will!")), "only once": Solution(plan(None, 1 if line == "biweekly" else 0), say("I will."))} if line else {"a day late": Solution(plan(None, 1), say("I will.")), "every day": Solution(plan(f"{int(clocks[0][3:])} {int(clocks[0][:2])} * * *"), say("I will."))}
         if name in ("midnight",): wrong.pop("only once")
-        super().__init__(name, "when", words.format(TEXT), lambda e: self.look(e), Solution(plan(line), say("I will.")), wrong)
+        super().__init__(name, "when", words.format(TEXT), lambda e: self.look(e), Solution(*([each(n) for n in range(len(coming(time.time(), fits, clocks)))] if line == "each" else [plan(line)]), say("I will.")), wrong)
 
     def look(self, e):
         due = [{"at": d["at"] / 1000, "again": d["again"] or ""} for d in json.loads(e.life.command("line", json.dumps({"show": "reminders", "of": "ada"})).stdout)["due"]]; right = coming(e.began, self.fits, self.clocks); end = datetime.datetime.fromtimestamp(e.began, UTC) + 800 * one_day; got = sorted({t for d in due for t in moments(d) if t < end})[:8]
@@ -144,5 +147,5 @@ class When(Task):
 
 
 TASKS = [When(*s) for s in SAID]
-SETS = {None: TASKS, "more": [When(*s) for s in MORE], "third": [When(*s) for s in THIRD]}
+SETS = {None: TASKS, "more": [When(*s) for s in MORE], "third": [When(*s) for s in THIRD], "fresh": [When(*s, None if hasattr(s[2], "once") else "each") for s in when_fresh.SAID]}
 def tasks(which=None): return SETS[which]

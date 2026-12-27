@@ -13,7 +13,7 @@ report counts what trouble costs. --split storm-trial has other variants, to see
 --split again has 8 kinds of work that come six times each, with rules that the owner only names afterwards. again.py FILE says more about it.
 --split when has 20 sentences such as "every first Monday at nine", and looks at the moments that were planned.
 --split when-more has 13 others, written after the first had been used to repair something, and
-when-third another 14, for the same reason.
+when-third another 14, for the same reason. when-fresh has 30 by an author who knew nothing of all this.
 --split storm-final has other families, and is sealed: of it, as of --split final, only counts are shown.
 
 A setup is --agent, --setting LINE, --model-setting LINE, --bin FOLDER and --pack FOLDER. --runs lives each
@@ -26,7 +26,7 @@ import forward
 from life import Broke, Harness, Meter, Plain, TookTooLong
 from tasks import KINDS, Scripted
 
-SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "repos-own": "repos", "repos-owner": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "again": "again", "when": "when", "when-more": "when", "when-third": "when", "storm": "storm", "storm-trial": "storm", "storm-memory": "storm_memory", "storm-final": "storm_final"}
+SPLITS = {"dev": "dev_tasks", "final": "final_tasks", "repos": "repos", "repos-own": "repos", "repos-owner": "repos", "letters": "letters", "letters-trial": "letters", "keep": "keep_tasks", "again": "again", "when": "when", "when-more": "when", "when-third": "when", "when-fresh": "when", "storm": "storm", "storm-trial": "storm", "storm-memory": "storm_memory", "storm-final": "storm_final"}
 SEALED = ("final", "storm-final")   # what nobody may learn anything of but counts, also not from a report or a comparison
 DRAWS = 5000
 

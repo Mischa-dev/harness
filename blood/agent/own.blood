@@ -44,7 +44,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
             r#"{"to":{"type":"string","description":"owner, or an address you got"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake then with `text`. The same key replaces it. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `to`, `text` is sent there and you don't wake.",
-            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, minutes or a cron line, such as 5 16 * * tue,fri"},"to":{"type":"string","description":"owner, or an address you got"}}"#, r#""key","text""#),
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, a number of minutes (20160 is two weeks) or a cron line, such as 5 16 * * tue,fri, or fri#L for the last Friday of a month"},"to":{"type":"string","description":"owner, or an address you got"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
         spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
             r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
@@ -224,6 +224,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
             from ?? { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
         }
     }
+    let given: Option<i64> = if text(args, "at") == "" { .None } else { .Some(at) }
     let at = repeat.first(at, me.now, me.rules.offset)
     if at <= me.now && (!(repeat is .Once) || me.now - at > 43_200_000) { fail problem("that is past: it is ${harness.core.clock_text(me.now + me.rules.offset.to_i64() * 60_000)} now. Give the next time that is meant, which may be next year") }
     if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
@@ -238,6 +239,11 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
         }
     }
     let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
+    // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
+    if repeat is .Cron(_) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
+    let week: i64 = 604_800_000
+    let first = match repeat { .Cron(_) => repeat.first(me.now, me.now, me.rules.offset), .Weekly => at - (at - me.now - 1) / week * week, _ => at }
+    if first < at { text.push(" That leaves out ${harness.core.clock_text(first + me.rules.offset.to_i64() * 60_000)}. If it counts too, set this again from then.") }
     // Setting everything again, a model may bring back what the owner has changed since.
     for d in me.state.due { if d.key == due.key && d.text != due.text { text.push(" Until now it said: ${harness.core.brief(d.text)}. If that was newer, set that again.") } }
     // Models set the same thing again under another key, and then it is done twice.
