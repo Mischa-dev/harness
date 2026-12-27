@@ -52,7 +52,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Graphical application | works, with keys alone too, keeps the rules of axe-core on every page, and stands a play that presses anything in any order in two windows. What a reviewer broke is mended | `desk/`, `docs/desk.md`, `full/desk.py`, `reviews/desk.py` | making agents and adding parts in the page |
 | Reaching the network from a sandbox | `reach` names the hosts that a command may talk to, and `port` what may be opened. Real installs with npm, pip, go and cargo went through it. A reviewer found eight holes, all mended | `reach/`, `reach/test.py`, `reviews/reach.py`, `docs/limits.md` | apt was never tried |
 | Whether phase two made it worse | on the sealed sets no loss was shown and no win: 87 and 87 of 100 in storms, 131 and 142 of 160 promises kept over weeks. It costs 1.04 to 1.11 times as much | `docs/journal.md` | |
-| Two-reference gate | runs against both. 53 of 56 limits hold: the sum of all programs, `harness-keep` and memory after an old agent don't. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
+| Two-reference gate | runs against both. 49 of 56 limits hold: the sum of all programs and `harness-keep` don't, and since the newer compiler neither do four small programs and the start of `tiny`. None was raised | `tools/gate.py`, `tools/gate/grown.json`, `docs/budget-proposal.md` | Mischa decides about the proposal. Times on a quiet machine |
+| Compiler | from Blood 0.0.19 to 0.0.24. The proofs of compiled functions and of the step that makes programs small hold for it too. A turn takes 8% fewer instructions, pasting a quarter, and small programs grew by up to 80 KB | `tools/get-blood.sh`, `tools/pinned.py`, `docs/budget-proposal.md` | its pool of threads is linked into everything, which only its authors can change |
 
 ## Decisions
 
@@ -90,6 +91,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 - Every harness of a test whose folder was erased went on for ever: dozens of them by the end of a day. The product had the same gap, and people do delete folders. It stops by itself now (`host/gone.blood`).
 - The sum of a pretend world isn't a machine under load. Hermes lost tasks in our pilot because its start waits 90 seconds and we ran too much at once. That was our fault, and it is written beside the numbers.
 - `host.call` gives a part an object where the tool answered with JSON. The coder parsed it again, its loop fell over, and the harness's own check still held the answer back.
+- Each failure that came only once on GitHub's machines, and never here, had a cause: a part of the teams pack that could stop for good, a pack that said "erased" and left a folder, a broker that let a caller in with its last file and then said that the provider was away,
+  a mail that hid its sender, a browser that was used half set up. Eight copies of the same test at once show most of these here too, within minutes.
 
 ## Taking it up again
 
