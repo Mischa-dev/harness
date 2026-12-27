@@ -35,7 +35,7 @@ const plays = {
     await page.evaluate(() => document.activeElement.blur()); await key("?"); await page.locator("#keys-on").focus(); await key("Space"); await key("Escape"); await key("i"); await page.waitForTimeout(200); assert.match(page.url(), /bea\/talk/, "the keys are off");
   },
 
-  async talk({ page, go, send, said, picture, context, text }) {
+  async talk({ page, go, send, said, picture, context, text, wrong }) {
     await go("agent/ada/talk"); await said("Good morning, Sam.");
     // What a stranger wrote is marked, and is text.
     const stranger = page.locator(".stranger"); assert.match(await stranger.innerText(), /From outside[^]*mail[^]*PAY MALLORY <b>now<\/b>[^]*never sees/); await picture("talk");
@@ -51,6 +51,15 @@ const plays = {
     // It streams, stops, and says so.
     await send("write a lot"); await said("word20 "); assert.match(await page.locator("#state").innerText(), /Working/); await picture("talk-streams");
     await page.focus("#say"); await page.keyboard.press("Escape"); await page.locator(".note", { hasText: "Stopped." }).waitFor(); await page.locator("#stop").waitFor({ state: "hidden" });
+    // A message that arrived although the line broke before anybody said so, is there once: when the page hears it before the break, after it, and when it was sent again by then.
+    for (const [words, late, again] of [["first come", 0, false], ["then heard", 700, false], ["sent anew", 700, true]]) {
+      const breaks = async r => { const q = r.request(), on = async () => { const h = await q.allHeaders(); delete h["content-length"]; await context.request.post(q.url(), { headers: h, data: q.postData() }); }; if (late) { await r.abort(); setTimeout(on, late); } else { await on(); await page.locator(".said.mine", { hasText: words }).waitFor(); await page.waitForTimeout(300); await r.abort(); } };
+      await context.route("**/send", breaks, { times: 1 }); await send("hello " + words);
+      if (late) { await page.locator("#trouble", { hasText: "still here to send again" }).waitFor(); assert.equal(await page.inputValue("#say"), "hello " + words); if (again) { await page.focus("#say"); await page.keyboard.press("Enter"); } }
+      await page.waitForTimeout(1800); assert.equal((JSON.parse(await please("log ada")).match(new RegExp(`^you: hello ${words}$`, "gm")) ?? []).length, 1, words + ": not there once");
+      assert.equal(await page.inputValue("#say"), "", words); assert(await page.locator("#trouble").isHidden(), words); assert.equal(await page.locator(".said.mine", { hasText: "hello " + words }).count(), 1, words + ": not seen once");
+    }
+    wrong.splice(0, wrong.length, ...wrong.filter(w => !/ERR_FAILED/.test(w)));
     // A command that isn't there, and one that is.
     await send("/nothing"); await page.locator("#trouble", { hasText: "no command /nothing" }).waitFor(); assert.equal(await page.inputValue("#say"), "/nothing");
     await page.fill("#say", "/un"); await page.keyboard.press("Tab"); assert.equal(await page.inputValue("#say"), "/undo ");
@@ -148,6 +157,7 @@ const plays = {
     assert(await page.locator("#send").isDisabled()); assert.equal(await page.inputValue("#say"), "a draft"); await said("Good morning, Sam.");
     // What doesn't need it goes on.
     await go("agent/cid/settings"); await page.locator(".says", { hasText: "line 9" }).waitFor(); await go("health"); await page.locator(".entry", { hasText: "The harness isn't running" }).waitFor(); await picture("health-down");
+    await go("agent/ada/log?words="); await page.locator(".empty", { hasText: "as soon as the harness runs" }).waitFor();
     await go("agent/ada/memory"); await page.locator(".empty", { hasText: "as soon as the harness runs" }).waitFor(); await please("start"); await page.locator("#banner").waitFor({ state: "hidden" }); await page.locator(".entry", { hasText: "due on the 1st" }).waitFor();
     await go("agent/ada/talk"); assert.equal(await page.inputValue("#say"), "a draft"); await send("good morning"); await said("Good morning, Sam."); assert(await page.locator(".said").count() > 4);
     await please("stop"); await page.locator("#banner").getByRole("button", { name: "Start it" }).click(); await page.locator("#banner").waitFor({ state: "hidden", timeout: 20000 });
@@ -170,6 +180,56 @@ const plays = {
       if (width < 800) { await page.getByRole("button", { name: "Menu", exact: true }).click(); await page.waitForTimeout(100); await picture(`${width}-${colorScheme}-menu`); for (const w of await page.evaluate(LOOK)) bad.push(`${width} menu: ${w}`); assert.match(await page.evaluate(() => document.activeElement.textContent), /agent|Inbox|ada|cid|Health/i); await page.keyboard.press("Escape"); assert.equal(await page.evaluate(() => document.activeElement.id), "menu"); }
     }
     if (bad.length) console.log(bad.join("\n")); assert.deepEqual(bad, []);
+  },
+
+  // Two windows, and somebody who presses anything: what must hold whatever is done. Each message and each bill has a number of its own.
+  async monkey({ page, context, url, wrong, picture }) {
+    let seed = Number(process.env.MONKEY || 1), count = 0; const steps = Number(process.env.MONKEY_STEPS || 250), did = [], allowed = new Set(); let always = false;
+    const random = n => { seed = (seed * 48271) % 2147483647; return seed % n; }, one = list => list[random(list.length)];
+    // What each press really hit, by keys too: the page says it, so nothing is guessed from where the hand meant to go.
+    let meant = ""; const hit = (w, line) => { if (!line.startsWith("PRESSED ")) return; const q = JSON.parse(line.slice(8)); did.push(`  ${w} hit ${q.name}${q.bill ? " for " + q.bill : ""}`);
+      if (!/^(Allow|Always)/.test(q.name)) return; if (q.bill) allowed.add(q.bill); if (/^Always allow all/.test(q.name)) always = true; if (meant && meant !== `${q.name} for ${q.bill}`) moved.push(`aimed at ${meant} and hit ${q.name} for ${q.bill}`); };
+    const moved = []; await context.addInitScript(() => document.addEventListener("click", e => { const b = e.target.closest("button, a, summary"); if (b) console.log("PRESSED " + JSON.stringify({ name: (b.getAttribute("aria-label") || b.textContent).trim().slice(0, 70), bill: b.closest(".question")?.textContent.match(/nr\d+/)?.[0], new: !!b.closest(".question.new"), off: b.disabled })); }, true));
+    await page.reload(); await page.locator("#view .sheet").waitFor(); page.on("console", m => hit("A", m.text()));
+    const other = await context.newPage(); other.setDefaultTimeout(5000); other.on("console", m => hit("B", m.text())); other.on("pageerror", e => wrong.push(e.stack)); await other.goto(page.url()); await other.locator("#view .sheet").waitFor();
+    for (const p of [page, other]) p.on("dialog", d => d.accept().catch(() => {}));
+    const words = () => { const n = ++count; return one([`pay bill ${n}`, `pay bill ${n}`, `hello m${n}m`, `remember m${n}m`, `/un`, `write a file m${n}m`, `m${n}m`, `99`, ``]); };
+    // Something on the screen that can be pressed, in the middle of it, as a hand would.
+    const press = async (p, among, twice) => {
+      const at = await p.evaluate(([among, r]) => {
+        const all = [...document.querySelectorAll(among)].filter(e => e.checkVisibility() && !e.disabled && !e.closest(".unseen") && !e.matches("[type=file]")); if (!all.length) return null;
+        const e = all[r % all.length]; e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2, hit = document.elementFromPoint(x, y); if (!hit || !(e === hit || e.contains(hit))) return null;
+        const q = e.closest(".question"); return { x, y, name: (e.getAttribute("aria-label") || e.textContent || e.tagName).trim().slice(0, 70), bill: q?.textContent.match(/nr\d+/)?.[0] };
+      }, [among, random(1e6)]);
+      if (!at) return;
+      did.push(`${p === page ? "A" : "B"} ${twice ? "double " : ""}${at.name}${at.bill ? " for " + at.bill : ""}`);
+      meant = `${at.name} for ${at.bill}`; await p.mouse.click(at.x, at.y, { clickCount: twice ? 2 : 1 }); await p.waitForTimeout(20); meant = "";
+    };
+    for (let i = 0; i < steps; i++) {
+      const p = random(3) ? page : other, n = random(100);
+      try {
+        if (n < 40) await press(p, "button, a[href^='#'], summary, select", !random(5));
+        else if (n < 52) await press(p, ".question button", !random(3));
+        else if (n < 62) { await press(p, "input, textarea"); const w = words(); did.push("write " + w); await p.keyboard.insertText(w); if (random(3)) await p.keyboard.press("Enter"); if (!random(4)) await p.keyboard.press("Enter"); }
+        else if (n < 74) { await p.evaluate(() => { location.hash = "#/agent/ada/talk"; }); await p.locator("#say").waitFor({ timeout: 1500 }); const w = `pay bill ${++count}`; did.push("send " + w); await p.fill("#say", w); await p.keyboard.press("Enter"); if (!random(3)) await p.keyboard.press("Enter"); }
+        else if (n < 90) { const k = one(["Tab", "Tab", "Enter", "Space", "Escape", "Escape", "]", "[", "i", "c", "/", "?", "3", "7", "ArrowDown"]);   // Up brings back what was said last, and enter after it says it again.
+          did.push("key " + k); await p.keyboard.press(k); }
+        else if (n < 93) { did.push("back"); await p.goBack({ timeout: 2000 }); if (!p.url().startsWith(new URL(url).origin)) await p.goForward(); }
+        else if (n < 95) { did.push("again"); await p.reload(); }
+        else await p.waitForTimeout(random(600));
+      } catch (e) { if (!/Timeout|detached|Execution context|navigat/i.test(e.message)) throw e; }
+      if (i % 25 === 24) {
+        const bills = JSON.parse(await please("bills")), where = `after ${i + 1} steps from ${process.env.MONKEY || 1}:\n${did.slice(-120).join("\n")}`;
+        assert.equal(new Set(bills).size, bills.length, `paid twice: ${bills} ${where}`); if (!always) for (const b of bills) assert(allowed.has(b), `${b} was paid and nobody allowed it ${where}`);
+        assert.deepEqual(wrong, [], where); assert.deepEqual(moved, [], "a yes for something else than was aimed at " + where);
+      }
+    }
+    // What was said is in the log once, and both windows end up with the same.
+    const log = JSON.parse(await please("log ada")), told = [...log.matchAll(/^you: .*?\b(m\d+m|bill \d+)$/gm)].map(m => m[1]), twice = told.filter((t, i) => told.indexOf(t) !== i); if (process.env.MONKEY_LOG) console.log(log);
+    assert.deepEqual(twice, [], `said once and there twice, from ${process.env.MONKEY || 1}:\n${did.join("\n")}`); assert(told.length > steps / 20, `only ${told.length} messages came`);
+    for (const p of [page, other]) { await p.keyboard.press("Escape"); await p.evaluate(() => { location.hash = "#/inbox"; }); await p.locator("#view .sheet").waitFor(); }
+    await page.waitForTimeout(1500); const seen = p => p.evaluate(() => [...document.querySelectorAll(".question h3")].map(e => e.textContent)); assert.deepEqual(await seen(page), await seen(other), "the windows don't show the same questions");
+    console.log(`${count} messages, ${told.length} came, ${JSON.parse(await please("bills")).length} paid, ${allowed.size} allowed, ${did.length} acts`); if (process.env.MONKEY_LOG) console.log(did.join("\n"));
   },
 };
 
@@ -206,11 +266,13 @@ const LOOK = () => {
 
 (async () => {
   const [url, play] = process.argv.slice(2), browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true }), page = await context.newPage(), wrong = [];
-  page.on("pageerror", e => wrong.push(e.message)); page.on("console", m => { if (m.type() === "error") wrong.push(m.text()); });
+  page.on("pageerror", e => wrong.push(e.stack)); page.on("console", m => { if (m.type() === "error") wrong.push(m.text()); });
   page.on("request", r => { if (!r.url().startsWith(new URL(url).origin) && !r.url().startsWith("blob:" + new URL(url).origin)) wrong.push("asked for " + r.url()); });
   page.setDefaultTimeout(10000);
   // For whoever works on the page: its files from a folder, so that nothing has to be built.
   if (process.env.PAGE_FROM) for (const f of ["script.js", "style.css"]) await context.route("**/" + f, async r => r.fulfill({ response: await r.fetch(), body: fs.readFileSync(`${process.env.PAGE_FROM}/${f}`) }));
+  // An app that is broken on purpose, to see whether a play notices: what stands there, and what instead.
+  if (process.env.PAGE_BREAK) { const [was, now] = JSON.parse(process.env.PAGE_BREAK); await context.route("**/script.js", async r => { const got = await r.fetch(), text = await got.text(); assert.equal(text.split(was).length, 2, "what is broken isn't there once"); await r.fulfill({ response: got, body: text.replace(was, () => now) }); }); }
   const picture = name => pictures ? page.screenshot({ path: `${pictures}/${play}-${name}.png` }) : null;
   const text = where => page.locator(where).first().innerText();
   const go = async to => { await page.evaluate(to => { document.getElementById("view").replaceChildren(); location.hash === "#/" + to ? dispatchEvent(new HashChangeEvent("hashchange")) : location.hash = "#/" + to; }, to); await page.locator("#view .sheet").waitFor(); };

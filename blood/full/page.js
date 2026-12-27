@@ -35,6 +35,13 @@ const axe = async page => {
     assert.match(await page.locator("nav .waits").innerText(), /needs your yes/);
     await question.getByRole("button", { name: /ask again/ }).click(); await question.getByRole("button", { name: "Always allow all of bank__pay" }).waitFor(); await picture("page-always");
     await question.getByRole("button", { name: "Allow", exact: true }).click(); await said("Rent is paid."); assert.equal(await page.locator(".question").count(), 0);
+    // A message that arrived although the line broke before anybody said so, is there once: also when it is sent again by then.
+    for (const [words, again] of [["then heard", false], ["sent anew", true]]) {
+      await context.route("**/send", async r => { const q = r.request(), h = await q.allHeaders(); delete h["content-length"]; await r.abort(); setTimeout(() => context.request.post(q.url(), { headers: h, data: q.postData() }), 700); }, { times: 1 });
+      await send("hello " + words); await page.locator("#trouble", { hasText: "still here to send again" }).waitFor(); assert.equal(await page.inputValue("#say"), "hello " + words); if (again) await page.keyboard.press("Enter");
+      await page.waitForTimeout(1800); assert.equal(await page.inputValue("#say"), "", words); assert(await page.locator("#trouble").isHidden(), words);
+    }
+    await page.reload(); await page.locator(".said.mine").first().waitFor(); await page.waitForTimeout(500); for (const words of ["then heard", "sent anew"]) assert.equal(await page.locator(".said.mine", { hasText: words }).count(), 1, words); wrong.splice(0, wrong.length, ...wrong.filter(w => !/ERR_FAILED/.test(w)));
     // It streams, and stops when told to.
     await send("write a lot"); await said("word20 "); assert(await page.locator("#stop").isVisible());
     assert.match(await page.locator("#state").innerText(), /Working/);

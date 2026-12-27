@@ -85,7 +85,10 @@ PAGES["agent talk"] = {
   },
   settle() { const t = this.t; if (t?.live) { t.live.e.lastChild.replaceWith(markdown(t.live.text)); if (!t.live.text.trim()) t.live.e.remove(); t.live = null; } },
   reply(words) { const t = this.t; if (t.past) return; if (t.live && t.live.text.trim() === words.trim()) return this.settle(); if (t.live) { t.live.e.remove(); t.live = null; } t.steps = null; if (words.trim()) this.add(said(t.me, t.me, words, Date.now())); },
-  heard(v) { const t = this.t; if (t.past || t.mine.has(v.key)) return; this.settle(); t.steps = null; if (v.outside) this.add(stranger(v.by, v.heard, Date.now())); else this.add(said(t.me, v.by, v.heard, Date.now(), v.by === "you" ? "from elsewhere" : "")); },
+  heard(v) {
+    const t = this.t, u = unsure.get(t.me); if (u && u.key === v.key) { unsure.delete(t.me); if (t.say.value.trim() === u.words) { t.say.value = ""; grow(t.say); t.files = []; this.goes(); trouble(""); } }
+    if (t.mine.has(v.key)) came = v.key; if (t.past || t.mine.has(v.key)) return; this.settle(); t.steps = null; if (v.outside) this.add(stranger(v.by, v.heard, Date.now())); else this.add(said(t.me, v.by, v.heard, Date.now(), v.by === "you" ? "from elsewhere" : ""));
+  },
   gift(f) { const name = f.path?.split("/kept/")[1]; this.add(make("p", {className: "note"}, "It hands you ", name ? leads(to("files", this.t.me, {in: "kept", path: name.split("/").slice(1).join("/") || name}), brief(f.name, 80)) : brief(f.name, 80), ` (${bytes(f.size)})`)); },
   step(s) { const t = this.t; if (t.past) return; if (!t.steps) this.add((t.steps = group()).e); t.steps.all.push({...s, open: true}); named(t.steps); if (t.steps.e.open) fill(t.steps); },
   called(who, v) { const g = this.t.steps, s = g?.all.find(s => s.call === v.call && s.who === who); if (!s) return; Object.assign(s, {open: false, failed: v.failed, outside: v.outside, gave: v.gave}); named(g); if (g.e.open) fill(g); },
@@ -152,13 +155,16 @@ PAGES["agent talk"] = {
       if (/^\/[^\s/]*(\s|$)/.test(words) && !t.commands.some(c => "/" + c.name === words.split(/\s/)[0])) throw new Error(`There is no command ${brief(words.split(/\s/)[0], 40)}. Type / to see what there is.`);
     } catch (e) { return trouble(e.message); }
     if (t.past) { t.past = false; await this.life({}, "newest").catch(() => {}); }
-    const key = `desk ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`, along = t.files; t.files = []; this.goes();
+    // What may have arrived although nobody said so keeps its number, and the harness takes a number once.
+    const u = unsure.get(t.me), along = t.files, key = u?.words === words && u.files.length === along.length && u.files.every((f, i) => f === along[i]) ? u.key : `desk ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`; t.files = []; this.goes();
     if (words) typed.push(words); empty(); this.settle(); t.steps = null; t.mine.add(key); t.log.querySelector(".note:only-child")?.remove();
     const e = this.add(said(t.me, "you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); this.bottom();
-    try { await tell({to: t.me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}}); }
-    catch (x) { e.remove(); t.mine.delete(key); t.files = along; this.goes(); t.say.value = words; grow(t.say); trouble(x.message + " It is still here to send again."); }
+    try { await tell({to: t.me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}}); unsure.delete(t.me); }
+    catch (x) { if (came === key) return; unsure.set(t.me, {words, files: along, key}); e.remove(); t.mine.delete(key); t.files = along; this.goes(); t.say.value = words; grow(t.say); trouble(x.message + " It is still here to send again."); }
   },
 };
+// What was sent, by its agent, when the answer to it didn't come.
+const unsure = new Map(); let came = "";
 const undone = (what, v, me) => { const s = l => l.map(clean).join(", "); return (v.files.length ? `${what === "undo" ? "Took back" : "Did again"} what ${me} changed in ${s(v.files)}.` : "Nothing is different now.") + (v.left.length ? ` Somebody changed ${s(v.left)} since, so that stays as it is.` : ""); };
 const grow = e => { e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight + 2, innerHeight * .4) + "px"; };
 const bytes = n => n < 1000 ? `${n} bytes` : n < 1e6 ? `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)} KB` : `${(n / 1e6).toFixed(1)} MB`;

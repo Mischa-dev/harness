@@ -1045,6 +1045,23 @@ def test_plain_terminals_and_pipes_get_plain_lines():
         assert "doctor: Dr. Lee" in h.run("memory").stdout
     finally: h.run("stop"); h.close()
 
+def test_a_pipe_gets_its_own_answers_and_all_of_them():
+    """Whatever the agent was doing before is none of what comes out of `harness chat < questions`, and nothing that was asked is missing."""
+    def brain(a):
+        if "slow" in newest(a) and "first" not in newest(a) and "second" not in newest(a): time.sleep(1.5); return say("The slow one.")
+        return say("Heard " + " ".join(w for w in ("first", "second") if w in newest(a)) + ".")
+    h = Home(brain); c = h.start()
+    try:
+        c.send(to="ada", say="slow"); time.sleep(0.4); assert h.provider.asked
+        out = h.run("chat", stdin="/note doctor: Dr. Lee\n"); assert out.returncode == 0 and "Noted." in out.stdout, out
+        c.until("said"); c.send(to="ada", say="slow"); time.sleep(0.4)
+        out = h.run("chat", stdin="first\n"); assert out.returncode == 0 and "Heard first." in out.stdout, out
+        # Two at once may be answered as one, and it still comes to an end.
+        out = h.run("chat", stdin="first\nsecond\n"); assert out.returncode == 0 and "first" in out.stdout and "second" in out.stdout, out
+        # An agent with nothing to say isn't waited for.
+        h.provider.brain = lambda a: say(""); out = h.run("chat", stdin="hush\n"); assert out.returncode == 0 and "Heard" not in out.stdout, out
+    finally: h.run("stop"); h.close()
+
 def test_the_commands_to_look_at_a_life():
     def brain(a): return say("Blue is noted.") if results(a) else call("remember", key="color", text="likes blue") if "blue" in newest(a) else say("Hello.\n```\n# not a title\n```" + "x" * 5000 + "END")
     h = Home(brain, "daily_limit 5\n")

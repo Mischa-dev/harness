@@ -11,10 +11,15 @@ struct Lines {
     shown: str
     /// The cursor is in the middle of a line.
     open: bool
-    /// Messages the harness doesn't have on disk yet.
-    unkept: u64
-    /// Answers still to come, for someone who only asks once.
-    waiting: u64
+    /// For someone who only asks once: what was said here and the agent hasn't heard yet, each by its key.
+    unheard: Vec<str>
+    /// It heard something of that, and hasn't rested since. What it says until then is the answer, however many were asked at once.
+    owed: bool
+    /// It said something since.
+    spoke: bool
+    /// Notes and files that were changed and nobody has confirmed.
+    changes: u64
+    sent: u64
     failed: bool
     /// The calls that wait for a yes.
     asks: Vec<u64>
@@ -24,7 +29,7 @@ struct Lines {
 
 fn talk_in_lines(root: str, name: str, mut line: harness.line.Line, color: bool) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
     let person = std.sys.Stdio.is_tty(0)
-    let t = Lines { name: name.clone(), color, shown: "", open: false, unkept: 0, waiting: 0, failed: false, asks: [], commands: .None }
+    let t = Lines { name: name.clone(), color, shown: "", open: false, unheard: [], owed: false, spoke: false, changes: 0, sent: 0, failed: false, asks: [], commands: .None }
     if person { say(dim("-- talking with $name. /help\n", t.color)) }
     line.send("{\"new\":${std.json.encode(name)}}")?
     line.send("{\"show\":\"agent\",\"of\":${std.json.encode(name)}}")?
@@ -49,14 +54,36 @@ fn talk_in_lines(root: str, name: str, mut line: harness.line.Line, color: bool)
             .Some(.Typed) => if listening { if !t.hear_keyboard(line, mut typed, false)? {
                 listening = false
                 std.sys.Poll.deregister(mut line.poller, 0)?
-                if person || t.waiting == 0 { return 0 }
+                if person || t.is_done() { return if t.failed && !person { 1 } else { 0 } }
             } }
             .Some(.Told(v)) => {
                 t.show(v)
-                if !listening && t.waiting == 0 { return if t.failed { 1 } else { 0 } }
+                if !person && t.has_ended(v) {
+                    // It may only be waiting, for a model or for a part. If not, nothing more comes.
+                    if t.spoke { t.owed = false } else { line.send("{\"show\":\"agent\",\"of\":${std.json.encode(t.name)},\"id\":\"after\"}")? }
+                }
+                if !listening && t.is_done() { return if t.failed { 1 } else { 0 } }
             }
         }
     }
+}
+
+/// Nothing that was asked here is open any more.
+fn Lines.is_done(t: Lines) -> bool { !t.owed && t.unheard.is_empty() && t.changes == 0 }
+
+/// Whether the agent rests after it heard what was asked here. Sees too what it is asked about that.
+fn Lines.has_ended(mut t: Lines, v: std.json.Value) -> bool {
+    if t.owed && text(v, "id") == "after" && v.get_view("agent") is .Some(a) && !is_true(a, "busy") && items(v, "waiting").is_empty() && items(v, "jobs").is_empty() { t.owed = false }
+    let from = text(v, "from")
+    t.owed && t.unheard.is_empty() && has(v, "resting") && number(v, "workers") == 0 && (from == "" || from == t.name)
+}
+
+/// Says something to the agent, by a key that it is recognized by when it was heard.
+fn Lines.tell(mut t: Lines, line: harness.line.Line, words: str, files: str) needs { Machine } fails { std.sys.IoError } {
+    t.sent += 1
+    let key = "lines ${std.sys.Clock.wall().ns} ${t.sent}"
+    line.send("{\"to\":${std.json.encode(t.name)},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}$files}")?
+    t.unheard.push(key)
 }
 
 /// Answers false when there is nothing more to read.
@@ -117,16 +144,15 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
             if rest == "" { say("It goes like this: /note TEXT\n"); return }
             let (key, words) = harness.line.name_and_text(rest)
             line.send("{\"change\":\"note\",\"of\":${std.json.encode(t.name)},\"key\":${std.json.encode(key)},\"text\":${std.json.encode(words)}}")?
-            t.waiting += 1
+            t.changes += 1
         }
-        "/undo" | "/redo" => { line.send("{\"change\":\"${text[1..gap]}\",\"of\":${std.json.encode(t.name)}}")?; t.waiting += 1 }
+        "/undo" | "/redo" => { line.send("{\"change\":\"${text[1..gap]}\",\"of\":${std.json.encode(t.name)}}")?; t.changes += 1 }
         "/new" | "/clear" | "/compact" => say(ONE_CONVERSATION)
         "/file" => {
             let (path, words) = path_and_words(rest)
             if words == "" { say("It goes like this: /file PATH WORDS\n"); return }
             let (here, home) = here_and_home()
-            t.waiting += 1
-            line.send("{$to,\"say\":${std.json.encode(words)}${with_files([full_path(path, here, home)])}}")?
+            t.tell(line, words, with_files([full_path(path, here, home)]))?
         }
         command => {
             // A path starts with a slash too, and has more of them.
@@ -135,8 +161,7 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
                 say("There is no command ${harness.line.plain(command)}. /help shows what there is.\n")
                 return
             }
-            t.waiting += 1
-            line.send("{$to,\"say\":${std.json.encode(text)}}")?
+            t.tell(line, text, "")?
         }
     }
 }
@@ -168,8 +193,12 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
         t.shown.push(words)
         say(words)
         t.open = !words.ends_with("\n")
+    } else if has(v, "heard") {
+        let was = t.unheard.len()
+        t.unheard.retain { k => k != text(v, "key") }
+        if t.unheard.len() < was { t.owed = true; t.spoke = false }
     } else if has(v, "said") {
-        t.waiting = t.waiting.saturating_sub(1)
+        if !worker { t.spoke = true }
         let said = harness.line.plain(text(v, "said"))
         if t.shown.trim() != said.trim() { t.note("${strong(t.name, t.color)}: $said") } else { t.fresh_line() }
         for f in files_of(v) { t.note("  $f") }
@@ -186,34 +215,37 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
     } else if has(v, "needs_yes") {
         let n = number(v, "needs_yes")
         t.shown = ""
-        t.waiting = t.waiting.saturating_sub(1)
+        t.owed = false
         t.asks.push(n.to_u64())
         t.note("${strong(harness.line.plain(text(v, "tool")), t.color)}\n  ${std.text.join(all_of(text(v, "with")), "\n  ")}\n${harness.line.plain(text(v, "why"))}. /yes $n or /no $n")
     } else if has(v, "answered") {
         let n = number(v, "answered").to_u64()
         t.asks = [a for a in t.asks if a != n]
     } else if text(v, "changed") == "note" {
-        t.waiting = t.waiting.saturating_sub(1)
+        t.changes = t.changes.saturating_sub(1)
         t.note("Noted.")
     } else if has(v, "files") && has(v, "left") {
-        t.waiting = t.waiting.saturating_sub(1)
+        t.changes = t.changes.saturating_sub(1)
         t.note(turned(v))
     } else if text(v, "shown") == "agent" {
         t.commands = .Some(["/${text(c, "name")}" for c in items(v, "commands")])
     } else if has(v, "broke") {
         t.note("$who${harness.line.plain("The part ${text(v, "part")} has a problem: ${text(v, "broke")}")}")
     } else if has(v, "paused") {
-        t.waiting = 0
+        t.give_up()
         t.note("${who}Paused, because ${harness.line.plain(text(v, "paused"))}. /resume to go on")
     } else if has(v, "no_answer") {
         let why = why_no_answer(v, now())
         if why != "" { t.note(dim("$who$why", t.color)) }
     } else if has(v, "trouble") {
-        t.waiting = 0
+        t.give_up()
         t.failed = true
         t.note("$who${harness.line.plain(text(v, "trouble"))}")
     }
 }
+
+/// Nothing more comes of what was asked.
+fn Lines.give_up(mut t: Lines) { t.unheard = []; t.owed = false; t.changes = 0 }
 
 fn has(v: std.json.Value, key: str) -> bool { v.get_view(key) is .Some(_) }
 

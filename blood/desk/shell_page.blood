@@ -31,17 +31,17 @@ async function draw(again) {
   try {
     if (at.agent && agents.length && !agent(at.agent)) throw new Error(`There is no agent called ${brief(at.agent, 40)}.`);
     await page.draw(box, {...at, old});
-    if (!old()) put(box);
+    if (!old()) put(box, true);
   } catch (e) {
     if (old()) return;
     if (again && $("view").querySelector(".sheet")) return;
     put(make("div", {className: "sheet"}, make("div", {className: "empty"}, make("p", {textContent: state === "up" || page.alone ? e.message : "This shows up as soon as the harness runs."}), ...state === "up" ? [button("Try again", () => draw())] : [])));
   }
 }
-// The new page in place of the old one, with the focus where it was.
-function put(box) {
+// The new page in place of the old one, with the focus where it was. One that couldn't be drawn has nothing to show.
+function put(box, drawn) {
   const view = $("view"), was = view.contains(document.activeElement) ? document.activeElement.dataset.at : "", low = $("main").scrollTop;
-  view.replaceChildren(box); page.shown?.();
+  view.replaceChildren(box); if (drawn) page.shown?.();
   if (was) { const e = [...box.querySelectorAll("[data-at]")].find(e => e.dataset.at === was); (e ?? $("title")).focus({preventScroll: true}); }
   $("main").scrollTop = low; able();
 }

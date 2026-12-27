@@ -15,6 +15,8 @@ def brain(a):
     if "earlier call" in n: return say("That is settled.")
     if "[Checked by" in n: return say("Then I look again.")
     if r: return say("It works for you now." if "slow job" in n else "Done, Sam. I noted the rent and planned the plants.")
+    # Each bill once, whatever interrupts it: so whoever is paid twice was paid by the harness.
+    if bills := [b for b in re.findall(r"pay bill (\d+)", n) if f"nr{b}" not in a.all]: return call("bank__pay", bill="nr" + bills[-1])
     if "pay both" in n: return {"calls": [("bank__pay", {"bill": "water, 3rd quarter"}), ("bank__pay", {"bill": "power"})]}
     if "pay rent" in n: return call("bank__pay", bill="rent \u202egnp.exe\u202c <b>x</b>\nand a second line")
     if "attack" in n: return say(EVIL)
@@ -48,15 +50,17 @@ class Desk(Web):
         assert self.ask(self.place + "do", json.dumps(ask), X_Watch=getattr(self, "name", "")) == 200, (self.r.status, self.r.read())
         return json.loads(self.r.read())
 
-def played(play, before=lambda c: None, patience=170):
+def played(play, before=lambda c: None, patience=170, **more):
     """A play of desk.js in a world, with what only a test can do."""
     if not has_playwright(): return "skipped: no Playwright here"
     h, paid = world(); c = h.start(); w = None
     try:
         before(c); w = Desk(h)
-        node = subprocess.Popen(["node", "full/desk.js", w.url, play, os.environ.get("PICTURES", "")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        node = subprocess.Popen(["node", "full/desk.js", w.url, play, os.environ.get("PICTURES", "")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, **more})
         def do(what, *more):
             if what == "paid": time.sleep(0.3); return str(len(re.findall("rent|water|power", open(h.path + "/paid").read())))
+            if what == "bills": return json.dumps(re.findall(r"nr\d+", open(h.path + "/paid").read()))
+            if what == "log": return json.dumps(h.run("log", more[0], "5000").stdout)
             if what == "read": return json.dumps(open(h.path + "/" + more[0]).read())
             if what == "append": open(h.path + "/" + more[0], "a").write(" ".join(more[1:]) + "\n")
             if what == "asked": return str(len(h.provider.asked))
@@ -70,6 +74,7 @@ def played(play, before=lambda c: None, patience=170):
             if line.startswith("PLEASE "): node.stdin.write(do(*line.split()[1:]) + "\n"); node.stdin.flush()
             else: said.append(line)
         late.cancel(); assert node.wait() == 0, "".join(said)
+        if os.environ.get("MONKEY_LOG"): print("".join(said))
     finally:
         if w and w.p.poll() is None: w.close()
         h.run("stop"); h.close()
@@ -87,6 +92,20 @@ def test_settings_are_changed_and_a_mistake_is_not(): return played("settings", 
 def test_a_part_is_agreed_to_word_for_word(): return played("parts")
 def test_the_harness_goes_and_comes_back(): return played("recovery", good_morning)
 def test_every_page_on_every_screen(): return played("looks", good_morning)
+
+def test_whatever_is_pressed_in_whatever_order():
+    """MONKEY is another number to begin from, and MONKEY_STEPS how long it goes on."""
+    return played("monkey", good_morning)
+
+def test_the_play_that_presses_anything_notices_a_broken_app():
+    if not has_playwright(): return "skipped: no Playwright here"
+    for was, now, words in [("if (words) typed.push(words); empty();", "if (words) typed.push(words);", "said once and there twice"),
+                            ("tell({to: name, answer: q.call, yes})", "tell({to: name, answer: Math.min(...agent(name).questions.map(x => x.call)), yes})", "nobody allowed it")]:
+        said = ""
+        for seed in range(1, 6):
+            try: played("monkey", good_morning, MONKEY=str(seed), PAGE_BREAK=json.dumps([was, now]))
+            except AssertionError as e: said = str(e); break
+        assert words in said, f"nobody noticed {now!r}: {said[:2000]}"
 
 def test_the_app_opens_only_for_the_owner():
     h, _ = world(); h.start(); w = Desk(h); w2 = None

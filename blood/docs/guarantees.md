@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 42 | Tried with examples, some of them random |
-| **not covered** | 4 | Nothing here holds this |
+| **tests** | 43 | Tried with examples, some of them random |
+| **not covered** | 3 | Nothing here holds this |
 
 ## What is assumed
 
@@ -195,7 +195,7 @@ What is on the screen is what is done, once.
 |---|---|---|---|
 | **U-YES** | A yes on the screen is for the call that was on the screen, and never for one that just came up. | **tests**, chat/ | The page in the browser is tried in `full/e2e.py` and `sdk/tests/browser.py`, and not for this. *Next:* The same test with the page. |
 | **U-SAFE** | Nothing from a model can move the cursor, hide words or turn them around, and a page for one browser is for no other. | **tests**, chat/ and web/ |  |
-| **U-ALL** | Whatever is pressed in whatever order, nothing is sent twice, old views say that they are old, and everybody can use it. | **not covered** | No model of the screens, and no checks for people who don't see or don't use a mouse. *Next:* The page's state as a pure function, every order of clicks and events up to a bound. |
+| **U-ALL** | Whatever is pressed in whatever order in two windows, nothing is said or paid twice, nothing is paid that wasn't allowed, and both show the same questions. Both pages keep the rules of axe-core. | **tests**, the installed program: `harness desk` and `harness web` in Chromium | Random presses, keys, reloads and ways back, 250 for each number to begin from: one number in CI, 18 by hand. No search through all orders, and only `harness desk` is played with like that. The test plays two apps that are broken on purpose, and notices both. axe-core knows rules, and nobody who doesn't see has used the pages. That an old view says so is tested for the ways that we thought of. *Next:* Somebody who uses a screen reader. |
 
 ## Benchmark and reporting
 
@@ -299,6 +299,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **T-BACKUP** | test in `agent`: a life goes into a backup and out of it, and is the same to the last entry<br>test in `agent`: what came due since the backup doesn't come all at once<br>test in `full`: any byte that changed and any end that is missing is noticed<br>test in `full`: nothing gets out of the folder | 0 |
 | **U-YES** | test in `chat`: a yes is for the call on the screen, and never for one that just came up<br>test in `chat`: a call that doesn't fit says so, and v shows all of it | 0 |
 | **U-SAFE** | test in `chat`: nothing from a model can move the cursor, hide words or turn them around<br>test in `front`: the right browser gets everything, and the token works without a cookie<br>test in `front`: everyone else gets nothing | 0 |
+| **U-ALL** | `python3 full/desk.py`<br>`python3 full/e2e.py` | 0 |
 | **Q-SUMS** | `python3 evals/test_evals.py`<br>`bin/exam exam/scenarios` | 0 |
 | **Q-BENCH** | `agent-bench/bench test` | 0 |
 | **Q-NUMBERS** | `python3 tools/figures.py`<br>`python3 tools/figures.py --try` | 0 |
