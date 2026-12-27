@@ -252,7 +252,16 @@ for _ in range(40):
 s = conn(); s.sendall(b"x" * 1000)
 rest()
 ''')
-        assert _done(p, "calm")["worst"] < 3, _told(p, "calm")
+        # On a machine where it can be fast enough the calm one gets its turn by luck. So it is counted too how many are let in at one go.
+        p.until("bad", "runs"); at = p.there + "/go"; look = subprocess.Popen(["strace", "-p", str(p.pids("harness-beside run")[0]), "-e", "trace=accept4,epoll_wait,epoll_pwait,epoll_pwait2", "-o", at], stderr=subprocess.DEVNULL) if shutil.which("strace") else None
+        try: assert _done(p, "calm")["worst"] < 3, _told(p, "calm")
+        finally:
+            if look: look.terminate(); look.wait()
+        if look:
+            go, most = 0, 0
+            for l in open(at):
+                go = 0 if l.startswith("epoll") else go + (l.startswith("accept4") and "= -1" not in l); most = max(most, go)
+            assert 1 <= most <= 2 * 8, f"{most} were let in at one go"          # Eight at each of two doors.
     finally: p.close()
 
 def test_what_never_arrives_is_told_once_and_not_about_itself():

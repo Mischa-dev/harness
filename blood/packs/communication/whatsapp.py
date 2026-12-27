@@ -252,8 +252,9 @@ class WhatsApp(Paid):
 
     def knock(self, to):
         name, _, language = self.here.setting("template").partition(" "); since = (self.notes.part("window").get(to) or {"at": 0})["at"]
-        if not name or self.notes.part("knocked").get(to) == since: return
-        self.notes.put("knocked", to, since)         # First, because one too few is better than one too many: each costs.
+        with self.notes.turn:                            # Two answers can be held at the same moment.
+            if not name or self.notes.part("knocked").get(to) == since: return
+            self.notes.put("knocked", to, since)         # First, because one too few is better than one too many: each costs.
         try: self.once(f"knock-{to}-{since}", to, 1, lambda mark, doubt: self.api("POST", f"{self.here.setting('phone')}/messages", self.body(to, mark, type="template", template={"name": name, "language": {"code": language.strip() or "en"}}), kind="send")["messages"][0]["id"])
         except Exception as e: self.warn(f"the template didn't go out: {e if isinstance(e, (Later, Declined, Never)) else type(e).__name__}")
 

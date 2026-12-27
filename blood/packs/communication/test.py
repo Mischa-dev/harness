@@ -633,6 +633,21 @@ def lan():
         try: s.connect(("192.0.2.1", 9)); a = s.getsockname()[0]; return "" if a.startswith("127.") else a
         except OSError: return ""
 
+def test_whatsapp_asks_once_however_much_waits():
+    """Each such message costs money, and two answers may be held at the same moment."""
+    import gateway, whatsapp
+    class Slow(dict):
+        def get(self, *a): got = super().get(*a); time.sleep(0.05); return got          # What was read is old before it is used.
+    folder = tempfile.mkdtemp(); w = whatsapp.WhatsApp.__new__(whatsapp.WhatsApp); w.notes = gateway.Notes(folder + "/notes"); w.notes["knocked"] = Slow()
+    w.here = type("Here", (), {"setting": lambda self, name: "knock en"})(); asked = []; w.once = lambda id, *a, **k: asked.append(id)
+    try:
+        for at in (5, 6):
+            w.notes.put("window", "4915100000111", {"at": at}); all_ = [threading.Thread(target=w.knock, args=("4915100000111",)) for _ in range(8)]
+            for t in all_: t.start()
+            for t in all_: t.join()
+        assert asked == ["knock-4915100000111-5", "knock-4915100000111-6"], asked
+    finally: shutil.rmtree(folder)
+
 def test_whatsapp_after_24_hours():
     """What she says then waits on the disk until they write, and nothing is sent. With a template of the owner's they are asked to."""
     def brain(a): return say(f"answer to {re.findall('ask-[a-z]+', newest(a))[-1]}")

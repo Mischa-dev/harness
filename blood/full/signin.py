@@ -189,6 +189,8 @@ def sign(h, *args, **more): return subprocess.run([SIGN, *args], env=h.env, capt
 def renewals(gate): return gate.used.count("refresh_token")
 def works(h, name="gate"):
     """The key on the disk is one that the service takes, and nothing was ever used twice."""
+    # What is known of it is written first, and the key a moment later.
+    wait(lambda: key(h, name) == state(h, name)["access"])
     assert key(h, name) == state(h, name)["access"] and not state(h, name)["ended"] and key(h, name) in h.gate.access and not h.gate.wrong, (h.gate.wrong, state(h, name)["trouble"], state(h, name)["ended"])
     left = set(os.listdir(h.path + "/keys/signin")) - {".lock", "due", "ended"}; assert left == {name + e for e in (".json", ".key", ".lock")}, left
 

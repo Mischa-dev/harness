@@ -13,6 +13,7 @@ BREAKS = [
     ("the 24 hours begin when it comes, and not when it was written", W, 'min(int(m["timestamp"]), int(time.time()))\n        if', 'int(time.time())\n        if', "whatsapp after 24"),
     ("what Meta refuses as too late is lost", W, 'if e.code == "131047": self.is_over(to); return self.hold(to, id, text, code)\n', "", "whatsapp after 24"),
     ("what Meta only later says was too late is lost", W, 'if late and one.get("text")', "if False", "whatsapp after 24"),
+    ("two that ask at once both ask", W, 'with self.notes.turn:                            # Two answers can be held at the same moment.', "if True:", "whatsapp asks once"),
     ("whole numbers are in the log", O, "say(masked(str(what)))", "say(str(what))", "whatsapp after 24"),
     ("an event from long ago counts again", W, ' or at <= self.notes.get("floor", 0)', "", "whatsapp the same event"),
     ("it is sent again without a word", O, "doubt = ref is None", "doubt = False", "whatsapp when nobody knows"),

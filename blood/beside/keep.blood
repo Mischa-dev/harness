@@ -325,8 +325,10 @@ priv fn Kept.wrote(mut k: Kept, bytes: [u8]) needs { Machine } {
     if bytes.len > 0 { k.note(std.text.from_utf8_lossy(bytes)) }
 }
 
+/// Only so many at once. Whoever knocks without end would otherwise keep all the others waiting, and whoever isn't let in now is
+/// there the next time.
 priv fn Kept.let_in(mut k: Kept, mut e: Ear) needs { Machine } {
-    loop {
+    for _ in 0..GUESTS {
         let fd: Option<std.os.Fd> = try std.sys.Unix.accept(k.door[0].fd)
         let .Some(fd) = move fd else { return }
         let w: Option<Wire> = try Wire.of(move fd, mut e)
