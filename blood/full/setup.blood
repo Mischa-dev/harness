@@ -75,27 +75,3 @@ priv fn routes_of(root: str) -> Vec<str> needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read("$root/broker.settings") catch { _ => return [] }
     [l.trim()[6..].trim().clone() for l in std.text.from_utf8_lossy(bytes).lines() if l.trim().starts_with("route ")]
 }
-
-/// Asks a server what it offers and writes that down. What the owner allowed stays allowed as long as
-/// the server still says the same about it.
-fn review(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    let home = harness.home.Home.read(root)?
-    let servers = servers_of(root)
-    let .Some(i) = servers.find_index { s => s.name == name } else { fail oops("There is no server called $name in $root/servers. `harness check` may say why.") }
-    let values = harness.mcp.values_for(servers)
-    let tools = provide { harness.mcp.Http.Broker(address_of(home), []) } {
-        provide { harness.mcp.Servers.Live(servers.clone(), values) } {
-            // Once more if there is another key now.
-            harness.mcp.Servers.review(name) catch { t => if t.why.ends_with("doesn't let us in") && sign("mcp:$name") { harness.mcp.Servers.review(name) catch { t => fail oops("${t.why}.") } } else { fail oops("${t.why}.") } }
-        }
-    }
-    for t in mut tools {
-        let before = servers[i].tools.find_index({ b => b.name == t.name && b.seal == t.seal })
-        if before is .Some(b) { t.may = servers[i].tools[b].may; t.trusted = servers[i].tools[b].trusted }
-        let may = match t.may { .Ask => "ask ", .Act => "act ", .Read => "read" }
-        say("$may  ${t.name}  ${brief(t.description)}${if t.problem == "" { "" } else { " (can't be used: ${t.problem})" }}\n")
-    }
-    servers[i].tools = tools
-    put("$root/servers", harness.mcp.write_servers(servers))?
-    say("\nThis is in $root/servers. Change `ask` to `read` for tools that only look, or to `act` for those that need no yes.\nThen give the server to an agent with `server $name` in its settings, and restart.\n")
-}

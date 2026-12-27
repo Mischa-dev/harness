@@ -62,3 +62,12 @@ test "text from outside loses what a person wouldn't see" {
     assert clean("a\u{1B}[31mb\u{7}\u{200B}\u{202E}\u{E0041}\u{FEFF}\nc\td é", 100) == "a[31mb\nc\td é"
     assert clean("ééééé", 4) == "éé..."
 }
+
+test "one server is added or taken away, and the others stay as their owner wrote them" {
+    let text = "{\"servers\": [{\"name\":\"a\",\"program\":\"/x\",\"env\":{\"K\":\"\"},\"mine\":{\"b\":[1.50,null]}},\n {\"name\":\"b\"}, 7]}"
+    let with = with_server(text, "c", "{\"name\":\"c\",\"url\":\"/c\"}") ?? ""
+    assert with == "{\"servers\":[\n{\"name\":\"a\",\"program\":\"/x\",\"env\":{\"K\":\"\"},\"mine\":{\"b\":[1.50,null]}},\n{\"name\":\"b\"},\n7,\n{\"name\":\"c\",\"url\":\"/c\"}\n]}\n"
+    assert with_server(with, "c", "{\"name\":\"c\",\"url\":\"/d\"}") == .Some(harness.small.swap(with, "\"/c\"", "\"/d\"")) && !(with_server(with, "c", "") ?? "").contains("/c")
+    assert with_server("", "a", "{}") == .Some("{\"servers\":[\n{}\n]}\n")
+    for bad in ["{", "[]", "{\"servers\":[],\"more\":1}", "{\"servers\":{}}", "nonsense"] { assert with_server(bad, "a", "{}") is .None }
+}

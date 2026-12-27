@@ -27,6 +27,7 @@ harness key                   give the provider another key
 harness sign in [NAME]        a key for GitHub or an MCP server, by a yes in your browser. Also sign out NAME
 harness agent                 agents from a folder or a Git repository: look, install, update, go back
 harness part                  parts: what others or you add to an agent
+harness server add NAME       an MCP server that somebody made, and which of its tools who gets. list, test, remove
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
 harness import FOLDER [NAME]  an agent from Hermes, OpenClaw, Codex or Claude Code. --preview only looks
@@ -103,6 +104,7 @@ pub fn main() -> u8 {
                 "desk" => become("harness-desk", args[1..].to_vec())?
                 "phone" => { ensure_running(root)?; become("telegram", args[1..].to_vec())? }
                 "tell" if given == 3 => tell(root, args[1], args[2])?
+                "server" => become("harness-part", args.clone())?
                 "servers" if given == 2 => become("harness-part", ["review", args[1].clone()])?
                 "part" => return part(root, args)?
                 // `harness part set` is another one, and both end up in the same program.

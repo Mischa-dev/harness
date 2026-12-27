@@ -28,6 +28,8 @@ pub enum Kind {
 const MOST: u64 = harness.child.MOST
 const MOST_TOOLS: u64 = 200
 const MOST_PAGES: u64 = 20
+/// How long a list of tools is good for.
+const LISTED: u64 = 600_000_000_000
 /// Questions a server may ask while we wait for its answer.
 const MOST_QUESTIONS: u64 = 20
 
@@ -48,6 +50,8 @@ linear struct Open {
     next: u64
     /// Each tool's name and seal, once the server has listed them.
     seals: Option<Vec<(str, str)>>
+    /// When it listed them. Not every server says when it has others.
+    listed: u64
     used: u64
     /// Minutes that its program may go without a call, or 0.
     idle: u64
@@ -56,7 +60,7 @@ linear struct Open {
 fn Open.new() -> Open {
     Open {
         up: false, talk: harness.child.Talk.none(),
-        event: std.bytes.Bytes.new(), questions: 0, session: "", version: "", next: 1, seals: .None, used: 0, idle: 5,
+        event: std.bytes.Bytes.new(), questions: 0, session: "", version: "", next: 1, seals: .None, listed: 0, used: 0, idle: 5,
     }
 }
 
@@ -123,7 +127,8 @@ fn Open.start(mut o: Open, s: Server, values: Vec<str>, until: u64)
 
 fn Open.check(mut o: Open, s: Server, tool: str, seal: str, until: u64)
     needs { Http, std.sys.Clock, std.sys.Process } fails { Trouble } {
-    if o.seals is .None {
+    if o.seals is .None || std.sys.Clock.now() > o.listed + LISTED {
+        o.listed = std.sys.Clock.now()
         let seen = [(t.name.clone(), t.seal.clone()) for t in o.list(s, until)?]
         o.seals = .Some(seen)
     }
@@ -148,6 +153,7 @@ fn Open.list(mut o: Open, s: Server, until: u64) -> Vec<Tool>
             out.push(.{
                 name: harness.own.text(t, "name"), may: .Ask, seal: harness.mcp.seal(description, schema),
                 description: clean(description, 2_000), parameters: clean(schema.encode(), MOST), problem: unsupported(schema) ?? "",
+                looks: if t.get_view("annotations") is .Some(a) { is_true(a.to_owned(), "readOnlyHint") } else { false },
             })
         }
         if out.len() > MOST_TOOLS { fail Trouble { why: "the server `${s.name}` has more than $MOST_TOOLS tools", kind: .No } }
