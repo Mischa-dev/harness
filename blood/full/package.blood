@@ -32,5 +32,5 @@ Package {
         Dep { name: "online", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] },
     ]
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
-    ffi: Ffi { symbols: ["statvfs"] }
+    ffi: Ffi { symbols: ["statvfs", "renameat2"] }
 }

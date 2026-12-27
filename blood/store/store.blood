@@ -96,7 +96,7 @@ priv fn fits(folder: str, looks: bool) needs { std.sys.Fs } fails { std.sys.IoEr
     let said: Option<Vec<u8>> = try std.sys.Fs.read("$folder/format")
     let n: Option<u32> = try std.num.parse_u32(std.text.from_utf8_lossy(said ?? []).trim())
     let n = n ?? 0
-    if n > FORMAT { fail std.sys.IoError { kind: .Other { code: 95 }, path: "$folder is of format $n, from a newer version of this program, and this one knows $FORMAT. Nothing was changed" } }
+    if n > FORMAT { fail std.sys.IoError { kind: .Other { code: 95 }, path: "$folder is from a newer version of this program. It is of format $n, and this one knows $FORMAT" } }
     if n < FORMAT && !looks { std.sys.Fs.write_atomic("$folder/format", std.bytes.of_str("$FORMAT\n"))? }
 }
 

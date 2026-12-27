@@ -247,7 +247,7 @@ def test_an_update_keeps_what_is_yours():
         (p.to / "docs/limits.md").write_text("mine"); (p.to / "note").write_text("also mine"); os.link(p.to / "bin/harness", p.top / "same"); out = p.install(new)
         assert out.returncode == 0 and out.stdout.count("Yours is") == 1 and (p.to / "docs/limits.md.yours").read_text() == "mine" and (p.to / "note").exists() and not gone.exists(), out
         assert sh(p.to / "bin/harness", "--version").stdout == "harness 0.1.9\n"; (p.to / "docs/moving.md").write_text("mine"); out = p.remove()
-        assert out.returncode == 0 and p.there() == {"docs/limits.md.yours", "docs/moving.md", "note"} and "Stays, because you changed it" in out.stdout, out
+        assert out.returncode == 0 and p.there() == {"docs/limits.md.yours", "docs/moving.md", "note"} and "Stays, because you changed it" in out.stdout and [x.name for x in p.home.iterdir()] == ["harness"], out
 
 def test_another_profile_over_it():
     with Place() as p, Home() as h:
@@ -257,17 +257,14 @@ def test_another_profile_over_it():
         assert "Install the archive" not in run("agent", "list").stderr; assert p.install().returncode == 0 and p.there() == small
         sh(p.to / "bin/harness", "stop", env=h.env); assert p.remove().returncode == 0
 
-def test_an_update_that_was_cut_off_can_be_done_again():
-    with Place() as p:
-        assert p.install().returncode == 0; new = p.newer()
-        for after in (1, 4, 9):
-            # A machine that goes off at the so manieth file.
-            tools = p.top / f"off{after}"; tools.mkdir(); (tools / "mv").write_text(f"#!/bin/sh\nn=$(cat {tools}/n 2>/dev/null || echo 0); echo $((n + 1)) > {tools}/n\n[ $n -lt {after} ] || kill -9 0\nexec {shutil.which('mv')} \"$@\"\n"); (tools / "mv").chmod(0o755)
-            out = p.install(new, PATH=f"{tools}:{os.environ['PATH']}"); assert out.returncode != 0, out
-            out = p.install(new); assert out.returncode == 0, out; assert sh("sha256sum", "-c", "--status", "FILES", cwd=p.to).returncode == 0 and not (p.to / "FILES.new").exists() and not (p.to / ".new").exists() and sh(p.to / "bin/harness", "--version").stdout == "harness 0.1.9\n"
-            assert p.install().returncode == 0
-        out = p.install(new, PATH=f"{tools}:{os.environ['PATH']}"); (tools / "n").unlink(); p.install(new, PATH=f"{tools}:{os.environ['PATH']}")
-        out = p.remove(); assert out.returncode == 0 and not p.to.exists(), (out, p.there())
+def test_an_update_that_an_older_script_left_half_done_is_finished():
+    """That one put file by file into its place, with the new list beside the old one. How the one of today ends in the middle is in test_update.py."""
+    with Place() as p, tempfile.TemporaryDirectory() as t:
+        new = p.newer(); tarfile.open(new).extractall(t, filter="data"); top = next(pathlib.Path(t).iterdir())
+        for archive, want in ((new, "0.1.9"), (p.archive, "0.1.0")):
+            assert p.install().returncode == 0; shutil.copy(top / "FILES", p.to / "FILES.new"); os.remove(p.to / "bin/harness"); shutil.copy(top / "bin/harness", p.to / "bin/harness")
+            out = p.install(archive); assert out.returncode == 0 and "Yours is" not in out.stdout and "already" not in out.stdout, out; assert sh("sha256sum", "-c", "--status", "FILES", cwd=p.to).returncode == 0 and not (p.to / "FILES.new").exists() and sh(p.to / "bin/harness", "--version").stdout == f"harness {want}\n"
+        out = p.remove(); assert out.returncode == 0 and not list(p.home.iterdir()), (out, list(p.home.iterdir()))
 
 def test_it_isnt_taken_from_under_a_running_one():
     with Place() as p:
@@ -284,8 +281,8 @@ CUTS = {
     "the sum of the archive": (test_a_bad_archive_changes_nothing, '[ "$(sha256sum < "$archive" | cut -c1-64)" = "$want" ] ||', "true ||"), "that there is one": (test_a_bad_archive_changes_nothing, '[ -n "$want" ] ||', "true ||"),
     "the sums inside": (test_a_bad_archive_changes_nothing, 'sha256sum -c --quiet --strict FILES >/dev/null 2>&1) ||', "true) ||"), "files that aren't in the list": (test_a_bad_archive_changes_nothing, '[ "$(cd "$new" && find .', '[ "" = "" ] || [ "$(cd "$new" && find .'),
     "the kind of machine": (test_a_bad_archive_changes_nothing, '[ "$platform" = "linux-$machine" ] ||', "true ||"), "a folder of somebody else": (test_a_bad_archive_changes_nothing, '[ -z "$(ls -A "$to")" ] ||', "true ||"), "the home": (test_a_bad_archive_changes_nothing, '"$to"/*) no "Your agents', '"$to"/*) : "Your agents'),
-    "what you changed": (test_an_update_keeps_what_is_yours, 'mv "$to/$f" "$to/$f.yours"', ":"), "what you changed, when it goes": (test_an_update_keeps_what_is_yours, '"*) echo "Stays', 'x"*) echo "Stays'), "what is of the new one already": (test_an_update_that_was_cut_off_can_be_done_again, 'ours "$f" || echo "$f"; done; }', 'echo "$f"; done; }'), "that it runs": (test_it_isnt_taken_from_under_a_running_one, '! running "$to" || no', "true || no"), "that it is started with the machine": (test_it_isnt_taken_from_under_a_running_one, 'grep -qF "$to/bin/" "$u"', "false"),
-    "what the new one hasn't": (test_an_update_keeps_what_is_yours, 'done < "$new/gone"; sweep', 'done < /dev/null; sweep'), "that it was cut off": (test_an_update_that_was_cut_off_can_be_done_again, '[ ! -f "$to/FILES.new" ] && (cd "$to" && sha256sum -c --status FILES 2>/dev/null)', "true"),
+    "what you changed": (test_an_update_keeps_what_is_yours, 'cp -pP "$1/$f" "$2/$f.yours"; echo', "echo"), "what you put there": (test_an_update_keeps_what_is_yours, 'else cp -pP "$1/$f" "$2/$f"; fi', "fi"), "what you changed, when it goes": (test_an_update_keeps_what_is_yours, '"*) echo "Stays', 'x"*) echo "Stays'), "what is of the new one already": (test_an_update_that_an_older_script_left_half_done_is_finished, 'ours "$1" "$f" || echo "$f"; done; }', 'echo "$f"; done; }'), "that it runs": (test_it_isnt_taken_from_under_a_running_one, '[ -z "$(running "$to" "$to.last" "$to.swap")" ] || no', "true || no"), "that it is started with the machine": (test_it_isnt_taken_from_under_a_running_one, 'grep -qF "$to/bin/" "$u"', "false"),
+    "that it was cut off": (test_an_update_that_an_older_script_left_half_done_is_finished, '[ ! -f "$to/FILES.new" ] && (cd "$to" && sha256sum -c --status FILES 2>/dev/null)', "true"),
 }
 def test_each_care_is_missed():
     global SCRIPT
