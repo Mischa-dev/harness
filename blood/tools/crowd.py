@@ -12,7 +12,8 @@ its broker, with a folder, settings, a character and a history for each agent, a
 Every fifth of all has something due at the same minute. The population is made, stopped, started cold and left alone. Then 500
 of them hear something at the same moment, all that is due falls due at once, and one agent is flooded while others wait for
 their answers. Times are given for each kind apart, so nobody's wait hides in an average. The model answers at once and costs
-nothing. The host sees messages come over one connection for each hundred agents. Every number is measured at its population."""
+nothing. The host sees messages come over one connection for each hundred agents. What goes to the model
+is counted by the pretend model, from the bodies that it was sent. Every number is measured at its population."""
 import argparse, json, os, pathlib, random, shutil, signal, statistics, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent.parent; sys.path[:0] = [str(HERE / "full")]
 KINDS = {"new": (50, 0, 0), "talked": (30, 5, 1), "long": (10, 150, 10), "skilled": (10, 20, 1)}
@@ -90,6 +91,7 @@ class Town:
         for n in self.names:
             for j in range(KINDS[self.kind[n]][2]): c.send(change="note", of=n, key=f"k{j}", text=f"The {self.rng.choice(WORDS)} is worth {j * 7} euros"); c.until("changed")
     def asked(self): return sum(1 for _ in open(self.top + "/asked")) if os.path.exists(self.top + "/asked") else 0
+    def sent(self): return sum(int(l.rsplit(" ", 1)[1]) for l in open(self.top + "/asked"))
     def close(self):
         if self.host: self.host.kill(); self.host.wait()
         self.fake.kill(); self.fake.wait(); shutil.rmtree(self.top, ignore_errors=True)
@@ -102,7 +104,7 @@ def lived(bin, count):
         t.stop(); out["disk_bytes_each"] = on_disk(t.path) / count; out["store_bytes_each"] = on_disk(t.path + "/store") / count
         out["start_ms"] = t.start(); time.sleep(3); pids = below(t.host.pid); out["programs"] = len(pids); out["rest_own_kb"] = own_kb(pids)
         a, u = wakes(pids), used(pids); time.sleep(10); out["wakes_in_10s"], out["processor_ms_in_10s"] = wakes(pids) - a, (used(pids) - u) * 1e3
-        who = t.rng.sample(t.names, min(500, count)); waits, took = t.all_hear(who); out["burst"] = {"messages": len(who), "s": took, "answers_a_second": len(who) / took, "ms": {k: rounded(pct(v)) for k, v in waits.items()}}
+        who = t.rng.sample(t.names, min(500, count)); b, u, w = t.sent(), used(pids), t.asked(); waits, took = t.all_hear(who); out["burst"] = {"messages": len(who), "bytes_to_the_model_each": (t.sent() - b) / len(who), "requests": t.asked() - w, "processor_ms_each": (used(pids) - u) * 1e3 / len(who), "s": took, "answers_a_second": len(who) / took, "ms": {k: rounded(pct(v)) for k, v in waits.items()}}
         out["again"] = {"s": (x := t.all_hear(who))[1], "ms": {k: rounded(pct(v)) for k, v in x[0].items()}}
         # One gets 300 messages, and fifty others one each.
         loud, others = who[0], who[1:51]; c = t.Client(t.path + "/harness.sock"); before = time.perf_counter()
