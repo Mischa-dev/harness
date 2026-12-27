@@ -265,6 +265,13 @@ def test_channels_one_that_dies_at_once_keeps_nobody_waiting(y):
     y.swap(); y.until("quiet", "runs", 20)
 
 @yard
+def test_channels_what_goes_wrong_at_each_start_isnt_tried_all_the_time(y):
+    # The file that it opens first can't be opened. A folder in its place is as good as a disk that fails.
+    os.makedirs(y.h.path + "/beside/.run", mode=0o700, exist_ok=True); lock = y.h.path + "/beside/.run/lock"; c = y.h.start(); y.until("quiet", "runs"); os.remove(lock); os.mkdir(lock); y.kill("child"); y.kill("run")
+    time.sleep(6); said = open(y.h.path + "/harness.log").read().count(lock); assert 1 <= said <= 3, said
+    pid, = y.pids("harness-beside child"); y.h.stop(); C._eventually(lambda: not os.path.exists(f"/proc/{pid}"), 5)
+
+@yard
 def test_channels_come_back_after_a_start_that_failed(y):
     # A machine without room for one more program for a moment, or a file that is just being put there.
     c = y.h.start(); y.until("quiet", "runs"); time.sleep(1.5); os.chmod(y.h.bin + "/harness-beside", 0); y.kill("child"); time.sleep(3); os.chmod(y.h.bin + "/harness-beside", 0o755)

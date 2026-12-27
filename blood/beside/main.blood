@@ -5,7 +5,8 @@ pub fn main() -> u8 {
         let args = std.os.args()
         try {
             match if args.is_empty() { "" } else { args[0].clone() } {
-                "child" if args.len() == 2 => mind(args[1])?
+                // `harness` starts it again as soon as it ends. What went wrong at the start mostly goes wrong again.
+                "child" if args.len() == 2 => mind(args[1]) catch { e => { std.sys.Stdio.eprintln("${e.path}: ${e.kind.message()}"); rest(30_000_000_000); 1 } }
                 "run" if args.len() == 2 => run(args[1])?
                 _ => command(std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness", args)?
             }

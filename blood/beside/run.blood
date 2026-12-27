@@ -126,3 +126,15 @@ fn mind(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
         std.sys.Clock.sleep(std.time.seconds(wait.to_i64()))
     }
 }
+
+/// Waits so many nanoseconds, or until `harness` ends.
+fn rest(long: u64) needs { Machine } {
+    let _: Result<u64, std.sys.IoError> = try {
+        let poller = std.sys.Poll.open()?
+        std.sys.Poll.register(mut poller, 0, .{ raw: 1 }, std.sys.Interest.of(.Readable))?
+        let events: Vec<std.sys.PollEvent> = []
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(long))?
+        std.sys.Poll.close(mut poller)?
+        0
+    }
+}
