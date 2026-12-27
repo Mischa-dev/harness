@@ -450,7 +450,7 @@ function partsOf(v) {
 function usageOf(v) {
   const sum = key => { const all = new Map(); for (const r of v.rows) { const k = key(r), s = all.get(k) ?? {calls: 0, input: 0, cached: 0, output: 0, cost: 0};
     all.set(k, {calls: s.calls + r.calls, input: s.input + r.input + r.cache_write, cached: s.cached + r.cache_read, output: s.output + r.output, cost: s.cost + r.cost}); } return [...all]; };
-  const table = (title, rows, all) => make("section", {}, make("h2", {textContent: `By ${title.toLowerCase()}`}), make("div", {className: "table"}, make("table", {},
+  const table = (title, rows, all) => make("section", {}, make("h2", {textContent: `By ${title.toLowerCase()}`}), make("div", {className: "table", tabIndex: 0, role: "region", ariaLabel: `By ${title.toLowerCase()}`}, make("table", {},
     make("thead", {}, make("tr", {}, make("th", {textContent: title}), ...["Calls", "Input", "Cached", "Output", "Cost"].map(h => make("th", {className: "number", textContent: h})))),
     make("tbody", {}, ...rows.map(([k, s], i) => make("tr", {className: all && i === rows.length - 1 ? "total" : ""}, make("td", {textContent: clean(k)}), ...[s.calls, tokens(s.input), tokens(s.cached), tokens(s.output), money(s.cost)].map(x => make("td", {className: "number", textContent: x}))))))));
   if (!v.rows.length) return $("usage").replaceChildren(none("No model was asked yet."));

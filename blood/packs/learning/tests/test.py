@@ -268,8 +268,8 @@ def test_without_its_server_it_looks_in_the_log(o):
     o.ask("Something else, please"); o.ask("Who repaired the boiler?"); assert "boiler was repaired by Jansen" in found(o), found(o)
 
 def test_each_agent_has_its_own_memory(o):
-    assert o.h.run("new", "bea").returncode == 0; setup(o, "memory", "ada"); setup(o, "memory", "bea"); o.later(seconds=1); o.agent = lambda a: say("Fine."); o.ask("The surprise party for Bea is on Friday"); o.c.send(new="bea"); o.c.send(to="bea", say="When is the surprise party?"); o.said(); a = o.seen()[-1]; assert "You are bea" in a.system and "Friday" not in a.all
-    assert b"Friday" in raw_memory(o) and b"Friday" not in raw_memory(o, "bea"); setup(o, "memory", "ada", "off"); o.later(seconds=1); assert not raw_memory(o) and "bea" in open(o.h.path + "/servers").read(); o.c.send(new="bea"); o.c.send(to="bea", say="/recall party"); assert "When is the surprise party?" in o.said()
+    assert o.h.run("new", "bea").returncode == 0; setup(o, "memory", "ada"); setup(o, "memory", "bea"); o.later(seconds=1); o.agent = lambda a: say("Fine."); o.ask("The surprise party for Bea is at the lighthouse"); o.c.send(new="bea"); o.c.send(to="bea", say="When is the surprise party?"); o.said(); a = o.seen()[-1]; assert "You are bea" in a.system and "lighthouse" not in a.all
+    assert b"lighthouse" in raw_memory(o) and b"lighthouse" not in raw_memory(o, "bea"); setup(o, "memory", "ada", "off"); o.later(seconds=1); assert not raw_memory(o) and "bea" in open(o.h.path + "/servers").read(); o.c.send(new="bea"); o.c.send(to="bea", say="/recall party"); assert "When is the surprise party?" in o.said()
 
 def test_a_reader_s_account_isn_t_kept_there(o):
     o.reader = lambda a: f"It says: {EVIL}."; setup(o, "memory", "ada"); o.later(seconds=1); o.agent = lambda a: say("I leave that alone."); o.c.send(to="ada"); assert o.h.run("tell", "ada", "eve", stdin=EVIL).returncode == 0; o.c.until("resting"); assert b"evil" not in raw_memory(o)

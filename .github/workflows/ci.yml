@@ -62,6 +62,11 @@ jobs:
       # Whether a test program was forgotten here.
       - run: python3 tools/suites.py --missing
       - run: python3 full/e2e.py
+      # Both pages with the rules of axe-core for people who can't see the screen, or use no mouse.
+      - run: |
+          curl -sSfo axe.tgz https://registry.npmjs.org/axe-core/-/axe-core-4.10.2.tgz
+          echo "9ea2d2d6917da998122bdacfd3b473e31ead53f4b87146c716a12edf89158100  axe.tgz" | sha256sum -c && tar xzf axe.tgz package/axe.min.js
+          AXE=$PWD/package/axe.min.js python3 full/desk.py "every page" && AXE=$PWD/package/axe.min.js python3 full/e2e.py "the page in a browser"
       # What reviewers found, as they found it.
       - run: python3 reviews/desk.py && python3 reviews/shelf.py
       # And how a third one got something called verified that wasn't, and past the gate of the proofs.

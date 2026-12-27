@@ -1,5 +1,12 @@
 // Uses the page as a person would, and fails if anything is off. `node page.js URL [FOLDER FOR PICTURES]`
 const { chromium } = require("playwright"), assert = require("assert");
+// What axe-core finds. AXE is the path of its axe.min.js.
+const axe = async page => {
+  if (!process.env.AXE) return [];
+  await page.evaluate(require("fs").readFileSync(process.env.AXE, "utf8"));
+  const found = await page.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] }));
+  return found.violations.flatMap(v => v.nodes.map(n => `${v.id} (${v.impact}), ${v.help}: ${n.html.slice(0, 120)}`));
+};
 (async () => {
   const [url, pictures] = process.argv.slice(2), browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1180, height: 780 } }), page = await context.newPage(), wrong = [];
@@ -61,7 +68,7 @@ const { chromium } = require("playwright"), assert = require("assert");
     // On a phone nothing is wider than the screen, and in the dark everything can be read.
     await page.setViewportSize({ width: 360, height: 740 }); await page.emulateMedia({ colorScheme: "dark" }); await page.click("#tab-talk"); await picture("page-phone");
     for (const width of [360, 320]) for (const view of ["talk", "memory", "parts", "usage", "search"]) {
-      await page.setViewportSize({ width, height: 640 }); await page.click("#tab-" + view); await page.waitForTimeout(100); if (width === 320) await picture("page-320-" + view);
+      await page.setViewportSize({ width, height: 640 }); await page.click("#tab-" + view); await page.waitForTimeout(100); assert.deepEqual(await axe(page), []); if (width === 320) await picture("page-320-" + view);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} is wider than ${width} px`);
     }
     // Every control has a name, and text stands out from what is behind it, in the light and in the dark.
@@ -73,14 +80,14 @@ const { chromium } = require("playwright"), assert = require("assert");
         const light = ([r, g, b]) => { const f = x => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
         const behind = e => { for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3] === 255) return c; } return [255, 255, 255]; };
         const out = [];
-        for (const main of document.querySelectorAll("main")) main.hidden = false;
+        for (const main of document.querySelectorAll("[role=tabpanel]")) main.hidden = false;
         for (const e of document.querySelectorAll("body *")) {
           if (!e.offsetParent || e.disabled || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
           const a = light(rgb(getComputedStyle(e).color)), b = light(behind(e)), c = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
           if (c < 4.5) out.push(`${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}: ${c.toFixed(1)}`);
         }
         for (const e of document.querySelectorAll("button, input, select, textarea")) if (!(e.innerText?.trim() || e.labels?.length || e.getAttribute("aria-label"))) out.push("no name: " + e.outerHTML.slice(0, 80));
-        for (const main of document.querySelectorAll("main")) main.hidden = main.id !== "search";
+        for (const main of document.querySelectorAll("[role=tabpanel]")) main.hidden = main.id !== "search";
         return out;
       });
       assert.deepEqual(bad, [], colorScheme);

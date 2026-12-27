@@ -46,7 +46,7 @@ PAGES["agent memory"] = {
       f.onsubmit = async e => { e.preventDefault(); trouble(""); try { await change("note", me, {key: name.value.trim(), text: words.value}); document.activeElement.blur(); told("Noted."); draw(true); } catch (x) { trouble(x.message); } }; return f;
     };
     find.oninput = show; show();
-    box.append(section("", ...v.notes.length > 5 || this.words ? [field("Find a note", find)] : [], list), section("Something it should know", form()));
+    box.append(section("", ...v.notes.length > 5 || this.words ? [field("Find a note", find)] : [], titled("Notes"), list), section("Something it should know", form()));
     const words = make("input", {required: true, autocomplete: "off"}), wipe = make("form", {}, field("Words", words, "Everything with all of these words in it goes out of what it can look up, notes too."), row(make("button", {textContent: "Forget all about this\u2026"})));
     wipe.onsubmit = async e => { e.preventDefault(); trouble(""); const w = words.value.trim(); if (!w) return; try {
       const f = await want("found", me, {words: w, last: 1});

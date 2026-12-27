@@ -31,7 +31,7 @@ PAGES["agent parts"] = {
         button("What it may do", async () => { const r = await run("part", {part: p.name}); tell_(clean(r.out || r.err)); }, {label: `What ${p.name} may do`}), button("What it complained about", async () => { const r = await run("part-log", {part: p.name}); tell_(clean(r.out || r.err)); }, {label: `What ${p.name} complained about`})), out);
       return e;
     };
-    box.append(...v.parts.length ? v.parts.map(one) : [make("div", {className: "empty"}, make("p", {textContent: "There are no parts here yet."}), small("In a terminal, harness part new NAME writes a first one, and harness part add brings one in from a folder or an address."))], ...v.parts.length ? [make("p", {className: "note"}, "A part's own settings are lines in ", leads(to("settings", me), "what it may do"), ". A new part comes in with harness part add in a terminal.")] : []);
+    box.append(...v.parts.length ? [titled("What it has"), ...v.parts.map(one)] : [make("div", {className: "empty"}, make("p", {textContent: "There are no parts here yet."}), small("In a terminal, harness part new NAME writes a first one, and harness part add brings one in from a folder or an address."))], ...v.parts.length ? [make("p", {className: "note"}, "A part's own settings are lines in ", leads(to("settings", me), "what it may do"), ". A new part comes in with harness part add in a terminal.")] : []);
   },
   hear(v, name) { if ("broke" in v && name === at.agent) fresh(); },
 };

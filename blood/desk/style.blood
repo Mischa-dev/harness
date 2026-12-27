@@ -59,9 +59,9 @@ button.plain:hover { background: var(--raised); color: var(--text); }
 #banner { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .625rem 1.25rem; border-bottom: 1px solid var(--ask); font-size: .9375rem; }
 #banner p { flex: 1 1 16rem; }
 #main { grid-row: 2; display: flex; flex-direction: column; overflow-y: auto; min-width: 0; position: relative; }
-header { padding: 1rem 1.25rem 0; border-bottom: 1px solid var(--line); background: var(--back); }
+#main > header { padding: 1rem 1.25rem 0; border-bottom: 1px solid var(--line); background: var(--back); }
 h1 { font-size: 1.25rem; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; width: fit-content; }
-header > :last-child:not(#pages), header:has(#pages[hidden]) { padding-bottom: .75rem; }
+#main > header > :last-child:not(#pages), #main > header:has(#pages[hidden]) { padding-bottom: .75rem; }
 #state { font-size: .8125rem; color: var(--quiet); font-variant-numeric: tabular-nums; }
 #pages { display: flex; gap: 1.25rem; overflow-x: auto; scrollbar-width: none; margin-top: .375rem; }
 #pages a { flex: none; padding: .375rem 0 .5rem; border-bottom: 2px solid transparent; font-size: .9375rem; color: var(--quiet); text-decoration: none; }
@@ -266,7 +266,7 @@ kbd { font: .875rem var(--mono); border: 1px solid var(--line); border-radius: 4
   details summary { padding: .625rem 0; }
   .under small { display: none; }
   button.quiet, .under select { min-height: 2rem; }
-  header { padding: .5rem 1rem 0; }
+  #main > header { padding: .5rem 1rem 0; }
   h1 { font-size: 1.125rem; }
   #view > .sheet:not(#talk), #view > .none, #scroll { padding: 1rem 1rem 3rem; }
   #scroll { padding-bottom: 1rem; }

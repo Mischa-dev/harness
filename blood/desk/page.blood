@@ -13,7 +13,7 @@ const PAGE: str = r##"<!doctype html>
 </head>
 <body>
 <a class="skip" id="skip" href="#main">Skip to the page</a>
-<div id="top"><button id="menu" aria-expanded="false" aria-controls="side">Menu</button><b id="top-name">Harness</b><a id="top-inbox" href="#/inbox" hidden></a></div>
+<header id="top"><button id="menu" aria-expanded="false" aria-controls="side">Menu</button><b id="top-name">Harness</b><a id="top-inbox" href="#/inbox" hidden></a></header>
 <nav id="side" aria-label="Everything">
   <button id="shut" class="plain">Close the menu</button>
   <ul id="places"></ul>

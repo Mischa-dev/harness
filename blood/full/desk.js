@@ -165,12 +165,20 @@ const plays = {
       await page.setViewportSize({ width, height: 780 }); await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       for (const where of all) {
         await go(where); await page.waitForTimeout(300); await picture(`${width}-${colorScheme}-${where.replaceAll("/", "-")}`);
-        for (const w of await page.evaluate(LOOK)) bad.push(`${width} ${colorScheme} ${where}: ${w}`);
+        for (const w of [...await page.evaluate(LOOK), ...await axe(page)]) bad.push(`${width} ${colorScheme} ${where}: ${w}`);
       }
       if (width < 800) { await page.getByRole("button", { name: "Menu", exact: true }).click(); await page.waitForTimeout(100); await picture(`${width}-${colorScheme}-menu`); for (const w of await page.evaluate(LOOK)) bad.push(`${width} menu: ${w}`); assert.match(await page.evaluate(() => document.activeElement.textContent), /agent|Inbox|ada|cid|Health/i); await page.keyboard.press("Escape"); assert.equal(await page.evaluate(() => document.activeElement.id), "menu"); }
     }
-    assert.deepEqual(bad, []);
+    if (bad.length) console.log(bad.join("\n")); assert.deepEqual(bad, []);
   },
+};
+
+// What axe-core finds, which knows many more rules than LOOK. AXE is the path of its axe.min.js.
+const axe = async page => {
+  if (!process.env.AXE) return [];
+  await page.evaluate(fs.readFileSync(process.env.AXE, "utf8"));
+  const found = await page.evaluate(() => axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] }));
+  return found.violations.flatMap(v => v.nodes.map(n => `${v.id} (${v.impact}), ${v.help}: ${n.html.slice(0, 120)}`));
 };
 
 // Runs in the page.
@@ -188,6 +196,7 @@ const LOOK = () => {
     }
     if (e.disabled || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) || e.closest("svg")) continue;
     const a = light(rgb(getComputedStyle(e).color)), b = light(behind(e)), c = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (e.getBoundingClientRect().left === 0 && parseFloat(getComputedStyle(e).paddingLeft) < 4) out.push(`at the very edge: ${e.outerHTML.slice(0, 80)}`);
     if (c < 4.5) out.push(`${e.tagName}.${e.className} ${e.textContent.slice(0, 30)}: ${c.toFixed(1)}`);
   }
   const heads = document.querySelectorAll("h1").length; if (heads !== 1) out.push(`${heads} main titles`);

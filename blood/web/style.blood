@@ -36,6 +36,7 @@ nav b { font-weight: 500; }
 nav small { display: block; font-size: .8125rem; line-height: 1.4; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav .waits { color: var(--ask); }
 
+main { display: contents; }
 #room { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; }
 header { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; row-gap: .5rem; padding: .75rem 1.25rem 0; border-bottom: 1px solid var(--line); }
 #who { flex: 1; min-width: 0; }

@@ -126,6 +126,10 @@ function button(words, act, {kind = "", label = "", at: key = "", line = false} 
 const row = (...inside) => make("div", {className: "row"}, ...inside);
 const none = words => make("p", {className: "none", textContent: words});
 const small = words => make("small", {textContent: words});
+// A title that only a screen reader needs, because everybody else sees what the page is about.
+const titled = name => make("h2", {className: "unseen", textContent: name});
+// What may be wider than the screen can be moved sideways with the keys too.
+const wide = (name, table) => make("div", {className: "table", tabIndex: 0, role: "region", ariaLabel: name}, table);
 const section = (name, ...inside) => make("section", {}, ...name ? [make("h2", {textContent: name})] : [], ...inside);
 const when = ms => { const d = day(ms), t = day(Date.now()); return d === t ? clock(ms) : `${here(ms).toLocaleDateString(undefined, {weekday: "short", day: "numeric", month: "short", ...here(ms).getUTCFullYear() === here(Date.now()).getUTCFullYear() ? {} : {year: "numeric"}, timeZone: "UTC"})}, ${clock(ms)}`; };
 const ago = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`; };
