@@ -27,6 +27,7 @@ It is in `servers` now. Next:
 | You type | |
 | --- | --- |
 | `harness sign in` | what can be signed in to, and how those are that you have |
+| `harness server add NAME ADDRESS` | an MCP server with all that comes after a sign-in too: [servers](servers.md) |
 | `harness sign in NAME` | one of the list, or the address of an MCP server. The same again signs in anew |
 | `--change` | ask for the right to change things too. Without it, only to read. An MCP server says itself what it wants, so there it does nothing, and your browser shows what you say yes to |
 | `--scopes "ONE TWO"` | ask for exactly these rights, also of an MCP server |

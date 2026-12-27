@@ -764,6 +764,8 @@ A folder with a `SKILL.md` is a skill, and `publish --kind check --about "WHAT I
 
 [Channels and models](#channels-and-models) are packed like parts: `harness part publish quill --to shelf`. What they are, what they may do and their version are in their `beside.json`, so nothing of them has to run for that but their test. A new version needs another number there.
 
+A skill that lies in somebody's repository and on no shelf comes with [`harness skill add`](servers.md#a-skill-that-was-written-for-another-agent).
+
 [shelf/](../shelf) has the parts, skills and checks of this repository.
 
 ### All of it on another machine

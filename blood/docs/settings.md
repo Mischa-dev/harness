@@ -150,7 +150,7 @@ A part that says `needs: { secrets: ["weather"] }` uses the route `weather`, and
 
 ## `servers`
 
-JSON, since `harness servers NAME` writes what it learns into it. A change needs a restart.
+JSON, since `harness servers NAME` writes what it learns into it. A change needs a restart. [`harness server add`](servers.md) writes a whole entry, for a program with the sandbox around it: then `program` is `bwrap`, and `args` has all that it may see. An entry that you write yourself runs with your rights.
 
 ```json
 {"servers": [
@@ -170,3 +170,4 @@ JSON, since `harness servers NAME` writes what it learns into it. A change needs
 | `idle` | minutes after which a program that nobody uses is ended. 5 if you say nothing, 0 for never |
 | `url` | a server on the web: a route of the broker, or `http://` on this machine |
 | `tools` | what `harness servers NAME` found. Change `"may"` to `read`, `act` or `ask` |
+| `made` | where `harness server add` got it, and which of its tools you left out |

@@ -131,7 +131,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | It reaches me by text message or by phone (reach-sms-call) | 5 | an account at Twilio; money for the number and each message; Python |  |  |
 | It clicks and types on a page for me (web-act) | 5 | a Chromium; Python; bubblewrap; some 200 MB of memory while it is used |  | a local Chromium, or an account with a browser service |
 | It knows what is in my calendar (office-calendar-read) | 5 | a calendar at Google or Outlook and a client that you register there, or one over CalDAV with a password, or one with an address in the iCal format |  | as for mail |
-| I connect a server with tools that somebody else made (ext-mcp) | 5 | what the server itself needs |  |  |
 | Several agents work through one list of tasks, and I see how far they are (team-board) | 5 |  |  |  |
 | The first start asks me what it needs and tries it before we talk (start-guided) | 4 | a key of a provider, or a model of your own | 1 |  |
 | Each morning I get what matters today (time-briefing) | 4 |  |  |  |
@@ -163,6 +162,8 @@ What you do before it works, after the harness itself is built. Counted where th
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
 | It shows me a plan first, and touches nothing before I agree (code-plan) | 2 |  |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
+| I connect a server with tools that somebody else made (ext-mcp) | 2 | what the server itself needs |  |  |
+| Skills that people wrote for other agents work here (ext-skills) | 2 |  |  |  |
 | I look for something ready-made, and take it (ext-catalogue) | 2 |  |  |  |
 | I share one skill, and others install it by its address (share-skill) | 2 |  |  |  |
 | I see in my own monitoring what it did and how long it took (ops-traces) | 2 |  |  |  |
@@ -175,7 +176,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | The work runs in a container or on another machine, and not on mine (code-elsewhere) | 1 | Docker, or a machine with ssh and Python 3 |  |  |
 | A server or a long build keeps running while we go on talking (code-long-jobs) | 1 | bubblewrap; Python 3.11 |  |  |
 | A program it runs can't reach my other files or the network, without my doing anything (safe-sandbox-default) | 1 | bubblewrap; util-linux |  |  |
-| Skills that people wrote for other agents work here (ext-skills) | 1 |  |  |  |
 | I use any company's models, also one that nobody here has heard of (ext-provider) | 1 |  |  |  |
 | I get exactly the version that was looked at, and it doesn't change under me (share-pin) | 1 |  |  |  |
 | Before I take or update something, I see what changes, and above all which rights (share-preview) | 1 |  |  |  |
@@ -523,8 +523,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 - `ext-tool-fast` verified end-to-end. Use: harness part new NAME; harness part try. 3 tests. The five minutes are a guess. No stranger was watched.
 - `ext-any-language` verified end-to-end. Use: harness part new --python, --node, --rust; lines of JSON. 3 tests. Kits for JavaScript, TypeScript, Python and Rust. For others you read and write lines.
-- `ext-mcp` partial. Use: the file servers; harness servers NAME; harness sign in ADDRESS. 4 tests. By hand: a file, a command and a line for each agent. Servers that want a sign-in were tried only with a pretended one. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.
-- `ext-skills` partial. Use: the folder skills/. 3 tests. You copy the folder. What a skill needs, such as a program, a key or another system, isn't read. Places filled in by Hermes, such as `${HERMES_SKILL_DIR}`, stay as they are.
+- `ext-mcp` partial. Use: harness server add NAME -- COMMAND or ADDRESS or FILE.json; harness server list, test, remove; the file servers. 9 tests. 18 of 19 public servers from npm and PyPI were added in the sandbox, and 10 did what a pretended model asked. One broke by itself, and three need Chrome. Addresses with a key or a sign-in were tried only with a pretended server. A program that insists on a key gets it only from its owner's environment. None that speaks only the protocol of July 2026. Only tools, no resources or prompts.
+- `ext-skills` partial. Use: harness skill check, add and remove PLACE; the folder skills/. 6 tests. What is missing is read from words and programs, so it is a guess: right for 14 of 16 public skills that it wasn't made with, and too kind for the other two. A program that a script starts by itself isn't seen. `$ARGUMENTS` and commands in the text of a skill stay as they are. No real model has used one.
 - `ext-catalogue` partial. Use: harness part search WORDS; harness part shelf add ADDRESS. 3 tests. Search, versions and a way back are there. What there is to find is not: one shelf with 26 things, all by us, and none that comes with the installation. Others have hundreds.
 - `ext-hooks` verified end-to-end. Use: on("arrive", "turn", "ask", "call", "result", "settle"). 3 tests. Ready hooks from Claude Code don't run here.
 - `ext-loop` verified end-to-end. Use: loop() in a part. 3 tests. None that we know of.
