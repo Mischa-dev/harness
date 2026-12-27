@@ -4,15 +4,15 @@
   inputs.nixpkgs.url = "https://releases.nixos.org/nixos/25.11/nixos-25.11.12484.b6018f87da91/nixexprs.tar.xz";
 
   # The compiler's own source, for its standard library and the two packages used from it.
-  inputs.source = { url = "https://github.com/anomalyco/blood/archive/refs/tags/v0.0.19.tar.gz"; flake = false; };
+  inputs.source = { url = "https://github.com/anomalyco/blood/archive/refs/tags/v0.0.24.tar.gz"; flake = false; };
 
   outputs = { self, nixpkgs, source }:
     let
       # The hashes are from the release's own SHA256SUMS.txt.
-      version = "0.0.19";
+      version = "0.0.24";
       hosts = {
-        x86_64-linux = { name = "linux-x86_64"; sha256 = "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8"; };
-        aarch64-linux = { name = "linux-arm64"; sha256 = "248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90"; };
+        x86_64-linux = { name = "linux-x86_64"; sha256 = "e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94"; };
+        aarch64-linux = { name = "linux-arm64"; sha256 = "668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9"; };
       };
       each = f: nixpkgs.lib.mapAttrs (system: host: f nixpkgs.legacyPackages.${system} host) hosts;
       # Blood finds these in fixed places on other systems.
@@ -59,7 +59,7 @@
           export HOME=$(mktemp -d)
           # There is no network here. So the packages come from the source above, with the receipts
           # that `blood pkg fetch` writes once it has seen that they are what the lock file says.
-          cache=$HOME/.cache/blood/pkgs
+          cache=$HOME/.cache/blood/v1/pkgs
           mkdir -p $cache
           sed -n 's/.*hash: "blake3:\(.*\)"/\1/p; s/.*path: "\(.*\)"/\1/p' package.lock | while read hash && read path; do
             cp -r ${source}/$path $cache/$hash
@@ -67,11 +67,11 @@
           receipt() { printf %s "$2''${3:+
 $3
 }" > $cache/.$1-$2; }
-          receipt git 11f00c884cc67a02660a138b83205d0f4dd92639240ab4898b2e415f597726c9
-          receipt tag fca09f5967b50691e4b34dedaf3448047e6bebcf7e7542733ddf1b1fb2bdfcc3
-          receipt git 1a64657d7aabf9b2ada7c9b514932675617fa1c1bd2de42d2f7f39ae5aa528e1
-          receipt ws 1bacd6aacd6ec6a5175dec62265ae4fce700e030b23928df9e9a8381f0c6eed0 pkg/time
-          receipt ws 2d36594cb8b974e3feb6937d39477b8c21528f701884757dbb81bb9fb81a8955 pkg/verify
+          receipt git 09a44578872f33f7e08854f9d5ab7cd381a510751284b8d2c04fbfe71fb07338
+          receipt tag e14dfccc5ce0aaece0434a04136e4148cbd22fecb8d676de53663ef70358f15c
+          receipt git a94bd99b4cd54b1ea552119f204d56d1bfd6cc5b2d1759221276a83bca81f226
+          receipt ws deb9151d4d41dbc633c00c72b9f18d0fa99ff26d7335dd8a6899dc41004f6110 pkg/time
+          receipt ws 859f48643ea970956f72fa173f0a3c315562891f3c8f91442e17b94347fb249c pkg/verify
           make small
         '';
         installPhase = "mkdir -p $out && cp -r bin/. $out";

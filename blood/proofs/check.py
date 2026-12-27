@@ -18,6 +18,9 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import pinned
+
 HERE = Path(__file__).resolve().parent
 LEAN, BUILD = HERE / "lean", HERE / ".build"
 CACHE = Path(os.environ.get("HARNESS_PROOFS", Path.home() / ".cache/harness-proofs"))
@@ -208,7 +211,7 @@ def proofs(tool):
 
 
 def blood(folder, entry, out, *flags, **env):
-    env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}", **env}
+    env = {**os.environ, "PATH": pinned.path(), **env}
     done = subprocess.run(["blood", "build", entry, *flags, "-o", str(out)], cwd=folder, env=env, capture_output=True, text=True)
     if done.returncode or not Path(out).exists():
         fail(f"{entry} doesn't build\n{(done.stdout + done.stderr)[-3000:]}")

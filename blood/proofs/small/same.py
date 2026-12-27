@@ -14,7 +14,8 @@ import z3
 #  2. What is read or written as `align 8` is aligned.
 #  3. What keeps a list's length doesn't lie in the list, and a text of the program isn't written to. Only `small.push` needs it.
 #  4. Copying what a shared list holds, in `__blood_buf_cow_t_*`, doesn't look at the place that says where the list is. `cow` sees
-#     that the function has the one shape that is known, in which only the new list is given to anything. If it runs out of memory
+#     that the function has a shape that is known, in which only the new list is given to anything. That can be Blood's queue for deep copies,
+#     which works on nothing but what was put into it, and is empty outside of a copy. We read that in Blood's source and didn't prove it. If it runs out of memory
 #     half way, the list in its place is the new one already, and was the old one before. A program ends there. What a program that
 #     has the library in it could still see of that isn't looked at.
 #  5. A pointer that a function is given doesn't point into a place on its own stack, and two places on a stack don't overlap. A call that is given
@@ -508,7 +509,8 @@ def calling(line):
 
 
 def cow(f):
-    """Sees that this reads where the list was first, and then gives only the new list to anything."""
+    """Sees that this reads where the list was first, and then gives only the new list to anything. That may be Blood's queue for copies of what
+    holds more of its own kind. The queue works on what was put into it and is empty when it is done, so it never comes to the list."""
     if f is None: raise Unknown("a list is made its own by something that isn't there")
     if getattr(f, "is_cow", None): return
     lines = [re.sub(r"\s+", " ", l.strip()) for b in f.order for l in f.blocks[b]]
@@ -518,7 +520,7 @@ def cow(f):
     calls = [l for l in lines if "call " in l]
     ok = ok and lines[-1] == "ret ptr %new_items" and "%nh0 = insertvalue { ptr, i64, i64 } poison, ptr %new_items, 0" in lines and len(calls) <= 2 \
         and re.match(r"%cv = call fastcc \{ i64, i64, i64 \} @blood\$std\.rt\.buf_copy_val_aligned\$[0-9a-f]+\(i64 %oi, i64 %alloc_len, i64 %copy_len, i64 \d+, i64 \d+, i64 %sitei\)", calls[0]) \
-        and all(lines.index(c) > at and re.fullmatch(r"call void @__blood_retain_t_\w+\(ptr nonnull %rep\)", c) for c in calls[1:]) \
+        and all(lines.index(c) > at and re.fullmatch(r"call void @__blood_(retain_t_\w+\(ptr nonnull %rep|schedule_clone\(ptr nonnull %rep, ptr nonnull @__blood_retain_t_\w+)\)", c) for c in calls[1:]) \
         and not [l for l in lines if re.match(r"store|.*atomic|.*asm", l)][1:]
     if not ok: raise Unknown("a list is made its own in a way that isn't known")
     f.is_cow = True

@@ -7,13 +7,14 @@
 
 From the same programs and the same source it makes the same bytes. `make archives` builds the programs first."""
 import argparse, fnmatch, glob, gzip, hashlib, io, json, os, platform, re, shutil, subprocess, sys, tarfile, tempfile
-HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path.insert(0, HERE); sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE); sys.path[:0] = [HERE, ROOT + "/tools"]; sys.dont_write_bytecode = True
+import pinned
 from profiles import Profile, Wrong, names
 # What is only for whoever works on the packs. And what is sealed is never opened, wherever it lies.
 NOT = ("tests", "__pycache__", "test*.py", "measure.py", "pretend_*.py", "stand_in.py", "standins.py", "controls.py", "compare.py", "die.py", "PLAN.md", "*.pyc", ".blood",
        "*final*", "parity.md", "versus.md", "vision.md", "evidence.md", "budget-proposal.md", "journal.md", "experiments.md")
 WHEN = int(os.environ.get("SOURCE_DATE_EPOCH", 315532800))       # 1980. With 0, tar complains about old times.
-BLOOD = os.environ.get("BLOOD_HOME") or os.path.expanduser("~/.blood/default")
+BLOOD = os.environ.get("BLOOD_HOME") or str(pinned.home())
 
 LICENCES = """# Licences
 

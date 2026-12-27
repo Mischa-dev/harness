@@ -116,7 +116,7 @@ priv fn branch(t: harness.ops.Tracer, below: Vec<Vec<u64>>, i: u64, indent: str,
     if s.outside { how.push(", words from outside") }
     if s.yes != "" { how.push(match s.yes { "asked" => ", waits for your yes", "yes" => ", after your yes", _ => "" }) }
     out.push(["$indent${titled(s)}", took(s), tokens, if sum == 0 { "" } else { signed_dollars(sum) }, "  $how"])
-    if contents { for (mark, text) in [(">", s.given), ("<", s.said)] { if text != "" { out.push(["$indent  $mark ${harness.line.brief_in(text, 200)}"]) } } }
+    if contents { for (mark, text) in [(">", s.given.clone()), ("<", s.said.clone())] { if text != "" { out.push(["$indent  $mark ${harness.line.brief_in(text, 200)}"]) } } }
     for c in below[i] { branch(t, below, c, "$indent  ", contents, mut out) }
 }
 

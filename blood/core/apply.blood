@@ -349,7 +349,7 @@ fn State.take_arrived(mut s: State) {
 priv fn State.take_reply(mut s: State, reply: Reply) {
     s.context = reply.usage.input + reply.usage.cache_read + reply.usage.cache_write + reply.usage.output
     s.replied = s.at
-    let turn = s.turn ?? Turn {}
+    let turn = s.turn.clone() ?? Turn {}
     let words = reply.words()
     if turn.closing && reply.stop != .Calls {
         s.handoff = words

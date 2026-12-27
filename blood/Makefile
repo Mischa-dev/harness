@@ -1,5 +1,8 @@
 # Builds every program into bin/. `make small` builds them for size, which is how they are shipped.
-export PATH := $(HOME)/.blood/bin:$(PATH)
+# A build of Blood ends another one of the same folder that is still at it. So they go one after the other, whatever -j says.
+.NOTPARALLEL:
+# With the version that tools/get-blood.sh names, whichever one the machine has as its own.
+export PATH := $(HOME)/.blood/toolchains/v$(shell sed -n 's/^version=//p' tools/get-blood.sh):$(PATH)
 PROGRAMS := tiny broker fake trial bench exam chat web harness harness-part harness-keep harness-shelf harness-beside harness-prove harness-desk harness-agent harness-sign harness-reach
 FLAGS ?= --release
 OUT ?= bin

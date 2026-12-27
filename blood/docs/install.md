@@ -220,7 +220,7 @@ The pinned Blood and its LLVM build for ARM64 on x86-64, and the whole way from 
 
 **Nothing was tried on either.** What follows was read in the sources and asked of the compiler.
 
-**A Mac:** Blood 0.0.19 itself supports macOS 15 on Apple Silicon (its README, line 49), and it takes `--target arm64-apple-macos` here. For that target `web` and `harness` get through the compiler as far as LLVM's language. `broker` stops at `epoll_create1` and `chat` at `signalfd`, which Blood knows as Linux only. `harness` would stop later, when it is linked, since its own two calls below don't exist there. What a port needs. The right column is from memory and wasn't checked:
+**A Mac:** Blood 0.0.24 itself supports macOS 15 on Apple Silicon (its README, line 57), and it takes `--target arm64-apple-macos` here. For that target `web` and `harness` get through the compiler as far as LLVM's language. `broker` stops at `epoll_create1` and `chat` at `signalfd`, which Blood knows as Linux only. `harness` would stop later, when it is linked, since its own two calls below don't exist there. What a port needs. The right column is from memory and wasn't checked:
 
 | Where | What is Linux only | On a Mac |
 | --- | --- | --- |

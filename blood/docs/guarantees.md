@@ -29,7 +29,7 @@ Nothing here is checked. If one of these isn't so, what rests on it says nothing
 | **looks** | Whoever is asked to look answers in the end. Without a checker the answer is that nobody knows. There are finitely many crashes, and the owner doesn't go on asking for more for ever. | V-ENDS |
 | **policy** | The rules that are written down have a digest. Without a checker they have none, and then nothing is verified either. | W-WORK |
 | **all_goes_well** | From then on whatever was started ends, the provider answers with words, time passes, an agent that rests until some time is woken then, and nothing dies. | S-ANSWER |
-| **blood** | Blood 0.0.19 and what comes after it, LLVM and the linker, translate rightly. | C-CHANGED, C-SPEND, C-TURN, C-DAY, C-MONEY, C-BROKE, C-HIRE, C-WITH, C-NEXT |
+| **blood** | Blood 0.0.24 and what comes after it, LLVM and the linker, translate rightly. | C-CHANGED, C-SPEND, C-TURN, C-DAY, C-MONEY, C-BROKE, C-HIRE, C-WITH, C-NEXT |
 | **machine** | The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given. | L-TORN, L-POWER, A-WALLS, A-LESS, R-LIVE, V-DIGEST, K-ALONE, N-KEYS, N-NOW |
 | **read_only** | A tool that is marked as one that only looks does only that. | R-ONCE |
 | **small** | `tools/small-clang`, which rewrites the LLVM code that Blood hands on to make programs smaller, leaves what they do as it is. `proofs/small/check.py` compares that block by block with Z3, in CI for `tiny` and the library and with `make rewriting` for all programs. It has assumptions of its own, which stand in `proofs/small/same.py`, and isn't part of what `make assure` runs. | C-CHANGED, C-SPEND, C-TURN, C-DAY, C-MONEY, C-BROKE, C-HIRE, C-WITH, C-NEXT |

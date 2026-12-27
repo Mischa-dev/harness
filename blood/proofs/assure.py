@@ -25,6 +25,7 @@ ROOT = HERE.parent
 sys.path[:0] = [str(HERE), str(ROOT / "tools")]
 import check
 import mutants
+import pinned
 
 LEDGER, EVIDENCE, REPORT = HERE / "ledger.json", HERE / "evidence.json", ROOT / "docs/guarantees.md"
 # Without these nothing that is named is run for a change, or nobody looks at the list.
@@ -387,7 +388,7 @@ def stale(ledger, evidence, root=ROOT):
     return out
 
 
-def pinned(ledger):
+def tools_named(ledger):
     blood = re.search(r"^version=(.+)$", (ROOT / "tools/get-blood.sh").read_text(), re.M)[1]
     return [f"{what} is {is_}, and the list is about {said}" for what, is_, said in [("Blood", blood, ledger["blood"]), ("Lean", check.VERSION, ledger["lean"])] if is_ != said]
 
@@ -437,7 +438,7 @@ def fail(wrong, what):
 
 def run_tests(packages):
     """Without what is remembered of earlier runs, or else no search says how far it got. They get as little memory as what is broken gets."""
-    env = {**os.environ, "PATH": f"{Path.home()}/.blood/bin:{os.environ['PATH']}", "BLOOD_NO_VERDICT_CACHE": "1"}
+    env = {**os.environ, "PATH": pinned.path(), "BLOOD_NO_VERDICT_CACHE": "1"}
     done = subprocess.run(["blood", "test", *packages, "--timeout=600", "--json", "--show-output"], cwd=ROOT, env=env, capture_output=True, text=True, preexec_fn=mutants.bounded)
     try:
         return json.loads(done.stdout)
@@ -538,14 +539,14 @@ def main():
     asked = sys.argv[1:]
     if asked not in ([], ["--heavy"], ["--stale"], ["--write"]):
         sys.exit(__doc__)
-    os.environ["PATH"] = f"{Path.home()}/.blood/bin:{os.environ['PATH']}"
+    os.environ["PATH"] = pinned.path()
     ledger = json.loads(LEDGER.read_text())
     fail(sound(ledger), "ledger.json")
     if asked == ["--write"]:
         REPORT.write_text(report(ledger))
         return
     fail(there(ledger), "ledger.json names what isn't there")
-    fail(pinned(ledger), "tools")
+    fail(tools_named(ledger), "tools")
     fail([] if REPORT.exists() and REPORT.read_text() == report(ledger) else ["`python3 proofs/assure.py --write` makes it"], "docs/guarantees.md isn't what ledger.json says")
     evidence = json.loads(EVIDENCE.read_text()) if EVIDENCE.exists() else {}
     for old, since in [base(), ({**evidence, "gone": []}, "when the heavy checks ran")]:

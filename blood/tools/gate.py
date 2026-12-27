@@ -20,6 +20,7 @@ Everything a configuration starts is counted: the broker, and any program that b
 changed in budgets.json, where each one says why. `--accept` takes today's exact numbers as the next step's start and
 is refused while anything is past its budget."""
 import argparse, concurrent.futures, hashlib, json, os, pathlib, random, re, shutil, signal, socket, statistics, subprocess, sys, tempfile, time
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); import pinned
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 GATE = HERE / "tools/gate"
@@ -45,8 +46,8 @@ def make_fixed():
     program.write_text("".join(l for l in program.read_text().splitlines(True) if not l.lstrip().startswith("fn help(")))
     space = top / "blood/workspace.blood"; text = space.read_text()
     if "gate/yard" not in text: space.write_text(text.replace('"wire"] }', '"tools/gate/yard", "wire"] }'))
-    if not (FIXED / "harness").exists(): subprocess.run(["make", "small", "OUT=bin/small"], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["blood", "build", "harness.yard.main", "--release", "--opt", "z", "--lto", "full", "-o", FIXED / "yard"], cwd=top / "blood/tools/gate/yard", check=True, stdout=subprocess.DEVNULL, env={**os.environ, "BLOOD_CC": str(top / "blood/tools/small-clang")})
+    if not (FIXED / "harness").exists(): subprocess.run(["make", "small", "OUT=bin/small", "PATH=" + pinned.path(top / "blood")], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["blood", "build", "harness.yard.main", "--release", "--opt", "z", "--lto", "full", "-o", FIXED / "yard"], cwd=top / "blood/tools/gate/yard", check=True, stdout=subprocess.DEVNULL, env={**os.environ, "PATH": pinned.path(top / "blood"), "BLOOD_CC": str(top / "blood/tools/small-clang")})
 
 def make_since():
     """Builds the end of phase one from its own commit, just as it was."""
@@ -54,7 +55,7 @@ def make_since():
     if not top.exists(): subprocess.run(["git", "-C", HERE, "worktree", "add", "-q", "--detach", top, RULES["since"]["commit"]], check=True)
     at = run("git", "-C", top, "rev-parse", "HEAD").stdout.strip()
     assert at.startswith(RULES["since"]["commit"]), f"bin/phase1 is at {at} and should be at {RULES['since']['commit']}"
-    if not (SINCE / "yard").exists() or not (SINCE / "harness").exists(): subprocess.run(["make", "small-now"], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
+    if not (SINCE / "yard").exists() or not (SINCE / "harness").exists(): subprocess.run(["make", "small-now", "PATH=" + pinned.path(top / "blood")], cwd=top / "blood", check=True, stdout=subprocess.DEVNULL)
 
 def kept(top, commit, measure):
     """What doesn't change is counted once for each way of counting: this file, the parts it uses, and the tools it counts with."""

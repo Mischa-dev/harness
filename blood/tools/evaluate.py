@@ -8,7 +8,8 @@ import gzip, json, os, pathlib, platform, re, shutil, subprocess, sys, tempfile,
 HERE = pathlib.Path(__file__).resolve().parent.parent
 QUICK = "--quick" in sys.argv
 os.chdir(HERE)
-os.environ["PATH"] = f"{pathlib.Path.home()}/.blood/bin:{os.environ['PATH']}"
+sys.path.insert(0, str(HERE / "tools")); import pinned
+os.environ["PATH"] = pinned.path()
 checks, numbers, failed = {}, {}, []
 
 def run(*command, **more): return subprocess.run([str(c) for c in command], capture_output=True, text=True, **more)

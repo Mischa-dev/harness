@@ -153,6 +153,26 @@ The rest of `harness update` is `profiles/install.sh`, 23 KB of text that comes 
 
 Both are mostly two scripts that the interpreter of parts runs, 40 and 18 KB of text. As Blood, `harness server` was 180 KB and all of `harness skill` 94. The comments of the scripts stand above them, since in them they would be shipped.
 
+**Blood 0.0.24 instead of 0.0.19,** the same source, on 27 December 2026:
+
+| File | Before | After |
+| --- | --- | --- |
+| `harness` | 2,457,408 | 2,419,336 |
+| `harness-part` | 1,699,248 | 1,697,992 |
+| `harness-keep` | 1,478,648 | 1,453,904 |
+| `harness-agent` | 895,128 | 883,424 |
+| the library | 1,000,264 | 996,016 |
+| `chat` | 815,032 | 833,080 |
+| `tiny` | 870,152 | 949,080 |
+| `web` | 337,224 | 370,176 |
+| `broker` | 181,752 | 191,656 |
+| `harness-shelf` | 849,168 | 895,920 |
+| `harness-reach` | 431,720 | 502,576 |
+| `harness-sign` | 644,752 | 711,224 |
+
+What waits asks a pool of threads for work first, so that pool is in every program now, 74 KB of it in `tiny`. [What asks for a higher budget](budget-proposal.md#3-the-newer-compiler) has what was gained for it.
+`tools/small-clang` had to learn how the new version writes things. Its place where the names in crash reports lost their hashes is gone, since Blood leaves those out itself. And until we saw that Blood asks for `optsize` by itself now, our "compiled for speed" had no effect, and a turn cost 6% more instead of 8% less.
+
 ## What was won back, 26 December 2026
 
 Verified completion had put all sizes over their budgets again. No budget was raised this time. Blood writes short things out in full wherever they happen, and `tools/small-clang` now makes calls of them, before LLVM compiles the code. Nothing in the harness itself was changed for it. All in bytes, each step on top of the one before, built in the same folder. The library after each step was built whole, the others were linked again from what was kept:
@@ -176,18 +196,18 @@ The first step costs bytes in `harness`, and is there for speed. Without it the 
 
 Nothing that is counted got slower by it. Instructions before and after, in the same folder: a turn, the loop alone, 259,435 and 232,490. A whole turn 1,435,440 and 1,309,669. Opening an agent with 1,000 turns behind it 46.6 and 39.8 million. A turn after 3,000 messages 48.3 and 46.8 million.
 
-The script goes by how the code of Blood 0.0.19 looks. It compares every line it takes out with what is written down in it, and leaves alone what looks different. If an update of Blood changes one of these places, the check below says that less is found, and sizes go up. A new list or search that every turn goes through may have to go on the list at its top, and only `old_turn_instructions` and `note_adds_instructions` of the gate show that.
+The script goes by how the code of Blood 0.0.24 looks. It compares every line it takes out with what is written down in it, and leaves alone what looks different. If an update of Blood changes one of these places, the check below says that less is found, and sizes go up. A new list or search that every turn goes through may have to go on the list at its top, and only `old_turn_instructions` and `note_adds_instructions` of the gate show that.
 
 ### Whether the programs still do the same
 
 `proofs/small/check.py` takes the code of a program before and after the script. Every block that isn't word for word the same is run both ways with values nobody knows, and Z3 is asked whether any of them leads to another place, another result, another call or another memory. It doesn't know the patterns of the script. `make rewriting` does it for all programs, about a quarter of an hour on a busy machine with 4 cores. CI does it for `tiny` and the library.
 
-| Shown on 26 December 2026, with Blood 0.0.19 | |
+| Shown on 27 December 2026, with Blood 0.0.24 | |
 | --- | --- |
-| Every block that was changed does the same: 3,783 in `tiny`, 3,975 in the library, 9,582 in `harness`, and those of the 11 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
+| Every block that was changed does the same: 3,430 in `tiny`, 3,531 in the library, 8,497 in `harness`, and those of the 11 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
 | Outside of these blocks only names in crash reports, and wishes about speed, size and place differ | compared as text |
-| 750 single changes in what Blood writes, such as another number, another comparison or a call in between, are left alone or still come out right | tried one by one, at two places of each kind in `tiny`. The script as it was until then turned 163 of them into something wrong, without a word |
-| The check notices when the script is broken: 21 ways in what it writes, 2 in what it looks at | `check.py --broken` |
+| About 740 single changes in what Blood writes, such as another number, another comparison or a call in between, are left alone or still come out right | tried one by one, at two places of each kind in `tiny`. The script as it was until then turned 163 of them into something wrong, without a word |
+| The check notices when the script is broken: 20 ways in what it writes, 2 in what it looks at | `check.py --broken` |
 | How many of the places are found, for each kind | an error if it is much less than now, or if there are none left to find |
 
 **Assumed, and not shown.** The list is at the top of `proofs/small/same.py`. In short: a call does the same if it is given the same and finds the same memory. A place on the stack that is lent to a call isn't kept by it. No other thread writes to a string or list while it is used, which Blood promises. The function that copies a shared list doesn't look at the place that says where the list is. That one is checked by its shape only. LLVM and the linker come after what is looked at, and so do the settings for the linker that share pieces of code.

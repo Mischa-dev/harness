@@ -1187,6 +1187,20 @@ Two tests failed on GitHub's machines and never here. Both were right.
 - **A browser that starts slowly was used half set up.** When Chromium took more than 12 seconds for one of its first answers, the tool said that the page doesn't answer, and the next call took the browser for ready. What asks it to hold back
   everything that a page sends is one of these first calls. We didn't see that anything went out. Now it is set up completely or ended, and it has 45 seconds for each.
 
+## Five versions of the compiler at once (27 December 2026)
+
+From Blood 0.0.19 to 0.0.24, as its owner asked. Six places in our code had to change, nearly all where a value was used again after it had been given away. All 807 tests passed at once. Then we looked at what it costs, and that took longer.
+
+- **The step that makes programs small found much less.** It compares word for word, and Blood writes three things differently. They were taught to it again, and Z3 showed for each block that nothing else changes. Without that, `harness` would have been
+  4% larger. With it, it is 1.5% smaller than before.
+- **"Compiled for speed" had silently stopped to mean anything.** Blood asks for `optsize` by itself now, and we only took `minsize` away. Every test passed, the sizes looked fine, and a turn cost 6% more. Only the gate that counts instructions showed it. Now a
+  turn costs 8% less than before the change.
+- **Two of our 22 controls of that step didn't notice any more** that something was broken. One guarded a piece that isn't needed any longer. The other needed more places to try than it looked at.
+- **The nine functions that are proved for every input** came out of the new compiler with the same meaning, to the letter: `lean/Core.lean` didn't change.
+- **Small programs grew by 10 to 80 KB,** because the compiler's pool of threads is in each of them now. That puts five numbers over their limits, and [somebody has to decide](budget-proposal.md#3-the-newer-compiler).
+- **Two builds in the same folder end each other** in the new version. The first one said "superseded by a newer owner". So `make` does one after the other, whatever `-j` says.
+- **The two frozen references stay on 0.0.19.** Each tree is built with the version that its own `tools/get-blood.sh` names, and no longer with whichever one the machine has.
+
 ## Five red runs, three of them real faults (27 December 2026)
 
 GitHub's machines are slower than ours and do things in another order. Of five failures, each seen once, there or in a full run here, none was let go as chance.

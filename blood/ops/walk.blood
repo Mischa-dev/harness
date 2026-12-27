@@ -103,7 +103,7 @@ pub fn Walk.step(mut w: Walk, e: harness.core.Entry) -> Vec<Paid> {
     let model = w.s.model.clone()
     let call = Paid {
         day, kind: if job != 0 && about.1 != "" { "job" } else if closing { "handoff" } else { "turn" }, about: about.1.clone(), part: about.0.clone(), model,
-        channel: if about.2 != "" { about.2.clone() } else { turn_channel }, woke: if job != 0 && about.1 != "" { "part ${about.0}" } else { w.woke.clone() }, calls: 1, cost: paid
+        channel: if about.2 != "" { about.2.clone() } else { turn_channel.clone() }, woke: if job != 0 && about.1 != "" { "part ${about.0}" } else { w.woke.clone() }, calls: 1, cost: paid
     }
     match e.event {
         .Replied { reply, .. } if asking => { call.use = reply.usage; [call] }

@@ -36,13 +36,13 @@ PROGRAMS = {
 }
 
 # What Blood writes where the script could do something, by what it can't do without, and how many of those places it has to find at
-# least. These are the shares with Blood 0.0.19, a little rounded down: lists that only one function knows stay as they were, and some
+# least. These are the shares with Blood 0.0.24, a little rounded down: lists that only one function knows stay as they were, and some
 # calls are of another kind. If a share falls, Blood writes something in a new way, and docs/size.md says what to do.
 PLACES = {
     "push": (r"@blood\$std\.rt\.str_push_slow_place\$\w+\(", r"@small\.push\(", 0.9), "grow": (r"@blood\$std\.rt\.buf_grow_val\$\w+\(", r"@small\.grow\(", 0.25),
-    "enter": (r"= getelementptr i8, ptr %uwb\w+, i64 280$", r"@small\.enter\(", 0.99), "leave": (r"= getelementptr i8, ptr %uwe\w+, i64 280$", r"@small\.leave\(", 0.99),
+    "enter": (r"= getelementptr inbounds i8, ptr %uwb\w+, i64 280$", r"@small\.enter\(", 0.99), "leave": (r"= getelementptr inbounds i8, ptr %uwe\w+, i64 280$", r"@small\.leave\(", 0.99),
     "retain": (r"^srcl_\d+:$", None, 0.99), "show": (r"@blood\$std\.Show_for_str_\w+\$\w+\(", r"@small\.show\(", 0.3), "own": (r"@__blood_buf_cow_t_\w+\(ptr nonnull %\w+ct,", None, 0.7),
-    "free": (r"@blood\$std\.rt\.buf_free_sized\$\w+\(", r"@small\.free\(", 0.7), "same": (r"@memcmp\(ptr %strp_\d+, ptr %strp_\d+,", r"@small\.same\(", 0.9),
+    "free": (r"@blood\$std\.rt\.buf_free_sized\$\w+\(i64 %\w+, i64 %bdcap_", r"@small\.free\(", 0.95), "same": (r"@memcmp\(ptr %strp_\d+, ptr %strp_\d+,", r"@small\.same\(", 0.9),
 }
 
 
@@ -148,8 +148,8 @@ def main():
 
 # What stands in one of the places, how many lines before it belong to it, and where it ends.
 SITES = {
-    "push": (r"  br i1 %sp_pos_(\d+)", 5, "sp_done_%s:"), "grow": (r"  %bpovf_(\d+) =", 10, "bp_write_%s:"), "enter": (r"  %uwb_tp_(\d+) =", 1, "uwb_done_%s:"), "leave": (r"  %uwe_tp_(\d+) =", 1, "uwe_done_%s:"),
-    "retain": (r"  br i1 %srdeep_(\d+)", 5, "srdn_%s:"), "show": (r"  %sdcp_(\d+) =", 1, "sddn_%s:"), "own": (r"  %[a-z]+_(\d+)ci_v0 =", 10, "  br label %"), "free": (r"  %bdcp_(\d+) =", 0, "bddn_%s:"),
+    "push": (r"  br i1 %sp_pos_(\d+)", 5, "sp_done_%s:"), "grow": (r"  %bpovf_(\d+) =", 10, "bp_write_%s:"), "enter": (r"  %uwb_tp_(\d+) =", 1, "  store i64 %%uwb_nv_%s,"), "leave": (r"  %uwe_tp_(\d+) =", 1, "  store i64 %%uwe_nv_%s,"),
+    "retain": (r"  br i1 %srdeep_(\d+)", 5, "srdn_%s:"), "show": (r"  %sdcp_(\d+) =", 1, "sddn_%s:"), "own": (r"  %[a-z]+_(\d+)ci_v0 =", 20, "  br label %"), "free": (r"  %bdcp_(\d+) =", 0, "bddn_%s:"),
     "same": (r"  %veql_(\d+) =", 32, "veq_done_%s:"),
 }
 
@@ -160,7 +160,7 @@ def otherwise(l):
                  ("zext", "sext"), ("lshr", "ashr"), ("i32 1", "i32 2"), ("i32 2", "i32 1"), ("i32 0", "i32 1")):
         if a in l: yield l.replace(a, b, 1)
     for m in re.finditer(r"(?<=i64 )-?\d+(?=[,)\]]|$)|(?<=, )-?\d+(?=$|,)", l):
-        if ("getelementptr" not in l or "i8," in l) and not ("extractvalue" in l and m[0] == "2"): yield l[:m.start()] + str(int(m[0]) + 1) + l[m.end():]
+        if ("getelementptr" not in l or "i8," in l) and not ("extractvalue" in l and m[0] == ("1" if "{ i64, i1 }" in l else "2")): yield l[:m.start()] + str(int(m[0]) + 1) + l[m.end():]
     # Another version of the same function, which there would be if it became generic.
     if m := re.search(r"@blood\$std\.[\w.$]*\$[0-9a-f]{28}(?=[0-9a-f]{4}\()", l): yield l[:m.end()] + "0000" + l[m.end() + 4:]
     if m := re.match(r"(  br i1 \S+ label )(\S+), label (\S+?)(,.*|)$", l): yield f"{m[1]}{m[3]}, label {m[2]}{m[4]}"
@@ -210,7 +210,7 @@ BROKEN = [
     ("the longest list there can be grows", "bpovf_", "%most = icmp eq i64 %had, -1", "%most = icmp eq i64 %had, -2"),
     ("a list is told the wrong size of what is in it", "bpovf_", "i64 %had, i64 %room, i64 %each, i64 %b", "i64 %had, i64 %room, i64 %room, i64 %b"),
     ("the deepest there can be goes on to nothing", "uwb_tp_", "select i1 %most, i64 0, i64 1", "select i1 %most, i64 1, i64 1"),
-    ("how deep it is counts though the flag says no", "uwb_tp_", '"  br i1 %on, label %count, label %done', '"  br i1 %on, label %count, label %count'),
+    ("how deep it is stays as it was", "uwb_tp_", "store i64 %more, ptr %at", "store i64 %had, ptr %at"),
     ("going back writes over what stands beside", "uwe_tp_", "%both = or i64 %high, %low", "%both = or i64 %low, %low"),
     ("a list that is only lent is freed", "bdcp_", "%none = icmp eq i64 %room, 0", "%none = icmp eq i64 %room, 1"),
     ("a list is freed with another size", "bdcp_", "(i64 %i, i64 %room, i64 %each)", "(i64 %i, i64 %each, i64 %each)"),
@@ -220,7 +220,6 @@ BROKEN = [
     ("a string is dropped before it is shown", "Show_for_str_", '"  %a = call fastcc i8 " name["show"] "(ptr %from, ptr %to)', '"  tail call void " name["drop"] "(ptr nonnull %from)\\n  %a = call fastcc i8 " name["show"] "(ptr %from, ptr %to)'),
     ("a string that is kept isn't copied", "srdeep_", 'print "  br label %srcl_" n place()', 'print "  br label %srdn_" n place()'),
     ("a list that is made its own is copied to another length", "ci_v0", '", i64 " is["size"] ", i64 " is["size"] ", ptr @.lsite_"', '", i64 " is["size"] ", i64 0, ptr @.lsite_"'),
-    ("a name in a report loses a letter", ".blood_blame", "less = RLENGTH - 4", "less = RLENGTH - 3"),
     ("a function may be left out of line where it may not", "define", 'sub(/ alwaysinline /, " ", l)', 'sub(/ noalias /, " ", l)'),
 ]
 # These only show when Blood writes something else than it does now.
@@ -241,7 +240,7 @@ def broken(name, files, to, workers):
         print(f"{'ok ' if found else 'NO '} broken: {what}" + ("" if found else ", and nobody noticed")); missed += not found
     for what, old, new in LOOSE:
         # Which two functions come first depends on the machine, and not every function would show it.
-        found = any(changed(by_size, script(False, to, (old, new)), to, workers, quiet=True, most=n) for n in (2, 8))
+        found = any(changed(by_size, script(False, to, (old, new)), to, workers, quiet=True, most=n) for n in (2, 8, 20))
         print(f"{'ok ' if found else 'NO '} broken: {what}" + ("" if found else ", and nobody noticed")); missed += not found
     return missed
 

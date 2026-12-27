@@ -311,7 +311,7 @@ pub fn Store.squeeze(mut s: Store, most: u64) -> bool needs { std.sys.Fs } fails
         if s.find(key)? is .Some(p) {
             if p.state == place {
                 let whole = s.state_at(key, place)?
-                if whole is .Some(w) { s.keep_state(key, w.0, w.1)? } else { p.state = 0; s.fresh.insert(key, p.small()) }
+                if whole is .Some(w) { s.keep_state(key, w.0, w.1)? } else { let none = p; none.state = 0; s.fresh.insert(key, none.small()) }
             }
         }
         // The way from newer states to older ones ends with this file, so those in others have to go now.

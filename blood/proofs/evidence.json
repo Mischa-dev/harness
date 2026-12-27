@@ -1,6 +1,6 @@
 {
  "about": "Written by `make assure-heavy` when all of it went well: what was claimed then, and what the files were.",
- "blood": "0.0.19",
+ "blood": "0.0.24",
  "lean": "4.25.0",
  "files": {
   "agent/agent.blood": "debe6c92fb1eac6a",
@@ -25,7 +25,7 @@
   "code/code.blood": "6240c78815b9c96b",
   "core/acts.blood": "ae50757119bbce2e",
   "core/acts_tests.blood": "b88887725c194542",
-  "core/apply.blood": "8cf5398b496f4c98",
+  "core/apply.blood": "592c17578b3f937c",
   "core/apply_tests.blood": "8de31500ad98ff58",
   "core/cron.blood": "cd2c38475fcef1b9",
   "core/cron_tests.blood": "928c9e23e4be983e",
@@ -103,7 +103,7 @@
   "full/shown_tests.blood": "a5b38bff9fbe7b0e",
   "full/sign.blood": "b1946ac6ca60938d",
   "full/staff.blood": "33e8f118d9ebf9fc",
-  "full/trace.blood": "e102fd3db13517fd",
+  "full/trace.blood": "7c19dc993c0c401c",
   "full/update.blood": "8901c9518499747a",
   "hands/area.blood": "3ad0a0e6d939b34b",
   "hands/area_tests.blood": "204170d60921d5a8",
@@ -169,7 +169,7 @@
   "parts/talk.blood": "949f3ed854b3eb42",
   "parts/toolbox.blood": "6a53789ce1d68f43",
   "parts/tryout.blood": "600ff7974598a8d9",
-  "proofs/check.py": "12e9ddb3d88c8685",
+  "proofs/check.py": "213ed396d65fe4e9",
   "proofs/ir2lean.py": "fc3c360509563378",
   "proofs/lean/Approval.lean": "3309da7d8307169e",
   "proofs/lean/ApprovalExamples.lean": "8fdc298dcc4ed484",
@@ -221,11 +221,11 @@
   "store/package.blood": "b0607a59ba7d1d7c",
   "store/shelf.blood": "10924d5c9b527414",
   "store/shelf_tests.blood": "10d6d416a697a691",
-  "store/states.blood": "2f6482034ae286dc",
+  "store/states.blood": "6be78b91ab243fc9",
   "store/store.blood": "474a494e71745614",
   "store/store_tests.blood": "79de7d71e166296c",
   "store/table.blood": "260b0603b0decd96",
-  "tools/mutants.py": "78b30221e6f179c9",
+  "tools/mutants.py": "55942ce70ee45d2b",
   "walls/gate.blood": "aa08fcf296243cb5",
   "walls/gate_tests.blood": "500f9eb749d1f110",
   "walls/package.blood": "f6f321cbc71e49ac",
@@ -2498,7 +2498,7 @@
   "looks": "Whoever is asked to look answers in the end. Without a checker the answer is that nobody knows. There are finitely many crashes, and the owner doesn't go on asking for more for ever.",
   "policy": "The rules that are written down have a digest. Without a checker they have none, and then nothing is verified either.",
   "all_goes_well": "From then on whatever was started ends, the provider answers with words, time passes, an agent that rests until some time is woken then, and nothing dies.",
-  "blood": "Blood 0.0.19 and what comes after it, LLVM and the linker, translate rightly.",
+  "blood": "Blood 0.0.24 and what comes after it, LLVM and the linker, translate rightly.",
   "machine": "The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given.",
   "read_only": "A tool that is marked as one that only looks does only that.",
   "small": "`tools/small-clang`, which rewrites the LLVM code that Blood hands on to make programs smaller, leaves what they do as it is. `proofs/small/check.py` compares that block by block with Z3, in CI for `tiny` and the library and with `make rewriting` for all programs. It has assumptions of its own, which stand in `proofs/small/same.py`, and isn't part of what `make assure` runs."
@@ -2507,7 +2507,8 @@
   "times": "The bounds that `fair` in Budget.lean has are named. Nothing in the proof changed.",
   "limit": "It was silent about helpers, whose sum has the same bound in `step`.",
   "looker": "A review showed where it wasn't so. Those places are closed, and what stays open is named.",
-  "small": "CI runs the comparison for two programs now, and it was said that nothing does."
+  "small": "CI runs the comparison for two programs now, and it was said that nothing does.",
+  "blood": "The compiler went from 0.0.19 to 0.0.24, and everything was looked at again with that one."
  },
  "found": [
   {

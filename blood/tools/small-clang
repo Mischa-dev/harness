@@ -29,7 +29,7 @@ BEGIN {
         "  %sp_tail_~ = getelementptr inbounds i8, ptr %sp_d_~, i64 %sp_n_~\n  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %sp_tail_~, ptr align 1 <text>, i64 <size>, i1 false)\n" \
         "  store i64 %sp_sum_~, ptr %sp_ng_~, align 8\n  br label %sp_done_~\nsp_slow_~:\n  %sp_cur_~ = load { ptr, i64, i64 }, ptr <to>, align 8\n" \
         "  store { ptr, i64, i64 } %sp_cur_~, ptr %sptmp_~, align 8\n  %rtsite_<s> = ptrtoint ptr @.lsite_<site> to i64\n  %rtp2i_<a> = ptrtoint ptr %sptmp_~ to i64\n" \
-        "  %rtp2i_<b> = ptrtoint ptr <text> to i64\n  %sp_new_<new> = call fastcc { ptr, i64, i64 } <slow>(i64 %rtp2i_<a>, i64 %rtp2i_<b>, i64 <size>, i64 %rtsite_<s>) cold noinline\n" \
+        "  %rtp2i_<b> = ptrtoint ptr <text> to i64\n  %sp_new_<new> = call fastcc { ptr, i64, i64 } <slow>(i64 %rtp2i_<a>, i64 %rtp2i_<b>, i64 <size>, i64 %rtsite_<s>) noinline\n" \
         "  store { ptr, i64, i64 } %sp_new_<new>, ptr <to>, align 8\n  br label %sp_done_~\nsp_done_~:\n"
     APART = "  call void @llvm.assume(i1 true) [ \"separate_storage\"(ptr %sp_d_~, ptr <to>) ]\n"
     GROW = "  %bp~_h = load ptr, ptr <to>, align 8\n  %bp~_lp = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 1\n  %bp~_l = load i64, ptr %bp~_lp, align 8\n" \
@@ -41,16 +41,13 @@ BEGIN {
         "  %bpd_~ = extractvalue { i64, i64 } %bpv_~, 0\n  %bpc_~ = extractvalue { i64, i64 } %bpv_~, 1\n  %bpgrh_~ = inttoptr i64 %bpd_~ to ptr\n  store ptr %bpgrh_~, ptr <to>, align 8\n" \
         "  %bpcg_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 2\n  store i64 %bpc_~, ptr %bpcg_~, align 8\n  br label %bp_write_~\nbp_write_~:\n" \
         "  %bpwh_~ = phi ptr [ %bp~_h, %bp_pre_~ ], [ %bpgrh_~, %bp_alloc_~ ]\n"
-    ENTER = "  %uwb_tp_~ = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n  %uwb_fl_~ = load i64, ptr %uwb_tp_~, align 8\n  %uwb_bm_~ = and i64 %uwb_fl_~, 4294967296\n" \
-        "  %uwb_ext_~ = icmp ne i64 %uwb_bm_~, 0\n  br i1 %uwb_ext_~, label %uwb_do_~, label %uwb_done_~\nuwb_do_~:\n  %uwb_p_~ = getelementptr i8, ptr %uwb_tp_~, i64 280\n" \
+    ENTER = "  %uwb_tp_~ = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n  %uwb_p_~ = getelementptr inbounds i8, ptr %uwb_tp_~, i64 280\n" \
         "  %uwb_cur_~ = load i64, ptr %uwb_p_~, align 8\n  %uwb_d_~ = and i64 %uwb_cur_~, 4294967295\n  %uwb_lt_~ = icmp ult i64 %uwb_d_~, 4294967295\n  %uwb_inc_~ = add nuw nsw i64 %uwb_d_~, 1\n" \
         "  %uwb_nd_~ = select i1 %uwb_lt_~, i64 %uwb_inc_~, i64 4294967295\n  %uwb_hi_~ = and i64 %uwb_cur_~, 18446744069414584320\n  %uwb_nv_~ = or i64 %uwb_hi_~, %uwb_nd_~\n" \
-        "  store i64 %uwb_nv_~, ptr %uwb_p_~, align 8\n  %uwb_tr_~ = trunc i64 %uwb_d_~ to i32\n  br label %uwb_done_~\nuwb_done_~:\n" \
-        "  <deep> = phi i32 [ 0, %uwb_ent_~ ], [ %uwb_tr_~, %uwb_do_~ ]\n"
-    LEAVE = "  %uwe_tp_~ = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n  %uwe_fl_~ = load i64, ptr %uwe_tp_~, align 8\n  %uwe_bm_~ = and i64 %uwe_fl_~, 4294967296\n" \
-        "  %uwe_ext_~ = icmp ne i64 %uwe_bm_~, 0\n  br i1 %uwe_ext_~, label %uwe_do_~, label %uwe_done_~\nuwe_do_~:\n  %uwe_p_~ = getelementptr i8, ptr %uwe_tp_~, i64 280\n" \
+        "  store i64 %uwb_nv_~, ptr %uwb_p_~, align 8\n  <deep> = trunc i64 %uwb_d_~ to i32\n"
+    LEAVE = "  %uwe_tp_~ = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n  %uwe_p_~ = getelementptr inbounds i8, ptr %uwe_tp_~, i64 280\n" \
         "  %uwe_cur_~ = load i64, ptr %uwe_p_~, align 8\n  %uwe_hi_~ = and i64 %uwe_cur_~, 18446744069414584320\n  %uwe_lo_~ = zext i32 <what> to i64\n" \
-        "  %uwe_nv_~ = or i64 %uwe_hi_~, %uwe_lo_~\n  store i64 %uwe_nv_~, ptr %uwe_p_~, align 8\n  br label %uwe_done_~\nuwe_done_~:\n"
+        "  %uwe_nv_~ = or i64 %uwe_hi_~, %uwe_lo_~\n  store i64 %uwe_nv_~, ptr %uwe_p_~, align 8\n"
     RETAIN = "  %srcp_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <it>, i64 0, i32 2\n  %srcap_~ = load i64, ptr %srcp_~, align 8\n  %srown_~ = icmp sgt i64 %srcap_~, 0\n  %srbor_~ = icmp eq i64 %srcap_~, -5764607523034234880\n  %srdeep_~ = or i1 %srown_~, %srbor_~\n" \
         "  br i1 %srdeep_~, label %srcl_~, label %srdn_~\nsrcl_~:\n  call void <keep>(ptr nonnull <it>)\n  br label %srdn_~\nsrdn_~:\n"
     SHOW = "  <whole> = call fastcc i8 <show>(ptr <from>, ptr <to>)\n  %sdcp_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <from>, i64 0, i32 2\n  %sdcap_~ = load i64, ptr %sdcp_~, align 8\n" \
@@ -61,7 +58,7 @@ BEGIN {
         "  <it>cd = extractvalue { ptr, i64, i64 } <it>cv, 0\n  store { ptr, i64, i64 } <it>cv, ptr <to>, align 8\n"
     FREE = "  %bdcp_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <from>, i64 0, i32 2\n  %bdcap_~ = load i64, ptr %bdcp_~, align 8\n  %bdst_~ = icmp eq i64 %bdcap_~, 0\n" \
         "  br i1 %bdst_~, label %bddn_~, label %bdfr_~\nbdfr_~:\n  %bdp_~ = load ptr, ptr <from>, align 8\n  %bdpi_~ = ptrtoint ptr %bdp_~ to i64\n" \
-        "  call fastcc i8 <free>(i64 %bdpi_~, i64 %bdcap_~, i64 <each>) cold noinline\n  br label %bddn_~\nbddn_~:\n"
+        "  call fastcc i8 <free>(i64 %bdpi_~, i64 %bdcap_~, i64 <each>) noinline\n  br label %bddn_~\nbddn_~:\n"
     SAME = "  %veql_~ = icmp eq i64 %strl_<one>, %strl_<other>\n  br i1 %veql_~, label %veq_nz_~, label %veq_done_~\nveq_nz_~:\n  %veqz_~ = icmp eq i64 %strl_<one>, 0\n" \
         "  br i1 %veqz_~, label %veq_done_~, label %veq_cmp_~\nveq_cmp_~:\n  %veqm_~ = call i32 @memcmp(ptr %strp_<one>, ptr %strp_<other>, i64 %strl_<one>)\n" \
         "  %veqr_~ = icmp eq i32 %veqm_~, 0\n  br label %veq_done_~\nveq_done_~:\n  <is> = phi i1 [ false, %veq_pre_~ ], [ true, %veq_nz_~ ], [ %veqr_~, %veq_cmp_~ ]\n"
@@ -107,7 +104,6 @@ END { for (at = 1; at <= NR; at++) if (!shorter(line[at])) print line[at]; helpe
 function shorter(l,    a) {
     if (l ~ /^define /) return described(l)
     if (l ~ /^attributes /) return attributes(l)
-    if (l ~ /section "\.blood_blame"/) return unhashed(l)
     if (l ~ /^  br i1 %sp_pos_/) return push(number(l, "%sp_pos_"))
     if (l ~ /^  %bpovf_/) return grow(number(l, "%bpovf_"))
     if (l ~ /^  %uwb_tp_/) return enter(number(l, "%uwb_tp_"))
@@ -133,23 +129,12 @@ function described(l) {
     return 1
 }
 
-# Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes. And copying 32 bytes at once
+# Blood asks for `minsize optsize`. Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes. And copying 32 bytes at once
 # takes more room than twice 16, because everything has to be put in order again before the next call.
 function attributes(l,    fast) {
     if (l ~ /"target-cpu"="x86-64/) sub(/"target-cpu"/, "\"prefer-vector-width\"=\"128\" \"target-cpu\"", l)
-    if (l ~ /^attributes #0 = /) { fast = l; sub(/#0/, "#77", fast); sub(/ minsize /, " ", fast); print fast }
-    sub(/ minsize /, " minsize optsize ", l)
+    if (l ~ /^attributes #0 = /) { fast = l; sub(/#0/, "#77", fast); sub(/ minsize optsize /, " ", fast); print fast }
     print l
-    return 1
-}
-
-# The names that a crash is reported with end in hashes, which say nothing to whoever reads them.
-function unhashed(l,    less) {
-    if (!match(l, /(#[0-9a-f]+)+\\00"/)) return 0
-    less = RLENGTH - 4
-    l = substr(l, 1, RSTART - 1) substr(l, RSTART + less)
-    match(l, /\[[0-9]+ x i8\]/)
-    print substr(l, 1, RSTART) (substr(l, RSTART + 1) - less) substr(l, RSTART + RLENGTH - 6)
     return 1
 }
 
@@ -188,27 +173,23 @@ function grow(n,    e, long) {
     return 1
 }
 
-# Counts how deep it is in what runs when something ends, and how deep it was before. Only while a flag says so, and it does from the start.
+# Counts how deep it is in what runs when something ends, and how deep it was before.
 function enter(n,    long) {
-    split("", is); is["deep"] = part(line[at + 18], "  ", " = phi ")
+    split("", is); is["deep"] = part(line[at + 10], "  ", " = trunc ")
     if (!(long = stands(at, ENTER, n))) return 0
     used["enter"] = 1
-    print "  br label %uwb_done_" n place()
-    print "uwb_done_" n ":"
+    print "  " is["deep"] " = call fastcc i32 @small.enter()" place()
     at += long - 1
-    sub(/phi i32 .*/, "call fastcc i32 @small.enter()", line[at])
-    print line[at]
     return 1
 }
 
 # And goes back to how deep it was.
 function leave(n,    long) {
-    split("", is); is["what"] = part(line[at + 9], " zext i32 ", " ")
+    split("", is); is["what"] = part(line[at + 4], " zext i32 ", " ")
     if (!(long = stands(at, LEAVE, n))) return 0
     used["leave"] = 1
     print "  call fastcc void @small.leave(i32 " is["what"] ")" place()
-    print "  br label %uwe_done_" n place()
-    at += long - 2
+    at += long - 1
     return 1
 }
 
@@ -347,12 +328,7 @@ function helpers(    push_slow, grow_slow) {
         "  ret ptr %p\n}"
     if (used["enter"]) print "define linkonce_odr hidden fastcc i32 @small.enter() noinline #0 {\n" \
         "  %own = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n" \
-        "  %flags = load i64, ptr %own, align 8\n" \
-        "  %flag = and i64 %flags, 4294967296\n" \
-        "  %on = icmp ne i64 %flag, 0\n" \
-        "  br i1 %on, label %count, label %done\n" \
-        "count:\n" \
-        "  %at = getelementptr i8, ptr %own, i64 280\n" \
+        "  %at = getelementptr inbounds i8, ptr %own, i64 280\n" \
         "  %had = load i64, ptr %at, align 8\n" \
         "  %deep = and i64 %had, 4294967295\n" \
         "  %most = icmp eq i64 %deep, 4294967295\n" \
@@ -360,24 +336,15 @@ function helpers(    push_slow, grow_slow) {
         "  %more = add i64 %had, %one\n" \
         "  store i64 %more, ptr %at, align 8\n" \
         "  %was = trunc i64 %deep to i32\n" \
-        "  ret i32 %was\n" \
-        "done:\n" \
-        "  ret i32 0\n}"
+        "  ret i32 %was\n}"
     if (used["leave"]) print "define linkonce_odr hidden fastcc void @small.leave(i32 %what) noinline #0 {\n" \
         "  %own = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n" \
-        "  %flags = load i64, ptr %own, align 8\n" \
-        "  %flag = and i64 %flags, 4294967296\n" \
-        "  %on = icmp ne i64 %flag, 0\n" \
-        "  br i1 %on, label %say, label %done\n" \
-        "say:\n" \
-        "  %at = getelementptr i8, ptr %own, i64 280\n" \
+        "  %at = getelementptr inbounds i8, ptr %own, i64 280\n" \
         "  %had = load i64, ptr %at, align 8\n" \
         "  %high = and i64 %had, 18446744069414584320\n" \
         "  %low = zext i32 %what to i64\n" \
         "  %both = or i64 %high, %low\n" \
         "  store i64 %both, ptr %at, align 8\n" \
-        "  br label %done\n" \
-        "done:\n" \
         "  ret void\n}"
     if (used["free"]) print "define linkonce_odr hidden fastcc void @small.free(ptr nocapture readonly %a, i64 %each) noinline #0 {\n" \
         "  %room.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 2\n" \

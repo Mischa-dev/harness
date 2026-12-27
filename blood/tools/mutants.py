@@ -379,7 +379,7 @@ MUTANTS = [
     ("no runner's words for nothing are known", "hands/proof.blood", " || says_none(said)\n", "\n"),
     ("tests that were all left out are a yes", "hands/proof.blood", " || left_out > 0 && all <= left_out", " || false && all <= left_out"),
     ("another checker behind the same path", "hands/proof.blood", "        known_by(path, mut left, mut out)?\n    }", "        let _ = path\n    }"),
-    ("what a link of the owner leads to isn't looked at", "hands/proof.blood", "let _ = copied(file, b, runs, mut sum)?", "let none = std.crypto.Sha256.new()\n            let _ = copied(file, b, runs, mut (if e.kind is .Symlink { none } else { sum }))?"),
+    ("what a link of the owner leads to isn't looked at", "hands/proof.blood", "                grown.update(what)\n                let _ = copied(file, b, runs, mut grown)?", "                let none = std.crypto.Sha256.new()\n                let _ = copied(file, b, runs, mut none)?"),
     ("what is hidden from the checks isn't asked about", "defs/head.blood", "    if l.name == \"secret\" { return true }\n", ""),
     ("a check says yes over what a definition hides", "prover/prove.blood", "    if !l.hides.is_empty() && !t.hidden.is_empty() {", "    if false {"),
     ("git goes where a server sends it", "defs/cli/trees.blood", "\"-c\", \"http.followRedirects=false\", ", ""),

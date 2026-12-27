@@ -171,8 +171,8 @@ priv fn has_any(c: std.json.Cursor, key: str) -> bool fails { std.json.Bad } {
 priv fn Answer.take_end(mut a: Answer, r: std.json.Cursor) -> str fails { std.json.Bad, Failure } {
     let text = ""
     if !a.itemized && maybe(r, "output")? is .Some(output) {
-        let index: u64 = 0
-        while output.next_elem()? is .Some(item) {
+        let (index, items): (u64, std.json.Cursor) = (0, output)
+        while items.next_elem()? is .Some(item) {
             text.push(a.take_item(index, item)?)
             index += 1
         }

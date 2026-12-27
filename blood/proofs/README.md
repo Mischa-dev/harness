@@ -82,7 +82,7 @@ Measured on one machine with 4 cores that others used, too.
 | Apalache 0.63.0 | 192 MB, 372 MB with its archive | one yes, one step of the invariant, 6 s | Has no 64-bit numbers |
 | TLC 1.7.4 | 2 MB | one yes, 20 states, 2 s | Only for finite models, which Blood can do itself |
 
-There is no tool like Kani for Blood. What Blood 0.0.19 has:
+There is no tool like Kani for Blood. What Blood 0.0.24 has:
 
 - `requires` and `ensures` are checked while the program runs. `ensures { r => r <= limit }` on a function that adds without looking passes `blood check`, and traps in the test that goes past the limit.
 - `type Percent = u64 where self <= 100` is proven where a value is compared on the way there, and refused where it isn't. It can't relate two values, such as what is spent and the limit.
