@@ -116,7 +116,18 @@ too easy and is named. $1.50 at most for all sides. One life of one kind with th
 
 Who wrote these tasks knew the pack and has read its prompts. They didn't write it. Nothing about the pack or the harness is changed between this line and the last call.
 
+**The first run doesn't count (27 December 2026, 00:40 UTC).** 72 lives, $0.71. "As one object: the name, and one phone number" reads just as well as a list of small objects, and such a file was taken for one with every
+rule broken. The owner then named the rules, all of them kept, and never the form. So whole lives came out at 0 on each side, those with phone numbers in 9 of 9. What it said: plain 60%, pack 68% (+8.3, -2.2 to 17.8, for 1.61 times the money),
+own skills 68% (+8.3, -5.0 to 24.7, for 0.94 times). Seen before the change, and it is not what is going to be reported. The sentence now says what the key is and what the value is, and the reader takes both forms. Same work, same sides,
+same rule for the decision, $1.50 at most again. A second fault of this kind would end the attempt and be reported as that.
+
 ## Does it understand a time in words? (written down on 27 December 2026 at 00:05 UTC, before its first call)
 
 `--split when`: 20 sentences such as "every first Monday of the month at nine", two in Dutch, one in German, and four that hold only once. What counts are the next eight moments that were really planned. The harness as it is, GPT-6 Luna thinking a little,
 three times each, $0.20 at most. No other side: this fills a row of the [table](../docs/parity.md) that nobody had tried. It counts as done with 95 of 100, and each sentence that fails twice is named and looked at.
+
+**What came of it: 53 of 60, 88%, $0.009.** So not done. "The last day of each month" failed twice, since the model wrote `cron 0 12 L * *` with the word in front, was refused, and set it for once. "29 October", said in December, failed twice: the
+model took this year's, the harness told it that this is due now, and it reminded the owner on the spot. Both are repaired in the harness: the word is taken off, and what is more than half a day past is asked about again. On the way
+"the last Friday" (`fri#L`) was added, which had no form at all. The other three misses are the model's (a week off, a Sunday left out, one day of two).
+
+These 20 have been used now. So 13 others were written after the repair and before anything was run on them, `--split when-more`. Both sets run once with the repaired harness, three times each, $0.20 at most. **The 13 are what counts**: done with 95 of 100.

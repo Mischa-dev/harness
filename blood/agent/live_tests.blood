@@ -822,7 +822,22 @@ test "on the first of the month, by a line of cron" {
         assert start == 1_767_225_600_000 && when == "rent Thu 2026-01-01 09:00, oven Thu 2026-01-01 02:00 by itself, june Sat 2026-06-06 07:30"
         let told = last_asked().messages
         assert told.any({ m => text_of(m).contains("Set for Thu 2026-01-01 09:00, by the cron line 0 9 1 * *.") })
-        assert told.any({ m => text_of(m).contains("a cron line, such as 0 9 1 * * or") }) && told.any({ m => text_of(m).contains("give `at` as") })
+        assert told.any({ m => text_of(m).contains("a cron line, such as 0 9 1 * *, 0") }) && told.any({ m => text_of(m).contains("give `at` as") })
+    }
+}
+
+test "a line of cron as models write it, and a day that is long gone" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.seconds(1_767_225_600))
+        Lab.arrive(owner("1", "On the last day of each month at noon, and on 29 October."))
+        for r in [r#"{"key":"last","text":"water the ferns","at":"2026-01-31 12:00","repeat":"cron 0 12 L * *"}"#, r#"{"key":"named","text":"mow","repeat":"cron: 30 7 * * sat"}"#,
+            r#"{"key":"october","text":"ferns","at":"2025-10-29 19:00"}"#, r#"{"key":"weekly","text":"ferns","at":"2025-12-31 19:00","repeat":"weekly"}"#, r#"{"key":"late","text":"ferns","at":"2026-01-01 00:59"}"#, r#"{"key":"no","text":"t","repeat":"cron 0 9"}"#] { Lab.script(calls("remind", r)) }
+        let s = live_with(WINTER)?.1
+        assert std.text.join(["${d.key} ${harness.core.clock_text(d.at + 3_600_000)}" for d in s.due], ", ") == "last Sat 2026-01-31 12:00, named Sat 2026-01-03 07:30"
+        // Told that it is due, a model reminded its owner in December of what was meant for next October.
+        let told = [text_of(m) for m in last_asked().messages]
+        assert told.count({ m => m.contains("that is past: it is Thu 2026-01-01 01:00 now. Give the next time that is meant, which may be next year") }) == 2
+        assert told.count({ m => m.contains("so it is due. Do it now") }) == 1 && told.any({ m => m.contains("0 9 L * * for the last day") })
     }
 }
 

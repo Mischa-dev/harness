@@ -204,7 +204,7 @@ priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) i
 /// Also for the owner, who plans something for an agent by hand. The text goes to `to` when it is time, or wakes the agent if
 /// that is empty.
 pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
-    let .Some(repeat) = harness.core.Repeat.read(text(args, "repeat")) else { fail problem("`repeat` is once, daily, weekdays, weekly, a number of minutes or a cron line, such as 0 9 1 * * or 0 9 * * mon#1, that comes every 5 minutes at most") }
+    let .Some(repeat) = harness.core.Repeat.read(bare(text(args, "repeat"))) else { fail problem("`repeat` is once, daily, weekdays, weekly, a number of minutes or a cron line, such as 0 9 1 * *, 0 9 L * * for the last day, 0 9 * * mon#1 or fri#L for the last Friday, that comes every 5 minutes at most") }
     // A model that takes this for what there is to do would never wake, and nobody would hear of it. And a routine of a part
     // begins by its own clock alone.
     if to != "" && !harness.core.is_owner(to) && (harness.core.own_part(to) == 0 || to.contains(" ") || to.starts_with(harness.core.PART)) {
@@ -223,6 +223,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
         }
     }
     let at = repeat.first(at, me.now, me.rules.offset)
+    if at <= me.now && (!(repeat is .Once) || me.now - at > 43_200_000) { fail problem("that is past: it is ${harness.core.clock_text(me.now + me.rules.offset.to_i64() * 60_000)} now. Give the next time that is meant, which may be next year") }
     if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
     has_room(me)?
     stays_paused(me, text(args, "key"))?
@@ -244,6 +245,9 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
     } }
     did(text, [.Planned { due }])
 }
+
+/// Models name what they write, as in "cron 0 12 L * *".
+priv fn bare(repeat: str) -> str { let s = harness.small.swap(repeat.trim(), "cron:", "cron"); (if s.starts_with("cron") { s[4..] } else { s[..] }).trim().clone() }
 
 /// The rest of a long result, from its place in the log.
 priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {

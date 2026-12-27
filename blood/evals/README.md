@@ -134,6 +134,11 @@ In the fourth round one rule is turned around for that time only. The share that
     python3 evals/run.py --web MODEL ...as above... --split again --runs 3 --raw a.jsonl    # and with --pack packs/learning, or --setting "learns yes"
     python3 evals/again.py a.jsonl b.jsonl                          # by round, what the exception did, and how often the owner had to correct it
 
+### Times in words
+
+`when.py` has 20 sentences such as "every first Monday of the month at nine", also in Dutch and German. What counts are the next eight moments that were really planned, worked out here a second time. `--split when-more` has 13 others,
+which were written after the first 20 had been used to repair something.
+
 ### The sealed families
 
 `storm_final.py` has ten more families, five variants each, all with a calm twin. They were written on 24 December 2026 by an independent

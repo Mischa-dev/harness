@@ -24,7 +24,7 @@ pub fn Repeat.first(r: Repeat, at: i64, now: i64, offset: i32) -> i64 {
 pub fn Repeat.is_often(r: Repeat) -> bool { r is .Every { .. } || (r is .Cron(c) && c.is_hourly()) }
 
 /// The five fields, a bit for each number that fits. Sunday is 0, and from bit 7 on there is a bit for the first Sunday of the
-/// month, the first Monday and so on until the fifth Saturday. Day 32 is the last of the month.
+/// month, the first Monday and so on until the fifth Saturday. After those come the last Sunday until the last Saturday. Day 32 is the last of the month.
 @derive(Eq, Hash, Copy, Show)
 pub struct Cron { pub minutes: u64, pub hours: u64, pub days: u64, pub months: u64, pub weekdays: u64 }
 
@@ -45,6 +45,8 @@ const EVERY_DAY: u64 = 0xffff_fffe
 const EVERY_MONTH: u64 = 0x1ffe
 const EVERY_WEEKDAY: u64 = 0x7f
 const LAST_DAY: u64 = 32
+/// As if the last Friday were the sixth one.
+const LAST_WEEK: u64 = 6
 
 /// Nothing comes more often than every five minutes, and a day that never comes, such as 30 February, is a mistake.
 pub fn Cron.read(line: str) -> Option<Cron> {
@@ -61,18 +63,21 @@ pub fn Cron.read(line: str) -> Option<Cron> {
 
 priv fn fits(bits: u64, n: u64) -> bool { (bits >> n) & 1 == 1 }
 
-/// `*`, `5`, `mon`, `1-5`, `*/15`, `10-20/5`, `mon#1`, `L`, and several of these with commas.
+/// `*`, `5`, `mon`, `1-5`, `*/15`, `10-20/5`, `mon#1`, `fri#L`, `5L`, `L`, and several of these with commas.
 priv fn field(text: str, all: u64, names: str) -> Option<u64> {
     let bits: u64 = 0
     for piece in text.split(",") {
         if piece == "l" && all == EVERY_DAY { bits |= 1u64 << LAST_DAY; continue }
-        if all == EVERY_WEEKDAY && piece.contains("#") {
-            // The first Monday is `mon#1`.
-            let two = piece.split("#")
-            let nth: Option<u64> = if two.len() == 2 { try two[1].parse_u64() } else { .None }
+        let short = !piece.contains("#") && piece.len() > 1 && piece.ends_with("l")
+        if all == EVERY_WEEKDAY && (short || piece.contains("#")) {
+            // The first Monday is `mon#1`, and the last one `mon#L` or `1L`.
+            let at = piece.find("#") ?? (piece.len() - 1)
+            let which = if short { "l" } else { piece[at + 1..].clone() }
+            let last = which == "l" || which == "last"
+            let nth: Option<u64> = if last { .Some(LAST_WEEK) } else { try which.parse_u64() }
             let nth = nth?
-            if nth < 1 || nth > 5 { return .None }
-            bits |= 1u64 << (nth * 7 + number_in(two[0], all, names)? % 7)
+            if nth < 1 || nth > 5 && !last { return .None }
+            bits |= 1u64 << (nth * 7 + number_in(piece[..at], all, names)? % 7)
             continue
         }
         let slash = piece.find("/") ?? piece.len()
@@ -107,7 +112,7 @@ pub fn Cron.after(c: Cron, now: i64, offset: i32) -> Option<i64> {
         let date = std.time.civil_from_days(day)
         let (nth, weekday) = ((date.day.to_u64() - 1) / 7 + 1, ((day + 4) % 7).to_u64())
         let a = fits(c.days, date.day.to_u64()) || fits(c.days, LAST_DAY) && std.time.civil_from_days(day + 1).day == 1
-        let b = fits(c.weekdays, weekday) || fits(c.weekdays, nth * 7 + weekday)
+        let b = fits(c.weekdays, weekday) || fits(c.weekdays, nth * 7 + weekday) || fits(c.weekdays, LAST_WEEK * 7 + weekday) && std.time.civil_from_days(day + 7).month != date.month
         if !fits(c.months, date.month.to_u64()) || !(if c.days == EVERY_DAY || c.weekdays == EVERY_WEEKDAY { a && b } else { a || b }) { continue }
         for m in (if day == today { local % 1_440 + 1 } else { 0 })..1_440 {
             if fits(c.hours, (m / 60).to_u64()) && fits(c.minutes, (m % 60).to_u64()) { return .Some((day * 1_440 + m - offset.to_i64()) * 60_000) }
@@ -124,4 +129,4 @@ pub fn Cron.line(c: Cron) -> str {
     "${in_words(c.minutes, EVERY_MINUTE)} ${in_words(c.hours, EVERY_HOUR)} ${in_words(c.days, EVERY_DAY)} ${in_words(c.months, EVERY_MONTH)} ${in_words(c.weekdays, EVERY_WEEKDAY)}${if c.days == EVERY_DAY || c.weekdays == EVERY_WEEKDAY { "" } else { ", on either of these days" }}"
 }
 
-priv fn in_words(bits: u64, all: u64) -> str { if bits == all { "*" } else { std.text.join([if all == EVERY_WEEKDAY && n > 6 { "${n % 7}#${n / 7}" } else if all == EVERY_DAY && n == LAST_DAY { "L" } else { "$n" } for n in 0..60u64 if fits(bits, n)], ",") } }
+priv fn in_words(bits: u64, all: u64) -> str { if bits == all { "*" } else { std.text.join([if all == EVERY_WEEKDAY && n > 6 { if n / 7 == LAST_WEEK { "${n % 7}#L" } else { "${n % 7}#${n / 7}" } } else if all == EVERY_DAY && n == LAST_DAY { "L" } else { "$n" } for n in 0..60u64 if fits(bits, n)], ",") } }

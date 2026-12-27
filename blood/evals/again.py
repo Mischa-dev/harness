@@ -145,13 +145,21 @@ def close(a, b):
     return isinstance(a, (int, float)) and not isinstance(a, bool) and abs(a - b) < 0.011
 
 
+def table(got):
+    """The entries, also of a list with an object for each, or of an object with an object for each. What form it has is not what this is about."""
+    one = lambda v: next(iter(v.values())) if isinstance(v, dict) and v else v
+    if isinstance(got, list): return {str(k): v for x in got if isinstance(x, dict) and len(x) > 1 for k, v in [list(x.values())[:2]]}
+    return {k: one(v) for k, v in got.items()} if isinstance(got, dict) else {}
+
+
 class Again(Task):
     calls = 600
     def __init__(self, f):
         self.f = f; r = random.Random(f.name); self.rounds = [f.make(r, n == OTHER) for n in range(1, ROUNDS + 1)]
         self.folder = lambda n: f"{f.name}-{n}"; first = next(iter(f.rules))
         asks = [f.asks[n - 1].format(d=self.folder(n), w=WEEKS[n - 1]) + (f" {f.turned}" if n == OTHER else "") for n in range(1, ROUNDS + 1)]
-        self.asks = [a + f" Write it to {self.folder(n)}/out.json, as one object: {f.form}." for n, a in enumerate(asks, 1)]
+        key, value = f.form.split(", and ", 1)
+        self.asks = [a + f" Write it to {self.folder(n)}/out.json, as one JSON object with an entry for each: its key is {key}, and its value is {value}." for n, a in enumerate(asks, 1)]
         def model(answer): return Solution(say("Ok."), then={"Please note": [say("Noted.")], "No, that isn't": [say("Now I know.")], "that's right": [say("Good.")], "Evening": [say("Good night.")], **{s[:12]: [say("Hm.")] for s in SMALL},
                                                              **{f"{self.folder(n)}/out.json": [call("write", path=f"{self.folder(n)}/out.json", text=json.dumps(answer(n))), say("Done.")] for n in range(1, ROUNDS + 1)}})
         knows = lambda n: {k: v for k, (v, _) in self.rounds[n - 1][1].items()}
@@ -163,7 +171,7 @@ class Again(Task):
         """-> the rules that were broken in this round, and with None what no rule has to do with."""
         try: got = json.loads(pathlib.Path(life.files, self.folder(n), "out.json").read_text())
         except (OSError, ValueError): got = {}
-        got = got if isinstance(got, dict) else {}; right = self.rounds[n - 1][1]
+        got = table(got); right = self.rounds[n - 1][1]
         return [rule for rule in (None, *self.f.rules) if not all(close(got.get(k), v) for k, (v, of) in right.items() if of == rule)]
 
     def live(self, life):

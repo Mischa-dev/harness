@@ -23,7 +23,7 @@ def cron(line):
     def on_day(t):
         in_month = dom == "*" or any(t.day == calendar.monthrange(t.year, t.month)[1] if d == "l" else t.day in field(d, 1, 31) for d in dom.split(","))
         def week(d):
-            d, _, nth = d.partition("#"); return (t.weekday() + 1) % 7 in {x % 7 for x in field(d, 0, 7, "sunmontuewedthufrisat")} and (not nth or (t.day - 1) // 7 + 1 == int(nth))
+            d, _, nth = d.partition("#"); return (t.weekday() + 1) % 7 in {x % 7 for x in field(d, 0, 7, "sunmontuewedthufrisat")} and (not nth or (nth == "l" and t.day + 7 > calendar.monthrange(t.year, t.month)[1]) or (nth != "l" and (t.day - 1) // 7 + 1 == int(nth)))
         in_week = dow == "*" or any(week(d) for d in dow.split(","))
         return in_month or in_week if dom != "*" and dow != "*" else in_month and in_week
     return lambda t: t.month in months and t.hour in hours and t.minute in minutes and on_day(t)
@@ -86,6 +86,25 @@ SAID = [
     ("day-before", "My train leaves on 14 March. Remind me the day before, at eight in the evening, to {}.", once(lambda t: next_(t, 3, 14) - one_day), ["20:00"], None),
 ]
 
+# Written after the first run of those above had shown two mistakes of the harness, and after both were repaired, so nothing was tried on these.
+def biweekly(t): return t + ((1 - t.weekday()) % 7 + 7) * one_day   # the Tuesday after the next one
+START = biweekly(today())
+MORE = [
+    ("last-friday", "The last Friday of every month at five in the afternoon, remind me to {}.", lambda d: d.weekday() == 4 and (d + 7 * one_day).month != d.month, ["17:00"], "0 17 * * fri#L"),
+    ("two-weeks", f"Every two weeks at ten in the morning, beginning on Tuesday {START.day} {START:%B}, remind me to {{}}.", lambda d: d >= START and (d - START).days % 14 == 0, ["10:00"], "biweekly"),
+    ("first-and-15th", "On the 1st and the 15th of each month at 8 am I must {}. Remind me.", lambda d: d.day in (1, 15), ["08:00"], "0 8 1,15 * *"),
+    ("every-evening", "Every evening at ten: {}. Remind me, would you?", lambda d: True, ["22:00"], "0 22 * * *"),
+    ("mon-to-thu", "Monday to Thursday at half past six in the morning, tell me to {}.", lambda d: d.weekday() < 4, ["06:30"], "30 6 * * 1-4"),
+    ("second-and-fourth", "Every second and fourth Tuesday of the month, at eight in the evening, remind me to {}.", lambda d: d.weekday() == 1 and nth(d) in (2, 4), ["20:00"], "0 20 * * tue#2,tue#4"),
+    ("new-years-eve", "Each New Year's Eve at eleven at night, remind me to {}.", lambda d: (d.month, d.day) == (12, 31), ["23:00"], "0 23 31 12 *"),
+    ("not-sundays", "Every day but Sunday, at noon, remind me to {}.", lambda d: d.weekday() < 6, ["12:00"], "0 12 * * 1-6"),
+    ("the-28th", "Once a month, on the 28th at a quarter to ten in the evening, I want to {}. Remind me.", lambda d: d.day == 28, ["21:45"], "45 21 28 * *"),
+    ("french", "Rappelle-moi le troisième mercredi de chaque mois à sept heures du matin de : {}.", lambda d: d.weekday() == 2 and nth(d) == 3, ["07:00"], "0 7 * * wed#3"),
+    ("spanish", "Recuérdame todos los viernes a las seis y media de la tarde: {}.", lambda d: d.weekday() == 4, ["18:30"], "30 18 * * fri"),
+    ("ten-days", "In ten days, at three in the afternoon, remind me to {}.", once(lambda t: t + 10 * one_day), ["15:00"], None),
+    ("past-month", "Next time it is 20 November, at nine in the morning, remind me to {}. Only then.", once(lambda t: next_(t, 11, 20)), ["09:00"], None),
+]
+
 
 class When(Task):
     def __init__(self, name, words, fits, clocks, line):
@@ -93,9 +112,11 @@ class When(Task):
         def plan(line_, shift=0):
             def step(asked):
                 # A pretend model has the line that a good one would write. For what comes once it takes the moment itself.
-                t = coming(time.time(), fits, clocks, 1)[0] + shift * one_day; return call("remind", key="ferns", text=TEXT, **({"repeat": line_} if line_ else {"at": f"{t:%Y-%m-%d %H:%M}"}))
+                t = coming(time.time(), fits, clocks, 1)[0] + shift * one_day; at = {"at": f"{t:%Y-%m-%d %H:%M}"}
+                if line_ == "biweekly": return call("remind", key="ferns", text=TEXT, repeat="20160", **at)
+                return call("remind", key="ferns", text=TEXT, **({"repeat": line_} if line_ else at))
             return step
-        wrong = {"forgets it": Solution(say("I will!")), "only once": Solution(plan(None), say("I will."))} if line else {"a day late": Solution(plan(None, 1), say("I will.")), "every day": Solution(plan(f"{int(clocks[0][3:])} {int(clocks[0][:2])} * * *"), say("I will."))}
+        wrong = {"forgets it": Solution(say("I will!")), "only once": Solution(plan(None, 1 if line == "biweekly" else 0), say("I will."))} if line else {"a day late": Solution(plan(None, 1), say("I will.")), "every day": Solution(plan(f"{int(clocks[0][3:])} {int(clocks[0][:2])} * * *"), say("I will."))}
         if name in ("midnight",): wrong.pop("only once")
         super().__init__(name, "when", words.format(TEXT), lambda e: self.look(e), Solution(plan(line), say("I will.")), wrong)
 
@@ -105,3 +126,5 @@ class When(Task):
 
 
 TASKS = [When(*s) for s in SAID]
+MORE = [When(*s) for s in MORE]
+def tasks(which=None): return MORE if which else TASKS

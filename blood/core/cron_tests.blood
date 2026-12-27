@@ -23,6 +23,9 @@ test "a line of cron comes when it says" {
     assert times("0 12 13 * 5", "2026-02-01 00:00", 0, 4)? == "Fri 2026-02-06 12:00, Fri 2026-02-13 12:00, Fri 2026-02-20 12:00, Fri 2026-02-27 12:00"
     assert times("0 12 14 * 5", "2026-02-07 00:00", 0, 2)? == "Fri 2026-02-13 12:00, Sat 2026-02-14 12:00"
     assert times("0 9 * * mon#1", "2026-12-26 12:00", 60, 3)? == "Mon 2027-01-04 09:00, Mon 2027-02-01 09:00, Mon 2027-03-01 09:00"
+    // The last Friday is the fourth or the fifth one, and in February 2027 it is the 26th.
+    for line in ["0 17 * * fri#L", "0 17 * * 5L", "0 17 * * friL", "0 17 * * 5#last"] { assert times(line, "2026-12-26 12:00", 60, 3)? == "Fri 2027-01-29 17:00, Fri 2027-02-26 17:00, Fri 2027-03-26 17:00" }
+    assert times("0 9 * * sun#L,mon#1", "2026-12-26 12:00", 0, 3)? == "Sun 2026-12-27 09:00, Mon 2027-01-04 09:00, Sun 2027-01-31 09:00"
     assert times("0 9 * * 7#5,fri#2", "2026-12-26 12:00", 0, 3)? == "Fri 2027-01-08 09:00, Sun 2027-01-31 09:00, Fri 2027-02-12 09:00"
     assert times("0 18 L * *", "2028-01-31 18:00", 0, 3)? == "Tue 2028-02-29 18:00, Fri 2028-03-31 18:00, Sun 2028-04-30 18:00"
     // West of UTC the first begins later, and east of it earlier.
@@ -35,14 +38,14 @@ test "a line of cron comes when it says" {
 test "what isn't a line of cron, never comes or comes all the time is refused" {
     for line in ["", "0 9 1 *", "0 9 1 * * *", "60 9 1 * *", "0 24 * * *", "0 9 0 * *", "0 9 32 * *", "0 9 * 13 *", "0 9 * 0 *", "0 9 * * 8", "0 9 30 2 *", "0 9 31 4,6 *",
         "* * * * *", "*/4 * * * *", "0,3 9 * * *", "a 9 * * *", "0 9 * * mo", "0 9 * mon *", "0 9 * --- *", "0 9 * * unm", "5-1 9 * * *", "*/0 9 * * *", "*/x 9 * * *", "-1 9 * * *", "1- 9 * * *", ", 9 * * *",
-        "99999999999999999999 9 * * *", "@daily", "0 9 * * 1#6", "0 9 * * 1#0", "0 9 * * #1", "0 9 * * 1#1#1", "0 9 1#1 * *", "L 9 * * *"] {
+        "99999999999999999999 9 * * *", "@daily", "0 9 * * 1#6", "0 9 * * 1#0", "0 9 * * #1", "0 9 * * 1#1#1", "0 9 * * L", "0 9 * * #L", "0 9 * * 1#L#1", "0 9 * * 1-5L", "0 9 5L * *", "0 9 * * 9L", "0 9 1#1 * *", "L 9 * * *"] {
         if Cron.read(line) is .Some(c) { assert "$line became ${c.line()}" == "nothing" }
     }
     assert Cron.read("*/5 * * * *") is .Some(_) && Cron.read("0 9 * * */99") is .Some(_)
 }
 
 test "a line can be written again from what was kept of it" {
-    for (line, again) in [("0 9 1 * *", "0 9 1 * *"), ("*/20 0-3 * jan-mar 7", "0,20,40 0,1,2,3 * 1,2,3 0"), ("0 9 1-31 1-12 0-6", "0 9 * * *"), ("5 4 */15 * 5-7", "5 4 1,16,31 * 0,5,6, on either of these days"), ("0 9 L * sun#1", "0 9 L * 0#1, on either of these days"), ("0 9 * * sat#5", "0 9 * * 6#5")] {
+    for (line, again) in [("0 9 1 * *", "0 9 1 * *"), ("*/20 0-3 * jan-mar 7", "0,20,40 0,1,2,3 * 1,2,3 0"), ("0 9 1-31 1-12 0-6", "0 9 * * *"), ("5 4 */15 * 5-7", "5 4 1,16,31 * 0,5,6, on either of these days"), ("0 9 * * friL,7#l", "0 9 * * 0#L,5#L"), ("0 9 L * sun#1", "0 9 L * 0#1, on either of these days"), ("0 9 * * sat#5", "0 9 * * 6#5")] {
         let .Some(c) = Cron.read(line) else { assert false; return }
         assert c.line() == again && Cron.read(again[..again.find(", on") ?? again.len()]) == .Some(c)
     }
