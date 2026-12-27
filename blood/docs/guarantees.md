@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 40 | Tried with examples, some of them random |
-| **not covered** | 6 | Nothing here holds this |
+| **tests** | 41 | Tried with examples, some of them random |
+| **not covered** | 5 | Nothing here holds this |
 
 ## What is assumed
 
@@ -205,7 +205,7 @@ Numbers are added up right, and what was left out is said.
 |---|---|---|---|
 | **Q-SUMS** | The evaluations count what they say they count, on made-up runs with known results. | **tests**, evals/ and iq/ |  |
 | **Q-BENCH** | In the comparison with other agents, intervals and tests give what other ways to work them out give, repeats count as no new tasks, and ways to cheat are caught. | **tests**, agent-bench/ | Worked out by hand, by full enumeration and by drawing, and not against another library. |
-| **Q-NUMBERS** | Every number in the documents can be traced to a run. | **not covered** | Not looked at here. Many of them are older than the raw records that are kept. *Next:* A list of the numbers with the file that each comes from, and a check that they agree. |
+| **Q-NUMBERS** | Every measured number on the front page, and every sum in the budget proposal's first two tables, is what a recorded run says. The front page has no number that isn't accounted for. | **tests**, README.md and docs/budget-proposal.md, against docs/gate.json, speed.json, scale-1000000.json and context-dev.json | The other documents aren't looked at, and many of their numbers are older than the records that are kept. That a record is from the program of today is not said here: each has its commit in it. *Next:* docs/size.md and docs/experiments.md. |
 | **Q-SELF** | This list itself is held: the gate notices what is said here and isn't so. | **tests**, proofs/ | The gate can't tell whether a claim says what its reader takes it to say. |
 
 ## What was found wrong
@@ -300,4 +300,5 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **U-SAFE** | test in `chat`: nothing from a model can move the cursor, hide words or turn them around<br>test in `front`: the right browser gets everything, and the token works without a cookie<br>test in `front`: everyone else gets nothing | 0 |
 | **Q-SUMS** | `python3 evals/test_evals.py`<br>`bin/exam exam/scenarios` | 0 |
 | **Q-BENCH** | `agent-bench/bench test` | 0 |
+| **Q-NUMBERS** | `python3 tools/numbers.py`<br>`python3 tools/numbers.py --try` | 0 |
 | **Q-SELF** | `python3 proofs/test_assure.py`<br>`python3 proofs/assure.py` | 0 |

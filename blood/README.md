@@ -12,7 +12,7 @@ Whose models?
   3  anything that speaks like OpenAI, such as a model on this machine
 ```
 
-After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.5 MB on disk for the usual five programs and 11 for all of them, 1 MB of memory of its own while it waits, and no processor.
+After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.5 MB on disk for the usual five programs and 10.8 for all of them, 1.1 MB of memory of its own while it waits, and no processor.
 
 **Status:** complete enough to use, tried with a small model on one machine. The Rust runtime in this repository is still the one that is deployed.
 
@@ -75,9 +75,9 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 
 | | Aim | Measured |
 | --- | --- | --- |
-| A million agents at rest | possible | yes: 43 MB, and 0.4 ms from a message to the answer (99% under 1.9), in the test host |
-| Each more agent, with 1,000 | 128 bytes | 49 (−78 to 221) bytes: with so few it is lost in the noise. About 40 with a million |
-| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.7 MB. With TLS, as real providers need it, 2 and 9.5 MB |
+| A million agents at rest | possible | yes: 43 MB, and 0.5 ms from a message to the answer (99% under 1.4), in the test host |
+| Each more agent, with 1,000 | 128 bytes | 49 (−78 to 221) bytes: with so few it is lost in the noise. 44 with a million |
+| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.7 MB. Both without TLS, for which OpenSSL takes several more |
 | Opening an agent with 1,100 turns | 250 µs | 155 (150 to 159) µs |
 | Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 4.4 ms. For a word that is in every message 76 ms |
 | Processor at rest | none | none |
