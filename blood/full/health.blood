@@ -166,7 +166,11 @@ priv fn lives_in(root: str, folder: str, names: Vec<str>, limits: Limits, runs: 
     provide { harness.store.Shelf.Open(store) } {
         let own = [n.clone() for n in names if harness.host.store_with(root, n)? == folder]
         if folder == harness.host.store_of(root) { let _ = harness.host.learn(root, own, true) }
-        for n in own { if harness.agent.peek(n)? is .Some(s) { how_is(n, s, mut out) } }
+        for n in own {
+            if harness.agent.peek(n)? is .Some(s) { how_is(n, s, mut out) }
+            // That looks at its letters too.
+            let _ = harness.agent.purse(n, .{}, now())?
+        }
         // Whoever has something to do is due from the moment it came, or from the last thing that happened to them.
         let late = harness.store.late_in(store, std.num.max<i64>(now() - limits.stuck, 1).to_u64(), LATE)?
         for n in late {

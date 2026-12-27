@@ -125,6 +125,8 @@ enum Found {
     Frame { end: u64 }
     /// It would go on past what is here.
     Longer { end: u64 }
+    /// It is whole, and has a kind of record in it that this version doesn't know.
+    Strange
     Nothing
 }
 
@@ -137,7 +139,7 @@ fn frame_at(bytes: [u8], at: u64, number: u32) -> Found {
     if sum_of(bytes, at, end) != .Some(std.bytes.load_u32_le(bytes, at + 4)) { return .Nothing }
     let r = at + FRAME
     while r < end {
-        let .Some(h) = head_at(bytes, r) else { return .Nothing }
+        let .Some(h) = head_at(bytes, r) else { return .Strange }
         if !body_is_whole(bytes, r, h) { return .Nothing }
         r += HEAD + h.len.to_u64()
     }
@@ -153,7 +155,7 @@ fn any_after(bytes: [u8], at: u64, number: u32) -> bool {
     let i = at + 1
     while i + FRAME <= bytes.len() {
         let n = std.bytes.load_u32_le(bytes, i + 8)
-        if n > number && n - number < LOOK_FOR && frame_at(bytes, i, n) is .Frame { .. } { return true }
+        if n > number && n - number < LOOK_FOR && frame_at(bytes, i, n) is .Frame { .. } | .Strange { return true }
         i += 1
     }
     false

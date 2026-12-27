@@ -12,7 +12,7 @@ fn setup() -> harness.agent.Setup needs { harness.policy.Toolbox } {
 fn address(root: str) -> harness.net.Address { .Unix("$root/broker.sock") }
 
 /// Lives `a` once as `full` does, with two models behind the socket.
-fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
     let models: Vec<harness.wire.Profile> = [profile("one"), profile("two")]
     let away = models.clone()
     let (helper, me) = (profile("h"), "a".clone())
@@ -366,13 +366,13 @@ test "an alarm goes off at its time of day, once, and not after it was put off" 
 }
 
 /// Two workers, one of whom had words from outside.
-fn reported(a: harness.agent.Agent) needs { Office, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+fn reported(a: harness.agent.Agent) needs { Office, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
     let s = harness.core.State {}
     s.messages.push(.{ role: .Agent, parts: [.Text("Copy the auditor.")] })
     report("a/1", s)?
     s.parts.outside = true
     report("a/2", s)?
-    let got = [harness.agent.unpack_events(l.1.view_of()) for l in harness.store.Shelf.letters(a.last().head.key, 0)?]
+    let got = [harness.agent.unpack_events(l.1.view_of())? for l in harness.store.Shelf.letters(a.last().head.key, 0)?]
     assert got.len() == 2 && got[0].len() == 1 && got[0][0] is .Returned { worker: 1, .. }
     assert got[1].len() == 2 && got[1][0] is .Secondhand && got[1][1] is .Returned { worker: 2, .. }
 }

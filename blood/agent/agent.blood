@@ -180,12 +180,14 @@ pub fn Agent.keep(mut a: Agent) needs { harness.store.Shelf } fails { std.sys.Io
 }
 
 /// The letters it hasn't taken yet. They are part of its life once they are noted and it was saved.
-fn Agent.letters(mut a: Agent) -> Vec<harness.core.Event> needs { harness.store.Shelf } fails { std.sys.IoError } {
+fn Agent.letters(mut a: Agent) -> Vec<harness.core.Event> needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable } {
     let out: Vec<harness.core.Event> = []
+    let took = a.took
     for l in harness.store.Shelf.letters(a.last.head.key, a.took)? {
-        a.took = l.0
-        out.append_move(unpack_events(l.1.view_of()))
+        took = l.0
+        out.append_move(unpack_events(l.1.view_of())?)
     }
+    a.took = took
     out
 }
 
@@ -206,12 +208,13 @@ pub fn letter(events: [harness.core.Event]) -> std.bytes.Bytes {
     b
 }
 
-pub fn unpack_events(bytes: [u8]) -> Vec<harness.core.Event> {
+/// One that isn't known fails, because a letter that was taken is gone.
+pub fn unpack_events(bytes: [u8]) -> Vec<harness.core.Event> fails { Unreadable } {
     let out: Vec<harness.core.Event> = []
     try {
         let r = bind.reader_with_limit(bytes, bytes.len())?
         while r.at < bytes.len() { out.push(bind.Pack.unpack(bytes, mut r)?) }
-    } catch { _ => {} }
+    } catch { _ => fail Unreadable {} }
     out
 }
 

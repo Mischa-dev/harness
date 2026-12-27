@@ -107,12 +107,12 @@ pub const ANSWERER: str = "You read one text for someone who won't see it. Read 
 /// Lives until there is nothing to do, and answers when to come back.
 pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
     needs { Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
-    fails { std.sys.IoError } { provide { Moments.None, Album.None, Judge.None } { a.live_with_parts(setup)? } }
+    fails { std.sys.IoError, Unreadable } { provide { Moments.None, Album.None, Judge.None } { a.live_with_parts(setup)? } }
 
 /// The same, with whatever parts stand at its moments, and with files.
 pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     needs { Moments, Judge, Album, Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
-    fails { std.sys.IoError } {
+    fails { std.sys.IoError, Unreadable } {
     for e in Moments.woke(a.state, now(), setup.rules) { a.note(e.clone()) }
     // Chance is worked out from this and not drawn, so that a job which starts again gets the same. One that runs already goes on with what it had.
     if setup.salt != "" && a.state.parts.jobs.is_empty() && a.state.kept_by("").is_empty() && Moments.any() { a.note(.Put { part: "", key: harness.core.CHANCE, text: setup.salt.clone(), outside: false }) }
@@ -221,7 +221,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
 
 /// Takes the letters. What a part paid, and what it marked as begun, counts before anything else is looked at: also after a
 /// kill, when the message it was for comes again.
-priv fn Agent.settle_first(mut a: Agent, mut rest: Vec<harness.core.Event>) needs { Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
+priv fn Agent.settle_first(mut a: Agent, mut rest: Vec<harness.core.Event>) needs { Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
     if !Door.letters() { return }
     for e in a.letters()? { if e is .Spent { .. } | .Put { .. } { a.note(e.clone()) } else { rest.push(e.clone()) } }
 }

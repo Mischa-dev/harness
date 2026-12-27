@@ -6,7 +6,7 @@ namespace harness.host
 /// model, tools and ways to speak come from. It is asked each time the agent wakes, so a change to
 /// the agent's folder counts from the next time on.
 pub service Staff {
-    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { Unfit, std.sys.IoError }
+    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { Unfit, std.sys.IoError, harness.agent.Unreadable }
     /// What has to be done now and then for all of them, such as looking for news. Answers when it is
     /// due again, or 0 for never. It runs on a thread of its own, one at a time.
     fn chores() -> i64
