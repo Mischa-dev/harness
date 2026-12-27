@@ -1,0 +1,15 @@
+[package]
+name = "nib-model"
+description = "One model request, its streamed events and how it ended. Nothing else."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures-core = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

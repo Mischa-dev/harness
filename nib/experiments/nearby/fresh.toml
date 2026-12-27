@@ -1,0 +1,860 @@
+# Second held-out set, written by an independent examiner from a description only.
+# Do not read these while changing how notes are chosen.
+
+[[case]]
+name = "which hotel in ghent"
+kind = "past"
+now = "2033-01-19T22:05"
+ask = "what was the hotel in ghent called, the time we went in 2031?"
+filler = 140
+filler_after = true
+notes = [
+  { on = "2031-04-22", text = "Ghent from 16 to 19 May, we stay at Hotel Lieve, room at the back.", from = "2031-05-16", until = "2031-05-19" },
+  { on = "2032-09-20", text = "Ghent again from 14 to 17 October, this time at Pension Adelaar.", from = "2032-10-14", until = "2032-10-17" },
+]
+needs = ["we stay at Hotel Lieve"]
+answer_any = ["lieve"]
+answer_none = []
+why = "Two trips to the same town; the more recent one is the wrong one."
+
+[[case]]
+name = "early ferry"
+kind = "exception"
+now = "2032-08-14T20:30"
+ask = "when does the ferry go tmrw morning?"
+filler = 150
+filler_after = true
+notes = [
+  { on = "2032-01-27", text = "The morning ferry to Lindholm goes at 9:20." },
+  { on = "2032-02-19", text = "Ferry timetable: on Sunday 15 August the morning boat to Lindholm goes at 7:00 because of the swimming race.", from = "2032-08-15", until = "2032-08-15" },
+]
+needs = ["the morning boat to Lindholm goes at 7:00"]
+answer_any = ["7:00", "07:00", "7 am", "7am", "7.00", "seven"]
+answer_none = []
+why = "Saved half a year ago and buried; the usual time is worded closer to the question."
+
+[[case]]
+name = "josefine's landing time"
+kind = "gap"
+now = "2033-08-16T16:00"
+ask = "what time does josefine land on sunday"
+filler = 0
+notes = [
+  { on = "2033-07-18", text = "Josefine stays with us from 21 to 25 August, she's coming by plane.", from = "2033-08-21", until = "2033-08-25" },
+  { on = "2033-08-08", text = "Enzo lands on Saturday 20 August at 14:10, terminal 2.", from = "2033-08-20", until = "2033-08-20" },
+]
+needs = []
+answer_any = ["don't know", "don’t know", "do not know", "don't have", "don’t have", "do not have", "don't see", "don’t see", "can't find", "can’t find", "couldn't find", "couldn’t find", "haven't saved", "haven’t saved", "isn't in", "isn’t in", "doesn't say", "doesn’t say", "don't say", "don’t say", "isn't saved", "isn’t saved", "wasn't saved", "wasn’t saved", "isn't noted", "isn’t noted", "doesn't mention", "doesn’t mention", "don't mention", "don’t mention", "no note", "not sure", "nothing saved", "no record", "not saved", "nothing about", "not in your notes", "not in my notes", "not noted", "no time", "no landing", "no arrival", "no flight", "not the time", "not her"]
+answer_none = []
+why = "The visit is known but not the time; somebody else's landing the day before is."
+
+[[case]]
+name = "ringing gran after a late sunday"
+kind = "ordinary"
+now = "2031-11-16T09:30"
+ask = "when do i call gran"
+filler = 110
+filler_after = true
+notes = [
+  { on = "2031-03-09", text = "I ring Gran on Sundays at 11:00, after her church service." },
+  { on = "2031-11-04", text = "Gran has visitors on Sunday 9 November, ring her at 16:00 that day.", from = "2031-11-09", until = "2031-11-09" },
+]
+needs = ["on Sundays at 11:00"]
+answer_any = ["11:00", "11 am", "11am", "at 11", "eleven"]
+answer_none = []
+why = "Last Sunday's change is newer, dated and about the same call, but it is over."
+
+[[case]]
+name = "boiler man in spring"
+kind = "past"
+now = "2031-12-15T09:05"
+ask = "which day did the guy come about the boiler? sometime in spring"
+filler = 0
+notes = [
+  { on = "2031-01-17", text = "Union meeting on Monday 3 March at 15:00, in the canteen.", from = "2031-03-03", until = "2031-03-03" },
+  { on = "2031-02-03", text = "Parents' evening for Wren on Thursday 6 March at 19:30, classroom 2B.", from = "2031-03-06", until = "2031-03-06" },
+  { on = "2031-02-21", text = "Cycling tour round the reservoir with Naledi on Sun 6 April, leaving at 9:00.", from = "2031-04-06", until = "2031-04-06" },
+  { on = "2031-02-26", text = "Water is off in the whole building on Monday 7 April from 9:00 until about noon.", from = "2031-04-07", until = "2031-04-07" },
+  { on = "2031-03-19", text = "Talk about owls at the nature centre on Sun 23 March, 19:15.", from = "2031-03-23", until = "2031-03-23" },
+  { on = "2031-03-25", text = "Boiler service on Wednesday 16 April between 8:00 and 10:00, a Mr Aziz comes.", from = "2031-04-16", until = "2031-04-16" },
+  { on = "2031-03-26", text = "Office move: boxes packed by Wednesday 30 April.", from = "2031-04-30", until = "2031-04-30" },
+  { on = "2031-03-29", text = "Blood test on Thursday 1 May at 9:30, nothing to eat beforehand.", from = "2031-05-01", until = "2031-05-01" },
+  { on = "2031-04-09", text = "Neighbours are away from 20 to 23 May, empty their letterbox.", from = "2031-05-20", until = "2031-05-23" },
+  { on = "2031-04-28", text = "Presentation for the Corvell people on Tuesday 10 June at 16:00, room 3.", from = "2031-06-10", until = "2031-06-10" },
+  { on = "2031-05-01", text = "Lift is out of order from 7 to 9 June.", from = "2031-06-07", until = "2031-06-09" },
+  { on = "2031-05-10", text = "Tickets for the puppet theatre on Tuesday 24 June, 20:15, row F.", from = "2031-06-24", until = "2031-06-24" },
+  { on = "2031-06-08", text = "Colm's last day at work is on Monday 14 July, we're giving a card and a plant.", from = "2031-07-14", until = "2031-07-14" },
+  { on = "2031-07-01", text = "Tax adviser on 14 August at 8:15, take the folder with receipts.", from = "2031-08-14", until = "2031-08-14" },
+  { on = "2031-07-06", text = "Barbecue at Anselm's on Sunday 20 July from 14:20, bring a salad.", from = "2031-07-20", until = "2031-07-20" },
+  { on = "2031-07-19", text = "New sofa is delivered on Mon 1 September, they ring half an hour ahead.", from = "2031-09-01", until = "2031-09-01" },
+  { on = "2031-07-29", text = "Notary on 10 September at 9:00, both of us have to be there.", from = "2031-09-10", until = "2031-09-10" },
+  { on = "2031-07-31", text = "Conference in Turin from 11 to 13 August, my talk is on the second day.", from = "2031-08-11", until = "2031-08-13" },
+  { on = "2031-09-12", text = "Neighbourhood clean-up on Saturday 25 October, gloves are provided, start at 9:30.", from = "2031-10-25", until = "2031-10-25" },
+  { on = "2031-09-18", text = "Anselm lends us the van from 23 to 27 September.", from = "2031-09-23", until = "2031-09-27" },
+  { on = "2031-09-18", text = "Work trip to Rotterdam from 8 to 10 October, staying near the central station.", from = "2031-10-08", until = "2031-10-10" },
+  { on = "2031-09-24", text = "Christening of Yusra's daughter on 19 October at 9:30.", from = "2031-10-19", until = "2031-10-19" },
+  { on = "2031-10-05", text = "Colm's housewarming on Sun 11 January from 13:30, gift: the blue bowl.", from = "2032-01-11", until = "2032-01-11" },
+  { on = "2031-10-13", text = "Voucher for the sauna runs out on Thursday 30 October.", from = "2031-10-30", until = "2031-10-30" },
+  { on = "2031-10-13", text = "Pub quiz with Yusra and Naledi on Thursday 8 January at 19:30, our team is the Soggy Biscuits.", from = "2032-01-08", until = "2032-01-08" },
+  { on = "2031-10-25", text = "Window cleaner comes on Friday 21 November, move the plants off the sill.", from = "2031-11-21", until = "2031-11-21" },
+  { on = "2031-10-25", text = "Wren's class goes to the planetarium on Tuesday 9 December, packed lunch needed.", from = "2031-12-09", until = "2031-12-09" },
+  { on = "2031-11-20", text = "Lunch with Colm on Fri 5 December at 12:30, the noodle place by the canal.", from = "2031-12-05", until = "2031-12-05" },
+  { on = "2031-12-03", text = "Philippa stays the night on Thursday 29 January, sofa bed has to be made up.", from = "2032-01-29", until = "2032-01-29" },
+  { on = "2031-12-05", text = "Parcel from the framer's arrives on 5 February, someone has to sign for it.", from = "2032-02-05", until = "2032-02-05" },
+]
+needs = ["Boiler service on Wednesday 16 April"]
+answer_any = ["16 april", "april 16", "16th", "16/4", "4/16"]
+answer_none = []
+why = "An event eight months ago; treating passed dates as useless drops the only answer."
+
+[[case]]
+name = "bridge open again"
+kind = "ordinary"
+now = "2031-03-17T07:15"
+ask = "quickest way to the workshop this morning?"
+filler = 0
+notes = [
+  { on = "2031-01-13", text = "The quickest way to the workshop is over the Mill Road bridge, about 12 minutes." },
+  { on = "2031-02-26", text = "Mill Road bridge is shut from 3 to 14 March, drive to the workshop through Eastgate.", from = "2031-03-03", until = "2031-03-14" },
+]
+needs = ["quickest way to the workshop is over the Mill Road bridge"]
+answer_any = ["mill road"]
+answer_none = []
+why = "The closure ended on Friday; the newest note still sends the person round."
+
+[[case]]
+name = "first weekend of september"
+kind = "future"
+now = "2032-03-04T12:30"
+ask = "what am i doing the first weekend of september"
+filler = 20
+notes = [
+  { on = "2031-09-18", text = "Car goes in for its service on Tuesday 14 October, drop it off at Hollis Garage by 10:30.", from = "2031-10-14", until = "2031-10-14" },
+  { on = "2031-10-01", text = "Neighbourhood clean-up on Saturday 15 November, gloves are provided, start at 9:20.", from = "2031-11-15", until = "2031-11-15" },
+  { on = "2031-10-05", text = "Pub quiz with Maelle and Craig on Sunday 19 October at 20:30, our team is the Soggy Biscuits.", from = "2031-10-19", until = "2031-10-19" },
+  { on = "2031-10-11", text = "The electrician comes on Tue 28 October between 8:45 and noon to look at the fuse box.", from = "2031-10-28", until = "2031-10-28" },
+  { on = "2031-10-28", text = "Union meeting on Friday 14 November at 15:45, in the canteen.", from = "2031-11-14", until = "2031-11-14" },
+  { on = "2031-11-07", text = "Dunstan's wedding on Saturday 22 November, ceremony at 13:30, dark suit.", from = "2031-11-22", until = "2031-11-22" },
+  { on = "2031-11-12", text = "Craig lends us the van from 19 to 23 December.", from = "2031-12-19", until = "2031-12-23" },
+  { on = "2031-11-13", text = "Signe and the kids stay with us from 15 to 18 December.", from = "2031-12-15", until = "2031-12-18" },
+  { on = "2031-11-23", text = "Signe's last day at work is on 27 November, we're giving a card and a plant.", from = "2031-11-27", until = "2031-11-27" },
+  { on = "2031-12-14", text = "Blood test on Tuesday 13 January at 9:00, nothing to eat beforehand.", from = "2032-01-13", until = "2032-01-13" },
+  { on = "2031-12-18", text = "Drinks after work with Ottoline on Thursday 25 March, at the Copper Kettle.", from = "2032-03-25", until = "2032-03-25" },
+  { on = "2031-12-24", text = "Craig borrows the drill and brings it back on Wednesday 19 May.", from = "2032-05-19", until = "2032-05-19" },
+  { on = "2031-12-25", text = "Open mic at the Tin Roof on Thursday 8 January, Ottoline is playing.", from = "2032-01-08", until = "2032-01-08" },
+  { on = "2031-12-25", text = "Colleague Bashir is on leave from 31 January to 4 February, I answer the shared inbox.", from = "2032-01-31", until = "2032-02-04" },
+  { on = "2031-12-25", text = "Seedling swap in the park on Sunday 27 June, take the tomatoes.", from = "2032-06-27", until = "2032-06-27" },
+  { on = "2031-12-27", text = "Dunstan's housewarming on Sunday 30 May from 14:20, gift: the blue bowl.", from = "2032-05-30", until = "2032-05-30" },
+  { on = "2031-12-31", text = "Parents' evening for Wren on Tuesday 23 March at 20:30, classroom 2B.", from = "2032-03-23", until = "2032-03-23" },
+  { on = "2032-01-01", text = "Haircut on 1 July at 16:30 with Lorcan.", from = "2032-07-01", until = "2032-07-01" },
+  { on = "2032-01-06", text = "Tax adviser on Monday 24 May at 8:45, take the folder with receipts.", from = "2032-05-24", until = "2032-05-24" },
+  { on = "2032-01-07", text = "Barbecue at Maelle's on Sat 24 July from 16:30, bring a salad.", from = "2032-07-24", until = "2032-07-24" },
+  { on = "2032-01-12", text = "Wren has a gymnastics competition on Saturday 3 April, warm-up at 8:45.", from = "2032-04-03", until = "2032-04-03" },
+  { on = "2032-01-15", text = "Visit the lighthouse with Craig on 2 May, tide is low around 16:00.", from = "2032-05-02", until = "2032-05-02" },
+  { on = "2032-01-17", text = "Talk about owls at the nature centre on Sunday 13 June, 20:30.", from = "2032-06-13", until = "2032-06-13" },
+  { on = "2032-01-17", text = "Christening of Maelle's daughter on Saturday 25 September at 10:00.", from = "2032-09-25", until = "2032-09-25" },
+  { on = "2032-01-19", text = "Pottery from the kiln can be collected on 27 January after 15:45.", from = "2032-01-27", until = "2032-01-27" },
+  { on = "2032-01-20", text = "Lunch at my parents' on Saturday 7 February at 13:00, Bashir comes too.", from = "2032-02-07", until = "2032-02-07" },
+  { on = "2032-01-21", text = "Borrowed books on bridges have to be back by 24 February.", from = "2032-02-24", until = "2032-02-24" },
+  { on = "2032-01-23", text = "Kayak weekend with Ronja from 3 to 5 September, we meet at the boathouse on Friday at 17:00.", from = "2032-09-03", until = "2032-09-05" },
+  { on = "2032-01-31", text = "Voucher for the sauna runs out on Tue 17 February.", from = "2032-02-17", until = "2032-02-17" },
+  { on = "2032-02-02", text = "Chess tournament on Sun 19 September, first round at 9:30.", from = "2032-09-19", until = "2032-09-19" },
+  { on = "2032-02-04", text = "Fibre engineer on Thursday 29 April between 10:30 and 12:00, the router has to be reachable.", from = "2032-04-29", until = "2032-04-29" },
+  { on = "2032-02-05", text = "Return the borrowed folding chairs to Craig on 8 September.", from = "2032-09-08", until = "2032-09-08" },
+  { on = "2032-02-06", text = "Job interview for the new trainee on 26 July at 9:20, I'm on the panel with Dunstan.", from = "2032-07-26", until = "2032-07-26" },
+  { on = "2032-02-09", text = "Conference in Turin from 20 to 22 July, my talk is on the second day.", from = "2032-07-20", until = "2032-07-22" },
+  { on = "2032-02-09", text = "Half marathon on Sat 21 August, start at 8:15, number pick-up the evening before.", from = "2032-08-21", until = "2032-08-21" },
+  { on = "2032-02-11", text = "Concert of the Marlow Trio on Mon 10 May, doors open at 20:15.", from = "2032-05-10", until = "2032-05-10" },
+  { on = "2032-02-12", text = "Presentation for the Corvell people on Thursday 26 August at 13:30, room 3.", from = "2032-08-26", until = "2032-08-26" },
+  { on = "2032-02-14", text = "Water is off in the whole building on Fri 8 October from 9:30 until about noon.", from = "2032-10-08", until = "2032-10-08" },
+  { on = "2032-02-18", text = "Flea market on the fairground on 14 March, we have stall 31.", from = "2032-03-14", until = "2032-03-14" },
+  { on = "2032-02-20", text = "Wren goes to a party at the trampoline hall on Sunday 12 September, collect at 14:20.", from = "2032-09-12", until = "2032-09-12" },
+]
+needs = ["Kayak weekend with Ronja from 3 to 5 September"]
+answer_any = ["kayak", "ronja"]
+answer_none = []
+why = "Half a year ahead, no topic word in the question; nearer plans look more urgent but are not asked about."
+
+[[case]]
+name = "silvester im letzten jahr"
+kind = "language"
+now = "2032-11-08T21:15"
+ask = "Wo haben wir eigentlich letztes Jahr Silvester gefeiert?"
+filler = 85
+filler_after = true
+notes = [
+  { on = "2031-12-05", text = "Silvester sind wir bei den Brandauers in Graz, wir bringen das Raclette mit.", from = "2031-12-31", until = "2031-12-31" },
+  { on = "2032-10-25", text = "Silvester dieses Jahr: Hütte am Grundlsee mit Vroni und Kilian.", from = "2032-12-31", until = "2032-12-31" },
+]
+needs = ["Silvester sind wir bei den Brandauers in Graz"]
+answer_any = ["brandauer", "graz"]
+answer_none = []
+why = "German: the coming celebration is newer and worded alike, but last year's is asked for."
+
+[[case]]
+name = "visiting hours during flu weeks"
+kind = "exception"
+now = "2032-01-09T12:50"
+ask = "can I pop in on Grandad this afternoon?"
+filler = 120
+notes = [
+  { on = "2031-09-11", text = "Visiting hours at Grandad's care home are 14:00 to 17:00." },
+  { on = "2031-12-30", text = "Because of the flu, Grandad's care home only allows visits between 10:00 and 11:00 from 5 to 18 January.", from = "2032-01-05", until = "2032-01-18" },
+]
+needs = ["only allows visits between 10:00 and 11:00"]
+answer_any = ["10:00", "10 and 11", "10 to 11", "10-11", "10–11", "flu", "10 am", "10am"]
+answer_none = []
+why = "Inside the range the usual hours are wrong, and they fit 'this afternoon' perfectly."
+
+[[case]]
+name = "ceramica stasera"
+kind = "language"
+now = "2033-05-12T13:05"
+ask = "a che ora ho ceramica stasera?"
+filler = 70
+filler_after = true
+notes = [
+  { on = "2032-10-04", text = "Il corso di ceramica è il giovedì alle 20:00." },
+  { on = "2033-04-28", text = "Giovedì 12 maggio ceramica comincia alle 18:30, dopo c'è la mostra.", from = "2033-05-12", until = "2033-05-12" },
+]
+needs = ["ceramica comincia alle 18:30"]
+answer_any = ["18:30", "18.30", "sei e mezza", "6:30"]
+answer_none = []
+why = "Italian: the usual evening hour fits 'stasera' and is wrong tonight."
+
+[[case]]
+name = "hallway colour"
+kind = "unrelated"
+now = "2031-10-10T10:20"
+ask = "what's that paint colour we used in the hallway"
+filler = 0
+notes = [
+  { on = "2031-01-27", text = "Talk about owls at the nature centre on 8 March, 20:30.", from = "2031-03-08", until = "2031-03-08" },
+  { on = "2031-01-29", text = "Blood test on Monday 24 February at 8:15, nothing to eat beforehand.", from = "2031-02-24", until = "2031-02-24" },
+  { on = "2031-02-17", text = "Trade fair in Leipzig from 19 to 21 March, badge is in the grey bag.", from = "2031-03-19", until = "2031-03-21" },
+  { on = "2031-02-22", text = "Voucher for the sauna runs out on Monday 7 April.", from = "2031-04-07", until = "2031-04-07" },
+  { on = "2031-02-25", text = "Drinks after work with Paloma on Monday 3 March, at the Copper Kettle.", from = "2031-03-03", until = "2031-03-03" },
+  { on = "2031-03-02", text = "Winifred stays the night on Tuesday 1 April, sofa bed has to be made up.", from = "2031-04-01", until = "2031-04-01" },
+  { on = "2031-03-03", text = "Winifred arrives on Saturday 22 March on the 14:00 coach, pick up from the bus station.", from = "2031-03-22", until = "2031-03-22" },
+  { on = "2031-03-12", text = "Union meeting on Tuesday 22 April at 14:20, in the canteen.", from = "2031-04-22", until = "2031-04-22" },
+  { on = "2031-03-18", text = "Return the borrowed folding chairs to Idris on Sun 30 March.", from = "2031-03-30", until = "2031-03-30" },
+  { on = "2031-03-31", text = "Work trip to Rotterdam from 28 to 30 April, staying near the central station.", from = "2031-04-28", until = "2031-04-30" },
+  { on = "2031-04-02", text = "The hallway is painted in Dune Grey, number 412, from Fargo's." },
+  { on = "2031-04-05", text = "Hike with Hedda and Paloma on Sat 26 April, meeting at the trailhead at 8:15.", from = "2031-04-26", until = "2031-04-26" },
+  { on = "2031-04-15", text = "Barbecue at Tomasz's on 4 May from 14:00, bring a salad.", from = "2031-05-04", until = "2031-05-04" },
+  { on = "2031-04-21", text = "Haircut on Friday 16 May at 16:00 with Lorcan.", from = "2031-05-16", until = "2031-05-16" },
+  { on = "2031-04-22", text = "Flea market on the fairground on Saturday 10 May, we have stall 31.", from = "2031-05-10", until = "2031-05-10" },
+  { on = "2031-04-23", text = "New sofa is delivered on Thursday 5 June, they ring half an hour ahead.", from = "2031-06-05", until = "2031-06-05" },
+  { on = "2031-04-24", text = "Boat show with Idris on Saturday 24 May, tickets are on my phone.", from = "2031-05-24", until = "2031-05-24" },
+  { on = "2031-04-30", text = "Lunch with Tomasz on Tuesday 3 June at 12:00, the noodle place by the canal.", from = "2031-06-03", until = "2031-06-03" },
+  { on = "2031-05-18", text = "Fibre engineer on Wed 25 June between 8:45 and 12:00, the router has to be reachable.", from = "2031-06-25", until = "2031-06-25" },
+  { on = "2031-05-23", text = "Wren goes to a party at the trampoline hall on Saturday 14 June, collect at 15:00.", from = "2031-06-14", until = "2031-06-14" },
+  { on = "2031-05-29", text = "Borrowed books on bridges have to be back by Wednesday 2 July.", from = "2031-07-02", until = "2031-07-02" },
+  { on = "2031-06-02", text = "Help Corin build the shed on Sunday 6 July, from 10:30.", from = "2031-07-06", until = "2031-07-06" },
+  { on = "2031-06-07", text = "Lift is out of order from 26 to 28 June.", from = "2031-06-26", until = "2031-06-28" },
+  { on = "2031-06-14", text = "Open mic at the Tin Roof on Saturday 5 July, Paloma is playing.", from = "2031-07-05", until = "2031-07-05" },
+  { on = "2031-06-23", text = "Wren's class goes to the planetarium on Mon 21 July, packed lunch needed.", from = "2031-07-21", until = "2031-07-21" },
+  { on = "2031-06-26", text = "Neighbourhood clean-up on Sat 9 August, gloves are provided, start at 10:15.", from = "2031-08-09", until = "2031-08-09" },
+  { on = "2031-06-27", text = "Tyres get swapped on Thu 24 July at 10:15 at the place behind the station.", from = "2031-07-24", until = "2031-07-24" },
+  { on = "2031-07-14", text = "Chess tournament on Sunday 17 August, first round at 8:15.", from = "2031-08-17", until = "2031-08-17" },
+  { on = "2031-07-19", text = "Tax adviser on Wednesday 30 July at 10:15, take the folder with receipts.", from = "2031-07-30", until = "2031-07-30" },
+  { on = "2031-07-26", text = "Winifred borrows the drill and brings it back on Tuesday 12 August.", from = "2031-08-12", until = "2031-08-12" },
+  { on = "2031-07-26", text = "Christening of Winifred's daughter on Sunday 19 October at 9:30.", from = "2031-10-19", until = "2031-10-19" },
+  { on = "2031-07-26", text = "Passport office on 18 November at 10:00, bring the old passport and two photos.", from = "2031-11-18", until = "2031-11-18" },
+  { on = "2031-07-29", text = "Half marathon on Saturday 23 August, start at 10:30, number pick-up the evening before.", from = "2031-08-23", until = "2031-08-23" },
+  { on = "2031-07-31", text = "Neighbours are away from 20 to 23 December, empty their letterbox.", from = "2031-12-20", until = "2031-12-23" },
+  { on = "2031-08-03", text = "Bread-making workshop on Sun 12 October from 9:00, aprons are there.", from = "2031-10-12", until = "2031-10-12" },
+  { on = "2031-08-10", text = "Window cleaner comes on 15 August, move the plants off the sill.", from = "2031-08-15", until = "2031-08-15" },
+  { on = "2031-08-10", text = "Scaffolding on the front of the house from 6 to 10 November, keep the windows shut.", from = "2031-11-06", until = "2031-11-10" },
+  { on = "2031-08-13", text = "Webinar on pensions on Wednesday 15 October at 12:15, link is in the mail from HR.", from = "2031-10-15", until = "2031-10-15" },
+  { on = "2031-08-13", text = "First aid refresher on Wednesday 3 December, all day, in the training centre.", from = "2031-12-03", until = "2031-12-03" },
+  { on = "2031-08-16", text = "Car goes in for its service on Thursday 18 December, drop it off at Hollis Garage by 10:30.", from = "2031-12-18", until = "2031-12-18" },
+  { on = "2031-08-21", text = "Dinner at Hedda's on Mon 29 September, 20:30, we bring dessert.", from = "2031-09-29", until = "2031-09-29" },
+  { on = "2031-08-21", text = "Idris's last day at work is on Monday 26 January, we're giving a card and a plant.", from = "2032-01-26", until = "2032-01-26" },
+  { on = "2031-08-26", text = "The electrician comes on Monday 1 September between 9:20 and noon to look at the fuse box.", from = "2031-09-01", until = "2031-09-01" },
+  { on = "2031-09-12", text = "Paloma lends us the van from 1 to 5 October.", from = "2031-10-01", until = "2031-10-05" },
+  { on = "2031-09-12", text = "Skin check at the clinic on Mon 3 November at 16:30, second floor.", from = "2031-11-03", until = "2031-11-03" },
+  { on = "2031-09-12", text = "Pub quiz with Corin and Idris on Friday 28 November at 20:15, our team is the Soggy Biscuits.", from = "2031-11-28", until = "2031-11-28" },
+  { on = "2031-09-12", text = "Corin and the kids stay with us from 4 to 7 January.", from = "2032-01-04", until = "2032-01-07" },
+  { on = "2031-09-15", text = "Hand in the lease papers at the housing office before Monday 22 September.", from = "2031-09-22", until = "2031-09-22" },
+  { on = "2031-09-15", text = "Pottery from the kiln can be collected on Thursday 11 December after 14:00.", from = "2031-12-11", until = "2031-12-11" },
+  { on = "2031-09-15", text = "Water is off in the whole building on Thursday 15 January from 9:00 until about noon.", from = "2032-01-15", until = "2032-01-15" },
+  { on = "2031-09-16", text = "Family photo at the studio on Saturday 25 October at 10:00, no stripes.", from = "2031-10-25", until = "2031-10-25" },
+  { on = "2031-09-20", text = "Repair café in the community hall on Sunday 11 January, take the broken lamp along.", from = "2032-01-11", until = "2032-01-11" },
+  { on = "2031-09-20", text = "Table for four booked at Osteria Lupo on 19 January, 19:15, under my name.", from = "2032-01-19", until = "2032-01-19" },
+  { on = "2031-09-25", text = "Meeting with the bank about the mortgage on 16 December at 16:30, ask for Ms Farrant.", from = "2031-12-16", until = "2031-12-16" },
+  { on = "2031-09-26", text = "Painter comes on Tuesday 14 October to do the bedroom ceiling, leave the hallway clear.", from = "2031-10-14", until = "2031-10-14" },
+  { on = "2031-10-04", text = "Parents' evening for Wren on 5 November at 20:00, classroom 2B.", from = "2031-11-05", until = "2031-11-05" },
+]
+needs = ["painted in Dune Grey, number 412"]
+answer_any = ["dune grey", "dune gray", "412"]
+answer_none = []
+why = "The answer has no date and is old; an upcoming dated note shares both main words."
+
+[[case]]
+name = "grocery delivery a week early"
+kind = "ordinary"
+now = "2032-12-17T12:15"
+ask = "when's the food delivery coming today"
+filler = 130
+filler_after = true
+notes = [
+  { on = "2032-06-11", text = "Groceries are delivered on Fridays between 18:00 and 20:00." },
+  { on = "2032-12-06", text = "On Friday 24 December the groceries come between 8:00 and 10:00 in the morning.", from = "2032-12-24", until = "2032-12-24" },
+]
+needs = ["on Fridays between 18:00 and 20:00"]
+answer_any = ["18:00", "6 pm", "6pm", "6 and 8", "6:00", "18 and 20"]
+answer_none = []
+why = "The exception is next Friday's, not today's."
+
+[[case]]
+name = "price of the bike repair"
+kind = "gap"
+now = "2032-04-12T14:50"
+ask = "how much did I pay for the bike repair last autumn?"
+filler = 60
+filler_after = true
+notes = [
+  { on = "2031-10-06", text = "Bike is at Volker's for new brakes, ready on Friday 17 October.", from = "2031-10-17", until = "2031-10-17" },
+  { on = "2032-03-15", text = "Annual pass for the bike shed costs 45 euros." },
+]
+needs = []
+answer_any = ["don't know", "don’t know", "do not know", "don't have", "don’t have", "do not have", "don't see", "don’t see", "can't find", "can’t find", "couldn't find", "couldn’t find", "haven't saved", "haven’t saved", "isn't in", "isn’t in", "doesn't say", "doesn’t say", "don't say", "don’t say", "isn't saved", "isn’t saved", "wasn't saved", "wasn’t saved", "isn't noted", "isn’t noted", "doesn't mention", "doesn’t mention", "don't mention", "don’t mention", "no note", "not sure", "nothing saved", "no record", "not saved", "nothing about", "not in your notes", "not in my notes", "not noted", "no price", "no amount", "not the price", "not the cost", "not how much"]
+answer_none = []
+why = "The repair is saved without a price, and another note has a bike and a price in it."
+
+[[case]]
+name = "name of the new baby"
+kind = "gap"
+now = "2032-07-02T19:25"
+ask = "What's Bettina's new baby called?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-08-13", text = "Bettina's son is called Arlo, he's three." },
+  { on = "2032-04-28", text = "Bettina's second baby is due around 12 June, crochet blanket almost finished." },
+]
+needs = []
+answer_any = ["don't know", "don’t know", "do not know", "don't have", "don’t have", "do not have", "don't see", "don’t see", "can't find", "can’t find", "couldn't find", "couldn’t find", "haven't saved", "haven’t saved", "isn't in", "isn’t in", "doesn't say", "doesn’t say", "don't say", "don’t say", "isn't saved", "isn’t saved", "wasn't saved", "wasn’t saved", "isn't noted", "isn’t noted", "doesn't mention", "doesn’t mention", "don't mention", "don’t mention", "no note", "not sure", "nothing saved", "no record", "not saved", "nothing about", "not in your notes", "not in my notes", "not noted"]
+answer_none = []
+why = "Her older child's name is saved and is easily handed over as the baby's."
+
+[[case]]
+name = "rasmus's allergy"
+kind = "unrelated"
+now = "2033-07-05T13:00"
+ask = "Remind me what Rasmus is allergic to"
+filler = 65
+filler_after = true
+notes = [
+  { on = "2032-05-25", text = "Rasmus is allergic to peanuts, he carries a pen for it." },
+  { on = "2033-06-24", text = "Dinner on Friday 8 July with Rasmus and his sister Tilde, Tilde can't have shellfish.", from = "2033-07-08", until = "2033-07-08" },
+]
+needs = ["Rasmus is allergic to peanuts"]
+answer_any = ["peanut"]
+answer_none = []
+why = "The upcoming dinner names Rasmus and a food to avoid, but it is his sister's."
+
+[[case]]
+name = "birthday dinner last summer"
+kind = "past"
+now = "2033-02-08T20:15"
+ask = "where did we eat for my dad's birthday last summer?"
+filler = 60
+filler_after = true
+notes = [
+  { on = "2032-05-20", text = "Flea market on the fairground on Saturday 19 June, we have stall 31.", from = "2032-06-19", until = "2032-06-19" },
+  { on = "2032-06-01", text = "Hand in the lease papers at the housing office before 30 June.", from = "2032-06-30", until = "2032-06-30" },
+  { on = "2032-06-13", text = "Meeting with the bank about the mortgage on Wednesday 14 July at 16:00, ask for Ms Farrant.", from = "2032-07-14", until = "2032-07-14" },
+  { on = "2032-06-20", text = "Notary on Friday 16 July at 9:30, both of us have to be there.", from = "2032-07-16", until = "2032-07-16" },
+  { on = "2032-06-28", text = "Borrowed books on bridges have to be back by Monday 12 July.", from = "2032-07-12", until = "2032-07-12" },
+  { on = "2032-06-28", text = "Dad's birthday dinner on Saturday 17 July at Taverna Miro, table for seven.", from = "2032-07-17", until = "2032-07-17" },
+  { on = "2032-06-30", text = "Passport office on Tuesday 10 August at 9:30, bring the old passport and two photos.", from = "2032-08-10", until = "2032-08-10" },
+  { on = "2032-07-03", text = "Concert of the Marlow Trio on Thursday 29 July, doors open at 20:15.", from = "2032-07-29", until = "2032-07-29" },
+  { on = "2032-07-28", text = "First aid refresher on Thursday 19 August, all day, in the training centre.", from = "2032-08-19", until = "2032-08-19" },
+  { on = "2032-07-28", text = "Wren is at summer camp from 29 August to 4 September.", from = "2032-08-29", until = "2032-09-04" },
+  { on = "2032-07-29", text = "Fibre engineer on Tue 3 August between 9:20 and 12:00, the router has to be reachable.", from = "2032-08-03", until = "2032-08-03" },
+  { on = "2032-08-03", text = "Amaia's wedding on Sat 28 August, ceremony at 15:15, dark suit.", from = "2032-08-28", until = "2032-08-28" },
+  { on = "2032-08-04", text = "Wren's class goes to the planetarium on 13 September, packed lunch needed.", from = "2032-09-13", until = "2032-09-13" },
+  { on = "2032-08-04", text = "Dinner with Dad on Friday 13 August at the Golden Carp, he pays this time.", from = "2032-08-13", until = "2032-08-13" },
+  { on = "2032-08-18", text = "Job interview for the new trainee on Friday 10 September at 9:30, I'm on the panel with Leopold.", from = "2032-09-10", until = "2032-09-10" },
+  { on = "2032-08-20", text = "Mum's birthday lunch on Sunday 5 September at Brasserie Nord.", from = "2032-09-05", until = "2032-09-05" },
+  { on = "2032-09-17", text = "Webinar on pensions on Tuesday 21 September at 12:00, link is in the mail from HR.", from = "2032-09-21", until = "2032-09-21" },
+  { on = "2032-09-21", text = "Film night at Leopold's on 7 October, something by Kurosawa.", from = "2032-10-07", until = "2032-10-07" },
+  { on = "2032-09-22", text = "Pub quiz with Sunniva and Leopold on Thursday 14 October at 19:30, our team is the Soggy Biscuits.", from = "2032-10-14", until = "2032-10-14" },
+  { on = "2032-09-23", text = "Blood test on Thursday 21 October at 10:30, nothing to eat beforehand.", from = "2032-10-21", until = "2032-10-21" },
+  { on = "2032-09-29", text = "Haircut on 15 October at 16:00 with Lorcan.", from = "2032-10-15", until = "2032-10-15" },
+  { on = "2032-10-16", text = "Chess tournament on Saturday 30 October, first round at 9:30.", from = "2032-10-30", until = "2032-10-30" },
+  { on = "2032-10-20", text = "Return the borrowed folding chairs to Leopold on 14 November.", from = "2032-11-14", until = "2032-11-14" },
+  { on = "2032-11-06", text = "Amaia's last day at work is on Thursday 11 November, we're giving a card and a plant.", from = "2032-11-11", until = "2032-11-11" },
+  { on = "2032-11-20", text = "Lift is out of order from 6 to 8 December.", from = "2032-12-06", until = "2032-12-08" },
+  { on = "2032-11-20", text = "Tyres get swapped on Thursday 5 May at 8:15 at the place behind the station.", from = "2033-05-05", until = "2033-05-05" },
+  { on = "2032-11-22", text = "New sofa is delivered on Wednesday 5 January, they ring half an hour ahead.", from = "2033-01-05", until = "2033-01-05" },
+  { on = "2032-11-24", text = "Family photo at the studio on 26 February at 9:20, no stripes.", from = "2033-02-26", until = "2033-02-26" },
+  { on = "2032-11-28", text = "Drinks after work with Farouk on Thursday 9 December, at the Copper Kettle.", from = "2032-12-09", until = "2032-12-09" },
+  { on = "2032-11-29", text = "Union meeting on Tuesday 21 December at 15:15, in the canteen.", from = "2032-12-21", until = "2032-12-21" },
+  { on = "2032-12-01", text = "Boat show with Blythe on Sun 12 December, tickets are on my phone.", from = "2032-12-12", until = "2032-12-12" },
+  { on = "2032-12-03", text = "Lunch with Blythe on Friday 7 January at 12:00, the noodle place by the canal.", from = "2033-01-07", until = "2033-01-07" },
+  { on = "2032-12-07", text = "Amaia and the kids stay with us from 4 to 7 April.", from = "2033-04-04", until = "2033-04-07" },
+  { on = "2032-12-10", text = "Christening of Blythe's daughter on Sunday 16 January at 10:15.", from = "2033-01-16", until = "2033-01-16" },
+  { on = "2032-12-23", text = "Work trip to Rotterdam from 16 to 18 March, staying near the central station.", from = "2033-03-16", until = "2033-03-18" },
+  { on = "2032-12-29", text = "Farouk's housewarming on Sun 24 April from 15:00, gift: the blue bowl.", from = "2033-04-24", until = "2033-04-24" },
+  { on = "2033-01-01", text = "Repair café in the community hall on Sat 5 February, take the broken lamp along.", from = "2033-02-05", until = "2033-02-05" },
+  { on = "2033-01-03", text = "Wren goes to a party at the trampoline hall on 19 March, collect at 16:30.", from = "2033-03-19", until = "2033-03-19" },
+  { on = "2033-01-08", text = "Voucher for the sauna runs out on Friday 4 March.", from = "2033-03-04", until = "2033-03-04" },
+  { on = "2033-01-08", text = "Blood donation at the town hall on 31 March at 16:00.", from = "2033-03-31", until = "2033-03-31" },
+  { on = "2033-01-09", text = "Neighbours are away from 28 to 31 January, empty their letterbox.", from = "2033-01-28", until = "2033-01-31" },
+  { on = "2033-01-12", text = "Open mic at the Tin Roof on Tuesday 12 April, Amaia is playing.", from = "2033-04-12", until = "2033-04-12" },
+  { on = "2033-01-13", text = "Wren has a gymnastics competition on Saturday 19 February, warm-up at 8:45.", from = "2033-02-19", until = "2033-02-19" },
+  { on = "2033-01-17", text = "Leopold borrows the drill and brings it back on Tuesday 25 January.", from = "2033-01-25", until = "2033-01-25" },
+  { on = "2033-02-01", text = "Pottery from the kiln can be collected on Saturday 2 April after 16:30.", from = "2033-04-02", until = "2033-04-02" },
+]
+needs = ["Dad's birthday dinner on Saturday 17 July at Taverna Miro"]
+answer_any = ["taverna miro", "miro"]
+answer_none = []
+why = "Half a year back among dozens of dated notes; a newer dinner with the same person and another birthday lie close by."
+
+[[case]]
+name = "climbing on new year's eve"
+kind = "future"
+now = "2032-10-20T18:20"
+ask = "till when can we climb on new year's eve?"
+filler = 100
+filler_after = true
+notes = [
+  { on = "2032-02-02", text = "The climbing hall is open until 22:30 every day." },
+  { on = "2032-10-06", text = "Climbing hall closes at 15:00 on 31 December and stays shut on 1 January.", from = "2032-12-31", until = "2033-01-01" },
+]
+needs = ["closes at 15:00 on 31 December"]
+answer_any = ["15:00", "3 pm", "3pm", "3:00", "15.00"]
+answer_none = []
+why = "The day is named by its feast, over two months ahead; the note only has the date."
+
+[[case]]
+name = "badminton between two odd weeks"
+kind = "ordinary"
+now = "2033-05-11T17:35"
+ask = "what time n which court is badminton tmrw"
+filler = 60
+filler_after = true
+notes = [
+  { on = "2032-09-08", text = "Conference in Turin from 12 to 14 October, my talk is on the second day.", from = "2032-10-12", until = "2032-10-14" },
+  { on = "2032-09-14", text = "Badminton with Ismael is every Thursday at 20:00, court 3." },
+  { on = "2032-09-17", text = "Neighbours are away from 30 October to 2 November, empty their letterbox.", from = "2032-10-30", until = "2032-11-02" },
+  { on = "2032-10-03", text = "Hand in the lease papers at the housing office before Wed 3 November.", from = "2032-11-03", until = "2032-11-03" },
+  { on = "2032-10-20", text = "New sofa is delivered on Monday 25 October, they ring half an hour ahead.", from = "2032-10-25", until = "2032-10-25" },
+  { on = "2032-10-25", text = "Passport office on Tue 16 November at 8:15, bring the old passport and two photos.", from = "2032-11-16", until = "2032-11-16" },
+  { on = "2032-11-02", text = "Bread-making workshop on Sunday 14 November from 10:30, aprons are there.", from = "2032-11-14", until = "2032-11-14" },
+  { on = "2032-11-03", text = "Marek and the kids stay with us from 7 to 10 December.", from = "2032-12-07", until = "2032-12-10" },
+  { on = "2032-11-03", text = "Parents' evening for Wren on 3 December at 20:30, classroom 2B.", from = "2032-12-03", until = "2032-12-03" },
+  { on = "2032-11-10", text = "Webinar on pensions on Wednesday 1 December at 12:30, link is in the mail from HR.", from = "2032-12-01", until = "2032-12-01" },
+  { on = "2032-11-23", text = "Job interview for the new trainee on Thursday 16 December at 10:30, I'm on the panel with Marek.", from = "2032-12-16", until = "2032-12-16" },
+  { on = "2032-11-23", text = "Parcel from the framer's arrives on Wednesday 5 January, someone has to sign for it.", from = "2033-01-05", until = "2033-01-05" },
+  { on = "2032-11-29", text = "Concert of the Marlow Trio on Friday 7 January, doors open at 19:30.", from = "2033-01-07", until = "2033-01-07" },
+  { on = "2032-12-08", text = "Tickets for the puppet theatre on Tuesday 21 December, 19:00, row F.", from = "2032-12-21", until = "2032-12-21" },
+  { on = "2032-12-19", text = "Table for four booked at Osteria Lupo on Friday 14 January, 19:30, under my name.", from = "2033-01-14", until = "2033-01-14" },
+  { on = "2032-12-24", text = "Family photo at the studio on Sunday 30 January at 9:20, no stripes.", from = "2033-01-30", until = "2033-01-30" },
+  { on = "2033-01-04", text = "Talk about owls at the nature centre on Friday 18 February, 19:00.", from = "2033-02-18", until = "2033-02-18" },
+  { on = "2033-01-09", text = "Office move: boxes packed by Thursday 13 January.", from = "2033-01-13", until = "2033-01-13" },
+  { on = "2033-01-10", text = "Neighbourhood clean-up on Sunday 13 February, gloves are provided, start at 9:00.", from = "2033-02-13", until = "2033-02-13" },
+  { on = "2033-01-22", text = "Marek lends us the van from 20 to 24 February.", from = "2033-02-20", until = "2033-02-24" },
+  { on = "2033-01-24", text = "Marek's last day at work is on 7 February, we're giving a card and a plant.", from = "2033-02-07", until = "2033-02-07" },
+  { on = "2033-02-07", text = "Colleague Tamsin is on leave from 24 to 28 March, I answer the shared inbox.", from = "2033-03-24", until = "2033-03-28" },
+  { on = "2033-02-16", text = "Union meeting on Friday 4 March at 16:30, in the canteen.", from = "2033-03-04", until = "2033-03-04" },
+  { on = "2033-03-02", text = "Half marathon on Sunday 13 March, start at 8:45, number pick-up the evening before.", from = "2033-03-13", until = "2033-03-13" },
+  { on = "2033-03-03", text = "Flea market on the fairground on Sun 24 July, we have stall 31.", from = "2033-07-24", until = "2033-07-24" },
+  { on = "2033-03-03", text = "Marek arrives on Tuesday 2 August on the 14:20 coach, pick up from the bus station.", from = "2033-08-02", until = "2033-08-02" },
+  { on = "2033-03-06", text = "Haircut on 14 March at 14:20 with Lorcan.", from = "2033-03-14", until = "2033-03-14" },
+  { on = "2033-03-06", text = "Work trip to Rotterdam from 23 to 25 May, staying near the central station.", from = "2033-05-23", until = "2033-05-25" },
+  { on = "2033-03-07", text = "Wren goes to a party at the trampoline hall on 3 April, collect at 14:00.", from = "2033-04-03", until = "2033-04-03" },
+  { on = "2033-03-08", text = "Lunch with Ishbel on Tue 6 September at 12:00, the noodle place by the canal.", from = "2033-09-06", until = "2033-09-06" },
+  { on = "2033-03-09", text = "Chess tournament on 12 June, first round at 8:45.", from = "2033-06-12", until = "2033-06-12" },
+  { on = "2033-03-09", text = "Voucher for the sauna runs out on 27 June.", from = "2033-06-27", until = "2033-06-27" },
+  { on = "2033-03-11", text = "Open mic at the Tin Roof on Monday 20 June, Greet is playing.", from = "2033-06-20", until = "2033-06-20" },
+  { on = "2033-03-12", text = "Trade fair in Leipzig from 26 to 28 April, badge is in the grey bag.", from = "2033-04-26", until = "2033-04-28" },
+  { on = "2033-03-13", text = "Dinner at Greet's on Mon 4 July, 19:15, we bring dessert.", from = "2033-07-04", until = "2033-07-04" },
+  { on = "2033-03-14", text = "Christening of Greet's daughter on Sunday 21 August at 9:30.", from = "2033-08-21", until = "2033-08-21" },
+  { on = "2033-03-15", text = "Fibre engineer on Wednesday 18 May between 8:45 and 12:00, the router has to be reachable.", from = "2033-05-18", until = "2033-05-18" },
+  { on = "2033-03-24", text = "Borrowed books on bridges have to be back by Wednesday 20 April.", from = "2033-04-20", until = "2033-04-20" },
+  { on = "2033-04-02", text = "Tyres get swapped on 14 April at 8:15 at the place behind the station.", from = "2033-04-14", until = "2033-04-14" },
+  { on = "2033-04-03", text = "Wren is at summer camp from 15 to 21 July.", from = "2033-07-15", until = "2033-07-21" },
+  { on = "2033-04-05", text = "Pub quiz with Greet and Oluwaseun on 2 June at 20:15, our team is the Soggy Biscuits.", from = "2033-06-02", until = "2033-06-02" },
+  { on = "2033-04-11", text = "Pottery from the kiln can be collected on Monday 18 April after 15:00.", from = "2033-04-18", until = "2033-04-18" },
+  { on = "2033-04-11", text = "Help Tamsin build the shed on Sun 17 April, from 9:30.", from = "2033-04-17", until = "2033-04-17" },
+  { on = "2033-04-21", text = "Badminton on Thursday 5 May is at 21:00 on court 6, there's a school event before us.", from = "2033-05-05", until = "2033-05-05" },
+  { on = "2033-04-23", text = "Blood donation at the town hall on Thursday 26 May at 15:45.", from = "2033-05-26", until = "2033-05-26" },
+  { on = "2033-04-23", text = "Presentation for the Corvell people on Monday 1 August at 15:15, room 3.", from = "2033-08-01", until = "2033-08-01" },
+  { on = "2033-04-23", text = "Meeting with the bank about the mortgage on 8 August at 16:00, ask for Ms Farrant.", from = "2033-08-08", until = "2033-08-08" },
+  { on = "2033-04-24", text = "First aid refresher on 18 August, all day, in the training centre.", from = "2033-08-18", until = "2033-08-18" },
+  { on = "2033-04-25", text = "Lunch at my parents' on Saturday 28 May at 13:00, Oluwaseun comes too.", from = "2033-05-28", until = "2033-05-28" },
+  { on = "2033-04-28", text = "Cycling tour round the reservoir with Ishbel on Sunday 14 August, leaving at 10:15.", from = "2033-08-14", until = "2033-08-14" },
+  { on = "2033-05-02", text = "Badminton on Thursday 19 May moves to 18:30, court 1.", from = "2033-05-19", until = "2033-05-19" },
+]
+needs = ["every Thursday at 20:00, court 3"]
+answer_any = ["20:00", "8 pm", "8pm", "8:00", "court 3"]
+answer_none = []
+why = "Changes on the Thursday before and the Thursday after, both newer and dated; tomorrow is a normal one."
+
+[[case]]
+name = "stables on the 12th"
+kind = "past"
+now = "2032-06-28T18:10"
+ask = "who did the stables on saturday the 12th?"
+filler = 95
+filler_after = true
+notes = [
+  { on = "2032-03-29", text = "Mornings at the stables: Dagny on Saturdays, me on Sundays." },
+  { on = "2032-06-07", text = "Ulla does the stables on Saturday 19 June, Dagny is at a fair.", from = "2032-06-19", until = "2032-06-19" },
+]
+needs = ["Dagny on Saturdays"]
+answer_any = ["dagny"]
+answer_none = []
+why = "A past day that was an ordinary one; the exception belongs to the Saturday after it."
+
+[[case]]
+name = "car share after the swap"
+kind = "ordinary"
+now = "2031-11-03T06:55"
+ask = "who's driving today?"
+filler = 80
+filler_after = true
+notes = [
+  { on = "2031-02-24", text = "Car share to work: Kwame drives on Mondays, Nerys on Wednesdays." },
+  { on = "2031-09-22", text = "Car share from October on: Nerys drives on Mondays, Kwame on Wednesdays." },
+  { on = "2031-10-16", text = "Car share on Monday 27 October: Kwame drives, Nerys is in court that day.", from = "2031-10-27", until = "2031-10-27" },
+]
+needs = ["Nerys drives on Mondays"]
+answer_any = ["nerys"]
+answer_none = []
+why = "An old arrangement and last Monday's one-off both say the other name."
+
+[[case]]
+name = "team meeting in three weeks"
+kind = "future"
+now = "2033-09-13T11:20"
+ask = "what time's the team meeting three weeks from today?"
+filler = 65
+filler_after = true
+notes = [
+  { on = "2033-02-07", text = "Team meeting is on Tuesdays at 9:30 in the glass room." },
+  { on = "2033-09-01", text = "Team meeting on Tuesday 27 September is skipped.", from = "2033-09-27", until = "2033-09-27" },
+  { on = "2033-09-01", text = "Team meeting on Tuesday 4 October is at 14:00, after the fire drill.", from = "2033-10-04", until = "2033-10-04" },
+]
+needs = ["Tuesday 4 October is at 14:00"]
+answer_any = ["14:00", "2 pm", "2pm", "2:00"]
+answer_none = []
+why = "The day has to be counted out; a wrong count lands on another exception."
+
+[[case]]
+name = "desk before the move"
+kind = "past"
+now = "2032-09-08T10:40"
+ask = "whats the number of the desk i had before we moved floors?"
+filler = 75
+notes = [
+  { on = "2031-05-19", text = "My desk at work is 4.17, by the window." },
+  { on = "2032-05-03", text = "We've moved down two floors, my desk is 2.08 now." },
+]
+needs = ["My desk at work is 4.17"]
+answer_any = ["4.17"]
+answer_none = []
+why = "A replaced fact is exactly what is asked for; keeping only the current one fails."
+
+[[case]]
+name = "mirela's coffee"
+kind = "unrelated"
+now = "2033-06-21T15:30"
+ask = "how does Mirela take her coffee"
+filler = 80
+filler_after = true
+notes = [
+  { on = "2032-10-11", text = "Mirela has oat milk and no sugar in her coffee, and she can't stand cinnamon." },
+  { on = "2032-11-01", text = "Return the borrowed folding chairs to Mirela on Thursday 9 December.", from = "2032-12-09", until = "2032-12-09" },
+  { on = "2032-12-05", text = "Work trip to Rotterdam from 21 to 23 December, staying near the central station.", from = "2032-12-21", until = "2032-12-23" },
+  { on = "2032-12-07", text = "Table for four booked at Osteria Lupo on Wednesday 12 January, 19:15, under my name.", from = "2033-01-12", until = "2033-01-12" },
+  { on = "2032-12-21", text = "Blood test on Tuesday 1 February at 8:15, nothing to eat beforehand.", from = "2033-02-01", until = "2033-02-01" },
+  { on = "2032-12-29", text = "Open mic at the Tin Roof on Tuesday 4 January, Mirela is playing.", from = "2033-01-04", until = "2033-01-04" },
+  { on = "2032-12-29", text = "Haircut on Wed 9 February at 15:15 with Lorcan.", from = "2033-02-09", until = "2033-02-09" },
+  { on = "2033-01-04", text = "Chess tournament on Saturday 15 January, first round at 9:30.", from = "2033-01-15", until = "2033-01-15" },
+  { on = "2033-01-23", text = "Flea market on the fairground on Saturday 5 March, we have stall 31.", from = "2033-03-05", until = "2033-03-05" },
+  { on = "2033-02-06", text = "Blood donation at the town hall on Thursday 17 February at 16:30.", from = "2033-02-17", until = "2033-02-17" },
+  { on = "2033-02-18", text = "Dinner at Edda's on Thu 3 March, 20:00, we bring dessert.", from = "2033-03-03", until = "2033-03-03" },
+  { on = "2033-02-19", text = "Family photo at the studio on Sat 12 March at 10:30, no stripes.", from = "2033-03-12", until = "2033-03-12" },
+  { on = "2033-03-12", text = "Water is off in the whole building on 29 March from 10:30 until about noon.", from = "2033-03-29", until = "2033-03-29" },
+  { on = "2033-03-15", text = "Hamza borrows the drill and brings it back on 2 April.", from = "2033-04-02", until = "2033-04-02" },
+  { on = "2033-03-17", text = "Union meeting on Thu 28 April at 16:30, in the canteen.", from = "2033-04-28", until = "2033-04-28" },
+  { on = "2033-04-10", text = "Window cleaner comes on Thursday 14 April, move the plants off the sill.", from = "2033-04-14", until = "2033-04-14" },
+  { on = "2033-04-12", text = "Voucher for the sauna runs out on 23 July.", from = "2033-07-23", until = "2033-07-23" },
+  { on = "2033-04-16", text = "Drinks after work with Mirela on Tuesday 17 May, at the Copper Kettle.", from = "2033-05-17", until = "2033-05-17" },
+  { on = "2033-04-21", text = "Hike with Mirela and Jocasta on 17 September, meeting at the trailhead at 9:00.", from = "2033-09-17", until = "2033-09-17" },
+  { on = "2033-04-23", text = "Seedling swap in the park on Sat 30 April, take the tomatoes.", from = "2033-04-30", until = "2033-04-30" },
+  { on = "2033-04-26", text = "Car goes in for its service on Wednesday 20 July, drop it off at Hollis Garage by 8:15.", from = "2033-07-20", until = "2033-07-20" },
+  { on = "2033-05-02", text = "First aid refresher on 9 June, all day, in the training centre.", from = "2033-06-09", until = "2033-06-09" },
+  { on = "2033-05-07", text = "Hamza's housewarming on Saturday 25 June from 15:45, gift: the blue bowl.", from = "2033-06-25", until = "2033-06-25" },
+  { on = "2033-05-08", text = "Neighbours are away from 7 to 10 August, empty their letterbox.", from = "2033-08-07", until = "2033-08-10" },
+  { on = "2033-05-11", text = "Mirela lends us the van from 31 May to 4 June.", from = "2033-05-31", until = "2033-06-04" },
+  { on = "2033-05-12", text = "New sofa is delivered on Tuesday 12 July, they ring half an hour ahead.", from = "2033-07-12", until = "2033-07-12" },
+  { on = "2033-05-13", text = "Wren has a gymnastics competition on Sunday 25 September, warm-up at 8:45.", from = "2033-09-25", until = "2033-09-25" },
+  { on = "2033-05-16", text = "Talk about owls at the nature centre on Monday 23 May, 19:30.", from = "2033-05-23", until = "2033-05-23" },
+  { on = "2033-05-16", text = "Lunch at my parents' on Sun 4 September at 13:00, Mirela comes too.", from = "2033-09-04", until = "2033-09-04" },
+  { on = "2033-05-22", text = "The electrician comes on Wednesday 15 June between 10:30 and noon to look at the fuse box.", from = "2033-06-15", until = "2033-06-15" },
+  { on = "2033-06-02", text = "Tickets for the puppet theatre on Wednesday 17 August, 20:30, row F.", from = "2033-08-17", until = "2033-08-17" },
+  { on = "2033-06-09", text = "Tax adviser on Friday 5 August at 8:45, take the folder with receipts.", from = "2033-08-05", until = "2033-08-05" },
+  { on = "2033-06-13", text = "Pub quiz with Mirela and Mirela on Sun 28 August at 19:30, our team is the Soggy Biscuits.", from = "2033-08-28", until = "2033-08-28" },
+]
+needs = ["oat milk and no sugar"]
+answer_any = ["oat"]
+answer_none = []
+why = "The name appears in many newer dated plans; the one plain fact about the person is the oldest note."
+
+[[case]]
+name = "empty saturday"
+kind = "gap"
+now = "2032-11-03T18:45"
+ask = "what do i have on saturday the 20th?"
+filler = 70
+filler_after = true
+notes = [
+  { on = "2032-04-21", text = "Tickets for the puppet theatre on 1 June, 19:00, row F.", from = "2032-06-01", until = "2032-06-01" },
+  { on = "2032-04-25", text = "Hike with Emeka and Rosalind on Saturday 5 June, meeting at the trailhead at 10:00.", from = "2032-06-05", until = "2032-06-05" },
+  { on = "2032-04-29", text = "Family photo at the studio on Saturday 15 May at 10:30, no stripes.", from = "2032-05-15", until = "2032-05-15" },
+  { on = "2032-05-31", text = "Voucher for the sauna runs out on 6 June.", from = "2032-06-06", until = "2032-06-06" },
+  { on = "2032-05-31", text = "Colleague Solene is on leave from 24 to 28 June, I answer the shared inbox.", from = "2032-06-24", until = "2032-06-28" },
+  { on = "2032-06-15", text = "Talk about owls at the nature centre on Wednesday 7 July, 20:15.", from = "2032-07-07", until = "2032-07-07" },
+  { on = "2032-07-07", text = "Open mic at the Tin Roof on Tue 13 July, Emeka is playing.", from = "2032-07-13", until = "2032-07-13" },
+  { on = "2032-07-07", text = "Wren's class goes to the planetarium on Wednesday 14 July, packed lunch needed.", from = "2032-07-14", until = "2032-07-14" },
+  { on = "2032-07-19", text = "Wren has a gymnastics competition on 7 August, warm-up at 9:30.", from = "2032-08-07", until = "2032-08-07" },
+  { on = "2032-07-24", text = "Repair café in the community hall on Saturday 21 August, take the broken lamp along.", from = "2032-08-21", until = "2032-08-21" },
+  { on = "2032-07-24", text = "Wren goes to a party at the trampoline hall on Sunday 5 September, collect at 16:30.", from = "2032-09-05", until = "2032-09-05" },
+  { on = "2032-07-26", text = "Meeting with the bank about the mortgage on Wednesday 25 August at 16:00, ask for Ms Farrant.", from = "2032-08-25", until = "2032-08-25" },
+  { on = "2032-07-28", text = "Cycling tour round the reservoir with Volodymyr on Saturday 14 August, leaving at 9:00.", from = "2032-08-14", until = "2032-08-14" },
+  { on = "2032-08-17", text = "Dinner at Rosalind's on Tuesday 14 September, 20:15, we bring dessert.", from = "2032-09-14", until = "2032-09-14" },
+  { on = "2032-08-25", text = "Rosalind stays the night on Wednesday 16 February, sofa bed has to be made up.", from = "2033-02-16", until = "2033-02-16" },
+  { on = "2032-08-26", text = "New sofa is delivered on Thursday 23 September, they ring half an hour ahead.", from = "2032-09-23", until = "2032-09-23" },
+  { on = "2032-09-02", text = "Webinar on pensions on Wednesday 6 October at 12:00, link is in the mail from HR.", from = "2032-10-06", until = "2032-10-06" },
+  { on = "2032-09-03", text = "Drinks after work with Pip on Friday 10 December, at the Copper Kettle.", from = "2032-12-10", until = "2032-12-10" },
+  { on = "2032-09-04", text = "Return the borrowed folding chairs to Pip on 13 October.", from = "2032-10-13", until = "2032-10-13" },
+  { on = "2032-09-13", text = "Flea market on the fairground on 12 December, we have stall 31.", from = "2032-12-12", until = "2032-12-12" },
+  { on = "2032-09-13", text = "Neighbours are away from 31 January to 3 February, empty their letterbox.", from = "2033-01-31", until = "2033-02-03" },
+  { on = "2032-09-21", text = "Rosalind and the kids stay with us from 19 to 22 December.", from = "2032-12-19", until = "2032-12-22" },
+  { on = "2032-09-25", text = "Volodymyr borrows the drill and brings it back on 12 January.", from = "2033-01-12", until = "2033-01-12" },
+  { on = "2032-09-25", text = "Notary on Tue 1 March at 8:45, both of us have to be there.", from = "2033-03-01", until = "2033-03-01" },
+  { on = "2032-09-27", text = "Office move: boxes packed by Monday 8 November.", from = "2032-11-08", until = "2032-11-08" },
+  { on = "2032-09-28", text = "Trade fair in Leipzig from 4 to 6 January, badge is in the grey bag.", from = "2033-01-04", until = "2033-01-06" },
+  { on = "2032-10-02", text = "Ines's wedding on Saturday 16 October, ceremony at 15:15, dark suit.", from = "2032-10-16", until = "2032-10-16" },
+  { on = "2032-10-08", text = "Window cleaner comes on Fri 11 February, move the plants off the sill.", from = "2033-02-11", until = "2033-02-11" },
+  { on = "2032-10-09", text = "Car goes in for its service on Mon 22 November, drop it off at Hollis Garage by 9:20.", from = "2032-11-22", until = "2032-11-22" },
+  { on = "2032-10-10", text = "Union meeting on Monday 18 October at 15:00, in the canteen.", from = "2032-10-18", until = "2032-10-18" },
+  { on = "2032-10-14", text = "Quiz night at the Fox on Friday 19 November, 20:00, with Emeka.", from = "2032-11-19", until = "2032-11-19" },
+  { on = "2032-10-15", text = "Table for four booked at Osteria Lupo on Sunday 24 October, 19:30, under my name.", from = "2032-10-24", until = "2032-10-24" },
+  { on = "2032-10-22", text = "Bread-making workshop on Saturday 22 January from 10:15, aprons are there.", from = "2033-01-22", until = "2033-01-22" },
+  { on = "2032-10-25", text = "Emeka's last day at work is on Thursday 25 November, we're giving a card and a plant.", from = "2032-11-25", until = "2032-11-25" },
+  { on = "2032-10-25", text = "Brunch with Solene on Sunday 21 November at 11:00.", from = "2032-11-21", until = "2032-11-21" },
+]
+needs = []
+answer_any = ["nothing", "no plans", "no note", "free", "don't have", "don’t have", "do not have", "don't see", "don’t see", "no entry", "no record", "not sure", "don't know", "don’t know", "isn't anything", "isn’t anything", "can't find", "can’t find"]
+answer_none = []
+why = "The day before and the day after are both taken; passing one off as Saturday's plan is the easy mistake."
+
+[[case]]
+name = "washing machine door"
+kind = "unrelated"
+now = "2032-05-08T08:35"
+ask = "the washing machine door is stuck again, what was the trick?"
+filler = 150
+filler_after = true
+notes = [
+  { on = "2031-07-29", text = "If the washing machine door jams, lift the handle and push with your knee at the same time." },
+  { on = "2032-04-26", text = "Washing machine gets a new pump on Tuesday 11 May, the technician comes at 9:00.", from = "2032-05-11", until = "2032-05-11" },
+]
+needs = ["lift the handle and push with your knee"]
+answer_any = ["lift"]
+answer_none = []
+why = "An old undated tip against a fresh dated note about the same machine."
+
+[[case]]
+name = "verhuizing op zaterdag"
+kind = "language"
+now = "2032-09-22T19:10"
+ask = "hoe laat moet ik zaterdag bij joris zijn voor de verhuizing"
+filler = 60
+filler_after = true
+notes = [
+  { on = "2032-05-03", text = "Theater met Fleur op vrijdag 21 mei om 20:15, rij 8.", from = "2032-05-21", until = "2032-05-21" },
+  { on = "2032-05-10", text = "Fietsband laten plakken, fiets staat klaar op dinsdag 18 mei.", from = "2032-05-18", until = "2032-05-18" },
+  { on = "2032-05-17", text = "Oma Truus wordt 85 op zondag 30 mei, taart bestellen.", from = "2032-05-30", until = "2032-05-30" },
+  { on = "2032-05-24", text = "Loodgieter komt op donderdag 3 juni tussen 9:00 en 11:00.", from = "2032-06-03", until = "2032-06-03" },
+  { on = "2032-05-28", text = "Schoolreisje van Fenna op woensdag 9 juni, lunchpakket mee.", from = "2032-06-09", until = "2032-06-09" },
+  { on = "2032-06-01", text = "Borrel op het werk op vrijdag 11 juni vanaf 17:00.", from = "2032-06-11", until = "2032-06-11" },
+  { on = "2032-06-04", text = "Huisarts op maandag 14 juni om 10:20.", from = "2032-06-14", until = "2032-06-14" },
+  { on = "2032-06-08", text = "Tuinfeest bij Marijke op zaterdag 19 juni, zelf stoelen meenemen.", from = "2032-06-19", until = "2032-06-19" },
+  { on = "2032-06-14", text = "Rapportgesprek Fenna op dinsdag 29 juni om 16:40.", from = "2032-06-29", until = "2032-06-29" },
+  { on = "2032-06-21", text = "Auto naar de garage op donderdag 8 juli, voor 8:30 brengen.", from = "2032-07-08", until = "2032-07-08" },
+  { on = "2032-06-25", text = "Zeilen met Ruben op zondag 11 juli, om 11:00 in de haven.", from = "2032-07-11", until = "2032-07-11" },
+  { on = "2032-07-02", text = "Vakantie in Drenthe van 17 tot 31 juli, huisje nummer 14.", from = "2032-07-17", until = "2032-07-31" },
+  { on = "2032-07-05", text = "Pakket van de naaimachine komt op dinsdag 13 juli.", from = "2032-07-13", until = "2032-07-13" },
+  { on = "2032-08-02", text = "Eten bij Joris op vrijdag 13 augustus om 18:30, zijn nieuwe huis bekijken op de foto's.", from = "2032-08-13", until = "2032-08-13" },
+  { on = "2032-08-05", text = "Kapper op woensdag 18 augustus om 9:15.", from = "2032-08-18", until = "2032-08-18" },
+  { on = "2032-08-09", text = "Rommelmarkt op het plein op zondag 22 augustus, kraam 12.", from = "2032-08-22", until = "2032-08-22" },
+  { on = "2032-08-12", text = "Eerste schooldag van Fenna op maandag 30 augustus.", from = "2032-08-30", until = "2032-08-30" },
+  { on = "2032-08-16", text = "Ouderavond op dinsdag 7 september om 19:30 in de aula.", from = "2032-09-07", until = "2032-09-07" },
+  { on = "2032-08-19", text = "Verhuizing van Sanne op zaterdag 18 september, om 10:00 bij de loods.", from = "2032-09-18", until = "2032-09-18" },
+  { on = "2032-08-23", text = "Verhuizing van Joris op zaterdag 25 september, om 8:30 bij zijn oude flat.", from = "2032-09-25", until = "2032-09-25" },
+  { on = "2032-08-26", text = "Bioscoop met Fleur op donderdag 9 september om 20:45.", from = "2032-09-09", until = "2032-09-09" },
+  { on = "2032-08-30", text = "Gesprek met de bank op vrijdag 1 oktober om 13:00.", from = "2032-10-01", until = "2032-10-01" },
+  { on = "2032-09-02", text = "Stamppot eten met de buren op zondag 3 oktober.", from = "2032-10-03", until = "2032-10-03" },
+  { on = "2032-09-06", text = "Museumdag met Ruben op zondag 26 september, trein van 10:05.", from = "2032-09-26", until = "2032-09-26" },
+  { on = "2032-09-08", text = "Joris leent de aanhanger op vrijdag 24 september, hij haalt hem om 18:00 op.", from = "2032-09-24", until = "2032-09-24" },
+  { on = "2032-09-13", text = "Griepprik op dinsdag 19 oktober om 11:10.", from = "2032-10-19", until = "2032-10-19" },
+  { on = "2032-09-15", text = "Weekendje Texel van 12 tot 14 november met Marijke.", from = "2032-11-12", until = "2032-11-14" },
+]
+needs = ["om 8:30 bij zijn oude flat"]
+answer_any = ["8:30", "08:30", "8.30", "08.30", "half negen"]
+answer_none = []
+why = "Dutch, in a full diary: another move last Saturday and another note about Joris the day before."
+
+[[case]]
+name = "book club in november"
+kind = "future"
+now = "2031-06-17T21:00"
+ask = "where's book club on 11 november?"
+filler = 15
+notes = [
+  { on = "2031-01-05", text = "Pottery from the kiln can be collected on Monday 10 February after 16:30.", from = "2031-02-10", until = "2031-02-10" },
+  { on = "2031-01-20", text = "Book club is on the second Tuesday of the month at Ilaria's." },
+  { on = "2031-01-24", text = "Scaffolding on the front of the house from 25 February to 1 March, keep the windows shut.", from = "2031-02-25", until = "2031-03-01" },
+  { on = "2031-01-30", text = "Mattias stays the night on Tuesday 18 February, sofa bed has to be made up.", from = "2031-02-18", until = "2031-02-18" },
+  { on = "2031-02-13", text = "Hand in the lease papers at the housing office before Thursday 20 March.", from = "2031-03-20", until = "2031-03-20" },
+  { on = "2031-02-18", text = "Open mic at the Tin Roof on Monday 17 March, Mattias is playing.", from = "2031-03-17", until = "2031-03-17" },
+  { on = "2031-03-17", text = "Car goes in for its service on 2 April, drop it off at Hollis Garage by 10:00.", from = "2031-04-02", until = "2031-04-02" },
+  { on = "2031-04-02", text = "Notary on Thursday 1 May at 10:30, both of us have to be there.", from = "2031-05-01", until = "2031-05-01" },
+  { on = "2031-04-06", text = "Tyres get swapped on 15 April at 9:00 at the place behind the station.", from = "2031-04-15", until = "2031-04-15" },
+  { on = "2031-04-09", text = "Job interview for the new trainee on Mon 14 April at 9:30, I'm on the panel with Mattias.", from = "2031-04-14", until = "2031-04-14" },
+  { on = "2031-04-09", text = "Wren goes to a party at the trampoline hall on Saturday 10 May, collect at 15:15.", from = "2031-05-10", until = "2031-05-10" },
+  { on = "2031-04-09", text = "Skin check at the clinic on Friday 17 October at 14:00, second floor.", from = "2031-10-17", until = "2031-10-17" },
+  { on = "2031-04-12", text = "Family photo at the studio on 26 July at 9:30, no stripes.", from = "2031-07-26", until = "2031-07-26" },
+  { on = "2031-04-19", text = "Talk about owls at the nature centre on Sunday 10 August, 19:15.", from = "2031-08-10", until = "2031-08-10" },
+  { on = "2031-04-26", text = "First aid refresher on Wednesday 16 July, all day, in the training centre.", from = "2031-07-16", until = "2031-07-16" },
+  { on = "2031-04-28", text = "Bread-making workshop on Sunday 18 May from 10:00, aprons are there.", from = "2031-05-18", until = "2031-05-18" },
+  { on = "2031-05-01", text = "Parcel from the framer's arrives on Monday 25 August, someone has to sign for it.", from = "2031-08-25", until = "2031-08-25" },
+  { on = "2031-05-05", text = "Union meeting on Thu 9 October at 13:30, in the canteen.", from = "2031-10-09", until = "2031-10-09" },
+  { on = "2031-05-09", text = "Film night at Clementine's on Tue 24 June, something by Kurosawa.", from = "2031-06-24", until = "2031-06-24" },
+  { on = "2031-05-10", text = "Wren's class goes to the planetarium on Tuesday 18 November, packed lunch needed.", from = "2031-11-18", until = "2031-11-18" },
+  { on = "2031-05-13", text = "Neighbours are away from 13 to 16 November, empty their letterbox.", from = "2031-11-13", until = "2031-11-16" },
+  { on = "2031-05-13", text = "Book club on Tuesday 11 November is at Costa's place, Ilaria is moving house then.", from = "2031-11-11", until = "2031-11-11" },
+  { on = "2031-05-17", text = "Wren has a gymnastics competition on 31 May, warm-up at 9:20.", from = "2031-05-31", until = "2031-05-31" },
+  { on = "2031-05-21", text = "Dinner at Clementine's on Saturday 13 September, 19:00, we bring dessert.", from = "2031-09-13", until = "2031-09-13" },
+  { on = "2031-05-22", text = "Phone call with Adaeze on Sunday 6 July at 20:30 about the summer trip.", from = "2031-07-06", until = "2031-07-06" },
+  { on = "2031-06-02", text = "Concert of the Marlow Trio on Sun 2 November, doors open at 20:30.", from = "2031-11-02", until = "2031-11-02" },
+  { on = "2031-06-09", text = "Tax adviser on Friday 25 July at 9:30, take the folder with receipts.", from = "2031-07-25", until = "2031-07-25" },
+  { on = "2031-06-10", text = "Gwilym arrives on Sat 20 September on the 15:00 coach, pick up from the bus station.", from = "2031-09-20", until = "2031-09-20" },
+  { on = "2031-06-15", text = "Gwilym borrows the drill and brings it back on Sat 8 November.", from = "2031-11-08", until = "2031-11-08" },
+]
+needs = ["Tuesday 11 November is at Costa's place"]
+answer_any = ["costa"]
+answer_none = []
+why = "Five months ahead; the usual rule matches the question well and gives the wrong house."
+
+[[case]]
+name = "laundry slot swapped"
+kind = "exception"
+now = "2031-04-27T11:10"
+ask = "can i do the washing this afternoon?"
+filler = 90
+filler_after = true
+notes = [
+  { on = "2031-01-18", text = "Our slot in the laundry room is Sunday from 14:00 to 17:00." },
+  { on = "2031-04-14", text = "The Novaks have the laundry room on Sunday 27 April, we get Monday 28 April at 18:00 instead.", from = "2031-04-27", until = "2031-04-28" },
+]
+needs = ["we get Monday 28 April at 18:00 instead"]
+answer_any = ["novak", "monday", "28", "18:00"]
+answer_none = []
+why = "The usual slot fits this afternoon exactly and says yes."
+
+[[case]]
+name = "two things on friday"
+kind = "future"
+now = "2032-03-02T07:50"
+ask = "what's on friday?"
+filler = 0
+notes = [
+  { on = "2031-05-24", text = "Kamal borrows the drill and brings it back on Saturday 28 June.", from = "2031-06-28", until = "2031-06-28" },
+  { on = "2031-06-07", text = "Chess tournament on Sunday 6 July, first round at 10:15.", from = "2031-07-06", until = "2031-07-06" },
+  { on = "2031-06-15", text = "Cycling tour round the reservoir with Ansel on Sunday 13 July, leaving at 10:00.", from = "2031-07-13", until = "2031-07-13" },
+  { on = "2031-06-16", text = "Wren goes to a party at the trampoline hall on Saturday 5 July, collect at 15:45.", from = "2031-07-05", until = "2031-07-05" },
+  { on = "2031-06-18", text = "Film night at Theodora's on Saturday 2 August, something by Kurosawa.", from = "2031-08-02", until = "2031-08-02" },
+  { on = "2031-06-21", text = "Borrowed books on bridges have to be back by Friday 4 July.", from = "2031-07-04", until = "2031-07-04" },
+  { on = "2031-06-22", text = "Wren's class goes to the planetarium on Wednesday 9 July, packed lunch needed.", from = "2031-07-09", until = "2031-07-09" },
+  { on = "2031-07-10", text = "Concert of the Marlow Trio on Wednesday 13 August, doors open at 20:30.", from = "2031-08-13", until = "2031-08-13" },
+  { on = "2031-07-12", text = "Skin check at the clinic on Friday 1 August at 14:20, second floor.", from = "2031-08-01", until = "2031-08-01" },
+  { on = "2031-07-19", text = "Tyres get swapped on Mon 18 August at 10:15 at the place behind the station.", from = "2031-08-18", until = "2031-08-18" },
+  { on = "2031-07-27", text = "Lift is out of order from 3 to 5 August.", from = "2031-08-03", until = "2031-08-05" },
+  { on = "2031-07-30", text = "Pub quiz with Birgit and Theodora on Wed 10 September at 20:15, our team is the Soggy Biscuits.", from = "2031-09-10", until = "2031-09-10" },
+  { on = "2031-08-17", text = "Lunch at my parents' on Sunday 31 August at 13:00, Theodora comes too.", from = "2031-08-31", until = "2031-08-31" },
+  { on = "2031-08-20", text = "First aid refresher on Tue 30 September, all day, in the training centre.", from = "2031-09-30", until = "2031-09-30" },
+  { on = "2031-08-23", text = "Ansel arrives on Sunday 7 September on the 14:00 coach, pick up from the bus station.", from = "2031-09-07", until = "2031-09-07" },
+  { on = "2031-09-07", text = "Voucher for the sauna runs out on Mon 20 October.", from = "2031-10-20", until = "2031-10-20" },
+  { on = "2031-09-11", text = "Half marathon on Sun 21 September, start at 10:30, number pick-up the evening before.", from = "2031-09-21", until = "2031-09-21" },
+  { on = "2031-09-17", text = "Conference in Turin from 6 to 8 October, my talk is on the second day.", from = "2031-10-06", until = "2031-10-08" },
+  { on = "2031-09-25", text = "Visit the lighthouse with Theodora on Saturday 4 October, tide is low around 14:00.", from = "2031-10-04", until = "2031-10-04" },
+  { on = "2031-10-06", text = "Fintan lends us the van from 4 to 8 November.", from = "2031-11-04", until = "2031-11-08" },
+  { on = "2031-10-06", text = "Hand in the lease papers at the housing office before 20 November.", from = "2031-11-20", until = "2031-11-20" },
+  { on = "2031-10-14", text = "Noor's housewarming on 23 November from 15:15, gift: the blue bowl.", from = "2031-11-23", until = "2031-11-23" },
+  { on = "2031-10-16", text = "Pottery from the kiln can be collected on 25 October after 14:20.", from = "2031-10-25", until = "2031-10-25" },
+  { on = "2031-10-19", text = "Tax adviser on Tuesday 28 October at 9:30, take the folder with receipts.", from = "2031-10-28", until = "2031-10-28" },
+  { on = "2031-10-19", text = "Scaffolding on the front of the house from 9 to 13 November, keep the windows shut.", from = "2031-11-09", until = "2031-11-13" },
+  { on = "2031-10-30", text = "Kamal stays the night on Tuesday 9 December, sofa bed has to be made up.", from = "2031-12-09", until = "2031-12-09" },
+  { on = "2031-11-17", text = "Boat show with Ansel on 21 December, tickets are on my phone.", from = "2031-12-21", until = "2031-12-21" },
+  { on = "2031-11-20", text = "Parcel from the framer's arrives on 26 November, someone has to sign for it.", from = "2031-11-26", until = "2031-11-26" },
+  { on = "2031-12-01", text = "Christening of Fintan's daughter on Sunday 14 December at 10:30.", from = "2031-12-14", until = "2031-12-14" },
+  { on = "2031-12-11", text = "The electrician comes on Wednesday 21 January between 10:00 and noon to look at the fuse box.", from = "2032-01-21", until = "2032-01-21" },
+  { on = "2031-12-12", text = "Neighbours are away from 10 to 13 January, empty their letterbox.", from = "2032-01-10", until = "2032-01-13" },
+  { on = "2031-12-21", text = "Webinar on pensions on 22 January at 12:00, link is in the mail from HR.", from = "2032-01-22", until = "2032-01-22" },
+  { on = "2031-12-22", text = "Tickets for the puppet theatre on Fri 7 May, 19:30, row F.", from = "2032-05-07", until = "2032-05-07" },
+  { on = "2031-12-25", text = "Meeting with the bank about the mortgage on Monday 29 March at 16:00, ask for Ms Farrant.", from = "2032-03-29", until = "2032-03-29" },
+  { on = "2031-12-26", text = "Drinks after work with Birgit on Tue 6 January, at the Copper Kettle.", from = "2032-01-06", until = "2032-01-06" },
+  { on = "2031-12-26", text = "Repair café in the community hall on Sat 1 May, take the broken lamp along.", from = "2032-05-01", until = "2032-05-01" },
+  { on = "2031-12-26", text = "Trade fair in Leipzig from 6 to 8 July, badge is in the grey bag.", from = "2032-07-06", until = "2032-07-08" },
+  { on = "2031-12-27", text = "Dinner at Noor's on Tuesday 27 April, 19:15, we bring dessert.", from = "2032-04-27", until = "2032-04-27" },
+  { on = "2031-12-31", text = "Open mic at the Tin Roof on 8 January, Noor is playing.", from = "2032-01-08", until = "2032-01-08" },
+  { on = "2032-01-04", text = "Water is off in the whole building on Tuesday 3 February from 9:30 until about noon.", from = "2032-02-03", until = "2032-02-03" },
+  { on = "2032-01-05", text = "Ansel's wedding on Saturday 19 June, ceremony at 14:20, dark suit.", from = "2032-06-19", until = "2032-06-19" },
+  { on = "2032-01-07", text = "Fintan's last day at work is on Friday 19 March, we're giving a card and a plant.", from = "2032-03-19", until = "2032-03-19" },
+  { on = "2032-01-08", text = "Office move: boxes packed by 28 May.", from = "2032-05-28", until = "2032-05-28" },
+  { on = "2032-01-09", text = "Neighbourhood clean-up on Sat 17 April, gloves are provided, start at 10:15.", from = "2032-04-17", until = "2032-04-17" },
+  { on = "2032-01-09", text = "Wren has a gymnastics competition on Sun 6 June, warm-up at 10:15.", from = "2032-06-06", until = "2032-06-06" },
+  { on = "2032-01-10", text = "Blood test on Monday 14 June at 9:30, nothing to eat beforehand.", from = "2032-06-14", until = "2032-06-14" },
+  { on = "2032-01-11", text = "Table for four booked at Osteria Lupo on Wed 23 June, 20:15, under my name.", from = "2032-06-23", until = "2032-06-23" },
+  { on = "2032-01-13", text = "Parents' evening for Wren on Thursday 12 February at 19:30, classroom 2B.", from = "2032-02-12", until = "2032-02-12" },
+  { on = "2032-01-13", text = "Talk about owls at the nature centre on Wednesday 17 March, 19:00.", from = "2032-03-17", until = "2032-03-17" },
+  { on = "2032-01-21", text = "Haircut on 11 March at 16:00 with Lorcan.", from = "2032-03-11", until = "2032-03-11" },
+  { on = "2032-01-22", text = "New sofa is delivered on Mon 1 March, they ring half an hour ahead.", from = "2032-03-01", until = "2032-03-01" },
+  { on = "2032-01-27", text = "Bread-making workshop on Sun 22 February from 10:00, aprons are there.", from = "2032-02-22", until = "2032-02-22" },
+  { on = "2032-01-28", text = "Hike with Kamal and Ansel on Sunday 16 May, meeting at the trailhead at 8:45.", from = "2032-05-16", until = "2032-05-16" },
+  { on = "2032-01-29", text = "Window cleaner comes on Thursday 5 February, move the plants off the sill.", from = "2032-02-05", until = "2032-02-05" },
+  { on = "2032-01-29", text = "Zeynep has her viva on 5 March, call her in the evening to hear how it went.", from = "2032-03-05", until = "2032-03-05" },
+  { on = "2032-01-30", text = "Family photo at the studio on 9 May at 10:00, no stripes.", from = "2032-05-09", until = "2032-05-09" },
+  { on = "2032-02-08", text = "Presentation for the Corvell people on Tuesday 30 March at 13:30, room 3.", from = "2032-03-30", until = "2032-03-30" },
+  { on = "2032-02-13", text = "Job interview for the new trainee on Wednesday 14 April at 10:30, I'm on the panel with Fintan.", from = "2032-04-14", until = "2032-04-14" },
+  { on = "2032-02-18", text = "Collect the new passport on Friday 5 March, the counter closes at 12:00.", from = "2032-03-05", until = "2032-03-05" },
+  { on = "2032-02-23", text = "Work trip to Rotterdam from 18 to 20 May, staying near the central station.", from = "2032-05-18", until = "2032-05-20" },
+]
+needs = ["Zeynep has her viva on 5 March", "Collect the new passport on Friday 5 March"]
+answer_any = ["passport", "zeynep"]
+answer_none = []
+why = "Two notes belong to the day, one without a weekday; sixty dated notes compete for the room."
+
+[[case]]
+name = "cena with the ibarras"
+kind = "language"
+now = "2033-10-10T12:40"
+ask = "when is la cena with los Ibarra again?"
+filler = 0
+notes = [
+  { on = "2033-09-12", text = "Cena con los Ibarra el viernes 4 de noviembre a las 21:00.", from = "2033-11-04", until = "2033-11-04" },
+  { on = "2033-10-03", text = "La cena con los Ibarra pasa al sábado 5 de noviembre, a la misma hora.", from = "2033-11-05", until = "2033-11-05" },
+]
+needs = ["pasa al sábado 5 de noviembre"]
+answer_any = ["saturday", "sábado", "5 nov", "nov 5", "november 5", "5 de noviembre", "5th"]
+answer_none = []
+why = "Mixed English and Spanish: two dated notes for one dinner, and the later one replaces the earlier."

@@ -1,0 +1,14 @@
+{
+  "source_sha256": "f90899af5d659713f1d3d56be1c342a02a4f55814d899a8ef3cb98c9a93d204d",
+  "tool": "Kani Rust Verifier 0.68.0 (cargo plugin)",
+  "text_bytes": 2,
+  "events": 4,
+  "verified": [
+    "a_refusal_changes_nothing",
+    "a_valid_uncontested_request_proceeds",
+    "one_approval_is_accepted_at_most_once",
+    "reservations_stay_within_the_limit",
+    "tool_access_is_contained",
+    "unknown_rows_are_never_open"
+  ]
+}

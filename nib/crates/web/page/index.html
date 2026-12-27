@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>nib</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" type="module"></script>
+</head>
+<body>
+<div id="app" hidden>
+  <aside id="side" aria-label="Menu">
+    <h1 id="name">nib</h1>
+    <div class="start">
+      <a href="#new">New conversation</a>
+      <a href="#temporary">Temporary chat</a>
+    </div>
+    <nav id="past" aria-label="Conversations"><ul></ul></nav>
+    <nav id="places" aria-label="Your things">
+      <a href="#approvals">Approvals <span id="waiting" hidden></span></a>
+      <a href="#notes">Notes</a>
+      <a href="#reminders">Reminders</a>
+      <a href="#features">Features</a>
+    </nav>
+  </aside>
+  <button id="shade" aria-label="Close the menu" hidden></button>
+  <main id="main">
+    <header id="bar">
+      <button id="menu" aria-expanded="false" aria-controls="side">Menu</button>
+      <span id="where"></span>
+    </header>
+    <div id="arrived" role="alert"></div>
+    <section id="talk" aria-label="Conversation">
+      <div id="scroll">
+        <div id="log" role="log" aria-live="polite" aria-label="Messages"></div>
+      </div>
+      <form id="write">
+        <div class="field">
+          <textarea id="text" rows="1" aria-label="Message" placeholder="Write to nib" autocomplete="off"></textarea>
+          <button id="send" type="submit">Send</button>
+          <button id="stop" type="button" hidden>Stop</button>
+        </div>
+        <p class="fine"><span id="model"></span><span id="keys">Enter sends. Shift Enter starts a new line.</span></p>
+      </form>
+    </section>
+    <section id="panel" hidden></section>
+  </main>
+</div>
+<p id="status" class="unseen" role="status"></p>
+<div id="gate" hidden><h1>nib</h1><p id="reason"></p></div>
+<noscript><p class="plain">This page needs JavaScript. The terminal does not: run <code>nib</code>.</p></noscript>
+</body>
+</html>
