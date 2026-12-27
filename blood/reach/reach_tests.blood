@@ -120,7 +120,7 @@ test "a second greeting is looked at as well" {
     for i in 0..32u64 { plain.push(i.to_u8()) }
     assert asks_again(first) == .Some(true) && asks_again(plain) == .Some(false) && asks_again(first[..42]) is .None && asks_again([]) is .None && asks_again([23, 3, 3]) == .Some(false)
     let warned: Vec<u8> = [21, 3, 3, 0, 2, 1, 112]
-    assert asks_again(warned[..3]) is .None && asks_again(warned) is .None && asks_again([21, 3, 3, 255, 255]) == .Some(false)
+    assert asks_again(warned[..3]) is .None && asks_again(warned) is .None && asks_again([21, 3, 3, 255, 255, 1, 1]) == .Some(false)
     warned.append_cloned(first)
     assert asks_again(warned) == .Some(true)
     let second: Vec<u8> = [20, 3, 3, 0, 1, 1, 23, 3, 3, 0, 2, 7, 7]
