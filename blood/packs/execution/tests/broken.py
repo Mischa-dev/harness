@@ -17,7 +17,8 @@ GUARDS = [      # what is taken out, where, what stands there, what is there ins
     ("a job says only so much", S + "jobs.py", "if len(data) > left: s", "if False: s", C, "a box from start"),
     ("a box has no network", S + "box.py", '"--unshare-all",', '"--unshare-all", "--share-net",', C, "no way out"),
     ("a job opens only a port that the owner named", S + "places.py", 'if port is not None and not (', "if False and not (", C, "a server in a box"),
-    ("whoever reached others is read by a reader first", "execution/setup.py", 'p["kind"] == "box" and not p["reach"] or', 'p["kind"] == "box" or', C, "whoever reaches others"),
+    ("whoever reached others is read by a reader first", "execution/setup.py", 'p["kind"] == "box" and not p["reach"] and', 'p["kind"] == "box" and', C, "whoever reaches others"),
+    ("what others wrote into a server's log is read by a reader first", "execution/setup.py", ' and not p["ports"] or', ' or', C, "whoever reaches others"),
     ("a container has no network of its own accord", S + "backends.py", '"--network", ', '"--net", ', C, "a container has only"),
     ("a job ends with the harness", S + "jobs.py", 'return "harness" if w and who(w[0]) != w else ""', 'return ""', C, "harness is gone"),
     ("hooks of a repository don't run", P + "safe.py", '"core.hooksPath=/dev/null", "core.fsmonitor=false",', "", R, "with hooks"),
@@ -52,6 +53,8 @@ def holds(top, test, words):
 if __name__ == "__main__":
     quick = "--quick" in sys.argv; words = " ".join(x for x in sys.argv[1:] if x != "--quick"); bad, good = 0, {}; todo = [g for g in GUARDS if (words in g[0] or words in g[4]) and not (quick and g[0] in SLOW)]
     if quick: print("LEFT OUT, since they take long: " + ", ".join(sorted(SLOW)))
+    # All of them first, so that one line that was rewritten since doesn't show only after an hour.
+    if gone := [f"{what}: `{old}` isn't in {file} once" for what, file, old, *_ in GUARDS if open(f"{PACKS}/{file}").read().count(old) != 1]: sys.exit("\n".join(gone))
     for what, file, old, new, test, name in todo:
         begin = time.time(); top = tree(); path = f"{top}/packs/{file}"; text = open(path).read(); assert text.count(old) == 1, f"{what}: `{old}` stands {text.count(old)} times in {file}"
         if (test, name) not in good: good[test, name] = holds(top, test, name)
