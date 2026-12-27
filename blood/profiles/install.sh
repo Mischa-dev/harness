@@ -156,8 +156,12 @@ undo() {
         if [ -n "$b" ] && [ "$(format_of "$h")" -gt "$(kind_of "$to")" ]; then
             for s in $(sed -n 's/^unit //p' "$t"); do systemd stop "$s" || :; done
             HARNESS_HOME=$h "$to/bin/harness" stop > /dev/null 2>&1 || :
-            cp "$b" "$h.before.tar" && HARNESS_HOME=$h "$to/bin/harness" restore "$h.before.tar" --replace > "$t.back" 2>&1 9>&- || lost=1
-            echo "The programs of before can't read what was written in $h since, so it is as it was before the update. What came in between is only in the one that was put aside:"; sed 's/^/  /' "$t.back"
+            if cp "$b" "$t.tar" && HARNESS_HOME=$h "$to/bin/harness" restore "$t.tar" --replace > "$t.back" 2>&1 9>&-; then
+                echo "The programs of before can't read what was written in $h since, so it is as it was before the update. What came in between is only in the one that was put aside:"
+            else
+                lost=1; echo "The programs of before can't read what was written in $h since, and the backup from before the update couldn't be put back. It is still there: $b. Make room, copy it out of $h, and then: $to/bin/harness restore COPY --replace"
+            fi
+            [ ! -f "$t.back" ] || sed 's/^/  /' "$t.back"
         fi
         again "$t"
         if well "$t"; then echo "It runs again in $h with the programs of before."; else lost=1; { echo "$h isn't well with $(called "$to") either:"; echo "$w"; sed 's/^/  /' "$t.said"; } >&2; fi

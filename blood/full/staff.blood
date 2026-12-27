@@ -117,6 +117,19 @@ layer harness.mcp.Servers.Only(names: Vec<str>): harness.mcp.Servers needs { har
     fn hide(server: str, text: str) -> str { harness.mcp.Servers.hide(server, text) }
 }
 
+/// How many milliseconds are left until nobody was at it for a tenth of a second.
+priv fn unsettled(m: harness.host.Marks) -> i64 needs { std.sys.Clock } { let ago = now() - m.last / 1_000_000; if ago >= 0 && ago < 100 { 100 - ago } else { 0 } }
+
+/// The same, once nobody is at these files any more, but never later than in a second. An editor may empty a file first and then fill it, or put
+/// it away and write another, and what isn't there forbids nothing.
+priv fn settled_marks(root: str, name: str) -> u64 needs { std.sys.Fs, std.sys.Clock } {
+    let m = harness.host.marks_of(root, name)
+    let end = now() + 1_000
+    // Just as long as it takes, or somebody who saves again and again is always met in the middle.
+    while unsettled(m) > 0 && now() < end { std.sys.Clock.sleep(std.time.millis(unsettled(m))); m = harness.host.marks_of(root, name) }
+    m.mark
+}
+
 pub fn address_of(home: harness.home.Home) -> harness.net.Address {
     let port: Option<u64> = try home.broker.parse_u64()
     if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
@@ -125,7 +138,19 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
 layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError, harness.agent.Unreadable } {
-        try { loop { let until = live(root, known, seen, apart_of, name, mut a)?; if until != .Some(harness.agent.AGAIN) { return until } } } catch {
+        let tries: u64 = 3
+        try { loop {
+            let until = live(root, known, seen, apart_of, name, mut a) catch {
+                // Somebody began to write while it was read.
+                harness.settings.Problem { file, line, what } => {
+                    if tries == 0 || unsettled(harness.host.marks_of(root, name)) == 0 { fail harness.settings.Problem { file, line, what } }
+                    tries -= 1
+                    continue
+                }
+                e => fail e
+            }
+            if until != .Some(harness.agent.AGAIN) { return until }
+        } } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
             Oops { what } => fail harness.host.Unfit { why: what }
             _ => ?
@@ -156,13 +181,14 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, Oops } {
     Broker.up()?
     Broker.beside(true)
+    let boss = harness.core.boss_of(name)
+    // Before anything is read, or what changes meanwhile would never be seen.
+    let began = settled_marks(root, boss)
     let home = harness.home.Home.read(root)?
     let job = harness.host.job_of(name) catch {
         harness.agent.Unreadable {} => .None
         e => fail e
     }
-    let boss = harness.core.boss_of(name)
-    let began = harness.host.marks_of(root, name)
     let was: Option<harness.home.Apart> = apart_of.with_mutex { mut all => if all.find_index({ w => w.who == boss }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
     let was = was ?? harness.home.Apart {}
     let stamp = was.stamp

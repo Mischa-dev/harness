@@ -41,10 +41,17 @@ fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Opti
     let start = h.place(dir, false)?
     let line: Vec<str> = [program.clone()]
     line.append_cloned(args)
-    let text = h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600), h.through)?
-    // Then somebody else's words may be in there. One that was ended before its time couldn't say any more whether it got anywhere.
-    out.outside = !h.through.is_empty() && (!text.starts_with("[exit ") || text.contains("\n[Reached: "))
-    text
+    let through = h.through.clone()
+    // New each time, and nothing in the sandbox can see it.
+    let word: Option<Vec<u8>> = if through.is_empty() { .None } else { try std.sys.Fs.read("/proc/sys/kernel/random/uuid") }
+    let seal = std.text.from_utf8_lossy(word ?? []).trim()
+    if seal != "" { through = [h.through[0].clone(), "run", "--seal", seal.clone()]; for each in h.through[2..] { through.push(each.clone()) } }
+    let text = h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600), through)?
+    // Somebody else's words may be in there, unless `harness-reach` says at the very end that nobody was reached. The program could keep it from
+    // saying the opposite, and one that was ended before its time couldn't.
+    let alone = "\n[Reached nobody $seal]\n"
+    out.outside = !h.through.is_empty() && !(seal != "" && text.starts_with("[exit ") && text.ends_with(alone))
+    if h.through.is_empty() || out.outside { text } else { text[..text.len() - alone.len()].clone() }
 }
 
 /// Runs `command` in the sandbox, with `mounts` on top of the usual ones, and `through` in front of it.

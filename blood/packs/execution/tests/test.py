@@ -344,7 +344,8 @@ def test_whoever_reaches_others_is_read_first():
     try:
         trusted = lambda: next(x for x in json.load(open(o.h.path + "/servers"))["servers"] if x["name"] == "places")["tools"]
         names = lambda: {t["name"] for t in trusted() if t.get("trusted")}
-        o.setup(*BOX, "--line", "port 3000-3010"); assert names() == {"start", "job", "stop", "bring"}, trusted()
+        o.setup(*BOX, "--line", "port 3000-3010"); assert names() == set(), trusted()
+        o.setup(*BOX); assert names() == {"start", "job", "stop", "bring"}, trusted()
         o.setup(*BOX, "--line", "reach npm"); assert names() == set(), trusted()
         assert "makes no sense" in o.setup(*BOX, "--line", "port 80", ok=False) and "`reach` knows" in o.setup(*BOX, "--line", "reach nmp")
     finally: o.close()

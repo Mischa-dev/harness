@@ -98,10 +98,11 @@ Without a line `reach`, a program that an agent runs has no network. With one, i
 There is no `*.example.com`. Whoever may ask for any name below one can put what they know into the name itself, and below many of them anyone can have a page. So write a line for each host.
 
 - **It is for what `run` starts,** also in workers. `git`, what checks the work, and parts have no network by it.
-- **What came back while a host was reached goes to a reader first,** like a web page. What a program wrote into a file doesn't: the agent reads a file of its own as it is.
+- **What came back while a host was reached goes to a reader first,** like a web page. So does all that a program says that was ended before its time, or that leaves something behind that writes on. What a program wrote into a file doesn't: the agent reads a file of its own as it is.
 - **A host that takes uploads is a way out.** Anyone can publish at npm and PyPI, and npm takes that at the same host. Whoever has an account there can carry off what the agent knows. `reach` keeps an agent from the rest of the world, and not from that one host. [What it can't see](limits.md#weak-spots).
 - **Through a proxy of yours** if `HTTPS_PROXY` is set where the harness starts. `NO_PROXY` counts too. It then finds the address, so whether a name leads into your network is up to it.
 - Not every program goes by `HTTPS_PROXY`, which is how it is told of the way out. `npm`, `pip`, `cargo`, `go`, `curl` and Python do. One that doesn't finds no network.
+- A program that runs already keeps its way out when you take the line away, for up to 10 minutes. `/stop` ends it at once.
 - It needs the program `harness-reach` beside `harness`. The profile `minimal` leaves it out.
 
 ### What has to hold when it is done

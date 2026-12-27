@@ -49,7 +49,7 @@ Both need `harness-reach` beside `harness`.
 
 A job goes on while you talk, and the agent is told when it is over. For you there is `/jobs`, `/jobs 3` and `/jobs stop 3` in the chat, and `setup.py jobs bea` in a terminal.
 
-`bring` leaves a file alone if it changed here since the job began, if you protected it, or if it is a link that leads out of the work area. A link that goes down and then up again counts as one, because the folder in between may be a link itself. As soon as one of the places has a network, a reader goes over what `bring` and `stop` answer too, since a program there chose the names of the files.
+`bring` leaves a file alone if it changed here since the job began, if you protected it, or if it is a link that leads out of the work area. A link that goes down and then up again counts as one, because the folder in between may be a link itself. As soon as one of the places has a network or a `port`, a reader goes over all that a job says, and over what `bring` and `stop` answer too: a program there chose the names of the files, and any website open in your browser may ask your dev server for words that land in its log.
 
 ## When nobody knows
 

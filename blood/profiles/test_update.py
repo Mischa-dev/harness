@@ -131,6 +131,19 @@ def test_a_newer_kind_of_store_gets_a_backup_first_and_the_way_back_is_that():
         assert out.returncode == 1 and "is as it was" in out.stdout.replace("so it is as it was", "is as it was") and "The programs of before are back" in out.stderr, out
         [(_, exe)] = w.runs(); assert exe == str(w.to / "bin/harness") and "marzipan" in w.run("log", "ada").stdout and "Buy bread" in w.run("reminders", "ada").stdout and "again" in w.ask("again"), out
         aside = [p for p in w.me.iterdir() if (p / "store/format").exists() and (p / "store/format").read_text() == "2\n"]; assert len(aside) == 1, list(w.me.iterdir())
+        # The backup has the keys in it. It is in the home that was put aside, which was said, and nowhere else.
+        assert [str(p) for p in w.me.rglob("*.tar")] == [str(aside[0] / "before-0.5.0.tar")] and str(aside[0]) in out.stdout, list(w.me.rglob("*.tar"))
+
+def test_a_backup_that_cant_be_put_back_is_said_and_not_lost():
+    """As on a full disk. Nobody runs then, and what was heard is in two places that are named."""
+    with World() as w:
+        w.live(); a = w.version("0.5.0", needs=lambda text: re.sub(r"(?m)^store \d+$", "store 2", text), harness='[ "$1" != start ] || { echo 2 > "$HARNESS_HOME/store/format"; exit 1; }; exec "$real" "$@"')
+        full = w.top / "full"; full.mkdir(); (full / "cp").write_text(f'#!/bin/sh\ncase "$*" in *.tar) echo "cp: No space left on device" >&2; exit 1 ;; esac\nexec {shutil.which("cp")} "$@"\n'); (full / "cp").chmod(0o755)
+        out = w.install(a, HARNESS_TRIAL="2", PATH=f"{full}:{w.env['PATH']}"); said = out.stdout + out.stderr
+        assert out.returncode == 1 and "The programs of before are back" in said and "couldn't be put back" in said and str(w.home / "before-0.5.0.tar") in said.split("couldn't be put back")[1] and "it is as it was before the update" not in said, out
+        assert w.number() == "0.1.0" and (w.home / "before-0.5.0.tar").exists() and not (w.to / "TRIAL").exists() and not w.swap.exists(), list(w.me.iterdir())
+        # As it says.
+        shutil.copy(w.home / "before-0.5.0.tar", w.top / "b.tar"); assert w.run("restore", str(w.top / "b.tar"), "--replace").returncode == 0; w.run("up"); assert "marzipan" in w.run("log", "ada", "100000").stdout
 
 def test_two_homes_go_together_and_come_back_together():
     with World() as w:

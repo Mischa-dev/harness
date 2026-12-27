@@ -37,7 +37,7 @@ clean-machine:
 
 # Blood knows what changed, so make always asks it.
 $(OUT)/%: FORCE
-	@mkdir -p $(OUT) && cd $* && blood build harness.$*.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd $* && blood build harness.$*.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # What `harness part new` copies: a first part in each language, with everything it needs beside it. And the examples.
 $(OUT)/sdk: FORCE
@@ -55,66 +55,66 @@ $(OUT)/sdk: FORCE
 
 # The program is called `harness`, and lives in `full`.
 $(OUT)/harness: FORCE
-	@mkdir -p $(OUT) && cd full && blood build harness.full.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd full && blood build harness.full.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # A channel is a program of its own, so nothing of it is in the harness.
 $(OUT)/telegram $(OUT)/webhook: FORCE
-	@mkdir -p $(OUT) && cd channel/$(@F) && blood build harness.$(@F).main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd channel/$(@F) && blood build harness.$(@F).main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 # Looks at the work of agents whose owner says what has to hold.
 $(OUT)/harness-prove: FORCE
-	@mkdir -p $(OUT) && cd prover && blood build harness.prover.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd prover && blood build harness.prover.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # What `harness agent` starts.
 $(OUT)/harness-agent: FORCE
-	@mkdir -p $(OUT) && cd defs/cli && blood build harness.defs_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd defs/cli && blood build harness.defs_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 # All of a home in a browser. Whoever has no browser there doesn't need it.
 $(OUT)/harness-desk: FORCE
-	@mkdir -p $(OUT) && cd desk && blood build harness.desk.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd desk && blood build harness.desk.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # What `harness part` starts.
 $(OUT)/harness-part: FORCE
-	@mkdir -p $(OUT) && cd parts/cli && blood build harness.parts_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd parts/cli && blood build harness.parts_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 # What `harness part` starts for shelves.
 $(OUT)/harness-shelf: FORCE
-	@mkdir -p $(OUT) && cd shelves && blood build harness.shelves.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd shelves && blood build harness.shelves.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # What looks after channels and models that somebody packed. `harness` starts it in a home that has one.
 $(OUT)/harness-beside: FORCE
-	@mkdir -p $(OUT) && cd beside && blood build harness.beside.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd beside && blood build harness.beside.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 # Gets keys by a sign-in. `harness sign` starts it, and `harness` in a home that has such a key.
 $(OUT)/harness-reach: FORCE
-	@cd reach/cli && blood build harness.reach_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && cd reach/cli && blood build harness.reach_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 $(OUT)/harness-sign: FORCE
-	@mkdir -p $(OUT) && cd signin && blood build harness.signin.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd signin && blood build harness.signin.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 $(OUT)/harness-keep: FORCE
-	@mkdir -p $(OUT) && cd keep && blood build harness.keep.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd keep && blood build harness.keep.main $(FLAGS) -o ../$@ | grep -v '^ok'; test -x ../$@
 
 $(OUT)/shop: FORCE
-	@mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd examples/shop && blood build harness.shop.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/iq-ask: FORCE
-	@mkdir -p $(OUT) && cd iq/ask && blood build harness.iq.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd iq/ask && blood build harness.iq.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/weeks: FORCE
-	@mkdir -p $(OUT) && cd weeks/live && blood build harness.weeks.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd weeks/live && blood build harness.weeks.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/store-bench: FORCE
-	@mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd store/bench && blood build harness.store_bench.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 $(OUT)/yard: FORCE
-	@mkdir -p $(OUT) && cd tools/gate/yard && blood build harness.yard.main $(FLAGS) -o ../../../$@ | grep -v '^ok'; test -x ../../../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd tools/gate/yard && blood build harness.yard.main $(FLAGS) -o ../../../$@ | grep -v '^ok'; test -x ../../../$@
 
 # `harness hook` and `harness page` are the same as these. `page` by itself is for other assistants.
 # make bin/hook bin/page
 
 # For programs in other languages, with its C header beside it.
 $(OUT)/libharness.so: FORCE
-	@mkdir -p $(OUT) && cd embed && blood build embed $(FLAGS) --emit cdylib --emit-header ../$(OUT)/harness.h -o ../$@ | grep -v '^ok'; test -e ../$@
+	@rm -f $@ && mkdir -p $(OUT) && cd embed && blood build embed $(FLAGS) --emit cdylib --emit-header ../$(OUT)/harness.h -o ../$@ | grep -v '^ok'; test -e ../$@
 
 test:
 	blood test
@@ -137,9 +137,9 @@ assure-heavy: small-now
 
 # Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
 bin/judge: FORCE
-	@cd walls/judge && blood build harness.judge.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && cd walls/judge && blood build harness.judge.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 bin/script: FORCE
-	@cd script/cli && blood build harness.script_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
+	@rm -f $@ && cd script/cli && blood build harness.script_cli.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
 
 # A tour with a pretend model: no key, no cost, nothing leaves this machine.
 demo: all

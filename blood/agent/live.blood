@@ -108,6 +108,8 @@ pub const ANSWERER: str = "You read one text for someone who won't see it. Read 
 
 /// Instead of a time to come back: at once, with what the settings say by now.
 pub const AGAIN: i64 = -1
+/// For what makes calls of its own in the middle of one.
+pub const CHANGED: str = "your owner has just changed what you may do, so nothing more is run in here. What you call after this goes by what counts now"
 
 /// Lives until there is nothing to do, and answers when to come back.
 pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>

@@ -15,7 +15,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         match if args.is_empty() { "" } else { args[0].clone() } {
             "in" => inside(args[1..])
-            "run" => run(args[1..]) catch { Refused { why } => { std.sys.Stdio.eprintln("nothing was run: $why"); NOTHING_RAN } }
+            "run" => run(args[1..]) catch { Refused { why } => { std.sys.Stdio.eprintln("nothing was run: $why"); alone(if args.len() > 2 && args[1] == "--seal" { args[2] } else { "" }); NOTHING_RAN } }
             "show" => show(args[1..])
             // For `harness check` and `harness set`, which know the lines and not what may stand in them.
             "check" => {

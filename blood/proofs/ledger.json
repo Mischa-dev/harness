@@ -767,18 +767,20 @@
    "subsystem": "permissions",
    "method": "tests",
    "claim": "A right that is taken away in the middle of a turn isn't used by any call that begins after that, also if one answer asked for several.",
-   "about": "agent/, and the installed programs: a turn with three calls, of which the first still runs",
+   "about": "agent/, and the installed programs: a turn with three calls, of which the first still runs, a program of the agent's own in Code Mode, settings behind a link, and files that are rewritten while it works",
    "checks": [
     "test:agent:nothing more is run by rules that have changed, and nothing is lost by that",
-    "ci:python3 full/e2e.py"
+    "ci:python3 full/e2e.py",
+    "ci:python3 reviews/reach.py"
    ],
    "assumes": [],
-   "limits": "A program or a part that runs already goes on with what it was given. The files are looked at by the time they were written and their length, and between that look and the call there are some microseconds. The list of all servers, `servers`, is read when the harness starts.",
+   "limits": "A program in the sandbox or a part that runs already goes on with what it was given, also with a host of `reach`. While somebody saves the settings they are waited for, until nothing was written for a tenth of a second and for no longer than a second. Whoever leaves a file half written for longer has it read like that. The files are looked at by the time they were written and their length, and between that look and the call there are some microseconds. The list of all servers, `servers`, is read when the harness starts.",
    "controls": [
     "core:what was taken away is used until the turn ends"
    ],
    "sources": [
     "agent/live.blood",
+    "code/code.blood",
     "full/staff.blood"
    ],
    "owner": "full/staff.blood",
@@ -2595,6 +2597,7 @@
   "proofs/assure.py": 1,
   "proofs/test_assure.py": 63,
   "reviews/claims.py": 62,
+  "reviews/reach.py": 22,
   "tools/figures.py": 3
  }
 }

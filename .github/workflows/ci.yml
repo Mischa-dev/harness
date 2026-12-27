@@ -151,6 +151,8 @@ jobs:
       - run: python3 reviews/doors.py
       - run: python3 reviews/beside.py
       - run: python3 reviews/clouds.py
+      # What another one found in the way out of the sandbox, and in rights that are taken away in the middle of a turn.
+      - run: python3 reviews/reach.py
       # And what another one found in those that somebody lives with day after day: assistant, learning and teams.
       - run: python3 reviews/daily.py
       # Several packs for one agent, put in and taken out in any order.

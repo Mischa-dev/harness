@@ -46,6 +46,7 @@ struct Trace {
 priv fn serve(gate: harness.policy.Gate, me: harness.policy.Caller, asked: harness.script.Asked, mut t: Trace) -> std.json.Value
     needs { harness.policy.Toolbox, harness.agent.Door, std.sys.Fs } fails { harness.script.ToolProblem } {
     if harness.agent.Door.stopped() { fail harness.script.ToolProblem { message: "the owner said stop" } }
+    if harness.agent.Door.changed() { fail harness.script.ToolProblem { message: harness.agent.CHANGED.clone() } }
     match gate.clear(asked.name, harness.own.for_program(asked.name, std.json.encode(asked.arguments)), false, 0) {
         .Go(cleared) => {
             if asked.name == "look" && harness.own.text(asked.arguments, "ask") != "" { fail harness.script.ToolProblem { message: "a program can't `ask` a file. Call `look` yourself, once for each file" } }
