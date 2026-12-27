@@ -42,8 +42,6 @@ pub fn hello_in(bytes: [u8], again: bool) -> Hello {
         if b[0] != 1 || b[1] != 0 { return .No(ODD) }
         let size = two(b, 2) + 4
         if b.len() < size { continue }
-        // More in the same record would be something that nobody looked at.
-        if b.len() > size { return .No(ODD) }
         let host = name_in(b[4..]) catch { Odd { why } => { return .No(why) } }
         return .For { host, end: at }
     }
@@ -80,6 +78,7 @@ priv fn name_in(b: [u8]) -> str fails { Odd } {
     let _ = r.piece(b, 1)?
     if r.at == b.len() { fail Odd { why: NAMELESS } }
     let (from, to) = r.piece(b, 2)?
+    // More in the same record would be something that nobody looked at.
     if to != b.len() { fail Odd { why: ODD } }
     let e = Reader { at: from }
     let found: Option<str> = .None
@@ -100,7 +99,12 @@ priv fn name_in(b: [u8]) -> str fails { Odd } {
 const NAMELESS: str = "its TLS greeting doesn't say for whom it is"
 
 /// Whether the other side's first answer asks for another greeting, or `.None` if that can't be told yet. A second one could name another host.
-pub fn asks_again(answer: [u8]) -> Option<bool> {
+pub fn asks_again(bytes: [u8]) -> Option<bool> {
+    // It may warn of something first, and go on. Such a warning has two bytes, and nobody honest sends many.
+    let at: u64 = 0
+    while at < 28 && bytes.len() >= at + 7 && bytes[at] == 21 && two(bytes, at + 3) == 2 { at += 7 }
+    let answer = bytes[at..]
+    if answer.len() > 0 && answer[0] == 21 && answer.len() < 7 && at < 28 { return .None }
     if answer.len() > 0 && answer[0] != 22 || answer.len() > 5 && answer[5] != 2 { return .Some(false) }
     if answer.len() < 43 { return .None }
     .Some(answer[11..43].eq(AGAIN))

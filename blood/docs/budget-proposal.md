@@ -15,7 +15,7 @@ What isn't on the list, because it is inside its limit and mostly below phase on
 
 ## 1. Everything together
 
-There were 7 programs when the limit was set, and there were 12 when this was written. The five that came since are 4.5 MB. `harness-sign` came later with 643,720 bytes, and isn't in the sums here.
+There were 7 programs when the limit was set, and there were 12 when this was written. The five that came since are 4.5 MB. `harness-sign` came later with 643,720 bytes and `harness-reach` with 430,792, and they aren't in the sums here.
 
 | | Bytes | Runs |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ Each is what was measured and 2%, as for the others before. `harness-beside` was
 | `harness-prove` | 625,424 | 638,000 |
 | `harness-agent` | 863,496 | 881,000 |
 | `harness-sign` | 643,720 | 657,000 |
+| `harness-reach` | 430,792 | 440,000 |
 
 `harness-prove` was 516,000 before a reviewer's 34 ways to a false "verified" were closed.
 

@@ -389,7 +389,7 @@ MUTANTS = [
     ("an address in numbers is a name", "reach/place.blood", "!(last[..1] >= \"0\" && last[..1] <= \"9\")", "true"),
     ("a greeting may hide for whom it is", "reach/hello.blood", "if kind == 0xfe0d || kind == 0xffce {", "if false {"),
     ("a greeting may have two names", "reach/hello.blood", "if found.is_some() || end", "if end"),
-    ("what follows a greeting in its record isn't seen", "reach/hello.blood", "if b.len() > size { return .No(ODD) }", ""),
+    ("what follows a greeting in its record isn't seen", "reach/hello.blood", "if to != b.len() { fail Odd { why: ODD } }", ""),
     ("what goes out without TLS is let through", "reach/ask.blood", "if words[0] != \"CONNECT\" {", "if false {"),
     ("nobody looks at where a name leads", "reach/cli/run.blood", "if !w.through && at.any({ a => !harness.reach.may_be_at", "if false && at.any({ a => !harness.reach.may_be_at"),
     ("a name may lead to this very machine", "reach/cli/run.blood", "if !w.through && !w.place.private && at.any", "if false && at.any"),
