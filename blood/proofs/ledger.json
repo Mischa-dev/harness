@@ -95,6 +95,7 @@
   "limit": "It was silent about helpers, whose sum has the same bound in `step`.",
   "looker": "A review showed where it wasn't so. Those places are closed, and what stays open is named.",
   "small": "CI runs the comparison for two programs now, and it was said that nothing does.",
+  "prices": "A request could be longer than the settings say, which it left out. What is assumed of the provider's count is that no token is shorter than a byte.",
   "blood": "The compiler went from 0.0.19 to 0.0.24, and everything was looked at again with that one."
  },
  "claims": [
@@ -309,7 +310,7 @@
    "assumes": [
     "all_goes_well"
    ],
-   "limits": "The states within 8 steps, each followed for 50 more at most.",
+   "limits": "The states within 8 steps, each followed for 50 more at most, with a budget that a call fits in. An agent whose next question may cost more than the budget of a whole day waits for its owner to allow more.",
    "controls": [
     "core:the reader is asked again and again in an outage"
    ],
@@ -371,7 +372,7 @@
      "depth": 8
     }
    },
-   "eased": "The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now."
+   "eased": "The searches begin where they did and go as deep. They meet fewer different states since a message of the owner in an outage isn't counted as one more failure, so orders of events that only differed in that count are one state now. What a budget has to do with it was left out."
   },
   {
    "id": "S-CLOCK",
@@ -978,7 +979,8 @@
    "statements": {
     "Harness.Budget.reserve_covers": "f66c5c5e5643303",
     "Harness.Budget.most_for_covers": "badbf35878969a13"
-   }
+   },
+   "eased": "It covered a request of up to `context` and one answer, for one price. A long request may cost more now, and may be longer than that, and the words say so. What was claimed before is still claimed."
   },
   {
    "id": "C-CHANGED",
