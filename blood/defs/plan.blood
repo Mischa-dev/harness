@@ -101,6 +101,7 @@ priv const NO_LONGER: str = "no longer "
 priv fn why(l: harness.settings.Setting) -> str {
     match l.name {
         "run" => if l.value == "*" { "starts any program but shells, in its sandbox and without a network" } else { "starts ${l.value} in its sandbox, without a network" }
+        "reach" => "lets those programs get to ${std.text.join([p.host.clone() for p in harness.reach.places(l.value) ?? []], ", ")} over https. What it knows can leave that way too, if somebody can put things there"
         "git" => "looks at the history of its folder, commits, and merges branches there"
         "send_files" => "hands over files from its folder"
         "learns" => "writes skills of its own, each with your yes"

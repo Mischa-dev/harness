@@ -61,6 +61,9 @@ test "a head says what is wrong with it, and where" {
         ("name news\nname other\n", "4: `name` is there twice, also in line 3"),
         ("run git\nrun git\n", "4: this is there twice"),
         ("run python3 -c x\n", "3: one at a time"),
+        ("reach nmp\n", "3: `reach` knows npm, pypi"),
+        ("reach *.example.com\n", "3: `reach` takes exact names"),
+        ("reach db.example.com private\n", "3: what is inside of somebody's network, only they can say"),
         ("owner Sam\n", "3: `owner` belongs to whoever runs the agent"),
         ("files /etc\n", "3: `files` belongs to whoever runs the agent"),
         ("allow run\n", "3: a yes for good"),
@@ -221,6 +224,14 @@ priv fn news(lines: str, says: str, code: str) -> Whole {
 priv fn plan_of(w: Whole, give: Vec<str>, here: Here) -> Plan fails { harness.settings.Problem } { provide { Trees.Pretend([], []) } { plan("install", "news", "/r/agents/news", "", w, give, [], here)?.plan } }
 
 priv fn back_to(agent: str, to: str, then: Vec<File>, here: Here) -> Made { provide { Trees.Pretend([], []) } { plan_back(agent, to, then, here) } }
+
+test "to reach a host needs a yes, and says that things can leave that way" {
+    let w = news("run npm\nreach npm\n", "", "")
+    let none = plan_of(w, [], .{})?
+    assert !none.from.contains("\nreach ") && none.not_given.any({ n => n.contains("reach npm") })
+    assert plan_of(w, ["reach npm"], .{})?.from.contains("\nreach npm\n")
+    assert why(.{ file: "", line: 1, name: "reach", value: "pypi" }).contains("files.pythonhosted.org") && why(.{ file: "", line: 1, name: "reach", value: "pypi" }).contains("leave")
+}
 
 test "nothing is given before it is said yes to" {
     let w = news("run python3\ndaily_limit 20\nforbid the sea\nset find deep 3\nevery papers 08:00 Read them\n", "sees web\n", "1")

@@ -11,7 +11,7 @@ docs/settings.md has all of them.
 
 /// These may stand there more than once.
 priv fn repeats(name: str) -> bool {
-    let all: Vec<str> = ["also", "protect", "unprotect", "secret", "run", "forbid", "ask", "allow", "server"]
+    let all: Vec<str> = ["also", "protect", "unprotect", "secret", "run", "reach", "forbid", "ask", "allow", "server"]
     all.contains(name)
 }
 
@@ -34,6 +34,7 @@ fn set_command(root: str, given: Vec<str>) needs { std.sys.Fs, std.sys.Clock, st
     // A line of its own could be anything.
     if value.contains("\n") || what.contains(" ") || what.contains("\n") || what.starts_with("#") { fail oops("A setting is one word and a value, on one line.") }
     let away = args[1] == "-"
+    if what == "reach" && !away { let _ = harness.reach.places(value) catch { harness.reach.Wrong { why } => fail oops("$why. Nothing was changed.") } }
     let which = if away { std.text.join(args[2..].to_vec(), " ") } else { "" }
     if away && which == "" && repeats(what) { fail oops("Say which: harness set $name $what - VALUE") }
     let lock = harness.line.alone(root)?

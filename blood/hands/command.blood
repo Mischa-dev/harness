@@ -2,7 +2,7 @@
 ///
 /// - It can write in the work area, or the part of it that the policy says, and in a `/tmp` of its own.
 /// - Protected paths can't be changed, and paths with credentials are covered up, at any depth.
-/// - It sees the machine's own programs, read-only, and no homes, processes or network.
+/// - It sees the machine's own programs, read-only, and no homes, processes or network. `harness-reach` can let it get to some hosts.
 /// - It has no privileges, no environment but `PATH`, `HOME` and `LANG`, and no terminal.
 /// - When it ends, or its time does, or the owner says stop, everything it started ends with it.
 ///
@@ -34,18 +34,21 @@ pub fn keep_files_here() needs { std.sys.Fs, std.os.Libc } {
     }
 }
 
-fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Option<i64>) -> str
+fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Option<i64>, mut out: harness.policy.Output) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     if program == "" { fail problem("`program` is empty") }
     let start = h.place(dir, false)?
     let line: Vec<str> = [program.clone()]
     line.append_cloned(args)
-    h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600))?
+    let text = h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600), h.through)?
+    // Then somebody else's words may be in there. One that was ended before its time couldn't say any more whether it got anywhere.
+    out.outside = !h.through.is_empty() && (!text.starts_with("[exit ") || text.contains("\n[Reached: "))
+    text
 }
 
-/// Runs `command` in the sandbox, with `mounts` on top of the usual ones.
-fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u64) -> str
+/// Runs `command` in the sandbox, with `mounts` on top of the usual ones, and `through` in front of it.
+fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u64, through: [str]) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     if command.any({ a => a.contains("\0") }) { fail problem("a program and its arguments can't have NUL in them") }
@@ -57,7 +60,7 @@ fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u
     line.append_move(limits())
     line.append_cloned(command)
     if line.len() > MOST_ARGUMENTS { fail problem("nothing was run: too many arguments, or too many files with credentials to cover up") }
-    let run = h.start(line, limit, HEAD)?
+    let run = h.start(line, limit, HEAD, through)?
     if run.dropped == 0 { return "[${run.ending}]\n${std.text.from_utf8_lossy(run.out)}" }
     "[${run.ending}]\n${std.text.from_utf8_lossy(run.out.view_range(0, HEAD))}\n[${run.dropped} bytes left out]\n${std.text.from_utf8_lossy(run.out.view_range(HEAD, run.out.len()))}"
 }
@@ -72,13 +75,18 @@ fn limits() -> Vec<str> needs { std.sys.Fs } {
 struct Ran { ending: str, out: std.bytes.Bytes, dropped: u64 }
 
 /// Runs the sandbox with these arguments to its end, or kills it.
-fn Hands.start(h: Hands, line: Vec<str>, limit: u64, head: u64) -> Ran
+fn Hands.start(h: Hands, line: Vec<str>, limit: u64, head: u64, through: [str]) -> Ran
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
     if !(std.sys.Fs.exists(h.bwrap) ?? false) {
         fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
     }
     keep_files_here()
-    let cmd = std.sys.Command { args: line.clone(), env: .Some([]), ..std.sys.command(h.bwrap) }
+    let args = through.to_vec()
+    if !args.is_empty() { args.push(h.bwrap.clone()) }
+    args.append_cloned(line)
+    // Only what stands in front may see what is set here, such as the owner's proxy. The sandbox gets nothing of it.
+    let cmd = std.sys.Command { env: if through.is_empty() { .Some([]) } else { .None }, ..std.sys.command(if through.is_empty() { h.bwrap } else { args.try_remove(0) ?? "" }) }
+    cmd.args = args
     let options = std.sys.SpawnOptions { stdin: .Null, stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() }
     let child = try { std.sys.spawn_io(cmd, options)? } catch {
         std.sys.IoError { kind, .. } => fail problem("nothing was run: the sandbox can't start: ${kind.message()}")

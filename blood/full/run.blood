@@ -153,7 +153,10 @@ fn ensure_running(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     if answers(socket_of(root)) { return }
     let command = std.sys.command(beside("harness")?)
     std.sys.arg(mut command, "start")
-    command.env = .Some(["HARNESS_HOME=$root", "HOME=${std.sys.Env.var("HOME") ?? "/"}", "PATH=${std.sys.Env.var("PATH") ?? ""}"])
+    let env: Vec<str> = ["HARNESS_HOME=$root", "HOME=${std.sys.Env.var("HOME") ?? "/"}", "PATH=${std.sys.Env.var("PATH") ?? ""}"]
+    // `harness-reach` goes out through the owner's proxy, if there is one.
+    for n in ["HTTPS_PROXY", "NO_PROXY"] { let v = std.sys.Env.var(n) ?? std.sys.Env.var(n.lower()) ?? ""; if v != "" { env.push("$n=$v") } }
+    command.env = .Some(env)
     let said = "$root/harness.log"
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: said.clone() }, detached: true, ..std.sys.SpawnOptions.piped() }
     let child = std.sys.spawn_io(command, options)?

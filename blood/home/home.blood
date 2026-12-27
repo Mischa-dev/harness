@@ -56,6 +56,8 @@ pub struct Agent {
     pub rules: harness.core.Rules
     /// Programs it may start.
     pub programs: Vec<str>
+    /// Where these may go over https: names of lists, and hosts. `harness-reach` holds them to it.
+    pub reach: Vec<str> = []
     /// Parts it has, in the order they are asked.
     pub parts: Vec<PartLine>
     /// MCP servers whose tools it gets.
@@ -392,6 +394,8 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
             a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
         }
+        // Only the programs that need it know what may stand there: `harness-reach`, `harness set` and `harness check`.
+        "reach" => a.reach.push(s.value.clone())
         "forbid" => {
             let words = [w.clone() for w in s.value.split(" ") if w != ""]
             if words.is_empty() { fail s.wrong("`forbid` needs a program") }

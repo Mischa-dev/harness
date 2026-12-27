@@ -31,6 +31,12 @@ const LISTS: [str; 6] = [
 ]
 
 /// What is wrong with the value of such a line, for the owner.
+/// What to write after `reach` to get there: a list, or the host itself.
+pub fn line_for(host: str, port: u64) -> str {
+    for l in LISTS { let w = l.split(" "); if port == 443 && w[1..].any({ h => h == host }) { return w[0].clone() } }
+    if port == 443 { host.clone() } else { "$host:$port" }
+}
+
 pub struct Wrong { pub why: str }
 
 /// The hosts that a line stands for.

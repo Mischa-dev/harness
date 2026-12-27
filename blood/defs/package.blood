@@ -3,6 +3,6 @@
 Package {
     name: "defs"
     version: "0.1.0"
-    deps: [Dep { name: "settings" }, Dep { name: "small" }]
+    deps: [Dep { name: "reach" }, Dep { name: "settings" }, Dep { name: "small" }]
     caps: []
 }

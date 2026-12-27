@@ -104,7 +104,7 @@ pub fn Hands.check(h: Hands, copy: str, command: Vec<str>, least: u64, seconds: 
     // What the owner forbids, a check can't do either.
     if there.refusal(.RunCommand { program: command[0].clone(), args: command[1..].to_vec() }) is .Some(why) { return unclear(why) }
     if !there.finds(command[0]) { return unclear("There is no program `${command[0]}` here, so nothing was checked.") }
-    let raw = there.boxed(command, ["--bind", copy.clone(), h.walls.root.clone()], h.walls.root, seconds) catch { harness.policy.ToolFailed { why } => { return unclear(why) }, _ => { return unclear("It couldn't be started.") } }
+    let raw = there.boxed(command, ["--bind", copy.clone(), h.walls.root.clone()], h.walls.root, seconds, []) catch { harness.policy.ToolFailed { why } => { return unclear(why) }, _ => { return unclear("It couldn't be started.") } }
     judged(command, raw, least)
 }
 

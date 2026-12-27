@@ -48,7 +48,7 @@ priv fn Hands.git_near(h: Hands, command: str, names: Vec<str>, writes: bool) ->
 priv fn Hands.drop(h: Hands, path: str)
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
-    let _ = h.boxed(["rm", "-rf", path.clone()], ["--bind", h.copies.clone(), h.copies.clone()], h.walls.root, 120)?
+    let _ = h.boxed(["rm", "-rf", path.clone()], ["--bind", h.copies.clone(), h.copies.clone()], h.walls.root, 120, [])?
 }
 
 priv fn Hands.has(h: Hands, repository: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("$repository/.git") ?? false }

@@ -57,7 +57,7 @@ pub fn known() -> Vec<Known> {
         .{ name: "gather", kind: .Counts }, .{ name: "bring", kind: .Counts }, .{ name: "keep", kind: .Counts }, .{ name: "notes", kind: .Counts }, .{ name: "fold", kind: .Counts },
         // Work that isn't looked at can't fail, so this one loosens what the owner says has to hold.
         .{ name: "aside", kind: .Asks, many: true },
-        .{ name: "run", kind: .Asks, many: true }, .{ name: "git", kind: .Asks }, .{ name: "send_files", kind: .Asks }, .{ name: "learns", kind: .Asks },
+        .{ name: "run", kind: .Asks, many: true }, .{ name: "reach", kind: .Asks, many: true }, .{ name: "git", kind: .Asks }, .{ name: "send_files", kind: .Asks }, .{ name: "learns", kind: .Asks },
         .{ name: "unprotect", kind: .Asks, many: true }, .{ name: "server", kind: .Asks, many: true }, .{ name: "wake_for", kind: .Asks }, .{ name: "look_every", kind: .Asks }, .{ name: "every", kind: .Asks, many: true },
         .{ name: "owner", kind: .Private }, .{ name: "zone", kind: .Private }, .{ name: "files", kind: .Private }, .{ name: "model", kind: .Private },
         .{ name: "also", kind: .Private }, .{ name: "helper", kind: .Private }, .{ name: "allow", kind: .Private }, .{ name: "definition", kind: .Private }, .{ name: "came", kind: .Private },
@@ -187,6 +187,10 @@ priv fn check_value(l: harness.settings.Setting) fails { harness.settings.Proble
         "keep" | "notes" | "fold" => { let _ = l.number(1_000_000)? }
         "look_every" => if l.number(525_600)? < 5 { fail l.wrong("`look_every` is in minutes, and at least 5") }
         "git" | "send_files" | "learns" => if l.value != "yes" && l.value != "no" { fail l.wrong("`${l.name}` is yes or no") }
+        "reach" => {
+            let all = harness.reach.places(l.value) catch { harness.reach.Wrong { why } => fail l.wrong(why) }
+            if all.any({ p => p.private }) { fail l.wrong("what is inside of somebody's network, only they can say: `harness set NAME reach ${l.value}`") }
+        }
         "wake_for" => if l.value != "all" && l.value != "worth" { fail l.wrong("`wake_for` is `worth`, or `all` to look at everything") }
         "run" | "server" | "protect" | "unprotect" | "secret" | "ask" => if words.len() > 1 && (l.name == "run" || l.name == "server" || l.name == "ask") { fail l.wrong("one at a time: `${l.name} ${shown(words[0])}`, and the next on a line of its own") }
         "must" | "should" => check_proof(l, words)?

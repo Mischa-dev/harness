@@ -19,6 +19,10 @@ test "every host in the lists is a plain name, over https" {
     for l in LISTS { for p in places(l.split(" ")[0])? { assert is_name(p.host) && p.host.contains(".") && p.port == 443 && !p.private } }
 }
 
+test "whoever is refused hears which line it takes" {
+    assert line_for("files.pythonhosted.org", 443) == "pypi" && line_for("a.example", 443) == "a.example" && line_for("pypi.org", 8_443) == "pypi.org:8443" && line_for("npm", 443) == "npm"
+}
+
 test "only this host and this port are found" {
     let all = places("a.example")?
     all.push(Place { host: "b.example", port: 8_443, private: true })

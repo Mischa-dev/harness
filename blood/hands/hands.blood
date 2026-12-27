@@ -20,6 +20,8 @@ pub struct Hands {
     pub git_as: str = ""
     /// The folder with the copies its workers have, each on a branch of its own.
     pub copies: str = ""
+    /// What stands in front of the sandbox, so that programs in there get to some hosts. See [[Hands.may_reach]].
+    priv through: Vec<str> = []
     /// Folders `find` passes over, unless it starts there.
     pub skip: Vec<str> = [".git", "target", "node_modules"]
     /// What programs see of the machine, read-only. Nothing secret may be in here.
@@ -41,6 +43,14 @@ pub fn Hands.new(walls: harness.policy.Policy, bwrap: str) -> Hands needs { std.
 /// Shows programs these folders too, with `:` between them.
 pub fn Hands.see(mut h: Hands, folders: str) {
     for f in folders.split(":") { if f != "" { h.system.push(f.clone()); h.path = "${h.path}:$f/bin:$f" } }
+}
+
+/// Lets the programs that the agent runs get to these hosts, and nothing else that is run here: not git, and not what checks its
+/// work. `program` holds them to it, and `log` is where it writes what was reached.
+pub fn Hands.may_reach(mut h: Hands, program: str, log: str, places: [str]) {
+    h.through = [program.clone(), "run", "--log", log.clone()]
+    for p in places { h.through.append_move(["--may", p.clone()]) }
+    h.through.push("--")
 }
 
 /// Whether programs in the sandbox can read `path`. Whatever the runtime keeps from its agent must
@@ -113,7 +123,7 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared, number: u64) -> Option<
             }
             "edit" => h.edit(path, harness.own.text(args, "old"), harness.own.text(args, "new"))?
             "move" => h.move_file(path, harness.own.text(args, "to"))?
-            "run" => h.command(harness.own.text(args, "program"), texts(args, "args"), path, harness.own.number(args, "seconds"))?
+            "run" => h.command(harness.own.text(args, "program"), texts(args, "args"), path, harness.own.number(args, "seconds"), mut out)?
             "git" if h.git_as != "" => h.git(args)?
             _ => { return .None }
         }

@@ -35,7 +35,7 @@ fn Notes.refused(mut n: Notes, host: str, port: u64, why: str, asked: bool) need
     for m in n.met { if !m.reached { told += 1 } }
     if told > MOST_TOLD { return }
     // Right away, because a program that waits for it in vain may be ended before it is over.
-    let help = if why == NOT_NAMED { ". If it is needed, ask for the setting `reach $where`" } else { "" }
+    let help = if why == NOT_NAMED { ". If it is needed, ask for the setting `reach ${harness.reach.line_for(host, port)}`" } else { "" }
     let _ = try std.sys.Stdio.write_out("\n[Not reached: ${if where == "" { "somebody" } else { where }}: $why$help]\n")
 }
 
