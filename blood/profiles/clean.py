@@ -48,6 +48,8 @@ def later(newer):
         (f"sh install.sh {newer}", r"^Updated: harness-\w+ 0\.1\.9 ", 0),
         ("harness restart && harness --version", r"harness 0\.1\.9", 0),
         ("harness log ada", r"Are you there\?", 0),
+        ("harness update back && harness --version", r"harness 0\.1\.0", 0),
+        (f"harness update {newer} && harness log ada", r"Are you there\?", 0),
         ("sh ~/harness/install.sh --remove", r"harness service remove", 1),
         ("echo yes | harness service remove", r"Done", 0),
         ("sh ~/harness/install.sh --remove", r"harness is gone", 0),

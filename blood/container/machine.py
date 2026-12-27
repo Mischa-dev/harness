@@ -33,7 +33,7 @@ class Machine:
     """sam has an account on it, an archive, and nothing that runs."""
     def __init__(self, image, files):
         docker("run", "-d", "--name", NAME, *FLAGS, image, "/bin/sh", "-c", FIRST); self.up()
-        docker("exec", NAME, "useradd", "-m", "-s", "/bin/bash", "sam")
+        docker("exec", NAME, "useradd", "-m", "-u", "1500", "-s", "/bin/bash", "sam")
         for f in files: docker("cp", f, f"{NAME}:/home/sam/"); docker("exec", NAME, "chown", "-R", "sam", "/home/sam")
         docker("cp", BIN / "fake", f"{NAME}:/usr/local/bin/fake"); docker("exec", "-i", NAME, "sh", "-c", "cat > /etc/systemd/system/pretend.service && systemctl enable --now pretend", stdin=PRETEND); docker("exec", NAME, "loginctl", "enable-linger", "sam"); self.user()
     def up(self, seconds=60):
@@ -42,7 +42,7 @@ class Machine:
         except AssertionError as e: raise AssertionError(f"{e}. systemctl: {docker('exec', NAME, 'systemctl', 'is-system-running', ok=False).strip()[:300]} logs: {docker('logs', '--tail', '15', NAME, ok=False)[-1200:]}")
     def user(self): until("systemd for sam", lambda: self.type("systemctl --user is-system-running", ok=False).strip() in ("running", "degraded"))
     def type(self, line, ok=True, signed_in=True, seconds=200):
-        return docker("exec", "-u", "sam", "-w", "/home/sam", "-e", "HOME=/home/sam", "-e", "USER=sam", *(["-e", "XDG_RUNTIME_DIR=/run/user/1000"] if signed_in else []), "-e", "PATH=/home/sam/harness/bin:/usr/bin:/bin", NAME, "sh", "-c", line, ok=ok, seconds=seconds)
+        return docker("exec", "-u", "sam", "-w", "/home/sam", "-e", "HOME=/home/sam", "-e", "USER=sam", *(["-e", "XDG_RUNTIME_DIR=/run/user/1500"] if signed_in else []), "-e", "PATH=/home/sam/harness/bin:/usr/bin:/bin", NAME, "sh", "-c", line, ok=ok, seconds=seconds)
     def pid(self, unit="harness"): return int(self.type(f"systemctl --user show -p MainPID --value {unit}").strip() or 0)
     def program(self): p = self.pid(); return self.type(f"readlink /proc/{p}/exe").strip() if p else ""
     def is_well(self): return "everyone is well" in self.type("harness health", ok=False)
@@ -62,7 +62,9 @@ def test_it_is_put_there_and_systemd_runs_it(m):
 
 def test_programs_that_are_killed_come_back(m):
     for what in ("harness", "broker"):
-        before = m.pid(); m.type(f"pkill -KILL -x {what}"); until(f"{what} again", lambda: m.pid() and (what == "broker" or m.pid() != before) and m.is_well(), 40); assert "Again" in m.type("harness ask 'Again'")
+        before = m.pid(); m.type(f"pkill -KILL -x {what}"); until(f"{what} again", lambda: m.pid() and (what == "broker" or m.pid() != before), 40)
+        # The broker is started by whoever needs it next.
+        assert "Again" in until("an answer", lambda: m.type("harness ask 'Again'", ok=False)); m.well()
 
 def test_after_a_restart_of_the_machine_everyone_is_there_and_nobody_signed_in(m):
     # Only the first look goes in, and it is root's: `is_well` would be somebody who types something.
@@ -73,11 +75,12 @@ def test_a_power_cut_loses_nothing_and_a_reminder_that_fell_into_it_comes_once(m
     now = datetime.datetime.now(datetime.timezone.utc); at = (now + datetime.timedelta(seconds=75)).replace(second=0, microsecond=0)
     if (at - now).total_seconds() < 15: at += datetime.timedelta(minutes=1)
     m.type(f"harness reminders ada add bread '{at:%Y-%m-%d %H:%M}' 'Take the bread out' && harness reminders ada add later '2031-05-05 08:00' 'Renew the passport'")
-    # The power goes the moment the message is taken.
-    m.type("harness tell ada 'The oven is at 220'"); m.loses_power(); assert "bread out" not in docker("logs", NAME, ok=False); time.sleep(max(0, (at - datetime.datetime.now(datetime.timezone.utc)).total_seconds()) + 5); m.starts()
+    # A message is taken while the model can't be reached, and then the power goes.
+    docker("exec", NAME, "systemctl", "stop", "pretend"); docker("exec", "-d", "-u", "sam", "-e", "HOME=/home/sam", NAME, "/home/sam/harness/bin/harness", "ask", "The oven is at 220"); until("the message", lambda: "you: The oven" in m.type("harness log ada")); assert "Take the bread out" not in m.type("harness log ada"); m.loses_power(); time.sleep(max(0, (at - datetime.datetime.now(datetime.timezone.utc)).total_seconds()) + 5); m.starts()
     said = until("the reminder", lambda: (lambda s: s if "Take the bread out" in s else "")(m.type("harness log ada", ok=False))); m.well(); time.sleep(3); said = m.type("harness log ada"); left = m.type("harness reminders ada")
-    assert "The oven is at 220" in said and "marzipan" in said and "Renew the passport" in left and "Take the bread out" not in left.split("later")[0].replace("last", "") or "bread" not in left, (said[-1500:], left)
-    asks = len(re.findall(r"(?m)Take the bread out", said)); m.restarts(); m.well(); time.sleep(3); assert len(re.findall(r"(?m)Take the bread out", m.type("harness log ada"))) == asks, "it came again"
+    # The pretend model says again what it was told, so the message is there twice: once as it came, and once in the answer.
+    assert said.count("The oven is at 220") == 2 and "marzipan" in said and "Renew the passport" in left and re.search(r"bread: last came .*, done", left), (said[-1500:], left)
+    m.restarts(); m.well(); time.sleep(3); assert m.type("harness log ada").count("it was time for bread") == 1, "it came again"
 
 def test_without_lingering_it_waits_until_somebody_signs_in(m):
     docker("exec", NAME, "loginctl", "disable-linger", "sam"); assert "loginctl enable-linger" in m.type("harness service status", ok=False); m.restarts(); time.sleep(5)
@@ -94,7 +97,7 @@ def test_one_that_doesnt_start_goes_back_under_systemd(m):
 
 def test_a_power_cut_in_the_middle_of_an_update(m):
     """At the start there is a whole set, and it runs. The next command goes on with the rest."""
-    went = subprocess.Popen(["docker", "exec", "-u", "sam", "-w", "/home/sam", "-e", "HOME=/home/sam", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-e", "PATH=/home/sam/harness/bin:/usr/bin:/bin", NAME, "sh", "-c", f"harness update {m.new}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    went = subprocess.Popen(["docker", "exec", "-u", "sam", "-w", "/home/sam", "-e", "HOME=/home/sam", "-e", "XDG_RUNTIME_DIR=/run/user/1500", "-e", "PATH=/home/sam/harness/bin:/usr/bin:/bin", NAME, "sh", "-c", f"harness update {m.new}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     until("the exchange", lambda: "TRIAL" in m.type("ls harness", ok=False)); m.loses_power(); went.wait(); m.starts(); m.well(); assert "0.1.9" in m.type("harness --version") and "TRIAL" in m.type("ls harness") and "marzipan" in m.type("harness log ada")
     out = m.type(f"harness update {m.new}"); assert "goes on first" in out and "already" in out, out; m.well(); assert m.type("ls -d harness*").split() == ["harness", "harness.last"] or ".tar.gz" in m.type("ls -d harness*"); assert "TRIAL" not in m.type("ls harness"); assert "Back: " in m.type("harness update back"); m.well()
 

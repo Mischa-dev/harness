@@ -52,15 +52,49 @@ The goal was five minutes. A person also fetches the archive, reads, and looks f
 
 ## Update
 
-The same command with the newer archive, and then `harness restart`. The files are replaced one by one in the same folder. So the units of systemd and the settings of packs, which name that folder, stay right. **Don't move the folder:** take the harness away and install it again elsewhere.
+```sh
+harness update harness-minimal-0.2.0-linux-x86_64.tar.gz    # or the folder it lies in, or one that is unpacked
+harness update back                                         # the programs from before that
+```
 
-The archive of another profile goes over the first one in the same way, and what the new one hasn't goes away. That is how `minimal` becomes `personal`.
+You get the archive yourself, and `SHA256SUMS` lies beside it. Nothing is fetched. The programs of before stay in `~/harness.last`, which takes as much room again. `sh install.sh ARCHIVE` from the new archive does the same, and is the way for a harness that is too old to know `update`.
 
-A file that you changed is kept as `NAME.yours`. If the machine goes off in the middle, give the same command again.
+1. The new programs are put together beside the old ones and checked, as at the first time.
+2. They look at each home that runs with the old ones, and at your own, and only read. If something is wrong with them that wasn't before, such as a setting they don't know or a store they can't read, it ends there. Nothing was stopped.
+3. The two folders change places in one step. So there is a whole set at `~/harness` at every moment, and what names that folder, such as the units of systemd and the settings of packs, stays right.
+4. Each harness that ran is started again, by systemd if that looks after it. It has to answer, to run with the new programs, and to be [as well as before](operations.md#whether-everyone-is-well), and still be so three seconds later. It has 40 seconds for that. `HARNESS_TRIAL=120 harness update …` gives it more.
+5. If it isn't, the folders change places again, everyone is started with the programs of before, and it says why. It ends with 1.
+
+No model is asked. So an update that starts well and then answers badly isn't noticed by this. That is for you to see, and `harness update back` is for that.
+
+If the machine goes off in the middle, one of the two sets is there and starts with it. The next `harness update`, or `sh ~/harness/install.sh --back`, goes on from there first. When it was only this command that was ended while everyone was being started again, nobody may run until then.
+
+A file that you changed is kept as `NAME.yours`, and what you put there comes along, both ways. The archive of another profile goes over the first one in the same way, and what the new one hasn't goes away. That is how `minimal` becomes `personal`. **Don't move the folder:** take the harness away and install it again elsewhere. What runs beside the harness and was started by you, such as `harness web`, goes on with its old program until you start it again. The command names it.
 
 ### And back
 
-The same command with the older archive. An older program goes on with a home that a newer one has written, as long as nothing in it is of a kind that it doesn't know. Then it says `its life is from a newer version of this program` for that agent and leaves everything as it is, and the newer program goes on where it was. This was tried on 2026-12-26 between the two versions there are: a plain life went there and back, and one with a check of its work (`must`) was refused by the older one, and lost nothing.
+`harness update back` does the same with the programs in `~/harness.last`: they look first, the folders change places, and it goes back again by itself if they don't work. Typed twice, you are where you were. Only the last set is kept. For an older one, give its archive to `harness update`. If the new programs are so broken that they don't even start, type `sh ~/harness/install.sh --back`.
+
+**Going back changes the programs and never what your agents know.** What happened since the update stays, and the older programs go on from there. How far they can depends on what was written:
+
+| What the newer one wrote | What the older one does |
+| --- | --- |
+| what both know | goes on, with everything that happened since |
+| in the life of one agent, something the older one doesn't know | says `its life is from a newer version of this program` for that agent, and leaves its life and its letters as they are. The others go on. Nothing is lost, and the newer programs go on where it was |
+| the store in a newer format | nothing at all. The way back is refused before anything is stopped, and an older program that is started there by hand refuses too and changes no byte |
+
+The number of the format is in `~/.harness/store/format`, and what a set of programs knows is in its file `NEEDS`. There is only format 1 so far. **Programs from before 27 December 2026 don't look at that file,** and take a letter to an agent that has something unknown in it for read. That does no harm while there is only this one format and nothing new in letters.
+
+When an update brings a newer format, the way back is a backup. So the update makes one first, `~/.harness/before-VERSION.tar`, with files and **with keys**, and says so. If the new programs then don't work, that backup comes back with the old ones by itself, and what came in between is in the home that was put aside. Later you do it by hand, and lose from your agents' minds what happened since:
+
+```sh
+harness stop
+cp ~/.harness/before-VERSION.tar ~ && mv ~/.harness ~/newer-home     # put aside, not away
+harness update back
+harness restore ~/before-VERSION.tar
+```
+
+`profiles/test_update.py` does all of this with agents that live: versions that don't start, hang, or lose their broker, a store that is too new, and an end before each step of the script and at many moments between. A newer format was only pretended there, since none exists.
 
 ## Take it away
 
@@ -70,7 +104,7 @@ harness stop
 sh ~/harness/install.sh --remove
 ```
 
-It takes away what it put there, and nothing else. Your agents stay in `~/.harness` until you erase that folder.
+It takes away what it put there, also `~/harness.last`, and nothing else. Your agents stay in `~/.harness` until you erase that folder.
 
 ## Profiles
 

@@ -145,8 +145,9 @@ It runs again in $h, and is well."; else
     done
     # The set of before that one goes into what is thrown away as a whole.
     if [ "$(cat "$to/TRIAL/other" 2>/dev/null)" = swap ] && is_set "$to.swap"; then { [ ! -d "$to.last" ] || mv "$to.last" "$to/TRIAL/gone"; } && mv "$to.swap" "$to.last" || no "The programs of before are in $to.swap and can't be renamed."; fi
-    rm -rf "${to:?}/TRIAL"; trap - INT TERM HUP
 }
+# The trial ends in one step, after it was said how it ended. Whoever was told nothing can type the same again.
+over() { rm -rf "${to:?}/.new"; mv "$to/TRIAL" "$to/.new"; rm -rf "${to:?}/.new"; trap - INT TERM HUP; }
 # The programs of before come back, and everyone with them.
 undo() {
     if [ -f "$to/TRIAL/failed" ]; then other=$to.$(cat "$to/TRIAL/other"); turn "$other"; fi
@@ -166,27 +167,31 @@ undo() {
     [ -z "$lost" ] || echo "Look at it with: harness doctor" >&2
     echo "The programs of before are back: $(called "$to") is in $to." >&2
 }
-# Goes on with what was cut off.
+# Goes on with what was cut off. `went` is what came of it: these programs are there after an update or after going back, or it was
+# taken back.
 settle() {
+    went=
     if [ -d "$to.turn" ]; then
-        if [ ! -d "$to" ]; then mv "$to.turn" "$to"; else mv "$to.turn" "$to.$(cat "$to/TRIAL/other" 2>/dev/null || cat "$to.turn/TRIAL/other")"; fi
+        if [ ! -d "$to" ]; then mv "$to.turn" "$to"; [ -d "$to.last/TRIAL" ] || went=undone; else mv "$to.turn" "$to.$(cat "$to/TRIAL/other" 2>/dev/null || cat "$to.turn/TRIAL/other")"; fi
     fi
-    if [ -d "$to/TRIAL" ]; then echo "The last change of programs was cut off. It goes on first."; if [ -f "$to/TRIAL/failed" ]; then undo; else finish || :; fi; fi
-    for other in "$to.swap" "$to.last"; do [ ! -f "$other/TRIAL/failed" ] || { echo "Going back was cut off. It goes on first."; undo; }; done
-    [ ! -e "$to.swap" ] || rmdir "${to:?}.swap" 2>/dev/null || { is_set "$to.swap" || [ -f "$to.swap/.coming" ] || no "$to.swap is there and isn't from here. New programs are put together there, so move it away. Nothing was changed."; drop "$to.swap"; }
+    if [ -d "$to/TRIAL" ]; then echo "The last change of programs was cut off. It goes on first."; went=$(cat "$to/TRIAL/other"); if [ -f "$to/TRIAL/failed" ]; then undo; went=undone; elif finish; then over; else went=undone; fi; fi; rm -rf "${to:?}/.new"
+    for other in "$to.swap" "$to.last"; do [ ! -f "$other/TRIAL/failed" ] || { echo "Going back was cut off. It goes on first."; undo; went=undone; }; done
+    [ ! -e "$to.swap" ] || rmdir "${to:?}.swap" 2>/dev/null || { is_set "$to.swap" || [ -f "$to.swap/.coming" ] || no "$to.swap is there and isn't from here. New programs are put together there, so move it away. Nothing was changed."; drop "$to.swap"; went=${went:-undone}; }
 }
 # Only one of these at a time, where there is `flock`.
 alone() { exec 9< "$(dirname "$to")"; ! command -v flock > /dev/null || flock -n 9 || no "Another one of these is at work on $to."; }
 # What runs with the other set, and that nobody here starts again.
 others() { l=$(running "$to.last" | sed 's/^\([0-9]*\) .*\/bin\/\([^ ]*\).*/\2 (\1)/' | sort -u | tr '\n' ' '); [ -z "$l" ] || echo "These still run with the other programs, until you start them again: $l"; }
-here() { to=$(cd "$(dirname "$0")" && pwd -P); case $to in *.last) ! is_set "${to%.last}" || to=${to%.last} ;; esac; is_set "$to" || no "$to isn't a folder that this put there. Nothing was changed."; }
+here() { to=$(cd "$(dirname "$0")" && pwd -P); case $to in *.last) ! is_set "${to%.last}" || to=${to%.last} ;; *.turn) [ -e "${to%.turn}" ] || to=${to%.turn} ;; esac; is_set "$to" || is_set "$to.turn" || no "$to isn't a folder that this put there. Nothing was changed."; }
 
 if [ "${1:-}" = --back ]; then
     [ $# = 1 ] || no "$how"
     here; alone; settle
+    # Somebody who types this again after an end in the middle doesn't want to be where they came from.
+    case $went in last|undone) echo "$(called "$to") is in $to. What was cut off is settled with that. To go back from here, type it again."; exit 0 ;; esac
     is_set "$to.last" || no "There are no programs from before in $to.last. Nothing was changed."
     switch "$to.last"; finish || exit 1
-    echo "Back: $(called "$to") is in $to, and $(called "$to.last") in $to.last.$ran"; others
+    echo "Back: $(called "$to") is in $to, and $(called "$to.last") in $to.last.$ran"; others; over
     exit 0
 fi
 
@@ -289,6 +294,7 @@ if [ -n "$old" ]; then
     rm "$new/.coming"; switch "$new"; finish || exit 1
     echo "Updated: $what $version ($build) is in $to, and $(called "$to.last") in $to.last.$ran"; others
     [ ! -f "$to/bin/harness-keep" ] || echo "If it is worse: harness update back"
+    over
     exit 0
 fi
 sync

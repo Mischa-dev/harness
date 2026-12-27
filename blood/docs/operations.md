@@ -136,7 +136,7 @@ harness replay ada --trail FILE       what this version does at each event, for 
 harness replay ada --against FILE     the first event at which that version and this one differ. --all names each
 ```
 
-Before an update, write a trail with the version you have, and compare it with the new one. It ends with 1 if something differs. A
+Before [an update](install.md#update), write a trail with the version you have, and compare it with the new one. It ends with 1 if something differs. A
 trail has no word of the life in it. Settings can be tried in the same way: change one in a copy of the home, and see where the agent
 would have gone another way. No model is asked, nothing runs, and nothing is written but the trail.
 

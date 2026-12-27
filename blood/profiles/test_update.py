@@ -4,23 +4,27 @@
 HARNESS_BIN is the folder with the programs, bin/small if it isn't said. The newer version is the same one with another number in it, and
 the broken ones have a script in the place of one program. With OLD_BIN, a folder with programs of an earlier version, one test begins with
 those. Everything is started without systemd here. container/machine.py does it with a real one."""
-import hashlib, importlib.util, os, pathlib, re, shutil, sys, tarfile, tempfile, time
+import hashlib, importlib.util, os, pathlib, re, shutil, subprocess, sys, tarfile, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent; ROOT = HERE.parent; sys.dont_write_bytecode = True
 def beside(name, file): s = importlib.util.spec_from_file_location(name, file); m = importlib.util.module_from_spec(s); sys.modules[name] = m; s.loader.exec_module(m); return m
 sys.path.insert(0, str(HERE)); base = beside("profiles_test", HERE / "test.py"); pretend = beside("pretend", ROOT / "full/pretend.py")
 BIN, made, sh, SCRIPT = base.BIN, base.made, base.sh, base.SCRIPT
 MINIMAL = ("harness", "broker", "chat", "harness-keep", "harness-part")
 
-def archive(top, number, bins=BIN, needs=None, **scripts):
-    """An archive with this number, and with a script in the place of some programs. In the script `real` is what was there."""
+def archive(top, number, bins=BIN, needs=None, stiff=False, **scripts):
+    """An archive with this number, and with a script in the place of some programs. In the script `real` is what was there.
+    One that is `stiff` can't let two folders change places in one step."""
     at = top / f"bins-{number}"; at.mkdir(); assert len(number) == 5
     for n in MINIMAL: shutil.copy(bins / n, at / n)
     b = (at / "harness").read_bytes(); assert b.count(b"0.1.0") == 1; (at / "harness").write_bytes(b.replace(b"0.1.0", number.encode()))
+    if stiff: b = (at / "harness-keep").read_bytes(); assert b"exchange" in b; (at / "harness-keep").write_bytes(b.replace(b"exchange", b"exchangx"))
     for n, text in scripts.items():
         n = n.replace("_", "-"); real = top / f"real-{number}-{n}"; shutil.copy(at / n, real)
         # What `harness` leaves to the program beside it goes to the one beside the script.
         (at / n).write_text(f"#!/bin/sh\nreal={real}\n" + ('[ "$1" != restart ] || exec "$(dirname "$0")/harness-keep" "$@"\n' if n == "harness" else "") + text + "\n")
-    a = made(top / f"got-{number}", bin=at, version=number)[0]; shutil.rmtree(at); return changed(top, a, "NEEDS", needs) if needs else a
+    a = made(top / f"got-{number}", bin=at, version=number)[0]; shutil.rmtree(at)
+    if SCRIPT != base.SCRIPT: a = changed(top, a, "install.sh", lambda _: SCRIPT.read_text())
+    return changed(top, a, "NEEDS", needs) if needs else a
 def changed(top, archive, name, how):
     """The same archive with one file changed, and with all sums right."""
     t = top / "unpacked"; tarfile.open(archive).extractall(t, filter="data"); first = next(t.iterdir()); f = first / name; f.write_text(how(f.read_text())); sum_of = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -54,7 +58,7 @@ class World:
     def is_well(self, number, last=None):
         """These programs run, everything is remembered, and nothing is left lying around."""
         [(_, exe)] = self.runs(); assert exe == str(self.to / "bin/harness") and self.number() == number and self.is_whole(), (exe, self.number(), number)
-        log = self.run("log", "ada").stdout; assert "marzipan" in log and "Still there?" in self.ask("Still there?"), log; assert "Buy bread" in self.run("reminders", "ada").stdout
+        log = self.run("log", "ada", "100000").stdout; assert "marzipan" in log and "Still there?" in self.ask("Still there?"), log; assert "Buy bread" in self.run("reminders", "ada").stdout
         assert not self.swap.exists() and not (self.to / "TRIAL").exists() and not (self.me / "harness.turn").exists() and (self.number(self.last) if self.last.exists() else None) == last, list(self.me.iterdir())
         assert set(p.name for p in self.me.iterdir()) <= {"harness", "harness.last", ".harness"}, list(self.me.iterdir())
     def __enter__(self): return self
@@ -147,13 +151,13 @@ def test_folders_of_somebody_else_stay():
         # One that is unpacked already.
         t = w.top / "open"; t.mkdir(); sh("tar", "xzf", new, "-C", t); out = w.run("update", str(next(t.iterdir()))); assert out.returncode == 0 and w.number() == "0.1.9", out
 
-STEPS = ("mv", "rm", "mkdir", "cp", "tar", "sync", "ls", "find", "rmdir", "touch", "sed", "sha256sum", "sleep")
-def steps(w, die=0):
+STEPS = ("mv", "rm", "mkdir", "cp", "tar", "sync", "ls", "find", "rmdir", "sed", "sha256sum", "sleep", "cat", "cut", "date", "mktemp")
+def steps(w, die=0, name="steps"):
     """A PATH on which each of these counts as a step, and with `die` everything ends right before that one."""
-    at = w.top / "steps"; shutil.rmtree(at, ignore_errors=True); at.mkdir()
+    at = w.top / name; shutil.rmtree(at, ignore_errors=True); at.mkdir()
     for t in STEPS:
         do = f'exec {shutil.which(t)} "$@"' if t != "sleep" else f"exec {shutil.which('sleep')} 0.2"
-        (at / t).write_text(f"#!/bin/sh\nn=$(($(cat {at}/n 2>/dev/null || echo 0) + 1)); echo $n > {at}/n; echo \"$n {t} $*\" >> {at}/said\n[ $n != {die} ] || kill -9 0\n{do}\n"); (at / t).chmod(0o755)
+        (at / t).write_text(f"#!/bin/sh\nn=$( (flock 8; n=$(($({shutil.which('cat')} {at}/n 2>/dev/null || echo 0) + 1)); echo $n > {at}/n; echo \"$n {t} $*\" >> {at}/said; echo $n) 8> {at}/lock)\n[ $n != {die} ] || kill -9 0\n{do}\n"); (at / t).chmod(0o755)
     return f"{at}:{os.environ['PATH']}"
 
 def killed_everywhere(w, there, back, every):
@@ -165,22 +169,76 @@ def killed_everywhere(w, there, back, every):
         out = there(PATH=steps(w, i)); assert out.returncode != 0, (i, said[i - 1], out)
         # There is always one whole set at its place, and it runs here.
         assert w.is_whole() and w.number() in ("0.1.0", "0.1.9"), (i, said[i - 1]); none += not w.runs()
-        out = there(); assert out.returncode == 0, (i, said[i - 1], out); yield i, said[i - 1]; out = back(); assert out.returncode == 0, (i, said[i - 1], out)
+        # Whoever was told that it is done doesn't type it again.
+        if not re.search("^(Back|Updated): ", out.stdout, re.M): out = there(); assert out.returncode == 0, (i, said[i - 1], out)
+        yield i, said[i - 1]; out = back(); assert out.returncode == 0, (i, said[i - 1], out)
     print(f"      {len(pick)} of {count} steps, and after {none} of them nobody ran until the next command", end=" ")
 
 def test_killed_at_every_step_of_an_update_there_is_a_whole_set_and_it_goes_on():
     with World() as w:
-        w.live(); new = w.version("0.1.9"); fast = steps(w)
+        w.live(); new = w.version("0.1.9"); fast = steps(w, name="fast")
         for i, l in killed_everywhere(w, lambda PATH=None: w.install(new, **({"PATH": PATH} if PATH else {"PATH": fast})), lambda: w.run("update", "back", PATH=fast), int(os.environ.get("EVERY", 25))):
             try: w.is_well("0.1.9", last="0.1.0")
             except AssertionError: raise AssertionError(f"after an end before step {i}: {l}")
 
 def test_killed_at_every_step_of_going_back():
     with World() as w:
-        w.live(); new = w.version("0.1.9"); fast = steps(w); assert w.install(new).returncode == 0
+        w.live(); new = w.version("0.1.9"); fast = steps(w, name="fast"); assert w.install(new).returncode == 0
         for i, l in killed_everywhere(w, lambda PATH=fast: sh("sh", w.to / "install.sh", "--back", start_new_session=True, env={**w.env, "PATH": PATH}), lambda: w.run("update", "back", PATH=fast), int(os.environ.get("EVERY", 25))):
             try: w.is_well("0.1.0", last="0.1.9")
             except AssertionError: raise AssertionError(f"after an end before step {i}: {l}")
+
+def test_where_folders_cant_change_places_an_end_in_the_middle_is_mended():
+    """As on a file system that doesn't know that step. Then there is an instant with nothing at the old name."""
+    with World() as w:
+        w.live(); fast = steps(w, name="fast"); w.install(w.version("0.1.4", stiff=True)); new = w.version("0.1.9", stiff=True); out = w.install(new, PATH=steps(w)); assert out.returncode == 0, out; w.is_well("0.1.9", last="0.1.4"); assert w.run("update", "back").returncode == 0; none = 0
+        # Around that instant, and once with each of the ways to go on.
+        moves = [i for i, l in enumerate((w.top / "steps/said").read_text().splitlines(), 1) if l.split()[1] == "mv"]; assert len(moves) >= 2, moves
+        for i in moves:
+            for how in ("back", "again"):
+                assert w.install(new, PATH=steps(w, i)).returncode != 0; gone = not w.to.exists(); none += gone; assert gone or w.is_whole()
+                if how == "again": out = w.install(new); assert out.returncode == 0, out; w.is_well("0.1.9", last="0.1.4"); assert w.run("update", "back").returncode == 0
+                else:
+                    out = sh("sh", (w.me / "harness.turn" if gone else w.to) / "install.sh", "--back", env=w.env)
+                    # Never further than to the ones that the update was to replace.
+                    assert out.returncode == 0 and w.number() == "0.1.4", (i, out)
+        assert none, "it never came to that instant"
+
+def test_killed_at_any_moment_also_while_nobody_runs():
+    """Between two steps are the programs themselves, and in the middle of `harness restart` nobody runs. So here it is the time that counts."""
+    with World() as w:
+        w.live(); new = w.version("0.1.9"); began = time.time(); assert w.install(new).returncode == 0; long = time.time() - began; assert w.run("update", "back").returncode == 0; none = 0; moments = int(os.environ.get("MOMENTS", 12))
+        for i in range(moments):
+            p = subprocess.Popen(["sh", SCRIPT, new, w.to], env=w.env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); after = long * (i + .5) / moments; time.sleep(after)
+            try: os.killpg(p.pid, 9)
+            except ProcessLookupError: pass
+            p.wait(); assert w.is_whole() and w.number() in ("0.1.0", "0.1.9"), after; none += not w.runs(); out = w.install(new); assert out.returncode == 0, (after, out)
+            # Whoever was stopped when the end came is started by whoever types something next, as after every end of the harness.
+            w.is_well("0.1.9", last="0.1.0"); out = w.run("update", "back"); assert out.returncode == 0, (after, out)
+        print(f"      after {none} of {moments} nobody ran until the next command", end=" ")
+
+# What the script does for safety, each cut out once. A test above has to notice.
+CUTS = {
+    "the look before": (test_one_that_cant_read_what_is_there_never_gets_to_its_place, '[ -z "$w" ] || refuse', "true || refuse"),
+    "the format of the store": (test_going_back_is_refused_where_the_older_ones_cant_read_it, '-le "$(kind_of "$other")" ] ||', '-le 99 ] ||'),
+    "the backup": (test_a_newer_kind_of_store_gets_a_backup_first_and_the_way_back_is_that, 'echo "backup $b" >> "$t"; ', ""),
+    "that it is well": (test_one_that_doesnt_work_is_taken_back, 'if well "$t"; then ran=', "if true; then ran="),
+    "that it still is a moment later": (test_one_that_doesnt_work_is_taken_back, 'sleep 3; w=$(unwell "$1"); ', ""),
+    "a folder of somebody else": (test_folders_of_somebody_else_stay, '[ ! -e "$to.last" ] || is_set "$to.last" ||', "true ||"),
+    "that they change places in one step": (test_killed_at_every_step_of_an_update_there_is_a_whole_set_and_it_goes_on, 'for k in "$1" "$to"; do', "for k in; do"),
+    "going on after an end": (test_killed_at_every_step_of_an_update_there_is_a_whole_set_and_it_goes_on, 'if [ -d "$to/TRIAL" ]; then echo', "if false; then echo"),
+    "that going back was all": (test_killed_at_every_step_of_going_back, "case $went in last|undone)", "case x in last|undone)"),
+}
+def test_each_care_is_missed():
+    global SCRIPT
+    text = base.SCRIPT.read_text()
+    with tempfile.TemporaryDirectory() as t:
+        for name, (look, a, b) in CUTS.items():
+            assert text.count(a) == 1, f"{name}: this isn't in install.sh once"; SCRIPT = pathlib.Path(t) / "install.sh"; SCRIPT.write_text(text.replace(a, b))
+            try: look()
+            except (AssertionError, ValueError): continue
+            finally: SCRIPT = base.SCRIPT
+            raise AssertionError(f"without {name} {look.__name__} doesn't fail")
 
 if __name__ == "__main__":
     bad = 0; begin = time.time()

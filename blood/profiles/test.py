@@ -142,7 +142,7 @@ def test_the_same_source_makes_the_same_bytes():
         # From a copy of the source, with other times, another order on the disk, and other rights for others.
         copy = t / "elsewhere"; copy.mkdir()
         for n in reversed(sorted(os.listdir(ROOT))):
-            if n in ("profiles", "packs", "checks", "sdk", "docs", "examples", "consumers", "full", "tools", "Makefile", "README.md", "profile"): (shutil.copytree if (ROOT / n).is_dir() else shutil.copyfile)(ROOT / n, copy / n, **({"ignore": shutil.ignore_patterns("*final*", ".blood", "evals"), "copy_function": shutil.copyfile} if (ROOT / n).is_dir() else {}))
+            if n in ("profiles", "packs", "checks", "sdk", "docs", "examples", "consumers", "full", "store", "tools", "Makefile", "README.md", "profile"): (shutil.copytree if (ROOT / n).is_dir() else shutil.copyfile)(ROOT / n, copy / n, **({"ignore": shutil.ignore_patterns("*final*", ".blood", "evals"), "copy_function": shutil.copyfile} if (ROOT / n).is_dir() else {}))
         for f in copy.rglob("*"):
             if f.is_file(): f.chmod(0o700 if os.access(ROOT / f.relative_to(copy), os.X_OK) else 0o600)
         two = made(t / "two", names, root=copy); assert [f.read_bytes() for f in one] == [f.read_bytes() for f in two] and (t / "one/SHA256SUMS").read_text() == (t / "two/SHA256SUMS").read_text()
@@ -247,7 +247,7 @@ def test_an_update_keeps_what_is_yours():
         (p.to / "docs/limits.md").write_text("mine"); (p.to / "note").write_text("also mine"); os.link(p.to / "bin/harness", p.top / "same"); out = p.install(new)
         assert out.returncode == 0 and out.stdout.count("Yours is") == 1 and (p.to / "docs/limits.md.yours").read_text() == "mine" and (p.to / "note").exists() and not gone.exists(), out
         assert sh(p.to / "bin/harness", "--version").stdout == "harness 0.1.9\n"; (p.to / "docs/moving.md").write_text("mine"); out = p.remove()
-        assert out.returncode == 0 and p.there() == {"docs/limits.md.yours", "docs/moving.md", "note"} and "Stays, because you changed it" in out.stdout and [x.name for x in p.home.iterdir()] == ["harness"], out
+        assert out.returncode == 0 and p.there() == {"docs/limits.md.yours", "docs/moving.md", "note"} and "Stays, because you changed it" in out.stdout and [x.name for x in p.to.parent.iterdir()] == ["harness"], out
 
 def test_another_profile_over_it():
     with Place() as p, Home() as h:
@@ -280,7 +280,7 @@ def test_it_isnt_taken_from_under_a_running_one():
 CUTS = {
     "the sum of the archive": (test_a_bad_archive_changes_nothing, '[ "$(sha256sum < "$archive" | cut -c1-64)" = "$want" ] ||', "true ||"), "that there is one": (test_a_bad_archive_changes_nothing, '[ -n "$want" ] ||', "true ||"),
     "the sums inside": (test_a_bad_archive_changes_nothing, 'sha256sum -c --quiet --strict FILES >/dev/null 2>&1) ||', "true) ||"), "files that aren't in the list": (test_a_bad_archive_changes_nothing, '[ "$(cd "$new" && find .', '[ "" = "" ] || [ "$(cd "$new" && find .'),
-    "the kind of machine": (test_a_bad_archive_changes_nothing, '[ "$platform" = "linux-$machine" ] ||', "true ||"), "a folder of somebody else": (test_a_bad_archive_changes_nothing, '[ -z "$(ls -A "$to")" ] ||', "true ||"), "the home": (test_a_bad_archive_changes_nothing, '"$to"/*) no "Your agents', '"$to"/*) : "Your agents'),
+    "the kind of machine": (test_a_bad_archive_changes_nothing, '[ "$platform" = "linux-$machine" ] ||', "true ||"), "a folder of somebody else": (test_a_bad_archive_changes_nothing, '[ -z "$(ls -A "$to")" ] ||', "true ||"), "the home": (test_a_bad_archive_changes_nothing, '"$to.swap"/*) no "Your agents', '"$to.swap"/*) : "Your agents'),
     "what you changed": (test_an_update_keeps_what_is_yours, 'cp -pP "$1/$f" "$2/$f.yours"; echo', "echo"), "what you put there": (test_an_update_keeps_what_is_yours, 'else cp -pP "$1/$f" "$2/$f"; fi', "fi"), "what you changed, when it goes": (test_an_update_keeps_what_is_yours, '"*) echo "Stays', 'x"*) echo "Stays'), "what is of the new one already": (test_an_update_that_an_older_script_left_half_done_is_finished, 'ours "$1" "$f" || echo "$f"; done; }', 'echo "$f"; done; }'), "that it runs": (test_it_isnt_taken_from_under_a_running_one, '[ -z "$(running "$to" "$to.last" "$to.swap")" ] || no', "true || no"), "that it is started with the machine": (test_it_isnt_taken_from_under_a_running_one, 'grep -qF "$to/bin/" "$u"', "false"),
     "that it was cut off": (test_an_update_that_an_older_script_left_half_done_is_finished, '[ ! -f "$to/FILES.new" ] && (cd "$to" && sha256sum -c --status FILES 2>/dev/null)', "true"),
 }

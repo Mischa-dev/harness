@@ -214,6 +214,7 @@ It writes a unit for the systemd of your user, `~/.config/systemd/user/harness.s
 - `harness stop` stops it until you start it or the machine starts. `harness restart` leaves it with systemd.
 - `harness stop` and then `harness chat` runs it without systemd until the machine is off. `status` says so, and `harness restart` hands it over.
 - A unit has the folder of the home and your `PATH` in it, and no key. A variable that `servers` takes from your environment isn't there, and isn't with `harness up` either. Write its value into `servers`.
+- An update starts it again under systemd, and so does the way back ([install](install.md#update)).
 - After you moved the programs or the home, `install` shows the difference and writes it.
 - `harness service remove` stops them and takes the units away. Agents and what they know stay.
 - A channel that is a program of yours needs a unit of its own. One of these shows how.

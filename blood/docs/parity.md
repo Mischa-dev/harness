@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 54 | 7 | 15 | 25 | 3 |  | 3 |  |  |
+| **Blood** | 56 | 6 | 15 | 24 | 3 |  | 3 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 70 | 8 | 26 | 30 | 5 |  | 6 |  |  |
+| **Blood** | 72 | 7 | 26 | 29 | 5 |  | 6 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -190,7 +190,6 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 
 | | Missed after | Now | Impact | Leverage | Failure | Cost | Sum | Why | Next |
 |---|---|---|---:|---:|---:|---:|---:|---|---|
-| It comes back by itself after the machine restarts (start-service) | a week | ○ | 5 | 3 | 5 | 1 | 12 | After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file. | Restart a machine or a container with a real systemd, and look who is there. |
 | I write to it on Telegram, with pictures and files, and it answers there (reach-telegram) | an hour | ◐ | 5 | 3 | 4 | 1 | 11 | The first channel nearly everybody asks for. It is written and hardened, and nobody has seen it work. | The owner tries it once with a real bot, with a list of ten things to look at. Then `harness service` keeps it up. |
 | I get it running with one command, without building anything (start-install) | an hour | ◔ | 5 | 5 | 3 | 2 | 11 | Nobody who can't build it sees anything else. CI makes the small programs already, so the work is to sign, name and offer them. | Choose a licence, sign the archives and offer them. Then let a few people who never saw it install it, with a watch. |
 | I connect a server with tools that somebody else made (ext-mcp) | an hour | ◔ | 5 | 4 | 3 | 2 | 10 | The largest shelf of ready things there is, and we make people walk around it three times. | `harness server add` with a command or an address, which asks for the tools, shows them and writes both files. `harness sign in ADDRESS` writes the first of them already. |
@@ -206,7 +205,6 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Try the four without an account for real, and offer them in the first start with one question. |
 | I say which addresses its programs may reach (safe-network-list) | a week | ◔ | 4 | 3 | 4 | 3 | 8 | All or nothing means people who need `npm install` do it by hand, or leave. | A small proxy in the sandbox that lets named hosts through, with ready lists for the registries. |
 | It clicks and types on a page for me (web-act) | a week | ◐ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Ten real sites that somebody uses, with that person beside it. |
-| I update with one command, and go back if it is worse (start-update-back) | a month | ◔ | 3 | 3 | 4 | 2 | 8 | A bad update without a way back ends a long life. The format of the store decides if there is one. | Say in the store which version wrote it, refuse what is newer with a clear word, and keep the last programs beside the new ones. |
 | It follows the rules that lie in my project, such as AGENTS.md (mem-project-rules) | an hour | ◔ | 3 | 2 | 3 | 1 | 7 | Every other tool does it without being asked, so people take it for granted. A line in the prompt that a model may skip isn't the same as having read it. | A test that a rule in AGENTS.md is followed, the names other tools use, and the file of the nearest folder. |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | a week | ◐ | 4 | 2 | 3 | 2 | 7 | Work that can't leave the machine isn't finished. | Try it once against a real GitLab and a real Forgejo, with a project made for it. |
 | It sits in a group, knows who is who, and speaks only when it is meant (reach-group) | a week | ◔ | 3 | 3 | 3 | 2 | 7 | The hard half is done, and no group can use it. | Groups in Telegram: by name or by reply only, and everybody but the known people through the reader. |
@@ -230,8 +228,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It switches the lights and tells me when the washing is done (office-home) | a month | ◇ | 2 | 1 | 3 | 1 | 5 | Loved by some. Doors and heating need a yes, and we have that. | A recipe, with which tools may act without asking. |
 | I sign in with the account I already pay for, instead of buying an API key (start-subscription) | an hour | – | 4 | 2 | 2 | 4 | 4 | It decides if trying it costs money. The broker holds a fixed key today, and a sign-in needs one that is renewed. | Read which providers allow it for third parties, then teach the broker a key that renews itself. Begin with one provider that allows it in writing. |
 | It reads a change like a strict colleague and tells me what is wrong (code-review) | a week | ◔ | 2 | 1 | 2 | 1 | 4 | The reviewer exists and can't be asked from outside. | Measure what it finds in changes with known mistakes, and how often it is wrong. |
+| Small jobs go to a cheap model by themselves (cost-small-jobs) | a week | ○ | 2 | 1 | 2 | 1 | 4 | The half that saves most is there, and a mistake in it would only be seen on the bill. | One end-to-end test with two models, a cheap one for the reader. Then let `hire` name one of the models in the settings. |
+| A chat app that I have already talks with my agent (ext-openai-api) | a week | ◐ | 2 | 2 | 2 | 2 | 4 | Many faces at once for one small program. The apps send a whole conversation each time, and ours has one life, so it needs a decision. | Try it with two chat apps, and find out how to tell a request for a title. |
 
-35 more are in the tables below.
+33 more are in the tables below.
 
 ## Getting started
 
@@ -244,8 +244,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I can talk with it before I have paid or signed up anywhere | **◔** | ◔ | ? | ? | ○ | – | ? | ? | ? | – | ? | ◔ |
 | The first start asks me what it needs and tries it before we talk | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | It works with a model on my own machine, and nothing leaves the house | **◔** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ○ | ○ | ○ | ● |
-| It comes back by itself after the machine restarts | **○** | ○ | ○ | – | ◔ | ◔ | ◔ | ◔ | ◔ | ○ | ○ | – |
-| I update with one command, and go back if it is worse | **◔** | ○ | ○ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ? | – |
+| It comes back by itself after the machine restarts | **●** | ○ | ○ | – | ◔ | ◔ | ◔ | ◔ | ◔ | ○ | ○ | – |
+| I update with one command, and go back if it is worse | **●** | ○ | ○ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | ? | – |
 | What my old agent knew, could do and did by the clock comes along | **◔** | ○ | ○ | ◔ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ◔ | – |
 | I can remove it, and know that nothing is left | **●** | ○ | ○ | ? | ○ | ○ | ? | ? | ? | ◔ | ◔ | ○ |
 | One command tells me what is wrong and what to do about it | **●** | ● | ● | ? | ? | ○ | ○ | ○ | ○ | ○ | ○ | – |
@@ -257,8 +257,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `start-without-key` partial. Use: make demo; harness init http://127.0.0.1:11434/v1 MODEL. 1 test. The tour uses a pretend model. A model on your own machine works without a key, if you have one. No free model of ours.
 - `start-guided` verified end-to-end. Use: harness; harness init PROVIDER MODEL. 2 tests. Asks for the provider, the key and the model. Nothing about channels, tools or what you had before.
 - `start-local-model` partial. Use: harness init http://127.0.0.1:11434/v1 MODEL. 2 tests. Anything that speaks like OpenAI. Tried with pretend servers in tests, and with a small model on this machine for one benchmark. No list of which local models can use tools well enough.
-- `start-service` implemented but unverified. Use: harness service install; status; remove. 2 tests. For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.
-- `start-update-back` partial. Use: sh install.sh ARCHIVE. 2 tests. The same line as for the first time, with the newer archive that you got yourself. Going back is the older archive. An older program goes on with a newer home, or says for an agent that its life is too new and changes nothing.
+- `start-service` verified end-to-end. Use: harness service install; status; remove. 5 tests. For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The machine that was restarted and cut off is a container with systemd 255 of Ubuntu 24.04, without a kernel of its own, and the units of the channels were only tried with a stand-in for `systemctl`. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.
+- `start-update-back` verified end-to-end. Use: harness update ARCHIVE; harness update back. 5 tests. You get the archive yourself, and nothing is fetched or signed. It goes back by itself when the new programs don't start, don't answer or aren't well within 40 seconds, and not when they answer badly, since no model is asked. Only the last set is kept. What was written since stays, and where the older programs couldn't read it the way back is refused and is a backup by hand. Programs from before 27 December 2026 don't look at the format of the store.
 - `start-import` partial. Use: harness import ~/.hermes, ~/.openclaw, ~/.codex or ~/.claude; --preview; --all; --undo NAME. 9 tests. Every file and every setting in the folder is named once with what becomes of it, before anything is done. Takes who it is, notes, skills, commands as skills, the zone, routines that are words (paused) and MCP servers that are programs (off, without tools and without keys). Conversations, plugins, hooks, channels, servers on the web and permissions stay behind, each with its reason. OpenClaw's routines are read out of its database, and what comes once has its time. What comes so many times and no more stays behind. Tried on made-up folders, four of which the real programs took as their own, and never on somebody's own. The names of files and settings are those of one version each.
 - `start-uninstall` verified end-to-end. Use: sh ~/harness/install.sh --remove; harness remove NAME. 2 tests. Your home stays unless you delete the folder, and the page says which one. A disk may keep what was erased from it.
 - `start-doctor` verified end-to-end. Use: harness doctor; harness health [--json] for a monitor; harness report FILE for a bug report. 6 tests. It looks and doesn't mend. It sees words that a channel hasn't carried for long, and not whether the channel runs, nor whether it will start again after a restart.

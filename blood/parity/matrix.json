@@ -1258,17 +1258,20 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "full/run.blood",
      "full/service.blood"
     ],
     "interface": "harness service install; status; remove",
     "test": [
+     "container/machine.py::test_after_a_restart_of_the_machine_everyone_is_there_and_nobody_signed_in",
+     "container/machine.py::test_a_power_cut_loses_nothing_and_a_reminder_that_fell_into_it_comes_once",
+     "container/machine.py::test_programs_that_are_killed_come_back",
      "full/everyday.py::test_it_comes_back_after_the_machine_was_off",
      "full/service_tests.blood::a unit has the paths as systemd reads them, and nothing of the owner's surroundings but the path"
     ],
-    "limits": "For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The test starts what is in the units with a stand-in for `systemctl`, and `systemd-analyze` finds nothing wrong with them. No machine was restarted with a real systemd. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.",
+    "limits": "For systemd of the user, with a unit for Telegram and for webhooks if they are set up. The machine that was restarted and cut off is a container with systemd 255 of Ubuntu 24.04, without a kernel of its own, and the units of the channels were only tried with a stand-in for `systemctl`. To run without you being signed in, `loginctl enable-linger` is yours to type. One harness for each user. Nothing for macOS.",
     "setup": [
      "harness service install",
      "type yes",
@@ -1406,7 +1409,7 @@
     "score": 12,
     "why": "After a power cut every promise is silently broken, and that is the one thing it is made for. A unit is a small file."
    },
-   "next": "Restart a machine or a container with a real systemd, and look who is there."
+   "next": "Restart a machine of its own, with the systemd of Debian too, and with a channel."
   },
   {
    "id": "start-update-back",
@@ -1421,19 +1424,24 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
      "profiles/install.sh",
+     "full/update.blood",
+     "store/store.blood",
      "docs/install.md"
     ],
-    "interface": "sh install.sh ARCHIVE",
+    "interface": "harness update ARCHIVE; harness update back",
     "test": [
-     "profiles/test.py::test_an_update_keeps_what_is_yours",
-     "profiles/test.py::test_an_update_that_was_cut_off_can_be_done_again"
+     "profiles/test_update.py::test_an_update_keeps_the_last_programs_and_everyone_goes_on",
+     "profiles/test_update.py::test_one_that_doesnt_work_is_taken_back",
+     "profiles/test_update.py::test_killed_at_every_step_of_an_update_there_is_a_whole_set_and_it_goes_on",
+     "profiles/test_update.py::test_going_back_is_refused_where_the_older_ones_cant_read_it",
+     "container/machine.py::test_one_that_doesnt_start_goes_back_under_systemd"
     ],
-    "limits": "The same line as for the first time, with the newer archive that you got yourself. Going back is the older archive. An older program goes on with a newer home, or says for an agent that its life is too new and changes nothing.",
+    "limits": "You get the archive yourself, and nothing is fetched or signed. It goes back by itself when the new programs don't start, don't answer or aren't well within 40 seconds, and not when they answer badly, since no model is asked. Only the last set is kept. What was written since stays, and where the older programs couldn't read it the way back is refused and is a backup by hand. Programs from before 27 December 2026 don't look at the format of the store.",
     "setup": [
-     "sh install.sh ARCHIVE"
+     "harness update ARCHIVE"
     ],
     "needs": []
    },
@@ -1554,7 +1562,7 @@
     "score": 8,
     "why": "A bad update without a way back ends a long life. The format of the store decides if there is one."
    },
-   "next": "Say in the store which version wrote it, refuse what is newer with a clear word, and keep the last programs beside the new ones."
+   "next": "Offer archives for download, so that the update can also be found."
   },
   {
    "id": "start-import",
