@@ -1247,8 +1247,9 @@ Anthropic's models since the summer seal what they think, and take it back only 
 
 **The same models charge five times as much for a request over 100,000 tokens.** A limit in dollars that doesn't know that counts too little. A model can have `over 100000 5` in its settings now. The proof that no call costs more than was set aside covers it, and 500 random price lists agree between proof and code.
 
-**Three more things came out of these runs.**
+**Four more things came out of these runs.**
 
+- **What two people said ran into one.** An agent that reads several things at once gets them as one message with several texts. With OpenAI's formats there was an empty line between them, with Anthropic's nothing, and with a picture nothing in any. "Tell pigeon:1" and "Your message waits" became an address "pigeon:1Your". Now there is an empty line everywhere.
 - **What you typed on the page could vanish.** The form for a note was drawn anew whenever anything happened. A browser test failed for that in about one of ten runs. What is half written stays now, on both pages.
 - **A test had stopped testing.** It waits for a kill between saying something and writing down that it was said. The harness got too quick for that: 400 kills and not one hit. On one core with the test in front, 15 to 19 of 40 hit.
 - **Twelve breakages of the checks and one of the prices proved nothing.** The tool that breaks things on purpose compared with a tree that was broken too, or with one where a folder was missing. Both are put right.

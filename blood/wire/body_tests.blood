@@ -75,6 +75,18 @@ test "empty text and messages that would be empty are left out" {
     assert written(.OpenAi, bare) == r#"{"model":"fixture-model","stream":true,"max_tokens":8000,"stream_options":{"include_usage":true},"messages":[]}"#
 }
 
+test "what several people said stays apart in every format, and what the model said goes back as it was" {
+    let two = harness.core.Message { role: .User, parts: [.Result { id: "c", text: "ok", failed: false }, .Text("tell Bo"), .Text(""), .Text("Your bill"), .Image { media: "image/png", name: "gone" }, .Text("last")] }
+    let own = harness.core.Message { role: .Agent, parts: [.Text("a"), .Text("b")] }
+    let list: Vec<harness.core.Message> = [two, own]
+    let sent = messages(.Anthropic, request(list.clone(), 0))
+    assert sent.contains(r#"{"type":"text","text":"tell Bo"},{"type":"text","text":"\n\nYour bill"}"#)
+    assert sent.contains(r#"{"type":"text","text":"\n\nlast"}"#) && sent.contains(r#"{"type":"text","text":"a"},{"type":"text","text":"b""#)
+    assert messages(.OpenAi, request([list[0].clone()], 0)).contains(r#"{"type":"text","text":"tell Bo"},{"type":"text","text":"\n\nYour bill"}"#)
+    let words = harness.core.Message { role: .User, parts: [.Text("tell Bo"), .Text("Your bill")] }
+    assert messages(.OpenAi, request([words], 0)).contains(r#""tell Bo\n\nYour bill""#)
+}
+
 test "a model's settings can name the output limit and add fields" {
     let p = Profile { limit_as: "max_completion_tokens", extra: r#","reasoning_effort":"low""#, ..profile(.OpenAi) }
     let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }

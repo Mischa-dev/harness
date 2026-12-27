@@ -422,6 +422,12 @@ MUTANTS = [
     ("thoughts stay out for good", "core/fold.blood", "    s.parts.misfits = 0\n", ""),
     ("how often thoughts didn't fit is lost with the program", "core/state.blood", "        p.misfits = later / MISFIT & 3\n", ""),
     ("a long request is billed like a short one", "wire/profile.blood", "if p.over == 0 || tokens <= p.over { return p }", "if p.over < 10_000_001 { return p }"),
+    ("what two people said runs into one", "wire/body.blood", "if after_text && m.role is .User {", "if false && m.role is .User {"),
+    ("what the model said comes back changed", "wire/body.blood", "if after_text && m.role is .User {", "if after_text {"),
+    ("what two people said about a picture runs into one", "wire/body.blood", """        gap = r"\\n\\n"
+    }
+    out.push_str("]}")""", """    }
+    out.push_str("]}")"""),
     ("what was cached doesn't make a request long", "wire/profile.blood", "p.price.at(u.input.saturating_add(u.cache_read).saturating_add(u.cache_write))", "p.price.at(u.input)"),
     ("too little is set aside for a long request", "home/home.blood", "p.price.at(model.context + p.max_output)", "p.price"),
     ("long requests can be said to cost less", "home/home.blood", "n >= 1_000_000 && n <= 1_000_000_000 {", "n <= 1_000_000_000 {"),

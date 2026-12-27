@@ -945,7 +945,7 @@
    "id": "B-PRICES",
    "subsystem": "money",
    "method": "induction",
-   "claim": "What is set aside for a call covers any call that the settings allow, whatever part of it was cached.",
+   "claim": "What is set aside for a call covers any call that the settings allow, whatever part of it was cached, also where a long request costs more.",
    "about": "the arithmetic of wire/profile.blood and home/home.blood, written again in Lean",
    "checks": [
     "lean:Harness.Budget.reserve_covers",
@@ -954,8 +954,13 @@
    "assumes": [
     "prices"
    ],
-   "limits": "Whole numbers without an end. In 64 bits it would need more than 10^19 millionths.",
-   "controls": [],
+   "limits": "For prices as the settings allow them: a long request never costs less than a short one. Whole numbers without an end. In 64 bits it would need more than 10^19 millionths.",
+   "controls": [
+    "core:a long request is billed like a short one",
+    "core:what was cached doesn't make a request long",
+    "core:too little is set aside for a long request",
+    "core:long requests can be said to cost less"
+   ],
    "sources": [
     "proofs/lean/Prices.lean",
     "wire/profile.blood",
@@ -964,7 +969,7 @@
    "owner": "proofs/lean/Prices.lean",
    "next": "The same of the compiled code. `cost` has no loop, but `Home.agent` does",
    "statements": {
-    "Harness.Budget.reserve_covers": "f27473f7ad2bfec5"
+    "Harness.Budget.reserve_covers": "f66c5c5e5643303"
    }
   },
   {
