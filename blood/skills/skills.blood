@@ -96,10 +96,11 @@ pub fn read(folder: str, name: str, file: str, seen_at: str, came: str = "") -> 
     if file != "" && file != FILE {
         if !files_of(place).contains(file) { return .Err("`$name` has no file `$file`") }
         let bytes = std.sys.Fs.read("$place/$file") catch { _ => return .Err("`$file` can't be read") }
-        return .Ok(std.text.from_utf8_lossy(bytes))
+        let text = std.text.from_utf8_lossy(bytes)
+        return .Ok(if file.ends_with(".md") { placed(text, all[i].path, seen_at) } else { text })
     }
     let bytes = std.sys.Fs.read("$place/$FILE") catch { _ => return .Err("`$name` can't be read") }
-    let out = std.text.from_utf8_lossy(bytes)
+    let out = placed(std.text.from_utf8_lossy(bytes), all[i].path, seen_at)
     let more = files_of(place)
     if !more.is_empty() {
         out = "${out.trim_end()}\n\n[Its files, which `skill` reads with `file`: ${std.text.join(more, ", ")}."
@@ -107,6 +108,19 @@ pub fn read(folder: str, name: str, file: str, seen_at: str, came: str = "") -> 
         out.push("]\n")
     }
     .Ok(out)
+}
+
+/// What other agents call the folder of a skill, with the skill's name after those that end in `/`.
+const PLACES: str = "$${CLAUDE_SKILL_DIR} $$CLAUDE_SKILL_DIR $${HERMES_SKILL_DIR} {baseDir} $${CLAUDE_PLUGIN_ROOT}/skills/ ~/.claude/skills/ ~/.codex/skills/ ~/.agents/skills/ ~/.openclaw/skills/ ~/.hermes/skills/"
+
+/// With the folder it is in for those names. One that can start nothing gets the names of the files as `skill` takes them.
+fn placed(text: str, path: str, seen_at: str) -> str {
+    let out = text.clone()
+    for word in PLACES.split(" ") {
+        let p = if word.ends_with("/") { "$word${last_of(path)}" } else { word.clone() }
+        if seen_at == "" { out = harness.small.swap(out, "$p/", "") } else { out = harness.small.swap(out, p, "$seen_at/$path") }
+    }
+    out
 }
 
 /// The files that belong to a skill, but for the first.

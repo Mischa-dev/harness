@@ -100,6 +100,21 @@ priv fn Repository.read(r: Repository, file: str, most: u64) -> std.bytes.Bytes 
     git(["--git-dir=${r.home()}", "cat-file", "blob", what], 60)?
 }
 
+/// The folder it stands for with all in it, and the whole name of its commit.
+fn Repository.all(r: Repository) -> (Vec<harness.pack.File>, str) needs { Machine } fails { Wrong } {
+    r.fetch()?
+    let (at, commit) = ("--git-dir=${r.home()}", "refs/shelf/${short_sum(r.revision)}^{commit}")
+    let sum = std.text.from_utf8_lossy(git([at.clone(), "rev-parse", commit.clone()], 60)?.view_of()).trim().clone()
+    let paths = std.text.from_utf8_lossy(git([at.clone(), "ls-tree", "-r", "-z", "--name-only", commit.clone()], 60)?.view_of())
+    let skills = [p[..p.len() - 9].clone() for p in paths.split("\0") if p.ends_with("/SKILL.md")]
+    if !skills.contains(r.folder) {
+        let near = [s.clone() for s in skills if r.folder == "" || s.starts_with("${r.folder}/") || s.ends_with("/${r.folder}")]
+        fail wrong(if near.is_empty() { "there is no skill ${r.folder} in ${r.from}. It would be a folder with a SKILL.md" } else { "say which of these: ${r.from}//FOLDER at ${r.revision}\n${std.text.join(["\n  $s" for s in near], "")}" })
+    }
+    let tar = git(["-c", "tar.umask=0022", at, "archive", "--format=tar", "$commit:${r.folder}"], 60)?
+    (harness.pack.untar(tar.view_of()) catch { harness.pack.Refused { why } => fail wrong("${r.folder} can't be taken: $why") }, sum)
+}
+
 /// Git goes nowhere but to the address it was given, takes no setting of a server's, and writes no file larger than a repository may be.
 priv fn git(args: Vec<str>, seconds: u64) -> std.bytes.Bytes needs { Machine } fails { Wrong } {
     let words = "GIT_ALLOW_PROTOCOL=https:ssh:file GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=0 NO_PROXY= no_proxy=".split(" ")

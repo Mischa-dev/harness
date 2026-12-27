@@ -258,6 +258,7 @@ fn update(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.
     for t in all {
         let Option.Some(c) = t.came() else {
             if t.note == IMPORTED { say("${t.called()} came with an import. If one of your shelves has it: harness part add SHELF/${t.name}\n"); continue }
+            if t.note.contains("/") { say("${t.called()} is from ${t.note}. To take what is there now: harness skill add PLACE ${t.agent}\n"); continue }
             if one == "" { say("${t.name} isn't from a shelf. harness part update ${t.name} looks where it came from.\n"); continue }
             return hand_over(args)?
         }

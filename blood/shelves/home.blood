@@ -61,8 +61,8 @@ fn Came.read(note: str) -> Option<Came> {
 
 fn version_in(note: str) -> Version { if Came.read(note) is .Some(c) { c.version } else { Version {} } }
 
-/// Without a shelf it came with an import.
-fn note_of(shelf: str, p: Package, mark: str) -> str { if shelf == "" { IMPORTED } else { "shelf $shelf ${p.name} ${p.version.text()} $mark" } }
+/// Without a shelf it came with an import. No shelf has a `/` in its name, so that is the place where a skill was taken from.
+fn note_of(shelf: str, p: Package, mark: str) -> str { if shelf == "" { IMPORTED } else if shelf.contains("/") { shelf.clone() } else { "shelf $shelf ${p.name} ${p.version.text()} $mark" } }
 
 /// Something that is in this home: a part, which is there once for everyone, or a skill or a check of one agent.
 struct Thing {

@@ -1,0 +1,31 @@
+namespace harness.shelves
+
+fn seen(files: Vec<(str, str)>) -> str { std.text.join(["${if n.sure { "" } else { "?" }}${n.sort} ${n.name}" for n in needs_of(files).all], ", ") }
+
+test "commands are found whatever joins them, and not what they are given" {
+    assert std.text.join([std.text.join(c, "_") for c in commands("a b && c 'd; e' | f\n# g\nh \\\n  i; j $$(k l)\nm <<'E'\nn o\nE\np \"q\nr\"\n")], " ") == "a_b c_d; e f h_i j_$$ k_l m p_q\nr"
+    assert std.text.join([std.text.join(c, "_") for c in commands("x=\"$$(a \"b c\" | d)/e\" f\ncase y in\n  no) g;;\nesac\n(h; i $$((j - k)) \"$$((l))\")")], " ") == "a_b c d x=/e_f case_y_in g esac h i_$$_$$"
+}
+
+test "what a skill says at its top is needed for sure" {
+    assert seen([("SKILL.md", "---\nname: a\nmetadata:\n  {\n    \"openclaw\": {\n      \"requires\": { \"bins\": [\"gh\", \"jq\"], \"env\": [\"A_TOKEN\"] },\n      \"install\": [{ \"bins\": [\"brewed\"] }]\n    }\n  }\n---\n")]) == "program gh, network gh, program jq, key A_TOKEN"
+    assert seen([("SKILL.md", "---\nplatforms: [macos]\nprerequisites:\n  env_vars: [X_KEY]\n  commands: [memo]\nmetadata: 1\n---\n")]) == "program memo, key X_KEY, system macos"
+    assert seen([("SKILL.md", "---\nplatforms: [linux, macos]\nallowed-tools: Bash(git:*) Read, WebFetch mcp__serena__find\nuser: x\n---\n")]) == "?tool Bash, ?tool WebFetch, ?server serena"
+    assert seen([("SKILL.md", "---\nallowed-tools:\n  - Read\n  - Bash\nname: Workflow\n---\n")]) == "?tool Bash"
+}
+
+test "programs and packages are read from code, and a script that nobody speaks of isn't needed for sure" {
+    let words = "---\nname: a\n---\nRun `gh pr list`, or say `gh`.\n```bash\npip install pypdf\npython3 scripts/fill.py x | jq .\n```\n```python\nimport os, pypdf\nfrom PIL import Image\n```\n"
+    assert seen([("SKILL.md", words), ("scripts/fill.py", "import requests\nimport common\n"), ("scripts/common.py", "import yaml\ntry:\n    import fast\n")]) == "?program gh, ?network gh, ?python pypdf, program python3, ?program jq, ?python PIL, network requests, python requests, ?python yaml, ?python fast"
+    assert seen([("SKILL.md", "---\ndescription: Asks `ffmpeg`\n---\n```sh\nffmpeg -i a\nonce b\noften a; often b\n```\nand\n```\n$$ gh x\n```\n```sh\noften c\n```\n")]) == "program ffmpeg, ?program once, program often, ?program gh, ?network gh"
+}
+
+test "keys, places, blanks and other skills are told by their names" {
+    assert seen([("SKILL.md", "Set `$$API_KEY` and AAA_TOKEN=x. MAX_TOKENS=5. See ~/.claude/x, $$ARGUMENTS. Then the skill superpowers:writing-plans,\nnot `focus:ring-x` and use the WebSearch tool, `AskUserQuestion` and `Workflow`. at 10:30-x, https://a.b")]) == "key API_KEY, key AAA_TOKEN, ?skill superpowers:writing-plans, ?tool WebSearch, ?tool Workflow, ?path ~/.claude/, ?blank $$ARGUMENTS"
+}
+
+test "git has a tool of its own here, and files that a skill leads to have to come with it" {
+    assert seen([("SKILL.md", "```sh\ngit commit -m x\ngit worktree add y\ngit push\n```\n[a](a.md) [b](../b.md) [c](c/) [d](https://x/d.md) [e](#e)"), ("a.md", ""), ("c/x.md", "")]) == "git , ?git git worktree, ?network git push, ?file ../b.md"
+    assert seen([("SKILL.md", "[a](../a.md) [b](../b.md) [c](c.md)")]) == "file ../a.md, file ../b.md, file c.md"
+    assert seen([("SKILL.md", "See x.sh, and `Notion:notion-search`"), ("x.sh", "cat > a << 'EOF'\nwget b\nEOF\nnpm install c\n")]) == "?server notion, program bash, network npm install"
+}

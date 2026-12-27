@@ -1,0 +1,428 @@
+/// What a skill needs that somebody wrote for another agent. It is read out of its words and programs, and nothing of it runs. Words can be
+/// read wrongly, so each need says where it was found, and whether the skill could do without.
+namespace harness.shelves
+
+/// Of what sort it is: `program`, `agent`, `python`, `node`, `network`, `key`, `tool`, `path`, `system`, `skill`, `server`, `file`, `git` or `blank`.
+struct Need {
+    sort: str
+    name: str
+    /// The file that says so.
+    from: str
+    /// Without it the skill stops in the middle. Otherwise only some of what it can do is missing.
+    sure: bool
+    times: u64 = 1
+}
+
+struct Needs { all: Vec<Need> = [], own: Vec<str> = [] }
+
+priv fn Needs.add(mut n: Needs, sort: str, name: str, from: str, sure: bool) {
+    for i in 0..n.all.len() { if n.all[i].sort == sort && n.all[i].name == name { n.all[i].times += 1; if sure && !n.all[i].sure { n.all[i].sure = true; n.all[i].from = from.clone() }; return } }
+    n.all.push(Need { sort: sort.clone(), name: name.clone(), from: from.clone(), sure })
+}
+
+/// Words of a shell itself, and small programs that an agent has tools of its own for.
+const SHELLS_OWN: str = " cd echo export set source read test for while done fi if then else elif do case esac return exit break continue eval local printf true false trap wait shift exec unset alias shopt umask disown printenv pushd popd type command function declare readonly in select until let . : [ [[ cat ls find grep egrep head tail mkdir touch cp mv rm rmdir ln wc sort uniq cut tr tee pwd date sleep which basename dirname realpath readlink seq xargs env time chmod kill ps test diff stat du df id uname whoami mktemp less more man clear history bash sh zsh rg sed awk brew apt apt-get dnf yum pacman winget choco scoop python3 python "
+/// They are of no use without other machines.
+const REACH_OUT: str = " curl wget gh glab ssh scp rsync sftp aws gcloud gsutil bq az docker kubectl helm terraform vercel netlify fly flyctl heroku wrangler firebase supabase hf huggingface-cli npx bunx uvx pnpx ngrok himalaya twilio stripe hf.sh yt-dlp nc nmap dig host ping modal "
+const OTHERS: str = " claude codex gemini openclaw clawhub hermes opencode cursor copilot "
+const ONLINE: str = " requests httpx aiohttp urllib3 websockets websocket openai anthropic boto3 huggingface_hub google paramiko slack_sdk praw tweepy smtplib imaplib ftplib yfinance feedparser exa_py tavily gradio_client modal "
+/// What comes with Python.
+const WITH_PYTHON: str = " __future__ abc argparse ast asyncio atexit base64 bisect builtins calendar cmath codecs collections colorsys concurrent configparser contextlib copy csv ctypes curses dataclasses datetime decimal difflib dis email enum errno fcntl filecmp fnmatch fractions functools gc getpass gettext glob graphlib grp gzip hashlib heapq hmac html http importlib inspect io ipaddress itertools json keyword linecache locale logging lzma marshal math mimetypes mmap multiprocessing numbers operator os pathlib pickle pkgutil platform plistlib pprint profile pty pwd py_compile queue quopri random re readline resource runpy sched secrets select selectors shelve shlex shutil signal site socket socketserver sqlite3 ssl stat statistics string struct subprocess symtable sys sysconfig tarfile tempfile termios textwrap threading time timeit tkinter token tokenize tomllib traceback tracemalloc tty turtle types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg wsgiref xml xmlrpc zipfile zipimport zlib zoneinfo smtplib imaplib ftplib bz2 cProfile msvcrt posixpath ntpath codeop compileall mailbox optparse pstats pyclbr rlcompleter stringprep trace zipapp _thread copyreg "
+const WITH_NODE: str = " assert buffer child_process cluster crypto dns events fs http https module net os path perf_hooks process readline stream string_decoder timers tls tty url util v8 vm worker_threads zlib "
+
+/// What tools are called elsewhere, and what does the same here: a tool, `+` and a part, or `-`.
+const TOOLS: str = """
+Read look
+Write write
+Edit edit
+MultiEdit edit
+NotebookEdit -
+NotebookRead look
+Glob find
+Grep find
+LS look
+LSP -
+Bash run
+BashOutput run
+KillShell run
+Monitor -
+Task delegate
+Agent delegate
+TaskOutput delegate
+TaskStop delegate
+SendMessage delegate
+Workflow -
+TaskCreate =
+TaskUpdate =
+TaskList =
+TaskGet =
+TodoWrite =
+TodoRead =
+AskUserQuestion =
+EnterPlanMode =
+ExitPlanMode =
+Skill skill
+WebFetch +page
+WebSearch +search
+web_fetch +page
+web_search +search
+web_extract +page
+browser_navigate +browser
+browser_snapshot +browser
+delegate_task delegate
+sessions_spawn delegate
+spawn_agent delegate
+execute_code run
+image_generate -
+imagegen -
+image_gen -
+video_generate -
+text_to_speech -
+vision_analyze -
+view_image look
+computer_use -
+apply_patch edit
+request_user_input =
+"""
+
+fn ours_for(tool: str) -> Option<str> {
+    for l in TOOLS.trim().split("\n") { if l.starts_with("$tool ") { return .Some(l[tool.len() + 1..].clone()) } }
+    .None
+}
+
+priv fn among(list: str, word: str) -> bool { list.contains(" $word ") }
+
+/// The text of each file, with `SKILL.md` among them.
+fn needs_of(files: Vec<(str, str)>) -> Needs {
+    let n = Needs {}
+    let words = ""
+    for f in files { if f.0 == "SKILL.md" { words = f.1.clone() } }
+    for f in files {
+        // `scripts/lib/a.py` is `a` for those next to it, and `lib` and `scripts` for others.
+        for w in f.0.split("/") { n.own.push(w[..w.find(".") ?? w.len()].clone()) }
+    }
+    let head = head_in(words)
+    n.says_itself(head)
+    // What its words say comes first, because that is where it says what matters.
+    let order = [f.clone() for f in files if f.0 == "SKILL.md"]
+    for f in files { if f.0 != "SKILL.md" && f.0 != "README.md" { order.push(f.clone()) } }
+    for f in order {
+        let dot = f.0.rfind(".") ?? continue
+        // `scripts/lib/a.py` is also spoken of as `scripts.lib.a`.
+        let sure = f.0 == "SKILL.md" || words.contains(f.0[(f.0.rfind("/") ?? 0)..]) || dot > 6 && words.contains(harness.small.swap(f.0[..dot].clone(), "/", "."))
+        match f.0[dot + 1..].clone() {
+            "md" => n.in_words(f.1, f.0)
+            "py" => { n.add("program", "python3", f.0, sure); n.in_python(f.1, f.0, sure) }
+            "sh" | "bash" => { n.add("program", "bash", f.0, sure); n.in_shell(f.1, f.0, sure) }
+            "js" | "mjs" | "cjs" | "ts" => { n.add("program", "node", f.0, sure); n.in_node(f.1, f.0, sure) }
+            _ => continue
+        }
+        n.named_in(f.1, f.0, sure)
+    }
+    n.links_in(words, [f.0.clone() for f in files])
+    // What stands in its words once can be an example. What it is about, or comes back to, is needed.
+    let about = pieces("${std.text.join(listed(head, "name"), " ")} ${harness.skills.about(words)}")
+    let lost = n.all.count({ x => x.sort == "file" })
+    for i in 0..n.all.len() {
+        let x = n.all[i]
+        if x.from != "SKILL.md" || x.name.starts_with("git ") && x.sort == "network" { continue }
+        if among(" program agent network python ", x.sort) && about.contains(x.name) || among(" program agent network python git server ", x.sort) && x.times > 2 || x.sort == "tool" && x.times > 1 && x.name != "Bash" || x.sort == "file" && lost > 2 { n.all[i].sure = true }
+    }
+    n
+}
+
+/// Files that it leads to and that didn't come with it.
+priv fn Needs.links_in(mut n: Needs, text: str, there: Vec<str>) {
+    let bits = text.split("](")
+    for i in 1..bits.len() {
+        let to = bits[i][..bits[i].find(")") ?? continue].clone()
+        to = to[..to.find("#") ?? to.len()].clone()
+        if to.starts_with("./") { to = to[2..].clone() }
+        if to == "" || to.contains(":") || to.contains(" ") || to.starts_with("/") || !to.contains(".") || to.contains("{") || there.any({ f => f == to || f.starts_with("$to/") || to.ends_with("/") && f.starts_with(to) }) { continue }
+        n.add("file", to, "SKILL.md", false)
+    }
+}
+
+/// The lines between the two `---`.
+priv fn head_in(text: str) -> str {
+    if !text.starts_with("---") { return "" }
+    text[3..text.find_from("\n---", 3) ?? 3].clone()
+}
+
+/// What stands in a list behind `key`, as `[a, b]` or with a line for each.
+priv fn listed(head: str, key: str) -> Vec<str> {
+    let at = head.find(key) ?? return []
+    let rest = head[at + key.len()..].clone()
+    while rest.starts_with("\"") || rest.starts_with(":") { rest = rest[1..].clone() }
+    if rest.trim_start().starts_with("[") { rest = rest[..rest.find("]") ?? rest.len()].clone() }
+    else {
+        let kept = ""
+        for l in rest.split("\n") { if kept != "" && !l.trim_start().starts_with("-") && l.trim() != "" { break }; kept.push("$l,"); if l.trim() == "" && kept == "," { kept = " ," } }
+        rest = kept
+    }
+    [w.clone() for w in pieces(rest) if w != "name"]
+}
+
+priv fn where_is(text: str, what: str) -> Option<u64> { try text.find(what) }
+
+priv fn trimmed(text: str, sign: str) -> str {
+    let t = text.clone()
+    while t.starts_with(sign) { t = t[1..].clone() }
+    while t.ends_with(sign) { t = t[..t.len() - 1].clone() }
+    t
+}
+
+/// Whatever could be a name: letters, digits, and `_`, `-`, `.` and `+` in between.
+priv fn pieces(text: str) -> Vec<str> {
+    let (out, from): (Vec<str>, u64) = ([], 0)
+    let b = std.bytes.of_str(text)
+    for i in 0..b.len() + 1 {
+        if i < b.len() && (is_letter(b[i]) || b[i] == '-' || b[i] == '.' || b[i] == '+') { continue }
+        let w = trimmed(trimmed(text[from..i].clone(), "-"), ".")
+        if w != "" { out.push(w) }
+        from = i + 1
+    }
+    out
+}
+
+priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c >= 128 }
+
+/// What it says at its top, in the ways of Claude Code, OpenClaw and Hermes.
+priv fn Needs.says_itself(mut n: Needs, head: str) {
+    let top = "SKILL.md"
+    // How to install it comes after what it requires, with the same words.
+    if where_is(head, "\"requires\"") is .Some(at) {
+        let part = head[at..head.find_from("}", at) ?? head.len()].clone()
+        for w in listed(part, "\"bins\"") { n.program(w, top, true) }
+        let any = listed(part, "\"anyBins\"")
+        if !any.is_empty() { n.add("program", std.text.join(any, "|"), top, true) }
+        for w in listed(part, "\"env\"") { n.add("key", w, top, true) }
+        for w in listed(part, "\"config\"") { n.add("system", "OpenClaw with `$w` switched on", top, true) }
+    }
+    if head.contains("\nprerequisites:") {
+        for w in listed(head, " commands") { n.program(w, top, true) }
+        for w in listed(head, " env_vars") { n.add("key", w, top, true) }
+    }
+    let on = listed(head, "\nplatforms")
+    on.append_move(listed(head, "\"os\""))
+    if !on.is_empty() && !on.contains("linux") { n.add("system", std.text.join(on, " or "), top, true) }
+    if where_is(head, "\nallowed-tools:") is .Some(at) {
+        let end = at + 15
+        // On more lines each begins with a space or a `-`.
+        loop { end = head.find_from("\n", end) ?? head.len(); if end + 1 >= head.len() || !(head[end + 1..].starts_with(" ") || head[end + 1..].starts_with("-")) { break }; end += 1 }
+        let deep = 0i64
+        let bare = ""
+        for c in head[at + 15..end].chars() { if c == '(' { deep += 1 }; if deep == 0 { bare.push_char(c) }; if c == ')' { deep -= 1; bare.push(" ") } }
+        for w in pieces(bare) { n.tool(w, top, false) }
+    }
+}
+
+priv fn Needs.tool(mut n: Needs, name: str, from: str, sure: bool) {
+    if name.starts_with("mcp__") { if name.len() > 5 && name[5..6] != "_" { n.add("server", name[5..name.find_from("__", 5) ?? name.len()].clone(), from, sure) }; return }
+    let ours = ours_for(name) ?? return
+    // Its files and its helpers are there for every agent, and to ask is to answer with a question.
+    if ours == "run" || ours.starts_with("+") || ours == "-" { n.add("tool", name, from, sure) }
+}
+
+priv fn Needs.program(mut n: Needs, name: str, from: str, sure: bool) {
+    if among(OTHERS, name) { n.add("agent", name, from, sure); return }
+    n.add("program", name, from, sure)
+    if among(REACH_OUT, name) { n.add("network", name, from, sure) }
+}
+
+/// Plain words with code between them.
+priv fn Needs.in_words(mut n: Needs, text: str, from: str) {
+    let (lang, code, inside, fence) = ("", "", false, "")
+    for l in text.split("\n") {
+        let t = l.trim()
+        if inside && t.starts_with(fence) && trimmed(t, fence[..1]) == "" {
+            inside = false
+            n.in_code(lang, code, from)
+        } else if inside { code.push("$l\n") }
+        else if t.starts_with("```") || t.starts_with("~~~") {
+            inside = true
+            fence = t[..3].clone()
+            lang = trimmed(t, fence[..1]).lower()
+            code = ""
+        } else {
+            // `gh pr list` in the middle of a sentence is a command, and `gh` alone may be anything.
+            let bits = l.split("`")
+            for i in 0..bits.len() { if i % 2 == 1 {
+                let first = bits[i][..bits[i].find(" ") ?? continue].clone()
+                if among(REACH_OUT, first) || among(OTHERS, first) || first == "git" { n.in_shell(bits[i], from, false) }
+            } }
+        }
+    }
+}
+
+priv fn Needs.in_code(mut n: Needs, lang: str, code: str, from: str) {
+    match lang {
+        "bash" | "sh" | "shell" | "zsh" | "console" | "terminal" => n.in_shell(code, from, false)
+        "python" | "py" | "python3" => { n.add("program", "python3", from, false); n.in_python(code, from, false) }
+        "" => {
+            // It could be anything, so only what is known as a command counts.
+            for l in code.split("\n") {
+                let t = if l.trim().starts_with("$$ ") { l.trim()[2..].clone() } else { l.trim().clone() }
+                let first = t[..t.find(" ") ?? continue].clone()
+                if among(REACH_OUT, first) || among(OTHERS, first) || first == "python3" || first == "python" || first == "node" || first == "uv" { n.in_shell(t, from, false) }
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn Needs.in_shell(mut n: Needs, text: str, from: str, sure: bool) {
+    let t = text.clone()
+    // With prompts in it, the other lines are what was answered.
+    if "\n$t".contains("\n$$ ") { t = std.text.join([l[2..].clone() for l in t.split("\n") if l.starts_with("$$ ")], "\n") }
+    // `name() {` is one of its own.
+    for l in t.split("\n") { if where_is(l, "()") is .Some(at) { n.own.push(l[..at].trim().clone()) } }
+    for c in commands(t) { n.command(c, from, sure) }
+}
+
+priv fn Needs.command(mut n: Needs, line: Vec<str>, from: str, sure: bool) {
+    let i = 0u64
+    while i < line.len() && (among(" sudo env time exec then do else if while ! { nohup ", line[i]) || (line[i].find("=") ?? 0) > 0 && !line[i].starts_with("-")) { i += 1 }
+    if i >= line.len() { return }
+    let (w, rest) = (line[i].clone(), line[i + 1..].to_vec())
+    let does = [r.clone() for r in rest if !r.starts_with("-")]
+    let first = if does.is_empty() { "" } else { does[0].clone() }
+    // To install something is a way to get what is asked for somewhere else.
+    match w.clone() {
+        "python" | "python3" => { n.add("program", "python3", from, sure); if rest.len() > 1 && rest[0] == "-m" { if rest[1] == "pip" { n.installs(rest[2..].to_vec(), from) } else if !among(WITH_PYTHON, rest[1]) { n.add("python", rest[1], from, sure) } }; return }
+        "bash" | "sh" => { n.add("program", w, from, sure); return }
+        "pip" | "pip3" => { n.installs(rest, from); return }
+        "uv" if first == "pip" || first == "add" || first == "sync" || first == "venv" || first == "tool" => { n.installs(rest, from); return }
+        "npm" | "pnpm" | "yarn" | "bun" | "cargo" | "go" if among(" install add i ci get create ", first) => { if !from.ends_with(".md") { n.add("network", "$w $first", from, sure) }; return }
+        // It has a tool of its own, which can do most of this and goes nowhere. A program doesn't even see the history.
+        "git" => { if from.ends_with(".md") { n.add("git", "", from, sure) }; if among(" push pull fetch clone ls-remote ", first) { n.add("network", "git $first", from, false) } else if among(" worktree stash rebase reset cherry-pick bisect blame tag init revert config remote restore rm mv apply ", first) || !from.ends_with(".md") { n.add("git", "git $first", from, sure) }; return }
+        _ => {}
+    }
+    if among(SHELLS_OWN, w) || n.own.contains(w) || !is_program(w) { return }
+    n.program(w, from, sure)
+}
+
+priv fn is_program(w: str) -> bool {
+    w.len() > 1 && w.len() < 30 && std.bytes.of_str(w).all({ c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' }) && !w.starts_with("-") && !w.starts_with(".") && !w.ends_with(".")
+        && !(w.contains(".") && !w.ends_with(".sh"))
+}
+
+priv fn Needs.installs(mut n: Needs, words: Vec<str>, from: str) {
+    let after = false
+    for w in words {
+        if w == "install" || w == "add" { after = true } else if after && !w.starts_with("-") && !w.contains("/") && !w.contains("$$") && !w.contains("<") {
+            // `"pkg[extra]>=1.2"`
+            let name = w[..std.bytes.of_str(w).find_index({ c => !is_letter(c) && c != '-' && c != '.' }) ?? w.len()].clone()
+            if name != "" && !name.ends_with(".txt") && name != "pip" && name != "." { n.add("python", name, from, false) }
+        } else if after && (w == "-r" || w == "--target") { return }
+    }
+}
+
+/// The words of each command, whatever joins them.
+fn commands(text: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let b = std.bytes.of_str(text)
+    let (line, word, i, quote, ends): (Vec<str>, str, u64, u8, str) = ([], "", 0, 0, "")
+    // What goes on after a `$(...)` in quotes, and how many other brackets are open.
+    let (outer, open): (Vec<(Vec<str>, str)>, u64) = ([], 0)
+    while i <= b.len() {
+        let c = if i < b.len() { b[i] } else { '\n' }
+        if i == b.len() { quote = 0 }
+        i += 1
+        // Sums have only numbers in them.
+        if (quote == 0 || quote == '"') && c == '(' && i < b.len() && b[i] == '(' { i = (text.find_from("))", i) ?? i) + 2; continue }
+        if quote == '"' && c == '$' && i < b.len() && b[i] == '(' && !(i + 1 < b.len() && b[i + 1] == '(') { i += 1; outer.push((std.mem.take(mut line), word.clone())); word = ""; quote = 0; continue }
+        if quote == '"' && c == '\\' { i += 1; continue }
+        if quote != 0 { if c == quote { quote = 0 } else { word.push(if c < 128 { text[i - 1..i].clone() } else { "?" }) }; continue }
+        match c {
+            '\'' | '"' => quote = c
+            '\\' => { if i < b.len() && b[i] == '\n' { i += 1 } else if i < b.len() && b[i] < 128 { word.push(text[i..i + 1]); i += 1 } }
+            '#' if word == "" => { while i < b.len() && b[i] != '\n' { i += 1 } }
+            ' ' | '\t' | '\n' | ';' | '|' | '&' | '(' | ')' | '`' => {
+                if word.starts_with("<<") && word.len() > 2 && !word.starts_with("<<<") { ends = trimmed(word[2..].clone(), "-") } else if word != "" { if !line.is_empty() && (line[line.len() - 1] == "<<" || line[line.len() - 1] == "<<-") { ends = word.clone() }; line.push(word.clone()) }
+                word = ""
+                if c == ' ' || c == '\t' { continue }
+                if c == '(' { open += 1 }
+                // `yes)` begins a branch of `case`.
+                if c == ')' && open == 0 && outer.is_empty() { line = [] }
+                if !line.is_empty() { out.push(std.mem.take(mut line)) }
+                if c == ')' && open > 0 { open -= 1 } else if c == ')' && !outer.is_empty() { let o = outer.try_remove(outer.len() - 1) ?? continue; line = o.0.clone(); word = o.1.clone(); quote = '"' }
+                if c == '\n' && ends != "" {
+                    // What is handed to the program is nothing of the shell's.
+                    let stop = text.find_from("\n$ends", i - 1) ?? break
+                    i = stop + 1 + ends.len()
+                    ends = ""
+                }
+            }
+            _ => word.push(if c < 128 { text[i - 1..i].clone() } else { "?" })
+        }
+    }
+    out
+}
+
+priv fn Needs.in_python(mut n: Needs, text: str, from: str, sure: bool) {
+    for l in text.split("\n") {
+        let t = l.trim()
+        let said = if t.starts_with("import ") { t[7..].clone() } else if t.starts_with("from ") && t.contains(" import ") { t[5..t.find(" import ") ?? 5].clone() } else { continue }
+        for x in said.split(",") {
+            let name = x.trim().clone()
+            name = name[..name.find(" ") ?? name.len()].clone()
+            let top = name[..name.find(".") ?? name.len()].clone()
+            if name == "urllib.request" || name == "http.client" || among(ONLINE, top) { n.add("network", name, from, sure) }
+            // One that is only tried, or only used in one of its ways, is indented.
+            if top != "" && !n.own.contains(top) && !among(WITH_PYTHON, top) && std.bytes.of_str(top).all({ c => is_letter(c) && c < 128 }) { n.add("python", top, from, sure && !l.starts_with(" ")) }
+        }
+    }
+}
+
+priv fn Needs.in_node(mut n: Needs, text: str, from: str, sure: bool) {
+    for l in text.split("\n") {
+        let t = l.trim()
+        if t.contains("fetch(") && !t.starts_with("//") && !t.starts_with("*") { n.add("network", "fetch", from, sure) }
+        for before in ["require(", " from ", "import "] {
+            if before != "require(" && !t.starts_with("import ") && !t.starts_with("} from ") { continue }
+            let at = t.find(before) ?? continue
+            let rest = t[at + before.len()..].clone()
+            if !(rest.starts_with("\"") || rest.starts_with("'")) { continue }
+            let name = rest[1..rest.find_from(rest[..1], 1) ?? 1].clone()
+            if !std.bytes.of_str(name).all({ c => is_letter(c) && c < 128 || c == '-' || c == '.' || c == '/' || c == '@' }) || name.starts_with(".") || name.starts_with("/") || name.starts_with("@/") || name == "" { continue }
+            let parts = name.split("/")
+            let top = if name.starts_with("@") && parts.len() > 1 { "${parts[0]}/${parts[1]}" } else { parts[0].clone() }
+            if !among(WITH_NODE, top) { n.add("node", top, from, sure) }
+        }
+    }
+}
+
+/// Keys, tools, places and blanks, by the names that others gave them.
+priv fn Needs.named_in(mut n: Needs, text: str, from: str, sure: bool) {
+    let b = std.bytes.of_str(text)
+    let from_at = 0u64
+    for i in 0..b.len() + 1 {
+        if i < b.len() && (is_letter(b[i]) || b[i] == '-') { continue }
+        let (at, w) = (from_at, text[from_at..i].clone())
+        from_at = i + 1
+        if w.len() < 4 || w.len() > 80 { continue }
+        let (before, after) = (if at > 0 { b[at - 1] } else { ' ' }, if i < b.len() { b[i] } else { ' ' })
+        if is_key(w) && (before == '$' || before == '{' || before == '.' || before == '"' || before == '\'' || before == '`' || after == '=') { n.add("key", w, from, sure && (before == '$' || before == '{' || after == '=')) }
+        else if from.ends_with(".md") && (before == '`' && (after == '`' || after == '(') || text[i..].starts_with(" tool") && b[at] >= 'A' && b[at] <= 'Z') { n.tool(w, from, false) }
+        else if from.ends_with(".md") && w.starts_with("mcp__") { n.tool(w, from, false) }
+        // `Notion:notion-search` is a tool of a server.
+        else if from.ends_with(".md") && before == '`' && after == ':' && text[i + 1..].starts_with("${w.lower()}-") { n.add("server", w.lower(), from, false) }
+        else if from.ends_with(".md") && after == ':' && i + 1 < b.len() && b[i + 1] >= 'a' && b[i + 1] <= 'z' && (before == '`' || before == ' ' || before == '*') && w == w.lower() {
+            let end = i + 1
+            while end < b.len() && (is_letter(b[end]) || b[end] == '-') { end += 1 }
+            let other = text[i + 1..end].clone()
+            let line = text[(text[..at].rfind("\n") ?? 0)..(text.find_from("\n", i) ?? text.len())].lower()
+            if other.contains("-") && line.contains("skill") && !w.contains("_") && !other.contains("_") && !(end < b.len() && (b[end] == ':' || b[end] == '/' || b[end] == '=')) { n.add("skill", "$w:$other", from, false) }
+        }
+    }
+    for p in ["~/.claude/", "~/.codex/", "~/.openclaw/", "~/.hermes/", "~/Library/", "/Applications/"] { if text.contains(p) { n.add("path", p, from, false) } }
+    for p in ["$${CLAUDE_PLUGIN_ROOT}", "$${CODEX_PLUGIN_ROOT}", "$$ARGUMENTS"] { if text.contains(p) { n.add("blank", p, from, false) } }
+    if from == "SKILL.md" && text.contains("!`") { n.add("blank", "!`", from, false) }
+}
+
+priv fn is_key(w: str) -> bool {
+    if w != w.upper() || !w.contains("_") || w.contains("-") { return false }
+    for e in ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_PAT", "_KEY_ID", "_CREDENTIALS"] { if w.ends_with(e) && w.len() > e.len() + 1 { return true } }
+    false
+}
