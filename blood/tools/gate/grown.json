@@ -1,3 +1,14 @@
 {
- "broker_bytes": {"up_to": 1.0055, "why": "480 to 990 bytes, by the folder it is built in: REPORT for calendars, a socket that has its name only once it can be called, and a route for each packed channel or model that says what is left out of its settings. 6 KB for one replacement of text were won back. Still inside its budget."}
+ "broker_bytes": {
+  "up_to": 1.007,
+  "why": "1,144 bytes (0.63%): REPORT for calendars, a socket that has its name only once it can be called, a route for each packed channel or model that says what is left out of its settings, and the parts of a sign-in that only it may know. 6 KB for one replacement of text were won back. Looking at the settings after somebody came in and not before took 32 bytes away. Still inside its budget."
+ },
+ "library_bytes": {
+  "up_to": 1.0035,
+  "why": "2,768 bytes (0.28%): the verdict about finished work, plans that go by the owner's clock, and a damaged store that is refused before anything is written to it. The C library has all of the core. 7.5 KB below its budget."
+ },
+ "first_request_bytes": {
+  "up_to": 1.0025,
+  "why": "16 bytes: a reminder can be moved, and says for when it was set. Longer words that were tried first cost 251 more and helped nobody: 270 of 282 against 266 with a real model. 1 byte below its budget."
+ }
 }

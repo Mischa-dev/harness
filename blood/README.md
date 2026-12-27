@@ -12,7 +12,7 @@ Whose models?
   3  anything that speaks like OpenAI, such as a model on this machine
 ```
 
-After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.5 MB on disk for the usual five programs and 10.8 for all of them, 1.1 MB of memory of its own while it waits, and no processor.
+After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.6 MB on disk for the usual five programs and 12.0 for all of them, 1.1 MB of memory of its own while it waits, and no processor.
 
 **Status:** complete enough to use, tried with a small model on one machine. The Rust runtime in this repository is still the one that is deployed.
 
@@ -82,7 +82,7 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 | Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 4.4 ms. For a word that is in every message 76 ms |
 | Processor at rest | none | none |
 | Average request in a long life | 5 KB | **missed:** 12.2 KB. It was 172 |
-| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 854 KB, 2.6 MB for `harness` and `broker`, and 10.8 MB with every face, channel and tool |
+| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 870 KB, 2.6 MB for `harness` and `broker`, and 12.0 MB with every face, channel and tool |
 | Start | 1 ms | **missed:** 2.1 (1.7 to 2.4) ms |
 | The harness's part of a turn | 250 µs | **missed:** 639 (607 to 1,208) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 323 without a disk |
 

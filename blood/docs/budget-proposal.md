@@ -6,9 +6,9 @@ Measured on 26 December 2026 with `python3 tools/gate.py --exact`, as the progra
 
 | | Phase one | Now | Limit | Asked for |
 | --- | --- | --- | --- | --- |
-| **1. Everything an installation can have** | 6,519,616 | 10,763,048 | 6,550,000 | a limit for each profile instead |
-| **2. `harness-keep`** | | 1,455,640 | 1,236,998 | 1,480,000 |
-| **3. Memory at rest after an old agent was opened** | 3,700 KB | 3,768 KB | 2,900 KB | 4,000 KB |
+| **1. Everything an installation can have** | 6,519,616 | 12,031,080 | 6,550,000 | a limit for each profile instead |
+| **2. `harness-keep`** | | 1,478,648 | 1,236,998 | 1,480,000 |
+| **3. Memory at rest after an old agent was opened** | 2,384 KB | 3,768 KB | 2,900 KB | 4,000 KB |
 | **4. Four programs without a limit** | | | | their first ones, below |
 
 What isn't on the list, because it is inside its limit and mostly below phase one: all sizes of `tiny`, the library, `harness` and `broker`, a turn, a late turn, a new agent, starting, opening, searching, requests, what parts add, and what is written.
@@ -19,9 +19,9 @@ There were 7 programs when the limit was set, and there were 12 when this was wr
 
 | | Bytes | Runs |
 | --- | --- | --- |
-| `harness`, `broker` | 2,618,536 | always |
-| `chat` | 803,480 | while somebody sits there |
-| `web`, `telegram`, `webhook` | 1,254,152 | who has them |
+| `harness`, `broker` | 2,639,160 | always |
+| `chat` | 815,032 | while somebody sits there |
+| `web`, `telegram`, `webhook` | 1,255,128 | who has them |
 | `harness-beside` | 692,264 | who has a packed channel or model |
 | `harness-part`, `harness-keep`, `harness-shelf`, `harness-agent`, `harness-prove` | 5,394,280 | while a command is typed, or work is checked |
 
