@@ -311,6 +311,8 @@ MUTANTS = [
     ("a sign between two letters that joins nothing is shown as nothing", "line/words.blood", "!is_trick(c) && !joins_nothing(", "!is_trick(c) || false && !joins_nothing("),
     ("an import writes over what the owner changed", "full/import.blood", "if now == came { .Newer } else { .Both }", ".Newer"),
     ("an import takes what is the owner's own for its own", "full/import.blood", "return if now == \"\" { .New } else { .Taken }", "return .New"),
+    ("an import writes whatever line it was given", "full/import.blood", "    if !is_narrow(line) { return }\n", ""),
+    ("a line of an import can be two", "full/import.blood", "&& !std.bytes.of_str(line).any({ c => c < 32 })", ""),
     ("an import brings back what was taken away here", "full/import.blood", "    if now == \"\" { return .Gone }\n", ""),
     ("an import says a line about forbidding that isn't one", "moving/config.blood", "return if fine && !what.starts_with(\"-\") {", "return if !what.starts_with(\"-\") {"),
     ("an import takes a password in an address along", "moving/secret.blood", "b[i] == '@' && colon > 0 &&", "b[i] == '@' && false &&"),
@@ -423,9 +425,16 @@ MOST_MEMORY = 3584 << 20
 def bounded(): resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY))
 
 
+def tests_of(what, name):
+    return "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
+
+
+def is_real(what, name): return what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what)
+
+
 def run(mutant):
     what, name, old, new = mutant
-    tests = "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
+    tests = tests_of(what, name)
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp) / "blood"
         # Everything, because the lock file has to match the packages.
@@ -435,7 +444,7 @@ def run(mutant):
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        if what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
+        if is_real(what, name):
             return what, run_real(root, name, ATTACKS.get(what))
         try:
             done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900, preexec_fn=bounded)
@@ -478,19 +487,22 @@ def run_real(root, name, attack=None):
         (bin / program).unlink()
         made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / program).exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
-    def play(*words): return subprocess.run([sys.executable, *words], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+    def play(*words, bin=bin): return subprocess.run([sys.executable, *words], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
     try:
         for t in tests:
             done = play(*t)
             if not done.returncode: continue
             failed = [l[4:].strip() for l in done.stdout.splitlines() if l.startswith("FAIL")]
             # These are Python's own, which say it in their way, and are made to be right on a busy machine.
-            if name.startswith("reach/cli/") and (l := next((l for l in done.stderr.splitlines() if l.startswith(("FAIL: ", "ERROR: "))), "")): return f"caught: {l}"
+            if name.startswith("reach/cli/") and (l := next((l for l in done.stderr.splitlines() if l.startswith(("FAIL: ", "ERROR: "))), "")):
+                return "NO ANSWER, for it fails with whole programs too" if play(*t, bin=ours).returncode else f"caught: {l}"
             if not failed: return "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
             # They wait for seconds, so on a busy machine one may fail for nothing. It has noticed something if it fails alone, too.
             for name in failed:
                 again = play(t[0], *([name] if attack else name.split()))
-                if again.returncode: return f"caught: {name}: " + " ".join(again.stdout.split("\n", 1)[-1].split())[:150]
+                if not again.returncode: continue
+                if play(t[0], *([name] if attack else name.split()), bin=ours).returncode: return f"NO ANSWER, for this fails with whole programs too: {name}"
+                return f"caught: {name}: " + " ".join(again.stdout.split("\n", 1)[-1].split())[:150]
     except subprocess.TimeoutExpired: return "NO ANSWER in 900 s, which says nothing"
     return "NOT CAUGHT"
 
@@ -507,6 +519,10 @@ def main():
         clean = run(("nothing", name, line, line))
         if clean[1] != "NOT CAUGHT":
             sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
+    # A test that fails anyway would seem to catch everything.
+    for tests in sorted({tests_of(what, name) for what, name, _, _ in chosen if not is_real(what, name)}):
+        done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=HERE, capture_output=True, text=True)
+        if done.returncode or "refused=0" not in done.stdout + done.stderr: sys.exit(f"The tests of {tests} must pass before anything is broken. {(done.stdout + done.stderr)[-600:]}")
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         results = list(pool.map(run, chosen))
     for what, verdict in results:

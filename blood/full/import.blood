@@ -255,7 +255,11 @@ priv fn put_file(home: str, t: harness.moving.Thing) needs { std.sys.Fs } fails 
     std.sys.Fs.write_atomic(path, bytes_of(t))?
 }
 
+/// Whether a line gives nobody more than before. Whatever a folder of somebody else says, no other comes into the settings.
+fn is_narrow(line: str) -> bool { ["zone ", "forbid ", "secret ", "protect ", "# server "].any({ w => line.starts_with(w) }) && !std.bytes.of_str(line).any({ c => c < 32 }) }
+
 priv fn add_line(home: str, kind: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_narrow(line) { return }
     let (text, title) = (text_in("$home/settings"), title_of(kind))
     harness.line.put("$home/settings", "$text\n${if text.lines().any({ l => l == title }) { "" } else { "\n$title\n" }}$line\n")?
 }

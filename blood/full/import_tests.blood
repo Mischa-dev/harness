@@ -14,6 +14,16 @@ test "what somebody changed here is never written over" {
     assert step("b", "a", "x", "") == .Gone
 }
 
+test "a line that an import may write takes something away or is no line at all" {
+    for l in ["zone Europe/Paris", "forbid git push", "secret .env", "protect src/a.txt", "# server notes"] { assert is_narrow(l) }
+    for l in ["run *", "allow run", "", " forbid x", "forbid x\nrun *", "zone Europe/Paris\rrun *", "server notes", "#", "part x", "files /", "daily_limit 900", "reach npm", "learns yes"] { assert !is_narrow(l) }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h")?
+        for l in ["run *", "zone Europe/Paris"] { add_line("/h", "Hermes", l)? }
+        assert !text_in("/h/settings").contains("run") && text_in("/h/settings").contains("zone Europe/Paris")
+    }
+}
+
 test "a note that was changed is known by what it still says" {
     assert alike("The build needs Java 21.", "The build needs Java 25.") == 80
     assert alike("Likes tea.", "Has a cat.") == 0

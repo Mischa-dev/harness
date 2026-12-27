@@ -2121,19 +2121,24 @@
   {
    "id": "T-RIGHTS",
    "subsystem": "learning",
-   "method": "not covered",
-   "claim": "An import, or a skill that an agent wrote for itself, gives nobody more rights than before.",
-   "about": "-",
-   "checks": [],
-   "assumes": [],
-   "limits": "What an import does to files that are there already is T-IMPORT, and what it takes for a key. That no kind of import gives a right isn't held here.",
-   "controls": [],
-   "sources": [
-    "full/move.blood"
+   "method": "tests",
+   "claim": "An import gives nobody more rights than before, whatever the folder says, and a skill never does.",
+   "about": "full/, with a folder of each of the four programs, also with lines of ours behind every text in it",
+   "checks": [
+    "test:full:a line that an import may write takes something away or is no line at all",
+    "ci:python3 full/e2e.py"
    ],
-   "owner": "full/move.blood",
-   "next": "An import of every kind of file with rights in it, and the settings before and after compared",
-   "eased": "Nothing was taken away. What an import does to files that are there has a claim of its own now, and what isn't held is named."
+   "assumes": [],
+   "limits": "Skills, notes and routines are words that the agent follows, and with the rights it has it can do what they say. What is brought from a shelf or with a package is asked for by itself.",
+   "controls": [
+    "core:an import writes whatever line it was given",
+    "core:a line of an import can be two"
+   ],
+   "sources": [
+    "full/import.blood"
+   ],
+   "owner": "full/import.blood",
+   "next": ""
   },
   {
    "id": "T-BACKUP",

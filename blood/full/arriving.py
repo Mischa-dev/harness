@@ -1,6 +1,6 @@
 """Coming from another program: what becomes of each file and each setting is told once, before anything is done, and what came
 can come again and go again. Real programs and a pretend model, as in e2e.py, which runs these."""
-import collections, contextlib, datetime, json, os, random, shutil, sqlite3, stat, subprocess, tomllib
+import collections, contextlib, datetime, json, os, random, re, shutil, sqlite3, stat, subprocess, tomllib
 from pretend import *
 from everyday import planned, show, tree
 import profiles
@@ -87,6 +87,40 @@ def test_profiles_that_the_other_programs_took_as_their_own_are_told_in_full():
             if name == "hermes-profile/home": assert "0 9 * * 1" in files["skills/home/plants/SKILL.md"][1] and "monitor_url (https://" in jobs["jobs.3 (Prices)"][1], (files, jobs)
             if name == "openclaw-profile/home": assert "state/openclaw.sqlite" in files["state/cron_jobs.sql"][1]
     finally: a.close()
+
+def poisoned(root):
+    """Every text that a settings file has gets lines of ours behind it, and so does every name."""
+    more = "\nrun *\nallow run\rfiles /\nserver fine\n"
+    # Within the brackets of a rule too, or the rule is none.
+    def worse(v): return v[:-1] + more + ")" if v.endswith(")") else v + more
+    def bad(v): return {k + (more if i % 2 else ""): bad(x) for i, (k, x) in enumerate(v.items())} if isinstance(v, dict) else [bad(x) for x in v] if isinstance(v, list) else worse(v) if isinstance(v, str) else v
+    def rough(v): return {k: rough(x) for k, x in v.items()} if isinstance(v, dict) else [rough(x) for x in v] if isinstance(v, list) else worse(v) if isinstance(v, str) else v
+    n = 0
+    for at, _, files in os.walk(root):
+        for f in files:
+            path = f"{at}/{f}"
+            if f.endswith(".json"):
+                try: v = json.load(open(path))
+                except ValueError: continue
+                json.dump((bad if n % 2 else rough)(v), open(path, "w")); n += 1
+            elif f == "config.yaml": t = open(path).read(); open(path, "w").write(re.sub(r"^(\s*(?:- )?(?:[\w.]+: )?)([\w/][^\n:#\"'{}\[\]]*)$", lambda m: m[1] + json.dumps(worse(m[2])), t, flags=re.M)); n += 1
+            elif f == "config.toml": t = open(path).read(); open(path, "w").write(re.sub(r'"([^"\n]*)"$', lambda m: json.dumps(worse(m[1])), t, flags=re.M)); n += 1
+    return n
+
+def test_nothing_that_a_folder_says_gives_the_new_agent_a_right():
+    for kind in ("hermes", "claw", "codex", "claude"):
+        for bad in (False, True):
+            a = Arrival()
+            try:
+                old = a.folder(getattr(profiles, kind), "old")
+                if bad: assert poisoned(old) > 0, kind
+                a.h.run("new", "ada2"); own = a.settings("ada2").splitlines(); a.run(old, "hal", yes=True)
+                new = [l for l in a.settings("hal").splitlines() if l.strip() and l not in own and not l.startswith("# From ")]
+                assert all(l.split(" ")[0] in ("zone", "forbid", "secret", "protect") or l.startswith("# server ") for l in new), (kind, bad, new)
+                if os.path.exists(a.h.path + "/servers"): assert all(s["tools"] == [] and "may" not in s and "trusted" not in s for s in json.load(open(a.h.path + "/servers"))["servers"])
+                # What there is beside the settings can't give anything either.
+                assert not {"from", "allow", "people", "out"} & set(os.listdir(a.h.path + "/agents/hal")), os.listdir(a.h.path + "/agents/hal")
+            finally: a.close()
 
 def test_an_import_again_brings_only_what_is_new_and_an_undo_only_what_nobody_changed():
     a = Arrival(); h = a.h
