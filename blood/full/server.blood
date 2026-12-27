@@ -9,13 +9,13 @@ namespace harness.full
 const SERVER_TOOLS: str = "about say complain typed hidden pasted spelled similar isSecret withoutKeys env read head exists resolve list makeDir remove swap putSecret withEntry tools finish go wrongIn brief runs up brokerSays"
 
 /// Nobody needs more, and one that goes in circles ends.
-const SERVER_LIMITS: harness.script.Limits = harness.script.Limits { calls: 1_000_000, result: 1_024 }
+const SERVER_LIMITS: harness.script.Limits = harness.script.Limits { steps: 1_000_000_000, bytes: 1_073_741_824, calls: 1_000_000, result: 1_024 }
 
 @inline(never)
 fn server_command(root: str, args: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
     if !std.sys.Fs.exists("$root/settings")? { fail oops("There is no harness here yet. Type `harness`, and it helps you make one.") }
     let home = harness.home.Home.read(root)?
-    let s = harness.script.start(SERVER_SCRIPT, SERVER_TOOLS.split(" "), SERVER_LIMITS)
+    let s = harness.script.start(if args[0] == "needs" { NEEDS_SCRIPT } else { SERVER_SCRIPT }, SERVER_TOOLS.split(" "), SERVER_LIMITS)
     while s.next() is .Some(asked) {
         s.give(try answer_script(root, home, args, asked.name, asked.arguments))
     }

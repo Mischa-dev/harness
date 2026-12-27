@@ -27,8 +27,8 @@ harness key                   give the provider another key
 harness sign in [NAME]        a key for GitHub or an MCP server, by a yes in your browser. Also sign out NAME
 harness agent                 agents from a folder or a Git repository: look, install, update, go back
 harness part                  parts: what others or you add to an agent
-harness server add NAME       an MCP server that somebody made, and which of its tools who gets. list, test, remove
-harness skill add PLACE       a skill that somebody wrote, and what it lacks here. check, remove
+harness server add NAME       somebody's MCP server, and which of its tools who gets. list, test, remove
+harness skill add PLACE       somebody's skill, and what it lacks here. check, remove
 harness servers NAME          ask an MCP server for its tools, so you can allow them
 harness new NAME [PACK]       another agent, from the folder PACK if you give one
 harness import FOLDER [NAME]  an agent from Hermes, OpenClaw, Codex or Claude Code. --preview only looks

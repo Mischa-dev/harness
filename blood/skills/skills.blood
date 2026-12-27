@@ -110,17 +110,14 @@ pub fn read(folder: str, name: str, file: str, seen_at: str, came: str = "") -> 
     .Ok(out)
 }
 
-/// What other agents call the folder of a skill, with the skill's name after those that end in `/`.
+/// What other agents call the folder of a skill, with its name after those that end in `/`.
 const PLACES: str = "$${CLAUDE_SKILL_DIR} $$CLAUDE_SKILL_DIR $${HERMES_SKILL_DIR} {baseDir} $${CLAUDE_PLUGIN_ROOT}/skills/ ~/.claude/skills/ ~/.codex/skills/ ~/.agents/skills/ ~/.openclaw/skills/ ~/.hermes/skills/"
 
-/// With the folder it is in for those names. One that can start nothing gets the names of the files as `skill` takes them.
-fn placed(text: str, path: str, seen_at: str) -> str {
-    let out = text.clone()
-    for word in PLACES.split(" ") {
-        let p = if word.ends_with("/") { "$word${last_of(path)}" } else { word.clone() }
-        if seen_at == "" { out = harness.small.swap(out, "$p/", "") } else { out = harness.small.swap(out, p, "$seen_at/$path") }
-    }
-    out
+/// With the folder that it is in here for each of those. Who can start nothing has no use of it.
+@inline(never)
+fn placed(move text: str, path: str, seen_at: str) -> str {
+    if seen_at != "" { for w in PLACES.split(" ") { text = harness.small.swap(text, if w.ends_with("/") { "$w${last_of(path)}" } else { w.clone() }, "$seen_at/$path") } }
+    text
 }
 
 /// The files that belong to a skill, but for the first.

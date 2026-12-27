@@ -111,8 +111,19 @@ fn Repository.all(r: Repository) -> (Vec<harness.pack.File>, str) needs { Machin
         let near = [s.clone() for s in skills if r.folder == "" || s.starts_with("${r.folder}/") || s.ends_with("/${r.folder}")]
         fail wrong(if near.is_empty() { "there is no skill ${r.folder} in ${r.from}. It would be a folder with a SKILL.md" } else { "say which of these: ${r.from}//FOLDER at ${r.revision}\n${std.text.join(["\n  $s" for s in near], "")}" })
     }
-    let tar = git(["-c", "tar.umask=0022", at, "archive", "--format=tar", "$commit:${r.folder}"], 60)?
-    (harness.pack.untar(tar.view_of()) catch { harness.pack.Refused { why } => fail wrong("${r.folder} can't be taken: $why") }, sum)
+    let files: Vec<harness.pack.File> = []
+    let size = 0u64
+    for l in std.text.from_utf8_lossy(git([at.clone(), "ls-tree", "-r", "-z", if r.folder == "" { commit.clone() } else { "$commit:${r.folder}" }], 60)?.view_of()).split("\0") {
+        let tab = l.find("\t") ?? continue
+        let (w, path) = (l[..tab].clone().split(" "), l[tab + 1..].clone())
+        if w.len() != 3 || !w[0].starts_with("100") { fail wrong("${r.folder} can't be taken: `$path` is a link or another repository") }
+        let bytes = git([at.clone(), "cat-file", "blob", w[2].clone()], 60)?
+        size += bytes.len()
+        if files.len() >= 1_000 || size > harness.pack.MOST_BYTES { fail wrong("${r.folder} can't be taken: it is too large") }
+        files.push(harness.pack.File { path, runs: w[0] == "100755", bytes: bytes.view_of().to_vec() })
+    }
+    harness.pack.judge(files.view_of()) catch { harness.pack.Refused { why } => fail wrong("${r.folder} can't be taken: $why") }
+    (files, sum)
 }
 
 /// Git goes nowhere but to the address it was given, takes no setting of a server's, and writes no file larger than a repository may be.

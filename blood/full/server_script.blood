@@ -648,7 +648,7 @@ function set(args) {
     const name = m.agents.includes(args[0]) ? args[0] : m.agents[0], rest = m.agents.includes(args[0]) ? args.slice(1) : args;
     if (!name) throw "There is no agent yet. Make one with: harness new NAME";
     const file = `${root}/agents/${name}/settings`, [what, ...words] = rest, value = words.join(" "), away = words[0] === "-", which = away ? words.slice(1).join(" ") : "";
-    if (!rest.length) { tell(text(file).split("\n").map(l => l.trim()).filter(l => l && !l[0] !== '#').join("\n") || `${name} has no settings of its own, so all is as docs/settings.md says.`); return 0 }
+    if (!rest.length) { tell(text(file).split("\n").map(l => l.trim()).filter(l => l && l[0] !== '#').join("\n") || `${name} has no settings of its own, so all is as docs/settings.md says.`); return 0 }
     if (!words.length) throw SET;
     if (what === "part" || what === "set") throw "Parts have a command of their own: harness part";
     // A line of its own could be anything.

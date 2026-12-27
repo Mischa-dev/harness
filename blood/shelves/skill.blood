@@ -1,4 +1,4 @@
-/// `harness skill`: takes one that somebody wrote, also for another agent, and says before what it would lack here.
+/// `harness skill`: takes one that somebody wrote, also for another agent. What it would lack here `harness-part` says before: full/needs_script.blood.
 namespace harness.shelves
 
 const SKILL_USAGE: str = """
@@ -30,22 +30,18 @@ fn skill(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.s
     }
     let name = harness.small.swap(last.lower(), ".git", "")
     if name == "" || name.len() > 64 || !std.bytes.of_str(name).all({ c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' }) { fail wrong("the folder of a skill has a name with small letters, digits and -, and not `$last`") }
-    let texts = [(f.path.clone(), std.text.from_utf8_lossy(f.bytes.view_of())) for f in files if f.bytes.len() <= 1_000_000]
-    let about = ""
-    for t in texts { if t.0 == "SKILL.md" { about = harness.skills.about(t.1) } }
-    say("$name: ${harness.line.brief_in(harness.line.spelled_line(about), 300)}\n")
-    let (told, stuck) = lacks_of(needs_of(texts), Here.of(root, agent, name))
-    let stay = harness.line.plain(told)
-    if what == "check" { say(stay); return if stuck { 1 } else { 0 } }
-    if stuck && !anyway { say(stay); std.sys.Stdio.eprintln("\nNothing was changed. To give it to $agent all the same: harness skill add PLACE $agent --anyway"); return 1 }
     let draft = "${cache()}/.new-${std.sys.Process.pid()}"
     std.sys.Fs.remove_tree(draft)?
     defer { let _ = try std.sys.Fs.remove_tree(draft) }
     let copy: Vec<harness.pack.File> = [harness.pack.File { path: "$name/${f.path}", runs: f.runs, bytes: f.bytes.clone() } for f in files]
     put(copy.view_of(), draft)?
-    let p = Package { name: name.clone(), kind: "skill", about }
+    let lacks: Vec<str> = ["needs", "$draft/$name", agent.clone(), name.clone()]
+    if what == "check" { return hand_over(lacks)? }
+    let about = [harness.skills.about(std.text.from_utf8_lossy(f.bytes.view_of())) for f in files if f.path == "SKILL.md"]
+    let p = Package { name: name.clone(), kind: "skill", about: if about.is_empty() { "" } else { about[0].clone() } }
     tell(draft, p)?
-    say(stay)
+    let how = hand_over(lacks)?
+    if how != 0 && !anyway { std.sys.Stdio.eprintln("\nNothing was changed. To give it to $agent all the same: harness skill add PLACE $agent --anyway"); return how }
     if !agreed("Give the skill $name to $agent?") { std.sys.Stdio.eprintln("Nothing was changed."); return 1 }
     place(root, there(root, "skill", name, agent), Thing { kind: "skill", name: name.clone(), agent: agent.clone(), path: "$root/agents/$agent/skills/$name" }, "$draft/$name", from, p)?
     say("$agent has the skill $name now.\n")
@@ -63,112 +59,4 @@ fn address(text: str) -> str {
     let folder = std.text.join(w[4..].to_vec(), "/")
     if folder.ends_with("SKILL.md") { folder = folder[..folder.rfind("/") ?? 0].clone() }
     "$from//$folder at ${w[3]}"
-}
-
-/// What is here for one agent.
-struct Here {
-    agent: str
-    /// What it may start. `*` is all but shells.
-    runs: Vec<str> = []
-    /// The folders with programs and with packages of Python that its sandbox sees.
-    programs: Vec<str> = []
-    python: Vec<str> = []
-    /// Whether it has the tool of this name.
-    git: bool = false
-    parts: Vec<str> = []
-    servers: Vec<str> = []
-    skills: Vec<str> = []
-}
-
-priv fn Here.of(root: str, agent: str, name: str) -> Here needs { std.sys.Fs } {
-    let h = Here { agent: agent.clone(), programs: ["/run/current-system/sw/bin", "/usr/local/bin", "/usr/bin", "/bin"], skills: [name.clone()] }
-    let libraries: Vec<str> = ["/usr/lib", "/usr/local/lib"]
-    for s in harness.settings.read("", text_of("$root/settings")) { if s.name == "programs" { h.programs.push("${s.value}/bin"); h.programs.push(s.value.clone()); libraries.push("${s.value}/lib") } }
-    for l in libraries { for f in std.sys.Fs.list(l) catch { _ => [] } { if f.name.starts_with("python3") { for e in ["dist-packages", "site-packages"] { h.python.push("$l/${f.name}/$e") } } } }
-    for s in harness.settings.read("", text_of("$root/agents/$agent/settings")) {
-        let first = s.value[..s.value.find(" ") ?? s.value.len()].clone()
-        match s.name { "run" => h.runs.push(first), "part" => h.parts.push(first), "server" => h.servers.push(first), "git" => h.git = first == "yes", _ => {} }
-    }
-    for k in harness.skills.all_in("$root/agents/$agent/skills") { h.skills.push(k.name.clone()) }
-    h
-}
-
-/// One that leads out of what a sandbox shows isn't there for it.
-priv fn Here.has(h: Here, program: str) -> bool needs { std.sys.Fs } {
-    for p in h.programs {
-        if !(std.sys.Fs.exists("$p/$program") ?? false) { continue }
-        let real = std.sys.Fs.resolve("$p/$program") catch { _ => continue }
-        if real.starts_with("/usr/") || real.starts_with("/bin/") || real.starts_with("/etc/") || real.starts_with("/nix/store/") || h.programs.any({ s => real.starts_with("$s/") }) { return true }
-    }
-    false
-}
-
-priv fn Here.may_run(h: Here, program: str) -> bool { h.runs.contains(program) || h.runs.contains("*") && !among(" bash sh zsh dash fish ", program) }
-
-priv fn Here.has_python(h: Here, name: str) -> bool needs { std.sys.Fs } {
-    let n = harness.small.swap(name.lower(), "-", "_")
-    for p in h.python { for f in std.sys.Fs.list(p) catch { _ => [] } {
-        let there = harness.small.swap(f.name.lower(), "-", "_")
-        if there == n || there.starts_with("$n.") || there.starts_with(n) && there.ends_with(".dist_info") && there[n.len()..].starts_with("_") { return true }
-    } }
-    false
-}
-
-/// What is to be said about all that it needs, and whether it would get stuck.
-priv fn lacks_of(needs: Needs, h: Here) -> (str, bool) needs { std.sys.Fs } {
-    let (has, lines, most, some): (Vec<str>, Vec<str>, Vec<(str, str)>, Vec<(str, str)>) = ([], [], [], [])
-    // With one package for Python here, the others are for more of what it can do.
-    let begun = needs.all.any({ n => n.sort == "python" && n.from == "SKILL.md" && h.has_python(n.name) })
-    for n in needs.all {
-        let (a, name) = (h.agent.clone(), n.name.clone())
-        let why = match n.sort {
-            "program" => {
-                let one = [w.clone() for w in name.split("|") if h.has(w)]
-                if one.is_empty() { "isn't on this machine, or not where a sandbox sees it" } else {
-                    if h.may_run(one[0]) { has.push(one[0].clone()) } else if n.sure || h.runs.is_empty() { lines.push("run ${one[0]}") }
-                    continue
-                }
-            }
-            "git" if name == "" => { if !h.git && !lines.contains("git yes") { lines.push("git yes") }; continue }
-            "git" => "isn't among what the tool `git` does here"
-            "file" => "is a file that didn't come with it"
-            "network" if name.starts_with("git ") => "asks other machines. The tool `git` stays on this one, and pushing is yours to do"
-            "python" => if h.has_python(name) { has.push(name.clone()); continue } else { "for Python isn't installed for the whole machine" }
-            "node" => "for Node doesn't come with it, and nothing is fetched"
-            "network" => "asks other machines, and nothing that $a starts reaches any. `harness server` or a part can: docs/servers.md"
-            "agent" => "is the program of another agent, with settings and keys of its own"
-            "key" if !is_key(name) => "has to be set for it, and what $a starts is told nothing like that"
-            "key" => "is a key, and nothing that $a starts gets one. `harness server` or a part can use it: docs/servers.md"
-            "server" => if h.servers.contains(name) { has.push(name.clone()); continue } else { "is a server that $a doesn't have: harness server add $name" }
-            "skill" => if h.skills.contains(name[(name.find(":") ?? 0) + 1..]) { continue } else { "is another skill" }
-            "tool" => {
-                let ours = ours_for(name) ?? "-"
-                if ours == "run" { if h.runs.is_empty() { lines.push("run PROGRAM") }; continue }
-                if ours == "-" { "is a tool that there is nothing like here" } else if h.parts.contains(ours[1..]) { continue } else { "is a tool of another agent. The part `${ours[1..]}` does that here: harness part add ${ours[1..]}" }
-            }
-            "path" => "is a folder of another program"
-            "blank" => "is filled in by another agent, and stays as it is here"
-            _ => "is what it is made for, and this is something else"
-        }
-        if n.sure && !(begun && n.sort == "python" && n.from == "SKILL.md") { most.push((why, "${name} (${n.from})")) } else { some.push((why, "${name} (${n.from})")) }
-    }
-    let out = ""
-    if !has.is_empty() { out.push("\nIt needs this, and that is here\n  ${std.text.join(has, ", ")}\n") }
-    if !lines.is_empty() { out.push("\nIt needs this in agents/${h.agent}/settings\n${std.text.join(["  $l\n" for l in lines], "")}") }
-    out.push(gathered("Without this it gets stuck", most))
-    out.push(gathered("Its words speak of this too, and that isn't here. Some of it may not work", some))
-    if most.is_empty() && some.is_empty() { out.push("\nNothing${if lines.is_empty() { "" } else { " else" }} is missing here, as far as its words say.\n") }
-    (out, !most.is_empty())
-}
-
-/// What lacks for the same reason stands together.
-priv fn gathered(head: str, all: Vec<(str, str)>) -> str {
-    let (out, done): (str, Vec<str>) = ("", [])
-    for a in all {
-        if done.contains(a.0) { continue }
-        done.push(a.0.clone())
-        let names = [b.1.clone() for b in all if b.0 == a.0]
-        out.push("  ${std.text.join(names[..std.num.min<u64>(names.len(), 6)].to_vec(), ", ")}${if names.len() > 6 { " and ${names.len() - 6} more" } else { "" }}\n    ${a.0}\n")
-    }
-    if out == "" { "" } else { "\n$head\n$out" }
 }

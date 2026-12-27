@@ -91,6 +91,6 @@ test "skills that came with a definition are read from there, and one of the age
 
 test "the folder of a skill is filled in, whatever another agent calls it" {
     let text = "Run `{baseDir}/a.py`, $${CLAUDE_SKILL_DIR}/b, ~/.claude/skills/tea/c and ~/.claude/skills/coffee/d in {base}."
-    assert placed(text, "drinks/tea", "/skills") == "Run `/skills/drinks/tea/a.py`, /skills/drinks/tea/b, /skills/drinks/tea/c and ~/.claude/skills/coffee/d in {base}."
-    assert placed(text, "drinks/tea", "") == "Run `a.py`, b, c and ~/.claude/skills/coffee/d in {base}."
+    assert placed(text.clone(), "drinks/tea", "/skills") == "Run `/skills/drinks/tea/a.py`, /skills/drinks/tea/b, /skills/drinks/tea/c and ~/.claude/skills/coffee/d in {base}."
+    assert placed(text.clone(), "drinks/tea", "") == text
 }
