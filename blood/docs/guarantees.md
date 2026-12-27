@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 37 | Tried with examples, some of them random |
-| **not covered** | 9 | Nothing here holds this |
+| **tests** | 38 | Tried with examples, some of them random |
+| **not covered** | 8 | Nothing here holds this |
 
 ## What is assumed
 
@@ -184,7 +184,7 @@ Imports take over no rights, and what is learned stays where it was learned.
 | | Claim | Held by | Limits |
 |---|---|---|---|
 | **T-IMPORT** | An import writes over nothing that was changed here, can be ended anywhere without leaving half a skill, and leaves out what is surely a key. | **tests**, full/, shelves/ and moving/ | A key that looks like nothing known is taken for a word. |
-| **T-RIGHTS** | An import, or a skill that an agent wrote for itself, gives nobody more rights than before. | **not covered** | What an import does to files that are there already is T-IMPORT, and what it takes for a key. That no kind of import gives a right isn't held here. *Next:* An import of every kind of file with rights in it, and the settings before and after compared. |
+| **T-RIGHTS** | An import gives nobody more rights than before, whatever the folder says, and a skill never does. | **tests**, full/, with a folder of each of the four programs, also with lines of ours behind every text in it | Skills, notes and routines are words that the agent follows, and with the rights it has it can do what they say. What is brought from a shelf or with a package is asked for by itself. |
 | **T-BACKUP** | A life goes into a backup and comes out the same to the last entry, and what came due meanwhile doesn't come all at once. | **tests**, agent/ and full/archive.blood |  |
 
 ## User-facing applications
@@ -292,6 +292,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **N-ROUND** | test in `wire`: a reply can be sent back in the format it came in<br>test in `wire`: what one provider keeps to itself never goes to another<br>test in `wire`: fuzz: every request becomes valid JSON that keeps its text | 0 |
 | **N-KEYS** | test in `broker`: a request goes out with the route's key, and without the caller's<br>test in `broker`: a key that a server says back is hidden, however the answer is cut | 0 |
 | **T-IMPORT** | test in `full`: what somebody changed here is never written over<br>test in `full`: a note that was changed is known by what it still says<br>test in `shelves`: whatever ends it in the middle, a skill is the old one or the new one<br>test in `moving`: what is surely a key is left out of a text<br>test in `moving`: what a program is started with has no keys either | 3 |
+| **T-RIGHTS** | test in `full`: a line that an import may write takes something away or is no line at all<br>`python3 full/e2e.py` | 2 |
 | **T-BACKUP** | test in `agent`: a life goes into a backup and out of it, and is the same to the last entry<br>test in `agent`: what came due since the backup doesn't come all at once<br>test in `full`: any byte that changed and any end that is missing is noticed<br>test in `full`: nothing gets out of the folder | 0 |
 | **U-YES** | test in `chat`: a yes is for the call on the screen, and never for one that just came up<br>test in `chat`: a call that doesn't fit says so, and v shows all of it | 0 |
 | **U-SAFE** | test in `chat`: nothing from a model can move the cursor, hide words or turn them around<br>test in `front`: the right browser gets everything, and the token works without a cookie<br>test in `front`: everyone else gets nothing | 0 |

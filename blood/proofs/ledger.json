@@ -2505,9 +2505,9 @@
   "shelves:whatever ends it in the middle, a skill is the old one or the new one": "2 9b21228e",
   "shelves:whoever can't have it hears who wanted what": "6 be78db92",
   "store:a crash at any byte of a write loses that write and nothing else": "7 1aa1bd61",
-  "store:a history that is shorter than the table says is refused": "5 088d5674",
+  "store:a history that is shorter than the table says is refused": "5 a0bdbb2f",
   "store:a state is only read as the one of whoever it is of": "6 512f2238",
-  "store:damage before the end is refused, never skipped": "5 8fad0530",
+  "store:damage before the end is refused, never skipped": "5 5f754a66",
   "store:someone who is removed leaves nothing behind, even after a crash halfway": "8 9831a102",
   "store:what a crash left of a write is gone before the next write": "7 d1adebaf",
   "walls:a standing yes counts for what the owner said it for, and for nothing else": "11 c15046cf",
@@ -2524,13 +2524,14 @@
   "wire:where the bytes are cut never matters": "4 8e9c6d5c",
   "agent:nothing more is run by rules that have changed, and nothing is lost by that": "8 508a03c0",
   "core:what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were": "3 a36839ea",
-  "core:a call that is stopped costs what it can have cost by then, and not the most it could have": "5 9d1e0aa4"
+  "core:a call that is stopped costs what it can have cost by then, and not the most it could have": "5 9d1e0aa4",
+  "full:a line that an import may write takes something away or is no line at all": "7 115ed427"
  },
  "programs": {
   "agents/test.py": 122,
   "checks/test.py": 42,
   "evals/test_evals.py": 64,
-  "full/e2e.py": 557,
+  "full/e2e.py": 562,
   "proof/test.py": 70,
   "proofs/assure.py": 1,
   "proofs/test_assure.py": 63,
