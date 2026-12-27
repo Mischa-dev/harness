@@ -144,6 +144,7 @@ store/                   everything that ever happened to anyone
 - [docs/channels.md](docs/channels.md): Telegram, a service of your own, and how to write another
 - [docs/guarantees.md](docs/guarantees.md): every claim about safety, how it is held, and what isn't covered
 - [docs/messengers.md](docs/messengers.md): Discord, Slack, Matrix, Signal, WhatsApp, text messages and Google Chat, so far only tried with stand-ins
+- [docs/phase-two.md](docs/phase-two.md): the report on the last phase: what works, how it compares, what is proved, and what isn't known
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that

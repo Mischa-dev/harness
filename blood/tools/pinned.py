@@ -16,4 +16,8 @@ def home(tree=HERE):
     subprocess.run(["sh", str(pathlib.Path(tree) / "tools/get-blood.sh")], check=True, stdout=subprocess.DEVNULL, env={**os.environ, "HOME": str(own)})
     return own / f".blood/toolchains/v{version(tree)}"
 
+def fetched(tree):
+    """Gets what another tree needs besides its compiler, once. Then it can be built. -> the PATH for that"""
+    p = path(tree); subprocess.run(["blood", "pkg", "fetch"], cwd=tree, check=True, stdout=subprocess.DEVNULL, env={**os.environ, "PATH": p}); return p
+
 def path(tree=HERE): return f"{home(tree)}:{os.environ['PATH']}"

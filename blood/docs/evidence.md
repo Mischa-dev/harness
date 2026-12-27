@@ -48,7 +48,7 @@ By model checking, up to a bound: every order of messages, replies, answers, cra
 
 ## Measured with a real model
 
-Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost $31.32. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
+Nearly everything here is GPT-6 Luna, a cheap one. All runs together cost about $35.40. Sealed means that somebody else wrote the tasks and nobody who works on the harness has read them. [The journal](journal.md#the-final-judgement-24-december-2026) has the tables, and [the plan](../evals/plan.md)
 what was asked before each run and what would have spoken against us.
 
 | Question | Answer | Certain? |

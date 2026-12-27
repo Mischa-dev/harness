@@ -37,7 +37,6 @@ SAID = [
     (R, "**missed:** {} ({} to {}) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. {} without a disk |", lambda r: [*(r.took("loop_turn_later_p50_us", a) for a in ("median", "from", "to")), r.took("loop_turn_later_without_a_disk_p50_us")]),
     (B, "| {} | {} | 6,550,000 |", lambda r: [f"{r.gate['installed_bytes']['since']:,.0f}", f"{r.now('installed_bytes'):,.0f}"]),
     (B, "| **2. `harness-keep`** | | {} | 1,236,998 |", lambda r: [f"{r.now('harness_keep_bytes'):,.0f}"]),
-    (B, "| {} KB | {} KB | 2,900 KB |", lambda r: [f"{r.gate['old_rest_own_kb']['since']:,.0f}", f"{r.now('old_rest_own_kb'):,.0f}"]),
     (B, "| `harness`, `broker` | {} | always |", lambda r: [f"{r.now('harness_bytes') + r.now('broker_bytes'):,.0f}"]),
     (B, "| `chat` | {} | while", lambda r: [f"{r.now('chat_bytes'):,.0f}"]),
     (B, "| `web`, `telegram`, `webhook` | {} | who", lambda r: [f"{sum(r.now(n) for n in ('web_bytes', 'telegram_bytes', 'webhook_bytes')):,.0f}"]),
@@ -45,7 +44,7 @@ SAID = [
     (B, "| `harness-beside`, `harness-reach`, `harness-sign` | {} | who", lambda r: [r.sum("beside", "reach", "sign")]),
     (B, "`harness-agent`, `harness-prove` | {} | while", lambda r: [r.sum("part", "keep", "shelf", "agent", "prove")]),
     (B, "| `harness-beside` | {} | 500,000 as", lambda r: [r.sum("beside")]),
-    *[(B, f"| `harness-{n}` | {{}} | {most} |", lambda r, n=n: [r.sum(n)]) for n, most in (("prove", "639,000"), ("agent", "913,000"), ("sign", "658,000"), ("reach", "441,000"))],
+    *[(B, f"| `harness-{n}` | {{}} | {most} |", lambda r, n=n: [r.sum(n)]) for n, most in (("prove", "658,000"), ("agent", "901,000"), ("sign", "725,000"), ("reach", "513,000"))],
 ]
 # What the front page says that is no measurement. In its table of aims only the last column is one.
 NONE = re.compile(r"127\.0\.0\.1:11434|0\.1\.0|x86[-_]64|ARM64|SHA256SUMS|Ubuntu 24\.04|22:00-08:00|AGENTS=1000000|QUICK=1|row of 32 bytes|4 cores at 2\.1 GHz|^  [123]  .*$", re.M)
