@@ -403,6 +403,7 @@ MUTANTS = [
     ("an answer that nobody got stands in the past as if", "full/shown.blood", "if back { let _ = try things.insert(", "if false { let _ = try things.insert("),
     ("a script for another version runs if it doesn't say it as a number", "parts/part.blood", "if api != \"$API\" {", "if harness.own.number(about, \"api\") is .Some(n) && n != API.to_i64() {"),
     ("a program for another version runs", "parts/folder.blood", "if api != .Some(API.to_i64()) {", "if api is .None {"),
+    ("more than before counts as less", "defs/plan.blood", "millionths(a[0].value) <= millionths(b[0].value) && ", ""),
     ("another port of a named host is open", "reach/place.blood", "p.host == host && p.port == port", "p.host == host"),
     ("a sandbox with a network is taken for one without", "reach/cli/order.blood", " || o.options.contains(\"--share-net\")", ""),
 ]

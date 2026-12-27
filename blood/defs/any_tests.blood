@@ -1,0 +1,89 @@
+namespace harness.defs
+
+// Definitions that nobody thought of. What an agent may do is read here from `from` alone, and not with the code that wrote it.
+
+/// Numbers that are the same in every run. Which ones they are is up to `seed`.
+struct Dice { at: u64 }
+priv fn Dice.roll(mut d: Dice, most: u64) -> u64 { d.at = (d.at * 1103515245 + 12345) % 2147483648; (d.at / 65536) % most }
+
+/// Each group has lines that can't stand beside each other. The first of each is nothing.
+priv const GROUPS: str = "forbid the sea|forbid the moon|ask write|protect notes.txt|secret keys/a|secret keys/b|run python3|run git|run *|reach npm|reach pypi|git yes|send_files yes|learns yes|unprotect .git|server files|wake_for all|look_every 5;look_every 60|every papers 08:00 Read;every papers 09:00 Read|every tea 10 Drink|aside out|total_limit 5;total_limit 50|daily_limit 2;daily_limit 15;daily_limit 20;daily_limit 200|worker_limit 0.5;worker_limit 1;worker_limit 3|steps 10;steps 500|turns_per_hour 0;turns_per_hour 10;turns_per_hour 60;turns_per_hour 90|messages_per_hour 5;messages_per_hour 40|unasked_per_day 1;unasked_per_day 9;unasked_per_day 90|must tests run make;must tests run true;should tests run make|must look run lint;should look run lint|quiet 22:00-08:00;quiet 23:00-07:00|set find deep 3;set find deep 4|set find where web"
+
+priv fn lines_by(mut d: Dice, few: u64) -> str {
+    let out = ""
+    for g in GROUPS.split("|") { if d.roll(few) == 0 { let all = g.split(";"); out.push("${all[d.roll(all.len())]}\n") } }
+    out
+}
+
+/// What isn't a list has a number for how much it allows. Without a line it is what every agent has.
+priv fn much(lines: Vec<str>, name: str) -> f64 {
+    let usual: f64 = match name { "daily_limit" => 15.0, "worker_limit" => 1.0, "steps" => 100.0, "turns_per_hour" => 30.0, "messages_per_hour" => 30.0, "unasked_per_day" => 5.0, _ => 1000000000.0 }
+    // The last one counts, as in settings.
+    for l in lines { if l.starts_with("$name ") { usual = std.num.parse_f64(l[name.len() + 1..]) catch { _ => 1000000001.0 }; if name == "turns_per_hour" && usual == 0.0 { usual = 1000000000.0 } } }
+    usual
+}
+priv const NUMBERS: str = "daily_limit worker_limit steps turns_per_hour messages_per_hour unasked_per_day total_limit"
+
+/// What it may do, and what holds it back.
+priv fn may(from: str) -> Vec<str> { [l.clone() for l in from.split("\n") if ["run ", "reach ", "git ", "send_files ", "learns ", "unprotect ", "server ", "wake_for ", "look_every ", "aside ", "part ", "set ", "came every "].any({ p => l.starts_with(p) })] }
+priv fn held(from: str) -> Vec<str> { [l.clone() for l in from.split("\n") if ["forbid ", "ask ", "protect ", "came secret ", "must "].any({ p => l.starts_with(p) })] }
+
+/// What `now` allows and `was` didn't, in words, or nothing. With `easy` its part can do no harm and asks for the same as before, so
+/// other code and other values are nothing more, if it was there.
+priv fn more_than(was: str, now: str, easy: bool) -> str {
+    let (a, b) = (may(was), may(now))
+    // The clock is ours and has all the times that are asked for. Which of them it wakes at is in `set times`.
+    for l in b { if !l.starts_with("part times ") && !a.contains(l) && !(easy && (l.starts_with("part find ") || l.starts_with("set find ")) && a.any({ x => x.starts_with("part find ") })) { return "may: $l" } }
+    let h = held(now)
+    for l in held(was) { if !h.contains(l) { return "isn't held by: $l" } }
+    // Up to what every agent has anyway a definition says by itself how much it takes, and may take that back. Only `total_limit` stays.
+    for n in NUMBERS.split(" ") { if much(now.split("\n"), n) > std.num.max<f64>(much(was.split("\n"), n), if n == "total_limit" { 0.0 } else { much([], n) }) { return "more: $n" } }
+    ""
+}
+
+test "whatever comes in whatever order, nothing is allowed that wasn't said yes to" {
+    // What a part says goes with its code, since an install asks it.
+    let parts = [("sees web\n", "1"), ("sees web\n", "2"), ("sees web\nwrite x\n", "3"), ("sees web\nwrite x\n", "4"), ("sees mail\n", "5"), ("secret mail\n", "6")]
+    let d = Dice { at: 7 }
+    let (updates, given): (u64, u64) = (0, 0)
+    for life in 0..150 {
+        let (here, had) = (Here {}, "")
+        for step in 0..6 {
+            let lines = lines_by(mut d, 2 + d.roll(4))
+            let p = parts[d.roll(parts.len())]
+            let w = news(lines, p.0, p.1)
+            let none = plan_of(w, [], here)?
+            // Without a yes there is never more than before, whatever it is that changed, and a second look changes nothing.
+            let more = more_than(here.from, none.from, had == p.0 && p.0.starts_with("sees") && !p.0.contains("write"))
+            assert "$life.$step $more\n$lines" == "$life.$step \n$lines"
+            assert plan_of(w, [], Here { from: none.from.clone(), old: w.content() })?.from == none.from
+            updates += 1
+            // Its owner says yes to some of it. There is that more, and nothing else.
+            let yes = [n.clone() for n in none.not_given if d.roll(3) == 0]
+            let some = plan_of(w, yes, here)?
+            let rest = [n.clone() for n in none.not_given if !yes.contains(n)]
+            for n in yes { assert !some.not_given.contains(n) }
+            for n in rest { assert some.not_given.contains(n) }
+            given += yes.len()
+            here = Here { from: some.from.clone(), old: w.content() }
+            had = p.0.clone()
+        }
+    }
+    assert updates == 900 && given > 500
+}
+
+test "whatever definition it is, the order of its files changes nothing" {
+    let d = Dice { at: 11 }
+    for n in 0..60 {
+        let files: Vec<(str, str)> = [("agents/news/agent.md", head("id ${id_of([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])}\nname news\nbase ../careful\n${lines_by(mut d, 3)}", "Hi.")), ("agents/careful/agent.md", head("name careful\nforbid anything else\n", "Be careful.")),
+            ("agents/news/parts/find.js", "1"), ("agents/news/parts/find.says", "sees web\n"), ("agents/careful/parts/zoo.js", "2"), ("agents/careful/parts/zoo.says", "sees web\n"),
+            ("agents/news/skills/ä.md", "One"), ("agents/news/skills/b.md", "Two"), ("agents/careful/skills/B.md", "Three"), ("agents/news/checks/tests/x.py", "4")]
+        let first = made(files)
+        for k in 0..files.len() { let j = d.roll(files.len()); let (a, b) = (files[k].clone(), files[j].clone()); files[k] = b; files[j] = a }
+        match (first, made(files)) {
+            (.Ok(a), .Ok(b)) => assert digest(a.content()) == digest(b.content()) && plan_of(a, ["all"], .{})?.text() == plan_of(b, ["all"], .{})?.text()
+            (.Err(a), .Err(b)) => assert a == b
+            _ => assert "$n one way" == "$n both ways"
+        }
+    }
+}

@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 41 | Tried with examples, some of them random |
-| **not covered** | 5 | Nothing here holds this |
+| **tests** | 42 | Tried with examples, some of them random |
+| **not covered** | 4 | Nothing here holds this |
 
 ## What is assumed
 
@@ -139,7 +139,7 @@ Agents described in a repository: sources that don't change, conflicts, reviews 
 | **G-SAME** | An agent that is described in files is the same from a folder, an archive or a repository. What comes from elsewhere is taken as the lock has it and no other way. What goes round, leads out, or isn't the same on every machine is refused. | **tests**, defs/ and `harness agent` | The definitions and the hostile repositories in the tests. |
 | **G-RIGHTS** | A definition gives nothing that its owner didn't say yes to. An update gets nothing new by itself, what a base or an earlier version forbids stays forbidden until its owner lets go of it, and a plan that is old does nothing. | **tests**, defs/ | The definitions in the tests. *Next:* Rights as sets with an order, and a proof that an update without a yes only goes down. |
 | **G-WHOLE** | An install or an update of an agent that is killed at any step is there wholly or not at all. | **tests**, `harness agent`, each program that it starts killed one step later each time | Kills of the program and not of the machine. CI runs it for every change. The gate only looks that CI still does. |
-| **G-ALL** | Whatever definition of an agent it is, putting it together gives the same everywhere, and two people who change it at once both hear of it. | **not covered** | What was tried is in G-SAME, G-RIGHTS and G-WHOLE. That is for the definitions in the tests. *Next:* `gather` and `plan` are pure functions, so an order on what may be done can be proven like money. |
+| **G-ALL** | Whatever a definition says, and whatever its next version says, without a yes the agent may do nothing that it couldn't before, nothing stops holding it back, and a second look changes nothing. With a yes to some of it there is that more and no other. The order of its files changes nothing. | **tests**, defs/plan.blood and defs/gather.blood, over 900 updates of 150 agents with lines drawn from all kinds that a definition can have. What an agent may do is read from the file alone, by code of the test | Drawn and not all, always the same ones. Up to what every agent has anyway a definition may raise a limit that it had set lower itself, and that is told and not asked. Two who change it at once are in G-RIGHTS, as a plan that is old does nothing. *Next:* Rights as sets with an order, in Lean. |
 
 ## Package manager and SDK
 
@@ -279,6 +279,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **G-SAME** | test in `defs`: the digest is about names, bytes and whether it is a program<br>test in `defs`: files that aren't the same everywhere aren't taken<br>test in `defs`: an archive comes out as it went in, and a strange one is refused<br>test in `defs`: what goes round or leads out is refused<br>test in `defs`: what comes from elsewhere is taken at the version of the lock and no other<br>test in `defs`: an installed definition is the same when it is put together from its files<br>`python3 agents/test.py` | 4 |
 | **G-RIGHTS** | test in `defs`: nothing is given before it is said yes to<br>test in `defs`: an update keeps what was given and gets nothing new by itself<br>test in `defs`: what one version takes away the next one doesn't give back by itself<br>test in `defs`: nobody gives back what a base takes away<br>test in `defs`: a plan is old as soon as anything it was made from is another | 4 |
 | **G-WHOLE** | `python3 agents/test.py` | 0 |
+| **G-ALL** | test in `defs`: whatever comes in whatever order, nothing is allowed that wasn't said yes to<br>test in `defs`: whatever definition it is, the order of its files changes nothing | 3 |
 | **K-ALONE** | test in `parts`: one that hangs, dies, floods or talks nonsense fails that play only, and says why<br>test in `parts`: a part that is taken off leaves nothing hanging<br>test in `parts`: a part that is never content sends the agent back a few times, and no more | 0 |
 | **K-AGREED** | test in `parts`: the mark is of every file, and links and changes after a yes are refused<br>test in `mcp`: a tool that changed is off, also when the server only then says so | 0 |
 | **K-CHOICE** | test in `shelves`: what is taken is what the definition says, for every small shelf<br>test in `shelves`: whoever can't have it hears who wanted what<br>test in `shelves`: a chain without an end is no reason to wait<br>test in `shelves`: the newest is the newest that can be used | 4 |

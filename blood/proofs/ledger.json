@@ -1742,20 +1742,27 @@
   {
    "id": "G-ALL",
    "subsystem": "git",
-   "method": "not covered",
-   "claim": "Whatever definition of an agent it is, putting it together gives the same everywhere, and two people who change it at once both hear of it.",
-   "about": "-",
-   "checks": [],
+   "method": "tests",
+   "claim": "Whatever a definition says, and whatever its next version says, without a yes the agent may do nothing that it couldn't before, nothing stops holding it back, and a second look changes nothing. With a yes to some of it there is that more and no other. The order of its files changes nothing.",
+   "about": "defs/plan.blood and defs/gather.blood, over 900 updates of 150 agents with lines drawn from all kinds that a definition can have. What an agent may do is read from the file alone, by code of the test",
+   "checks": [
+    "test:defs:whatever comes in whatever order, nothing is allowed that wasn't said yes to",
+    "test:defs:whatever definition it is, the order of its files changes nothing"
+   ],
    "assumes": [],
-   "limits": "What was tried is in G-SAME, G-RIGHTS and G-WHOLE. That is for the definitions in the tests.",
-   "controls": [],
+   "limits": "Drawn and not all, always the same ones. Up to what every agent has anyway a definition may raise a limit that it had set lower itself, and that is told and not asked. Two who change it at once are in G-RIGHTS, as a plan that is old does nothing.",
+   "controls": [
+    "core:more than before counts as less",
+    "core:no limit is less than any",
+    "core:a part that can do harm is set anew without a word"
+   ],
    "sources": [
     "defs/gather.blood",
     "defs/plan.blood"
    ],
-   "owner": "home/home.blood",
-   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money",
-   "eased": "What is tried of it has claims of its own now: G-SAME, G-RIGHTS and G-WHOLE."
+   "owner": "defs/plan.blood",
+   "next": "Rights as sets with an order, in Lean",
+   "eased": "It was covered by nothing, and is tested now. It says what is tried: that nothing is allowed without a yes. That two who change it at once both hear of it is said in G-RIGHTS."
   },
   {
    "id": "K-ALONE",
@@ -2547,7 +2554,9 @@
   "core:a call that is stopped costs what it can have cost by then, and not the most it could have": "5 9d1e0aa4",
   "full:a line that an import may write takes something away or is no line at all": "7 115ed427",
   "parts:a part for another version is refused with words that say so, however it says it": "8 b5107217",
-  "parts:what part.json may say": "6 86a1a395"
+  "parts:what part.json may say": "6 86a1a395",
+  "defs:whatever comes in whatever order, nothing is allowed that wasn't said yes to": "5 5fd95965",
+  "defs:whatever definition it is, the order of its files changes nothing": "8 131659c7"
  },
  "programs": {
   "agents/test.py": 122,
