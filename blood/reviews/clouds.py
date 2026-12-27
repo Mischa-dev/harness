@@ -258,10 +258,10 @@ def yard(test):
 
 @yard
 def test_channels_one_that_dies_at_once_keeps_nobody_waiting(y):
-    # Each that was started asked three times for another. After ten seconds a client waited half a minute, and after forty for more than a minute.
-    y.swap(f'#!/bin/sh\necho x >> {y.count}\nexec 3<>"$2/beside/.run/lock"\nexit 1\n'); c = y.h.start(); c.s.settimeout(60); time.sleep(8); took = []
-    for _ in range(2): t = time.time(); c.send(change="beside"); c.until("changed", "beside"); took.append(time.time() - t)
-    assert max(took) < 6, f"a question took {took} seconds"; n = len(open(y.count).readlines()); time.sleep(5); assert len(open(y.count).readlines()) - n < 25
+    # Each that was started asked three times for another. A client that asked every three seconds waited 0, 8, 30, 96 and then more than 200 seconds.
+    y.swap(f'#!/bin/sh\necho x >> {y.count}\nexec 3<>"$2/beside/.run/lock"\nexit 1\n'); c = y.h.start(); c.s.settimeout(60); took = []
+    for _ in range(4): time.sleep(3); t = time.time(); c.send(change="beside"); c.until("changed", "beside"); took.append(round(time.time() - t, 1)); assert took[-1] < 6, f"the questions took {took} seconds"
+    n = len(open(y.count).readlines()); time.sleep(5); assert len(open(y.count).readlines()) - n < 25
     y.swap(); y.until("quiet", "runs", 20)
 
 @yard
