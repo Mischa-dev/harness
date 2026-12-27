@@ -127,11 +127,28 @@ layer harness.agent.Door.Settled(root: str, boss: str, began: str): harness.agen
     fn changed() -> bool { marks_of(root, boss) != began }
 }
 
-/// When what decides about an agent was last written, and how long it is.
+/// Waits a moment, and never longer than a second, while somebody is saving what decides about an agent. An editor may empty a file first and
+/// then fill it, or put it away and write another, and what isn't there forbids nothing.
+priv fn let_them_save(root: str, boss: str) needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..40 { if !is_fresh(root, boss) { return }; std.sys.Clock.sleep(std.time.millis(25)) }
+}
+
+/// Whether one of these files was written, made or taken away in the last tenth of a second. The folder is what tells of the last two.
+priv fn is_fresh(root: str, boss: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let of = "$root/agents/${harness.core.kind_of(boss)}"
+    for path in ["$root/settings", root.clone(), "$of/settings", of.clone()] {
+        let s = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => continue }
+        let ago = now() - s.changed.ns / 1_000_000
+        if ago >= 0 && ago < 100 { return true }
+    }
+    false
+}
+
+/// When what decides about an agent was last written, and how long it is. A link in the place of such a file says nothing about that.
 priv fn marks_of(root: str, boss: str) -> str needs { std.sys.Fs } {
     let out = ""
     for file in ["$root/settings", "$root/agents/${harness.core.kind_of(boss)}/settings", "$root/agents/${harness.core.kind_of(boss)}/from"] {
-        let s = std.sys.Fs.stat(file) catch { _ => { out.push("-"); continue } }
+        let s = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file)) catch { _ => { out.push("-"); continue } }
         out.push("${s.changed.ns}:${s.len} ")
     }
     out
@@ -145,7 +162,20 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
 layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError, harness.agent.Unreadable } {
-        try { loop { let until = live(root, known, seen, apart_of, name, mut a)?; if until != .Some(harness.agent.AGAIN) { return until } } } catch {
+        let tries: u64 = 3
+        try { loop {
+            let_them_save(root, harness.core.boss_of(name))
+            let until = live(root, known, seen, apart_of, name, mut a) catch {
+                // Somebody began to write while it was read.
+                harness.settings.Problem { file, line, what } => {
+                    if tries == 0 || !is_fresh(root, harness.core.boss_of(name)) { fail harness.settings.Problem { file, line, what } }
+                    tries -= 1
+                    continue
+                }
+                e => fail e
+            }
+            if until != .Some(harness.agent.AGAIN) { return until }
+        } } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
             Oops { what } => fail harness.host.Unfit { why: what }
             _ => ?
@@ -176,13 +206,14 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, Oops } {
     Broker.up()?
     Broker.beside(true)
+    let boss = harness.core.boss_of(name)
+    // Before anything is read, or what changes meanwhile would never be seen.
+    let began = marks_of(root, boss)
     let home = harness.home.Home.read(root)?
     let job = harness.host.job_of(name) catch {
         harness.agent.Unreadable {} => .None
         e => fail e
     }
-    let boss = harness.core.boss_of(name)
-    let began = marks_of(root, boss)
     let was: Option<harness.home.Apart> = apart_of.with_mutex { mut all => if all.find_index({ w => w.who == boss }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
     let was = was ?? harness.home.Apart {}
     let stamp = was.stamp
