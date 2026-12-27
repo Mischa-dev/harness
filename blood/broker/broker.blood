@@ -2,9 +2,11 @@
 /// about it changes, so each is registered once and an idle broker never wakes.
 namespace harness.broker
 
-/// How many calls there can be at once. Each takes two of the files this program may have open, and under
+/// How many calls there can be at once, with files enough. Each takes two of the files this program may have open, and under
 /// 1 KB while it waits, besides what TLS needs. More than that wait at the door.
 const MAX_EXCHANGES: u64 = 20_000
+/// Files for the doors, the clock, looking up names and connections that are kept.
+const SPARE_FILES: u64 = 24
 /// How many steps one call may take before the others get a turn.
 const TURN: u64 = 16
 /// How long at least between two looks for calls that take too long, and for kept connections that are too old. Between
@@ -24,6 +26,8 @@ linear struct Door {
 pub linear struct Broker {
     priv hub: Hub
     priv exchanges: Vec<Exchange>
+    /// How many of them there can be. Whoever is let in has room for a line to the provider too, and isn't told that it can't be reached.
+    priv most: u64
     /// No place before this one is free.
     priv low: u64
     priv doors: Vec<Door>
@@ -50,12 +54,12 @@ priv fn looks(file: str) -> (i64, i64, u64) needs { std.os.Libc } {
     (at.sec, at.nsec, std.sys.stat_ino(info))
 }
 
-pub fn Broker.new(move settings: Settings, move watch: Watch, file: str) -> Broker needs { std.os.Libc } {
+pub fn Broker.new(move settings: Settings, move watch: Watch, file: str, files: u64) -> Broker needs { std.os.Libc } {
     let paths: Vec<Path> = Vec.new_linear<Path>()
     for i in 0..settings.routes.len() { paths.push_linear(Path.new(settings.routes[i].upstream)) }
     Broker {
         hub: Hub { settings, paths, watch, tls: .None, piece: std.bytes.Bytes.with_capacity(PIECE), now: 0 },
-        exchanges: Vec.new_linear<Exchange>(), low: 0, doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX, file: file.clone(), read_as: looks(file), wrong: "",
+        exchanges: Vec.new_linear<Exchange>(), most: std.num.max<u64>(1, std.num.min<u64>(files.saturating_sub(SPARE_FILES) / 2, MAX_EXCHANGES)), low: 0, doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX, file: file.clone(), read_as: looks(file), wrong: "",
     }
 }
 
@@ -229,7 +233,7 @@ priv fn Broker.free_place(mut b: Broker) -> Option<u64> {
         b.low += 1
     }
     let place = b.exchanges.len()
-    if place == MAX_EXCHANGES { return .None }
+    if place == b.most { return .None }
     b.exchanges.push_linear(Exchange.new(place))
     .Some(place)
 }

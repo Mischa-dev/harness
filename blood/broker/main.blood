@@ -19,7 +19,7 @@ pub fn main() -> u8 {
         let _ = Process.prctl(SET_DUMPABLE, 0, 0, 0, 0)
         // OpenSSL writes to sockets in a way that would end us when a provider hangs up.
         std.sys.Process.ignore_sigpipe()
-        open_as_many_as_possible()
+        let files = open_as_many_as_possible()
         let args = std.os.args()
         let checks = args.len() == 2 && args[0] == "check"
         let child = args.len() == 2 && args[0] == "child"
@@ -27,14 +27,14 @@ pub fn main() -> u8 {
             say(USAGE)
             return 2
         }
-        run(args[args.len() - 1], checks, child)
+        run(args[args.len() - 1], checks, child, files)
     } }
 }
 
 bundle Computer = { Machine, Process, Sigmask, std.sys.Clock, std.sys.Stdio }
 
 /// Answers the exit code: 0 when all went well, 1 when it didn't, and [[SEAT_TAKEN]].
-priv fn run(path: str, checks: bool, child: bool) -> u8 needs { Computer } {
+priv fn run(path: str, checks: bool, child: bool, files: u64) -> u8 needs { Computer } {
     let problems: Vec<Problem> = []
     let text = read_trusted(path) catch { Unusable { why } => { say("settings: $why\n"); return 1 } }
     let settings = Settings.read(text, folder_of(path), mut problems)
@@ -48,17 +48,17 @@ priv fn run(path: str, checks: bool, child: bool) -> u8 needs { Computer } {
         settings.wipe()
         return if problems.is_empty() { 0 } else { 1 }
     }
-    let end = try serve(move settings, path, child)
+    let end = try serve(move settings, path, child, files)
     if end is .Ok(_) { return 0 }
     say("broker: it can't listen there: another broker is running, or the folder or port can't be used\n")
     if end is .Err(e) && e.code == std.os.EADDRINUSE { SEAT_TAKEN } else { 1 }
 }
 
-priv fn serve(move settings: Settings, file: str, child: bool) needs { Computer } fails { std.os.Errno } {
+priv fn serve(move settings: Settings, file: str, child: bool, files: u64) needs { Computer } fails { std.os.Errno } {
     let watch = Watch.open() catch { e => { settings.wipe(); fail e } }
     if child { watch.add_parent() }
     let socket = settings.socket.clone()
-    let broker = Broker.new(move settings, move watch, file)
+    let broker = Broker.new(move settings, move watch, file, files)
     let listening = try broker.start()
     if listening is .Ok(_) {
         say("broker: ready\n")

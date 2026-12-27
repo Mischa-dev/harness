@@ -825,6 +825,17 @@ class Streams(Case):
         [s.close() for s in idle]
         self.assertEqual(b.call().status, 200)
 
+    def test_whoever_is_let_in_has_room_for_the_provider_too(self):
+        # 80 calls take 160 files. Those for whom there is no room wait, and aren't told that the provider can't be reached.
+        def serve(c):
+            c.read(); time.sleep(0.1); c.send("HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\nok")
+        b = self.broker(self.provider(serve, "good"), files="100:100")
+        answers = []
+        threads = [threading.Thread(target=lambda: answers.append(b.call().status)) for _ in range(80)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(answers, [200] * 80)
+
     def test_more_callers_than_places(self):
         # There it may not.
         b = self.broker(self.provider(cert="good"), files="100:100")
