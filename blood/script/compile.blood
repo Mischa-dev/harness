@@ -289,8 +289,9 @@ priv fn Compiler.declare_block(mut c: Compiler, end: u64) -> Vec<u64> fails { Fa
             c.at = at
             c.declare_pattern(is_const, from)?
             at = c.at
-            // In the value of a variable a `:` belongs to `?`, and not to a label.
-            while at < end && !(c.is_at(at, ",") || c.is_at(at, ";") || !c.is_at(at - 1, ":") && c.starts_statement(at)) { at = c.past(at) }
+            // In the value of a variable a `:` belongs to `?`, and not to a label. And what begins with one of these goes on with the value,
+            // also after `}`.
+            while at < end && !(c.is_at(at, ",") || c.is_at(at, ";") || !c.is_at(at - 1, ":") && !is_one_of(["[", "(", "+", "-"], c.tokens[at].text) && c.starts_statement(at)) { at = c.past(at) }
             if at >= end || !c.is_at(at, ",") { break }
             at += 1
         }
