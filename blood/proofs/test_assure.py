@@ -4,6 +4,7 @@
 """
 import copy
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -86,7 +87,9 @@ def test_a_command_that_ci_doesnt_mind_isnt_run():
     }
     for how, instead in less.items():
         assert any("CI doesn't run `python3 proof/test.py`" in w for w in assure.there(LEDGER, ci=CI.replace(line, instead))), how
-    job = CI.replace("  blood:\n", "  blood:\n    if: false\n", 1)
+    # Whichever job it is in.
+    name = re.findall(r"^  [\w-]+:\n", CI[:CI.index(line)], re.M)[-1]
+    job = CI.replace(name, name + "    if: false\n", 1)
     assert job != CI
     noticed(assure.there(LEDGER, ci=job), "CI doesn't run `python3 proof/test.py`")
     noticed(assure.there(LEDGER, ci=CI.replace("  pull_request:\n", "", 1)), "CI doesn't run `python3 proof/test.py`")
