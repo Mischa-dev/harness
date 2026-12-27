@@ -1158,9 +1158,9 @@
    "owner": "proofs/lean/Compiled.lean",
    "next": "",
    "statements": {
-    "Harness.Compiled.broke_is": "49fe3043cbd308fd"
+    "Harness.Compiled.broke_is": "354326e6aa6ae4e"
    },
-   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that."
+   "eased": "It said \"as it is shipped\". What is shipped went through `tools/small-clang` and LLVM after that. What a call may cost is handed to it now and no longer read from the settings, and the theorem holds for any such number."
   },
   {
    "id": "C-HIRE",

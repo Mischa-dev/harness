@@ -129,13 +129,13 @@ theorem money_is (s : Budget.S) (r : Budget.Rules) (now : W) (fits : now.saddOve
   · by_cases q : s.spent + s.reserved < s.spent <;> simp [q]
   · simp
 
-/-- **C-BROKE.** `broke` says nothing (`None`, the large number) exactly where `admits` holds. Whether the provider refused
+/-- **C-BROKE.** `broke` says nothing (`None`, the large number) exactly where `admits` holds, for any `costs`. Whether the provider refused
 too often comes first, and then it says so without looking at the money. -/
-theorem broke_is (s : Budget.S) (r : Budget.Rules) (now refused : W) (few : refused < 4#64)
+theorem broke_is (s : Budget.S) (r : Budget.Rules) (now refused costs : W) (few : refused < 4#64)
     (fits : now.saddOverflow (ahead r.offset) = false) :
     Core.broke (arg0_a := s.day) (arg0_b := s.spent) (arg0_c := s.total) (arg0_d := refused)
-      (arg1_a := r.daily) (arg1_b := r.reserve) (arg1_c := r.total) (arg1_d := r.offset) (arg2 := now)
-      = .is (if Budget.admits {} s r now r.reserve then 13835058055282163712#64 else 0#64) := by
+      (arg1_a := r.daily) (arg1_b := r.total) (arg1_c := r.offset) (arg2 := now) (arg3 := costs)
+      = .is (if Budget.admits {} s r now costs then 13835058055282163712#64 else 0#64) := by
   unfold ahead at fits
   have few : (4#64).ule refused = false := by simp only [BitVec.ule, BitVec.lt_def] at *; simpa using few
   unfold Core.broke Budget.admits Budget.today Budget.Code.counts dayOf ahead day
