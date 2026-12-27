@@ -46,3 +46,16 @@ At 23:00 the file was the same as at 17:00: `b96239c0…`. So nobody could draw 
 | `harness-prove` | `968be644e4b57c37d3162ac333ed94d7ac7bfdb4eb3b48551361226dd09cce30` |
 
 Everything else is as it was said above.
+
+## The number, on 27 December 2026
+
+The file was still the old one at 6:00, 7:00 and 8:00 UTC, fetched within a minute or so after each hour. At 9:00:17 it was another one:
+
+| | |
+|---|---|
+| `https://snapshot.ubuntu.com/ubuntu/20261227T090000Z/dists/noble-updates/InRelease` | `d408e7c877a72bccb62caefb9231353c35f509d2c47bfb389417fa17b11db1bb` |
+| `plan.json`, made from it with the command above, 192 tasks and 1,152 runs | `6468512e6d11a546ab1c8323f093642d75eb2bbbd1222b73768c0bc4567ac47f` |
+
+Its server says that the file is from 7:41, and we saw it for the first time at 8:54, under the address for 9:00. The address for 8:00 gives it now as well. So whichever hour is taken, the number is the same.
+
+No run of it was made before this was written.
