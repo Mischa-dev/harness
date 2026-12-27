@@ -74,7 +74,7 @@ def found(at, names):
         script = str((p.get("scripts") or {}).get("test") or ""); deps = {**(p.get("dependencies") or {}), **(p.get("devDependencies") or {})}
         for name, args, read in (("vitest", ["run", "--reporter=json", "--outputFile={out}"], jest), ("jest", ["--ci", "--json", "--outputFile={out}"], jest), ("mocha", ["--reporter", "json", "--reporter-option", "output={out}"], mocha)):
             if name in script or name in deps and not script:
-                b = program(at, f"node_modules/.bin/{name}"); out.append((name, [b, *args], read) if b else (name, None, "it isn't installed. There is no network here to get it")); break
+                b = program(at, f"node_modules/.bin/{name}"); out.append((name, [b, *args], read) if b else (name, None, "it isn't installed")); break
         else:
             if "node --test" in script or not script or "no test specified" in script:
                 if glob.glob(at + "/test/**/*.*js", recursive=True) or glob.glob(at + "/**/*[._-]test.*js", recursive=True): out.append(("node", ["node", "--test", "--test-reporter=tap"], tap))

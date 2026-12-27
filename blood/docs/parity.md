@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 38 |  | 4 | 11 | 1 |  | 3 |  |  |
+| **Blood** | 40 |  | 4 | 9 | 1 |  | 3 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 54 | 7 | 15 | 25 | 3 |  | 3 |  |  |
+| **Blood** | 56 | 7 | 15 | 23 | 3 |  | 3 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 70 | 8 | 26 | 30 | 5 |  | 6 |  |  |
+| **Blood** | 72 | 8 | 26 | 28 | 5 |  | 6 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -161,7 +161,9 @@ What you do before it works, after the harness itself is built. Counted where th
 | I give it a goal for weeks, and it keeps going until it is reached (time-goal) | 2 |  |  |  |
 | I connect Google, GitHub or Linear by signing in, without making keys (office-connect) | 2 | an account there; curl |  | a paid plan for the gateway |
 | It finds, reads and changes files in my project, and runs what I allow (code-edit) | 2 | bubblewrap; util-linux |  |  |
+| A server or a long build keeps running while we go on talking (code-long-jobs) | 2 | bubblewrap; Python 3.11 |  |  |
 | It shows me a plan first, and touches nothing before I agree (code-plan) | 2 |  |  |  |
+| I say which addresses its programs may reach (safe-network-list) | 2 | bubblewrap |  |  |
 | It can't spend more than I said, whatever happens (safe-budget) | 2 |  |  |  |
 | I look for something ready-made, and take it (ext-catalogue) | 2 |  |  |  |
 | I share one skill, and others install it by its address (share-skill) | 2 |  |  |  |
@@ -173,7 +175,6 @@ What you do before it works, after the harness itself is built. Counted where th
 | It keeps its work in Git, with sensible steps (code-commit) | 1 | git |  |  |
 | Several work on the same project at once without getting in each other's way (code-worktrees) | 1 | git |  |  |
 | The work runs in a container or on another machine, and not on mine (code-elsewhere) | 1 | Docker, or a machine with ssh and Python 3 |  |  |
-| A server or a long build keeps running while we go on talking (code-long-jobs) | 1 | bubblewrap; Python 3.11 |  |  |
 | A program it runs can't reach my other files or the network, without my doing anything (safe-sandbox-default) | 1 | bubblewrap; util-linux |  |  |
 | Skills that people wrote for other agents work here (ext-skills) | 1 |  |  |  |
 | I use any company's models, also one that nobody here has heard of (ext-provider) | 1 |  |  |  |
@@ -204,13 +205,11 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | Skills that people wrote for other agents work here (ext-skills) | an hour | ◔ | 4 | 4 | 2 | 2 | 8 | Many skills would seem to work and fail in the middle. | Read what a skill needs, say what is missing before it is taken, and fill in the names for its own folder. |
 | I say "every first Monday at nine" and it understands (time-words) | an hour | ○ | 4 | 3 | 3 | 2 | 8 | The rent is monthly. And imported routines are cron lines: what can't be said can't come along. | Ask a real model for twenty times in words, and count the right lines. |
 | It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Try the four without an account for real, and offer them in the first start with one question. |
-| I say which addresses its programs may reach (safe-network-list) | a week | ◔ | 4 | 3 | 4 | 3 | 8 | All or nothing means people who need `npm install` do it by hand, or leave. | A small proxy in the sandbox that lets named hosts through, with ready lists for the registries. |
 | It clicks and types on a page for me (web-act) | a week | ◐ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Ten real sites that somebody uses, with that person beside it. |
 | I update with one command, and go back if it is worse (start-update-back) | a month | ◔ | 3 | 3 | 4 | 2 | 8 | A bad update without a way back ends a long life. The format of the store decides if there is one. | Say in the store which version wrote it, refuse what is newer with a clear word, and keep the last programs beside the new ones. |
 | It follows the rules that lie in my project, such as AGENTS.md (mem-project-rules) | an hour | ◔ | 3 | 2 | 3 | 1 | 7 | Every other tool does it without being asked, so people take it for granted. A line in the prompt that a model may skip isn't the same as having read it. | A test that a rule in AGENTS.md is followed, the names other tools use, and the file of the nearest folder. |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | a week | ◐ | 4 | 2 | 3 | 2 | 7 | Work that can't leave the machine isn't finished. | Try it once against a real GitLab and a real Forgejo, with a project made for it. |
 | It sits in a group, knows who is who, and speaks only when it is meant (reach-group) | a week | ◔ | 3 | 3 | 3 | 2 | 7 | The hard half is done, and no group can use it. | Groups in Telegram: by name or by reply only, and everybody but the known people through the reader. |
-| A server or a long build keeps running while we go on talking (code-long-jobs) | an hour | ◔ | 4 | 3 | 2 | 3 | 6 | "Start the dev server and look at the page" can't be done here, and can with most others. | A port that you allow, so that a server in a box can be looked at. |
 | I look for something ready-made, and take it (ext-catalogue) | an hour | ◔ | 4 | 3 | 3 | 4 | 6 | Hermes lists 3,335 plugins at a fixed commit. A list of ours would be empty, so use theirs for skills. | `harness skill find` over sources that others already read: folders on GitHub and /.well-known/skills. Each at a commit, shown before it is taken. |
 | I send a voice note, and it understands (media-voice-in) | an hour | ◐ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | One real bot, one real phone and one real service. Then a larger model, and languages other than English. |
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | ◐ | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | Try each with a cheap real model on a few tasks, and Claude Code at all. |
@@ -230,8 +229,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It switches the lights and tells me when the washing is done (office-home) | a month | ◇ | 2 | 1 | 3 | 1 | 5 | Loved by some. Doors and heating need a yes, and we have that. | A recipe, with which tools may act without asking. |
 | I sign in with the account I already pay for, instead of buying an API key (start-subscription) | an hour | – | 4 | 2 | 2 | 4 | 4 | It decides if trying it costs money. The broker holds a fixed key today, and a sign-in needs one that is renewed. | Read which providers allow it for third parties, then teach the broker a key that renews itself. Begin with one provider that allows it in writing. |
 | It reads a change like a strict colleague and tells me what is wrong (code-review) | a week | ◔ | 2 | 1 | 2 | 1 | 4 | The reviewer exists and can't be asked from outside. | Measure what it finds in changes with known mistakes, and how often it is wrong. |
+| Small jobs go to a cheap model by themselves (cost-small-jobs) | a week | ○ | 2 | 1 | 2 | 1 | 4 | The half that saves most is there, and a mistake in it would only be seen on the bill. | One end-to-end test with two models, a cheap one for the reader. Then let `hire` name one of the models in the settings. |
+| A chat app that I have already talks with my agent (ext-openai-api) | a week | ◐ | 2 | 2 | 2 | 2 | 4 | Many faces at once for one small program. The apps send a whole conversation each time, and ours has one life, so it needs a decision. | Try it with two chat apps, and find out how to tell a request for a title. |
 
-35 more are in the tables below.
+33 more are in the tables below.
 
 ## Getting started
 
@@ -452,7 +453,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I take back what it did to my files in the last step | **●** | ○ | ◔ | ◔ | ○ | ○ | ? | ? | ? | ? | ? | – |
 | It hands work to Claude Code or Codex, and brings back what they did | **◐** | ○ | ○ | ? | ◔ | ◔ | ? | ○ | ○ | ◔ | ◔ | – |
 | The work runs in a container or on another machine, and not on mine | **◔** | ○ | ○ | ◔ | ◔ | ○ | ◔ | ○ | ○ | ○ | ○ | – |
-| A server or a long build keeps running while we go on talking | **◔** | ○ | ○ | – | ○ | ○ | ○ | ◔ | ○ | ◔ | ? | ◔ |
+| A server or a long build keeps running while we go on talking | **●** | ○ | ○ | – | ○ | ○ | ○ | ◔ | ○ | ◔ | ? | ◔ |
 | I use it inside my editor | **◐** | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ? | ○ | ○ | – |
 | It says "done" only when the checks really passed | **●** | ◔ | ◔ | ◇ | ◇ | ○ | ◔ | ◔ | ◔ | ? | ◔ | – |
 | It shows me a plan first, and touches nothing before I agree | **●** | ○ | ○ | ◔ | ○ | ○ | ○ | ? | ○ | ? | ? | ◇ |
@@ -467,7 +468,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `code-undo` verified end-to-end. Use: /undo; /redo. 4 tests. /undo takes back what its own tools changed, for the last 30 turns that changed any. With the pack `developer`, /back also takes back what a program changed, to one of the last 60 checkpoints. What git ignores and what is secret isn't kept.
 - `code-cli-workers` fixture-only. Use: packs/developer/setup.py coder NAME WHO codex|claude|opencode|pi --model MODEL --route ROUTE. 4 tests. The real codex 0.180.0, opencode 1.19.6 and pi 1.12.0 each made one small change with a pretend model. Claude Code was only tried as a stand-in, and none with a real model. They need a key for a model, and can't use a subscription. What they cost isn't in the agent's own limit.
 - `code-elsewhere` partial. Use: packs/execution/setup.py container or ssh. 5 tests. Docker and OpenSSH were tried for real, both on this one machine. The tests in CI have stand-ins. Podman was never tried. For the cloud there is a template that works with no service. The agent itself stays on your machine.
-- `code-long-jobs` partial. Use: packs/execution/setup.py box; /jobs. 3 tests. A long build runs for up to a day while you talk, and the agent is told when it is over. A server runs too, but nobody can reach it: a box has no network. Its files come back only at its end.
+- `code-long-jobs` verified end-to-end. Use: packs/execution/setup.py box, with a line `port 3000-3010` for a server; /jobs. 4 tests. A long build runs for up to a day while you talk, and the agent is told when it is over. A server can be looked at on this machine while its job runs, by you and by whatever else runs here. Only in a box: not in a container or on another machine. Its files come back only at its end, so a page that reloads as the agent edits isn't there.
 - `code-editor` fixture-only. Use: packs/protocols/editor.py NAME, as an agent server in the editor's settings. 4 tests. Tried with the official library of the protocol and with no editor. The editor's own MCP servers aren't used, and changes aren't shown as a comparison.
 - `code-done-means-tested` verified end-to-end. Use: harness part add consumers/coder/parts/coder.js; packs/developer/setup.py check NAME --tests COMMAND --old-tests PATHS. 2 tests. Only if you take the coder or the pack `developer`, and tell it what the checks are.
 - `code-plan` verified end-to-end. Use: plan: WORDS, go; /plan. 1 test. A part that you add. What isn't known to only look is refused, so it can't run your tests while it plans. How good the plans of a real model are was never measured.
@@ -480,7 +481,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | What I say yes to is exactly what happens, and nothing else | **●** | ◔ | ○ | – | ○ | ○ | ○ | ○ | ○ | ◔ | ○ | – |
 | I say once what it may always do and never do | **●** | ○ | ○ | ◇ | ○ | ○ | ○ | ○ | ○ | ◔ | ○ | – |
 | A program it runs can't reach my other files or the network, without my doing anything | **●** | ◔ | ◔ | – | ? | ◔ | ○ | ? | ◔ | ○ | ○ | ◇ |
-| I say which addresses its programs may reach | **◔** | ○ | ○ | – | ? | ○ | ○ | ? | ? | ◔ | ◔ | ◇ |
+| I say which addresses its programs may reach | **●** | ○ | ○ | – | ? | ○ | ○ | ? | ? | ◔ | ◔ | ◇ |
 | It never sees my keys, so it can't give them away | **●** | ○ | ○ | – | ? | ◔ | ◔ | ◔ | ◔ | ◔ | ◔ | – |
 | A mail or a page can't give it orders | **●** | ◔ | ◔ | – | ? | ◔ | ? | ◔ | ? | ? | ◔ | – |
 | It can't spend more than I said, whatever happens | **●** | ◔ | ◔ | ? | ◔ | ◔ | ◔ | ◔ | ◔ | ? | ○ | – |
@@ -493,7 +494,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `safe-exact-yes` verified end-to-end. Use: y or n; the buttons; `yes` in a crew. 7 tests. A yes to a job of a crew lets it begin, and isn't a yes to all that it does then.
 - `safe-standing-rules` verified end-to-end. Use: allow, ask, forbid, protect in settings; /always. 3 tests. Rules look at the program and words in it. In the page and on the phone they can't be seen or taken back.
 - `safe-sandbox-default` verified end-to-end. Use: run PROGRAM. 3 tests. Needs bubblewrap. The limits on memory are for accidents and not for attacks. A program can read /etc.
-- `safe-network-list` partial. Use: fetch in the needs of a part. 2 tests. For parts and pages there is a list. Programs have no network at all.
+- `safe-network-list` verified end-to-end. Use: harness set NAME reach npm (or pypi, crates, go, debian, ubuntu, or a host); harness reach NAME; fetch in the needs of a part. 4 tests. Over https only, and each host by its full name. What is sent there can't be seen, so a registry that takes uploads is a way out for data. Tried with npm, pip, cargo and go at the real registries, and not with apt.
 - `safe-keys-unseen` verified end-to-end. Use: keys/ and broker.settings. 3 tests. Programs of your own user can read them. MCP servers get the variables that you give them.
 - `safe-outside-words` verified end-to-end. Use: nothing to do, it is always so. 4 tests. What the reader passes on is still made by a model that read the words. A picture that you forward yourself is shown as it is.
 - `safe-budget` verified end-to-end. Use: daily_limit, total_limit, worker_limit. 3 tests. Only with prices in the settings. Without them no limit in dollars holds, and `harness check` says so.

@@ -17,7 +17,7 @@ const COUNTED: str = " broker beside bwrap programs model path id send owner zon
 const WORDS: str = " yes no all worth anthropic openai responses max_tokens max_completion_tokens 5m 1h "
 
 /// The folders of the source. A place in a log counts if it begins with one of these.
-const FOLDERS: str = " agent bench beside broker channel chat child code core embed examples fake full hands home hook host index iq keep kept line log mcp mind moving net ops pack page parts proofs prover script settings shelves skills small store tiny tools trial walls web weeks wire "
+const FOLDERS: str = " agent bench beside broker channel chat child code core embed examples fake full hands home hook host index iq keep kept line log mcp mind moving net ops pack page parts proofs prover reach script settings shelves skills small store tiny tools trial walls web weeks wire "
 
 priv struct Names { agents: Vec<str> }
 
@@ -67,7 +67,7 @@ priv fn reported(root: str, names: Names, events: u64) -> str needs { Plain, Dis
     let own = std.sys.Env.var("HARNESS_BIN") ?? ""
     let self_: Option<str> = try std.sys.Fs.read_link("/proc/self/exe")
     let here = if own != "" { own } else if self_ is .Some(p) { p[..p.rfind("/") ?? 0].clone() } else { "" }
-    for p in ["harness", "harness-part", "harness-keep", "harness-shelf", "harness-beside", "harness-sign", "chat", "broker"] {
+    for p in ["harness", "harness-part", "harness-keep", "harness-shelf", "harness-beside", "harness-sign", "harness-reach", "chat", "broker"] {
         let i = std.sys.Fs.stat("$here/$p") catch { _ => continue }
         out.push("$p ${i.len} bytes")
     }

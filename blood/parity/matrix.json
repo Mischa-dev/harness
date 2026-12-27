@@ -13198,20 +13198,23 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
      "packs/execution/servers/jobs.py",
-     "packs/execution/parts/jobs.js"
+     "packs/execution/parts/jobs.js",
+     "reach/cli/"
     ],
-    "interface": "packs/execution/setup.py box; /jobs",
+    "interface": "packs/execution/setup.py box, with a line `port 3000-3010` for a server; /jobs",
     "test": [
+     "packs/execution/tests/test.py::test_a_server_in_a_box_can_be_looked_at",
      "packs/execution/tests/test.py::test_with_the_harness",
      "packs/execution/tests/test.py::test_the_harness_is_killed_while_a_job_runs",
      "packs/execution/tests/test.py::test_a_box_from_start_to_end"
     ],
-    "limits": "A long build runs for up to a day while you talk, and the agent is told when it is over. A server runs too, but nobody can reach it: a box has no network. Its files come back only at its end.",
+    "limits": "A long build runs for up to a day while you talk, and the agent is told when it is over. A server can be looked at on this machine while its job runs, by you and by whatever else runs here. Only in a box: not in a container or on another machine. Its files come back only at its end, so a page that reloads as the agent edits isn't there.",
     "setup": [
-     "packs/execution/setup.py box NAME PLACE --run PROGRAM --line \"seconds 3600\""
+     "packs/execution/setup.py box NAME PLACE --run PROGRAM --line \"seconds 3600\"",
+     "for a server also --line \"port 3000\""
     ],
     "needs": [
      "bubblewrap",
@@ -13328,7 +13331,7 @@
     "score": 6,
     "why": "\"Start the dev server and look at the page\" can't be done here, and can with most others."
    },
-   "next": "A port that you allow, so that a server in a box can be looked at."
+   "next": "Let a running job see what the agent changes meanwhile, so that a dev server shows it."
   },
   {
    "id": "code-editor",
@@ -14342,18 +14345,28 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "verified end-to-end",
     "path": [
+     "reach/",
      "walls/",
      "parts/",
      "broker/"
     ],
-    "interface": "fetch in the needs of a part",
+    "interface": "harness set NAME reach npm (or pypi, crates, go, debian, ubuntu, or a host); harness reach NAME; fetch in the needs of a part",
     "test": [
+     "full/e2e.py::test_a_program_reaches_the_hosts_that_were_named_and_no_other",
+     "packs/execution/tests/test.py::test_a_box_that_reaches_what_the_owner_named",
      "parts/parts_tests.blood::a part goes on talking to one host after reading there, and to nobody else",
      "full/e2e.py::test_a_part_reaches_only_what_it_was_granted_and_never_sees_a_key"
     ],
-    "limits": "For parts and pages there is a list. Programs have no network at all."
+    "limits": "Over https only, and each host by its full name. What is sent there can't be seen, so a registry that takes uploads is a way out for data. Tried with npm, pip, cargo and go at the real registries, and not with apt.",
+    "setup": [
+     "harness set NAME run npm",
+     "harness set NAME reach npm"
+    ],
+    "needs": [
+     "bubblewrap"
+    ]
    },
    "competitors": {
     "hermes": {
@@ -14466,7 +14479,7 @@
     "score": 8,
     "why": "All or nothing means people who need `npm install` do it by hand, or leave."
    },
-   "next": "A small proxy in the sandbox that lets named hosts through, with ready lists for the registries."
+   "next": "Try the lists for Debian and Ubuntu with a real apt."
   },
   {
    "id": "safe-keys-unseen",

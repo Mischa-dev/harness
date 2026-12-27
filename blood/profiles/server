@@ -1,6 +1,6 @@
 about    Several agents on a machine that nobody sits at: jobs, webhooks, messengers, and an API for other programs
 with     minimal
-program  harness-agent telegram webhook
+program  harness-agent telegram webhook harness-reach
 take     packs/execution packs/teams packs/protocols packs/communication sdk/python examples/agents docs/agents.md docs/operations.md docs/channels.md docs/messengers.md docs/clients.md
 
 do       packs/teams/teams.py setup {agent}

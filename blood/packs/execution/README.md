@@ -15,11 +15,28 @@ packs/execution/setup.py ssh bea big build@big.example.com --run make
 harness restart
 ```
 
-- **`box`** is this machine: no network, nothing of your home, and none of your variables.
+- **`box`** is this machine: no network unless you name [hosts or ports](#a-network-for-a-box), nothing of your home, and none of your variables.
 - **`container`** is made anew for each job and thrown away. It has no network, no folder of this machine, and no rights. The image has to be here already, since nothing is fetched. Your account's right to use Docker is worth as much as root on this machine. The agent doesn't get it: it can only name the place, a program and its arguments.
 - **`ssh`** goes over your own ssh, with your settings and keys, and never forwards them. It needs Linux with Python 3 on the other machine, and nothing is installed there.
 
 `--run` names the programs it may start, and `--run "*"` is any. **You are not asked before each start** unless you add `--ask`.
+
+## A network for a box
+
+```sh
+packs/execution/setup.py box bea web --run npm --run node --line "reach npm" --line "port 3000-3010"
+```
+
+**`reach npm`** lets programs in this box get to the npm registry over https, and to nobody else. There are lists for `pypi`, `crates`, `go`, `debian` and `ubuntu`, and any host can be named: [the same line](../../docs/settings.md#where-its-programs-may-go) as for what the agent runs itself. What such a box says goes to a reader first, like a web page. `harness reach bea` shows what was reached and refused.
+
+**`port 3000-3010`** lets the agent open one of these ports of a job: `start` then takes a `port`. What listens there, on 127.0.0.1 or ::1 in the box, is at `http://127.0.0.1:3000` on this machine until the job ends. Nobody else in your network gets there, but every program on this machine does. If the port is taken here, the job says so and nothing is run. Two jobs at once need two ports.
+
+- You look at it with your own browser.
+- The agent's browser from the [research pack](../research/README.md) needs `packs/research/setup.py site bea http://127.0.0.1:3000 private`, once for each port.
+- `harness page 127.0.0.1` in `servers` reads it as text. It can then read every port of this machine, not only this one.
+- The page is written by whoever wrote the program, and it runs in a browser that has a network. So what is in the box can get out by that way.
+
+Both need `harness-reach` beside `harness`.
 
 ## What the agent does
 
@@ -54,6 +71,8 @@ They stand in `execution/NAME/places` in the harness's home. `--line "memory 200
 | `at_once 1` | 2 | jobs at the same time |
 | `aside NAME …` | `.git node_modules target __pycache__ .pytest_cache .venv` | isn't sent. `.git` never is |
 | `env NAME=VALUE` | | a variable for it. The agent can't see it here, but the program can say it. Not for keys |
+| `reach npm` | | **only for a box**: a host, or a list of them, that it gets to over https |
+| `port 3000-3010` | | **only for a box**: ports of it that a job may open on this machine |
 | `see FOLDER` | | a box can read this folder too |
 | `network NAME` | none | a container's network |
 | `box no` | yes | on another machine, runs it without bubblewrap there. It can then read what that account can |

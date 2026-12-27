@@ -1,6 +1,6 @@
 about    An agent that works on your code, in a copy of your repository with its tests
 with     minimal
-program  harness-agent harness-prove harness-sign
+program  harness-agent harness-prove harness-sign harness-reach
 take     packs/execution packs/developer checks/coding checks/delegation sdk/python examples/agents docs/agents.md docs/proof.md docs/parts.md docs/signin.md
 ask      repo   the folder of your repository, such as ~/code/shop
 ask      tests  the command that runs its tests, such as `python3 -m unittest`
@@ -38,5 +38,7 @@ do       checks/delegation/setup.py add {agent}
   needs  python3.11 python3
   undo   checks/delegation/setup.py remove {agent}
 
+later    harness set {agent} reach npm                     lets the programs it runs fetch from there. Also pypi, crates, go, or a host of yours
+later    packs/execution/setup.py box {agent} web --run node --line "port 3000-3010"     a server that it starts can be looked at on this machine
 later    packs/developer/setup.py remote {agent} URL --key FILE     where it may push a branch, after your yes each time
 later    packs/developer/setup.py forge {agent} gitlab URL group/project --key FILE     merge requests
