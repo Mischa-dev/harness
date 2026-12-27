@@ -166,6 +166,9 @@ pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
 /// Whether what was found now is still this.
 pub fn Part.is_still(p: Part, seen: str) -> bool { if p.program is .Some(g) { g.stamp == seen } else { p.source == seen } }
 
+/// Whether both were read from the same files, untouched in between.
+pub fn Part.is_same(p: Part, q: Part) -> bool { p.name == q.name && p.mark == q.mark && p.is_still(if q.program is .Some(g) { g.stamp } else { q.source }) }
+
 pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source))) }
 
 /// Whether an owner who agreed to `old` agreed to this. Marks were shorter once, 24 letters for the files and 12 for what it says,

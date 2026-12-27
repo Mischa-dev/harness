@@ -434,7 +434,7 @@ MUTANTS = [
     ("what waits to be read costs nothing", "core/next.blood", "    after.ask(0, rules.offset)\n", ""),
     ("the first question of all is taken for empty", "core/next.blood", "if s.context == 0 { rules.base } else", "if s.context == 0 { 0 } else"),
     ("what is too dear today is asked all the same", "core/next.blood", "    if s.too_dear(rules, now) is .Some(e) { return .Record(e.clone()) }\n", ""),
-    ("whoever waits for more money starts and stops", "core/next.blood", "!(s.may_be_long(rules) && next(", "!(false && next("),
+    ("whoever waits for more money starts and stops", "core/next.blood", "    if !s.may_be_long(rules) { return false }", "    if s.may_be_long(rules) || true { return false }"),
     ("a long message is shown whole, whatever it costs", "core/apply.blood", "if s.parts.brief { 0 } else { LONG_MESSAGE }", "LONG_MESSAGE"),
     ("every message after a dear one is cut", "core/apply.blood", "    s.parts.brief = false\n", ""),
     ("that there is no money for all of it is lost with the program", "core/state.blood", "        p.brief = later & IS_BRIEF != 0\n", ""),
@@ -444,15 +444,19 @@ MUTANTS = [
     ("a part has any amount read", "parts/host.blood", "if most > r.me.rules.reserve && !r.me.state.can_pay(", "if false && !r.me.state.can_pay("),
     ("a loop is given thoughts that aren't its own", "parts/host.blood", "message_json(without_thoughts(m)) for m in s.messages.view_of()[from..] if m.parts.any({ p => !(p is .Opaque(_)) })", "message_json(m) for m in s.messages.view_of()[from..]"),
     ("a reply that was only a thought leaves nothing", "core/apply.blood", "if !said { s.show(\"(You let", "if reply.parts.len() == 0 { s.show(\"(You let"),
+    # Without its first look, at the marks of the settings, nothing changes: they are looked at again before every call. These two aren't.
+    ("a work area may lead anywhere while it waits", "full/staff.blood", " || !r.me.is_still_apart(root) ||", " ||"),
+    ("a work area stays where it was while it waits", "full/staff.blood", " || !r.kit.hands.is_there(r.walls.root) {", " {"),
+    ("a part may change while it waits", "full/staff.blood", "if r.me.parts.is_empty() { return true }", "if ago >= 0 { return true }"),
     ("long requests can be said to cost less", "home/home.blood", "n >= 1_000_000 && n <= 1_000_000_000 {", "n <= 1_000_000_000 {"),
 ]
 
 
 # What only real programs show, and the program that these are in.
-REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part", "full/shown.blood": "harness",
+REAL = {"full/staff.blood": "harness", "shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part", "full/shown.blood": "harness",
         "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
 # The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
-TRIED = {"full/shown.blood": "same verdict", "full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
+TRIED = {"full/staff.blood": "while it waits for its model counts", "full/shown.blood": "same verdict", "full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
 # What an attack in reviews/claims.py shows: its words, and the program that is broken.
 ATTACKS = {"files of a definition judge by a rule of the owner": ("dont judge by", "harness-prove"), "a check that comes with a question gets files of a definition": ("with a question", "harness-prove"),
            "a part of a definition judges by a rule of the owner": ("part of a definition", "harness-prove"), "what a rule names isn't in the name of the work": ("isnt part of the work", "harness-prove"),

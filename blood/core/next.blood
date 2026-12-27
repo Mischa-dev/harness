@@ -96,7 +96,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.paused is .Some(why) {
         // A new day brings a new budget. A provider that refused may take it by then, and it costs nothing to ask.
         if why == NO_MONEY || why == TOO_LONG || s.refused >= MOST_REFUSED {
-            if if s.refused >= MOST_REFUSED { day_of(now, rules) > day_of(s.refused_at, rules) } else { broke(s, rules, now, rules.reserve) is .None && !(s.may_be_long(rules) && next(State { paused: .None, ..s.clone() }, rules, now) is .Record(.Paused { .. })) } { return .Record(.Resumed) }
+            if if s.refused >= MOST_REFUSED { day_of(now, rules) > day_of(s.refused_at, rules) } else { broke(s, rules, now, rules.reserve) is .None && !s.pauses_again(rules, now) } { return .Record(.Resumed) }
             return .Rest { until: .Some((day_of(now, rules) + 1) * DAY - rules.offset.to_i64() * 60_000) }
         }
         if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }
@@ -241,6 +241,7 @@ pub const TOO_MANY_MESSAGES: str = "it sent too many messages in the last hour"
 pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s, rules, now, rules.reserve * n) is .None }
 
 /// Why the next model call can't be paid for.
+@inline(never)
 priv fn broke(s: State, rules: Rules, now: i64, costs: u64) -> Option<str> {
     if s.refused >= MOST_REFUSED { return .Some("the model's provider refuses its requests${if s.refusal == "" { "" } else { ": ${s.refusal.strip_suffix(".") ?? s.refusal}" }}") }
     let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
@@ -280,6 +281,14 @@ priv fn State.may_be_long(s: State, rules: Rules) -> bool {
         n += std.num.min<u64>(notes, s.notes_room * 2)
     }
     n > rules.room
+}
+
+/// Whether what comes next would only be to wait again.
+priv fn State.pauses_again(s: State, rules: Rules, now: i64) -> bool {
+    if !s.may_be_long(rules) { return false }
+    let free = s.clone()
+    free.paused = .None
+    next(free, rules, now) is .Record(.Paused { .. })
 }
 
 /// What to do first if the next question is so long that what is left may not pay for it. It is shortened, or it waits for a new day, or for

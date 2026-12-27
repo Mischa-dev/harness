@@ -40,6 +40,9 @@ pub fn Hands.new(walls: harness.policy.Policy, bwrap: str) -> Hands needs { std.
     Hands { walls: harness.policy.Policy { root, ..walls.clone() }, bwrap: bwrap.clone() }
 }
 
+/// Whether the way to the work area still leads to where it is.
+pub fn Hands.is_there(h: Hands, area: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.resolve(area) catch { _ => return false }) == h.walls.root }
+
 /// Shows programs these folders too, with `:` between them.
 pub fn Hands.see(mut h: Hands, folders: str) {
     for f in folders.split(":") { if f != "" { h.system.push(f.clone()); h.path = "${h.path}:$f/bin:$f" } }

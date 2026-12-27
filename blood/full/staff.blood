@@ -135,12 +135,12 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
     if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
 }
 
-layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>): harness.host.Staff
+layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>, ready: Shared<Mutex<Vec<Ready>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError, harness.agent.Unreadable } {
         let tries: u64 = 3
         try { loop {
-            let until = live(root, known, seen, apart_of, name, mut a) catch {
+            let until = live(root, known, seen, apart_of, ready, name, mut a) catch {
                 // Somebody began to write while it was read.
                 harness.settings.Problem { file, line, what } => {
                     if tries == 0 || unsettled(harness.host.marks_of(root, name)) == 0 { fail harness.settings.Problem { file, line, what } }
@@ -176,7 +176,49 @@ priv const MOST_WOKEN: u64 = 64
 
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
-priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
+/// What an agent needs to live, as it was read from its folder.
+struct Ready {
+    who: str
+    /// What [[harness.host.marks_of]] said of its settings before they were read, and when that was.
+    began: u64
+    at: i64
+    /// Of a worker, that of its boss.
+    me: harness.home.Agent
+    broker: harness.net.Address
+    system: str
+    rules: harness.core.Rules
+    walls: harness.policy.Policy
+    /// It is a worker, and it has a copy of the work area.
+    works: bool
+    apart: bool
+    kit: Kit
+    models: Vec<harness.wire.Profile>
+    helper: harness.wire.Profile
+    parts: Vec<harness.parts.Part>
+    /// What it begins with, once that was put together.
+    setup: Option<harness.agent.Setup> = .None
+}
+
+fn nobody_ready() -> Shared<Mutex<Vec<Ready>>> { Shared.new_mutex<Vec<Ready>>([]) }
+
+/// After this long it is read again in any case. The clocks may have changed.
+priv const STAYS_READY: i64 = 600_000
+
+/// Whoever waits for their model goes on with what was read before they asked. That is half the work of a turn, and new words about who
+/// they are in the middle of one would only confuse them: some models even refuse what they thought before that. What they may do is looked
+/// at as if it was read again.
+priv fn Ready.is_still_right(r: Ready, root: str, began: u64, known: Shared<Mutex<Vec<harness.parts.Part>>>) -> bool
+    needs { harness.parts.Programs, std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem, std.sys.IoError } {
+    let ago = now() - r.at
+    if r.began != began || ago < 0 || ago > STAYS_READY || !r.me.is_still_apart(root) || !r.kit.hands.is_there(r.walls.root) { return false }
+    if r.me.parts.is_empty() { return true }
+    let parts = parts_of(harness.home.Home.read(root)?, r.me, known)?
+    if parts.len() != r.parts.len() { return false }
+    for i in 0..parts.len() { if !parts[i].is_same(r.parts[i]) { return false } }
+    true
+}
+
+priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>, ready: Shared<Mutex<Vec<Ready>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
     fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, Oops } {
     Broker.up()?
@@ -184,6 +226,26 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     let boss = harness.core.boss_of(name)
     // Before anything is read, or what changes meanwhile would never be seen.
     let began = settled_marks(root, boss)
+    let old: Option<Ready> = ready.with_mutex { mut all => if all.find_index({ r => r.who == name }) is .Some(i) { all.try_remove(i) } else { .None } }
+    if old is .Some(r) && !(a.state().asking && r.is_still_right(root, began, known)?) { old = .None }
+    // Taken and given back whole, as a copy costs as much as half of what is won.
+    let r = if move old is .Some(r) { r } else { make_ready(root, known, apart_of, name, began)? }
+    let until = r.live(root, seen, mut a)?
+    if until is .None && a.state().asking {
+        ready.with_mutex { mut all =>
+            all.retain { o => now() - o.at < STAYS_READY }
+            if all.len() >= MOST_WOKEN { let _ = all.try_remove(0) }
+            all.push(r)
+        }
+    }
+    until
+}
+
+priv fn make_ready(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>, name: str, began: u64) -> Ready
+    needs { harness.store.Shelf, harness.parts.Programs, std.sys.Fs, std.sys.Clock, std.sys.Process }
+    fails { harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, Oops } {
+    let boss = harness.core.boss_of(name)
+    let at = now()
     let home = harness.home.Home.read(root)?
     let job = harness.host.job_of(name) catch {
         harness.agent.Unreadable {} => .None
@@ -203,7 +265,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     std.sys.Fs.make_dir_all(me.policy.root)?
     let system = me.system.clone()
     let rules = me.rules
-    let walls = me.policy
+    let walls = me.policy.clone()
     let apart = false
     if job is .Some(w) {
         system = harness.home.for_worker(me.name, w.changes)
@@ -250,25 +312,37 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     for m in me.all_models() { if !me.models.contains(m) { if home.model(m) is .Some(found) { models.push(harness.wire.Profile { spare: true, ..found.profile.clone() }) } } }
     let helper = models[0].clone()
     if home.model(me.helper) is .Some(found) { helper = found.profile.clone() }
-    let away = models.clone()
+    Ready { who: name.clone(), began, at, me, broker: address_of(home), system, rules, walls, works: job is .Some(_), apart, kit, models, helper, parts }
+}
+
+/// The agent `r.who` until it rests, with what is around it.
+priv fn Ready.live(mut r: Ready, root: str, seen: Shared<Mutex<Vec<Sight>>>, mut a: harness.agent.Agent) -> Option<i64>
+    needs { harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
+    fails { std.sys.IoError, harness.agent.Unreadable } {
     provide {
-        harness.agent.Door.Desk(root.clone(), name.clone(), began), harness.own.Outlet.Desk(root.clone(), name.clone()),
-        harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
-        harness.agent.Mind.Http(address_of(home), models, helper.clone()),
+        harness.agent.Door.Desk(root.clone(), r.who.clone(), r.began), harness.own.Outlet.Desk(root.clone(), r.who.clone()),
+        harness.mind.Interrupt.Desk(r.who.clone()), harness.mcp.Servers.Only(r.me.servers.clone()),
+        harness.agent.Mind.Http(r.broker, r.models.clone(), r.helper.clone()),
     } {
-        provide { harness.agent.Judge.Beside(root.clone(), name.clone(), if apart { walls.root.clone() } else { "" }) } {
-        provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
-            provide { harness.policy.Toolbox.All(kit, seen), harness.parts.Web.Of(root.clone()) } {
+        provide { harness.agent.Judge.Beside(root.clone(), r.who.clone(), if r.apart { r.walls.root.clone() } else { "" }) } {
+        provide { harness.agent.Mind.Away(r.who.clone(), r.broker, r.models.clone(), r.helper) } {
+            provide { harness.policy.Toolbox.All(r.kit, seen), harness.parts.Web.Of(root.clone()) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one
                 // copy of the agent in the program, and both layers look at the same parts, because a copy of one costs a
                 // third of a turn.
-                provide { harness.policy.Toolbox.Parts(parts, walls, job is .Some(_)) } {
-                    provide { harness.policy.Toolbox.Code(walls), harness.agent.Moments.Parts(parts, walls, job is .Some(_)), harness.agent.Album.Kept(kept.clone()) } {
-                        a.live_with_parts(.{
-                            // Nobody is there to say yes to a worker.
-                            system, gate: harness.policy.Gate.new(walls.clone()), rules, yes_within: if job is .Some(_) { 0 } else { harness.core.DAY },
-                            home: harness.host.home_of(root, name), stays_due: job is .Some(_), salt: if parts.is_empty() { "" } else { std.enc.hex_str(std.sys.Random.bytes(16) ?? []) },
-                        })?
+                provide { harness.policy.Toolbox.Parts(r.parts, r.walls, r.works) } {
+                    provide { harness.policy.Toolbox.Code(r.walls), harness.agent.Moments.Parts(r.parts, r.walls, r.works), harness.agent.Album.Kept(r.kit.hands.kept.clone()) } {
+                        // A server may say later on what tools it has.
+                        if r.setup is .None || !r.me.servers.is_empty() {
+                            r.setup = .Some(.{
+                                // Nobody is there to say yes to a worker.
+                                system: r.system.clone(), gate: harness.policy.Gate.new(r.walls.clone()), rules: r.rules, yes_within: if r.works { 0 } else { harness.core.DAY },
+                                home: harness.host.home_of(root, r.who), stays_due: r.works,
+                                salt: if r.parts.is_empty() { "" } else { std.enc.hex_str(std.sys.Random.bytes(16) ?? []) },
+                            })
+                        }
+                        let .Some(s) = r.setup else { return .None }
+                        a.live_with_parts(s)?
                     }
                 }
             }

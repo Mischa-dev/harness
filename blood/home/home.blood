@@ -53,6 +53,8 @@ pub struct Agent {
     pub policy: harness.policy.Policy
     /// Of what its work area can't be around. See [[Home.agent_again]].
     pub stamp: u64 = 0
+    /// It works in the folder that everybody has.
+    priv usual: bool = false
     pub rules: harness.core.Rules
     /// Programs it may start.
     pub programs: Vec<str>
@@ -316,6 +318,7 @@ priv fn Home.keep_apart(h: Home, mut a: Agent, area: harness.settings.Setting, m
     let usual = area.line == 0
     let root = if usual { "" } else { std.sys.Fs.resolve(a.policy.root) catch { _ => fail area.wrong(LOST) } }
     a.stamp = stamp_of(h.root, root, own)
+    a.usual = usual
     if a.stamp != 0 && was.stamp == a.stamp { a.policy.apart = was.places; return }
     let home = std.sys.Fs.resolve(h.root) catch { _ => fail area.wrong(LOST) }
     if usual { root = std.sys.Fs.resolve(a.policy.root) catch { _ => fail area.wrong(LOST) } }
@@ -328,6 +331,13 @@ priv fn Home.keep_apart(h: Home, mut a: Agent, area: harness.settings.Setting, m
     if a.policy.misplaced(root) {
         fail area.wrong("`files` can't be $root. This home, or something that decides what an agent may do, is in there, and it could give itself rights. Give it a folder of its own")
     }
+}
+
+/// Whether its work area still can't be around anything that decides what an agent may do, as far as was looked for when this was read.
+pub fn Agent.is_still_apart(a: Agent, root: str) -> bool needs { std.sys.Fs } {
+    let area: Option<str> = if a.usual { .Some("") } else { try std.sys.Fs.resolve(a.policy.root) }
+    let .Some(area) = area else { return false }
+    a.stamp != 0 && a.stamp == stamp_of(root, area, "agents/${harness.core.kind_of(a.name)}")
 }
 
 priv const LOST: str = "it can't be told where `files` leads"
@@ -386,39 +396,26 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         // Whoever knows no `from` doesn't know this either, and stops here in place of waking without what is in there.
         "format" => { if s.value != "2" { fail s.wrong("this is for a newer harness") } }
         "owner" => { owner = s.value.clone() }
-        "model" => {
-            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
-        }
-        "also" => {
-            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.also.push(m.clone()) } }
-        }
+        "model" => h.add_models(s, mut a.models)?
+        "also" => h.add_models(s, mut a.also)?
         "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
         "files" => {
             if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
             a.policy.root = s.value.clone()
         }
-        "git" => {
-            if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
-            a.git = s.value == "yes"
-        }
-        "learns" => {
-            if s.value != "yes" && s.value != "no" { fail s.wrong("`learns` is yes or no") }
-            a.learns = s.value == "yes"
-        }
-        "send_files" => {
-            if s.value != "yes" && s.value != "no" { fail s.wrong("`send_files` is yes or no") }
-            a.send_files = s.value == "yes"
-        }
-        "protect" => a.policy.protected_paths.push(s.value.clone())
+        "git" => { a.git = is_yes(s)? }
+        "learns" => { a.learns = is_yes(s)? }
+        "send_files" => { a.send_files = is_yes(s)? }
+        "protect" => add(mut a.policy.protected_paths, s)
         "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
-        "secret" => a.policy.secret_paths.push(s.value.clone())
+        "secret" => add(mut a.policy.secret_paths, s)
         "run" => {
-            a.programs.push(s.value.clone())
+            add(mut a.programs, s)
             // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
             a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
         }
         // Only the programs that need it know what may stand there: `harness-reach`, `harness set` and `harness check`.
-        "reach" => a.reach.push(s.value.clone())
+        "reach" => add(mut a.reach, s)
         "forbid" => {
             let words = [w.clone() for w in s.value.split(" ") if w != ""]
             if words.is_empty() { fail s.wrong("`forbid` needs a program") }
@@ -430,10 +427,10 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             a.proofs.push(s.clone())
             if s.name != "aside" { a.rules.proves = true }
         }
-        "ask" => a.policy.approval_required.push(s.value.clone())
+        "ask" => add(mut a.policy.approval_required, s)
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
         "zone" => { a.rules = by_clock(a.rules, zone_of(s)?, now) }
-        "server" => a.servers.push(s.value.clone())
+        "server" => add(mut a.servers, s)
         "part" => {
             let gap = s.value.find(" ") ?? s.value.len()
             let name = s.value[..gap].clone()
@@ -485,6 +482,20 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
         _ => fail unknown(s)
     }
+}
+
+@inline(never)
+priv fn add(mut to: Vec<str>, s: harness.settings.Setting) { to.push(s.value.clone()) }
+
+@inline(never)
+priv fn is_yes(s: harness.settings.Setting) -> bool fails { harness.settings.Problem } {
+    if s.value != "yes" && s.value != "no" { fail s.wrong("`${s.name}` is yes or no") }
+    s.value == "yes"
+}
+
+@inline(never)
+priv fn Home.add_models(h: Home, s: harness.settings.Setting, mut to: Vec<str>) fails { harness.settings.Problem } {
+    for m in s.value.split(" ") { if m != "" { h.known(s, m)?; to.push(m.clone()) } }
 }
 
 /// `TOOL`, `TOOL {...}` or `TOOL with {...}`.

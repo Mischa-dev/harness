@@ -289,6 +289,88 @@ def test_a_right_that_is_taken_away_counts_from_the_next_call_on():
             assert "[exit 0]" in first and "second" not in second and "Not run" in second and third == "Made x.txt.", (how, said)
         finally: h.close()
 
+def test_what_changes_while_it_waits_for_its_model_counts_when_the_answer_comes():
+    """It goes on with what it read before it asked, unless anything of that changed."""
+    asked, go = threading.Event(), threading.Event()
+    def brain(a):
+        r = results(a)
+        if r: return say(" / ".join(x.strip().replace("\n", " ") for x in r))
+        asked.set(); assert go.wait(20)
+        return {"calls": [("run", {"program": "echo", "args": ["second"]}), ("write", {"path": "x.txt", "text": "hi"})]}
+    guard = "part({ about: 'Guards' }); on('call', c => c.name == 'write' ? { refuse: 'not on a Sunday' } : undefined)"
+    changed = guard.replace("Sunday", "Monday")
+    def moved(h):
+        # Its work area leads to where its own settings are from now on.
+        shutil.rmtree(h.agent + "/files", ignore_errors=True); os.symlink("..", h.agent + "/files")
+    def elsewhere(h):
+        # Nothing in its home changes here.
+        os.remove(h.path + "-work"); os.symlink(h.path, h.path + "-work")
+    def parts_in_its_work(h): os.mkdir(h.path + "-files/parts"); os.symlink(h.path + "-files/parts", h.path + "/parts")
+    def further_on(h):
+        os.remove(h.path + "-work"); os.symlink(h.path + "-there", h.path + "-work")
+    def other_part(h): open(h.path + "/parts/guard.js", "w").write(changed)
+    for how, change, before, want in [
+            ("nothing", lambda h: None, None, "second / Made x.txt."),
+            ("a program", lambda h: h.edit("agents/ada/settings", lambda s: s.replace("run echo\n", "run cat\n")), None, "you may only run cat / Made x.txt."),
+            ("a path", lambda h: h.edit("agents/ada/settings", lambda s: s + "protect x.txt\n"), None, "second / Not run"),
+            ("a guard", lambda h: add_part(h, "guard", guard), None, "second / Not run"),
+            ("the guard is another", other_part, guard, "isn't what you agreed to"),
+            ("its work area", moved, None, "`files` can't be"),
+            ("the second link to its work area", further_on, "usual", "second / Made x.txt."),
+            ("parts are kept in its work area", parts_in_its_work, "elsewhere", "`files` can't be"),
+            ("the second link leads to its home", elsewhere, "usual", "is outside the work area / is outside the work area"),
+            ("a link outside of its home", elsewhere, "elsewhere", "`files` can't be")]:
+        asked.clear(); go.clear(); h = Home(brain, "run echo\n")
+        try:
+            if before == "elsewhere":
+                os.mkdir(h.path + "-files"); os.symlink(h.path + "-files", h.path + "-work"); h.edit("agents/ada/settings", lambda s: s + f"files {h.path}-work\n")
+            elif before == "usual":
+                # What is in its home is the first link, and that one stays.
+                for d in ("-files", "-there"): os.mkdir(h.path + d)
+                os.symlink(h.path + "-files", h.path + "-work"); shutil.rmtree(h.agent + "/files", ignore_errors=True); os.symlink(h.path + "-work", h.agent + "/files")
+            elif before: add_part(h, "guard", before)
+            c = h.start(); c.send(to="ada", say="go"); assert asked.wait(20); time.sleep(0.3)
+            change(h); time.sleep(0.05); go.set()
+            if want[0] == "`" or want.startswith("isn't"): assert want in c.until("trouble", trouble=True)["trouble"], how; assert not os.path.exists(h.agent + "/x.txt") and not os.path.exists(h.path + "/x.txt"), how
+            else:
+                said = c.until("said")["said"]; first, last = want.split(" / ")
+                assert first in said.split(" / ")[0] and last in said.split(" / ")[1], (how, said)
+                if change is further_on: assert os.path.exists(h.path + "-there/x.txt") and not os.path.exists(h.path + "-files/x.txt"), how
+        finally: go.set(); h.close()
+
+def test_a_part_whose_files_are_only_touched_goes_on():
+    asked, go = threading.Event(), threading.Event()
+    def brain(a):
+        if results(a): return say(results(a)[0])
+        if "first" in newest(a): return call("greet", who="Al")
+        asked.set(); assert go.wait(20); return call("greet", who="Bo")
+    h = Home(brain)
+    try:
+        subprocess.run([BIN + "/harness", "part", "new", "hello", "--python"], env=h.env, cwd=os.path.dirname(h.path), check=True, capture_output=True)
+        out = h.run("part", "add", os.path.dirname(h.path) + "/hello", stdin="yes\n"); assert out.returncode == 0, out.stderr
+        c = h.start(); assert "Hello Al." in c.ask("first")
+        c.send(to="ada", say="second"); assert asked.wait(20)
+        time.sleep(0.3)
+        for f in pathlib.Path(h.path + "/parts/hello").iterdir(): os.utime(f)
+        # Its process is gone, as after a while without work, and the next one is started from the files as they are.
+        for p in programs(h.host.pid): os.kill(p, 9)
+        time.sleep(0.2); go.set(); assert "Hello Bo." in c.until("said")["said"]
+    finally: go.set(); h.close()
+
+def test_who_it_is_stays_the_same_until_it_is_done():
+    asked, go, seen = threading.Event(), threading.Event(), []
+    def brain(a):
+        seen.append("Be brief." in a.system)
+        if results(a): return say("done")
+        asked.set(); assert go.wait(20); return call("run", program="echo", args=["x"])
+    h = Home(brain, "run echo\n")
+    try:
+        c = h.start(); c.send(to="ada", say="go"); assert asked.wait(20)
+        with open(h.agent + "/agent.md", "a") as f: f.write("\nBe brief.\n")
+        time.sleep(0.2); go.set(); c.until("said", "done"); c.until("resting"); assert c.ask("again") == "done"
+        assert seen[0] is False and seen[-1] is True, seen
+    finally: go.set(); h.close()
+
 def test_a_mistake_in_the_settings_names_its_line():
     h = Home(lambda a: say("fine"))
     try:
@@ -416,7 +498,7 @@ def test_thoughts_that_no_longer_fit_are_left_out_and_the_agent_goes_on():
     # Newer models of Anthropic refuse what they thought themselves when the system prompt, the tools or an earlier message changed since.
     h = Home(lambda a: say("I heard " + newest(a).split("> ")[-1]), speaks="messages")
     def thoughts(): return sum(p["type"] == "thinking" for m in h.provider.asked[-1].body["messages"] for p in m["content"])
-    def told(what): h.edit("agents/ada/agent.md", lambda t: t + what + "\n")
+    def told(what): c.until("resting"); h.edit("agents/ada/agent.md", lambda t: t + what + "\n")
     try:
         c = h.start()
         assert c.ask("one") == "I heard one" and c.ask("two") == "I heard two" and len(h.provider.asked) == 2 and thoughts() == 1

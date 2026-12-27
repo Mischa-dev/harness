@@ -111,6 +111,9 @@ class Life:
         if flags: flags(self.path)
         self.start(wrap)
     def start(self, wrap=()):
+        # Settings that were written less than 100 ms ago are left alone until then, as somebody may still be at them. A home that is made for the
+        # clock would only show that. Both sides wait here.
+        if not wrap: time.sleep(max(0, 0.15 - (time.time() - max(p.stat().st_mtime for p in pathlib.Path(self.path).rglob("*") if p.is_file()))))
         self.began = time.perf_counter()
         self.host = subprocess.Popen([*wrap, self.bin / "harness", "start"], env=self.env, stderr=subprocess.DEVNULL)
         end = time.time() + 60

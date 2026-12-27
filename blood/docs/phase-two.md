@@ -74,7 +74,7 @@ There is no "formally verified harness" here. [guarantees.md](guarantees.md) has
 - **Only tested:** everything else, with the sandbox, the disk and the broker among it.
 - **Not covered:** that only one of several machines works for an agent at a time, that a provider's bill is what we counted, and that a request always fits by the provider's own count.
 
-Trying to prove things found ten that weren't true, and those are mended. It all rests on Blood's compiler, LLVM, the linker, the kernel, bubblewrap, OpenSSL, a disk that keeps what it says it kept, right prices, and one program for each agent.
+Trying to prove things found eleven that weren't true, and those are mended. The last of them: a request that reads a lot at once could go past the daily limit. It all rests on Blood's compiler, LLVM, the linker, the kernel, bubblewrap, OpenSSL, a disk that keeps what it says it kept, right prices, and one program for each agent.
 
 ## 4. Where is it uncertain?
 

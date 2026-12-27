@@ -1263,3 +1263,14 @@ Anthropic's models since the summer seal what they think, and take it back only 
 - **A reply that was only a thought left nothing behind,** once thoughts are no longer sent. So two messages in a row looked like one.
 - **A loop of someone's own was given the seals of the ordinary one,** and its provider would have refused each request. It gets the conversation without them.
 - **A second way in which Anthropic says it** wasn't known, and a comment promised fewer sorted pieces than there are: one for each 2 MB, and a few.
+
+## An answer that had become slower (27 December 2026)
+
+The clock hadn't been run against both references for days, only the counts, and it had two things to say.
+
+- **A reply took 0.53 ms instead of 0.48.** Everybody who wakes reads their settings, and an ordinary reply wakes an agent twice: once for the message, once for the model's answer. Each new wall had put another look at the disk in there. The agent now goes on with what it read before
+  it asked, and only looks whether any of that has changed: the times of its files, where its work area leads, and the marks of its parts. That took a fifth of the instructions out of a turn, and a reply is as quick as in both references again, the slowest twentieth too. A test changes
+  a right, a protected path, a part, and where the work area leads while the model thinks. Each change holds when the answer comes. Somebody else read the change and found a hole that the test didn't have: if the way to the work area goes over two links and the second one is changed,
+  programs still ran in the old place for that one answer. That is looked at now too.
+- **The first answer took 99 ms instead of 4,** which the harness does on purpose. Settings that somebody wrote within the last 100 ms are left alone for that long, as an editor may have emptied the file and not filled it yet. The benchmark made its home just before the start. Now the home is
+  0.15 seconds old before the clock runs, on both sides. Whoever changes a setting and writes in the same tenth of a second still waits for the rest of it.
