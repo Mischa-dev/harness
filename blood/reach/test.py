@@ -18,7 +18,7 @@ def outside():
     with open(at + "/resolv.conf", "w") as f: f.write("nameserver 127.0.0.1\noptions timeout:1 attempts:1\n")
     with open(at + "/nsswitch.conf", "w") as f: f.write("hosts: files dns\n")
     with open(at + "/hosts", "w") as f: f.write("127.0.0.1 localhost\n::1 localhost\n")
-    line = [BWRAP, "--unshare-user", "--unshare-net", "--uid", "0", "--gid", "0", "--cap-add", "CAP_NET_ADMIN", "--cap-add", "CAP_NET_BIND_SERVICE", "--die-with-parent", "--dev-bind", "/", "/"]
+    line = [BWRAP, "--unshare-user", "--unshare-net", "--uid", "0", "--gid", "0", "--cap-add", "CAP_NET_ADMIN", "--cap-add", "CAP_SETFCAP", "--cap-add", "CAP_NET_BIND_SERVICE", "--die-with-parent", "--dev-bind", "/", "/"]
     # A link would be followed to nowhere.
     for n in ["resolv.conf", "nsswitch.conf", "hosts"]: line += ["--ro-bind", f"{at}/{n}", os.path.realpath("/etc/" + n)]
     env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}

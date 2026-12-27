@@ -10,6 +10,7 @@ Measured on 27 December 2026 with `python3 tools/gate.py --exact`, as the progra
 | **2. `harness-keep`** | | 1,478,648 | 1,236,998 | 1,508,000 |
 | **3. Memory at rest after an old agent was opened** | 2,384 KB | 3,768 KB | 2,900 KB | 4,000 KB |
 | **4. Five programs without a limit** | | | | their first ones, below |
+| **5. Memory, on GitHub's machines only** | | 1.07 to 1.17 times the baseline | 1.10 and 1.12 times | 1.17 and 1.16 times |
 
 What isn't on the list, because it is inside its limit and mostly below phase one: all sizes of `tiny`, the library, `harness` and `broker`, a turn, a late turn, a new agent, starting, opening, searching, requests, what parts add, and what is written.
 
@@ -62,6 +63,15 @@ Each is what was measured and 2%, as for the others before. `harness-beside` was
 
 `harness-shelf` and `harness-desk` have their first ones and are inside.
 
-## Not asked for: the most memory at once
+## 5. Memory on GitHub's machines
 
-On one of GitHub's machines it was 6,976 KB, over its limit of 6,832, which is 1.1 times what the baseline takes there and 96 KB. In the next run on another one of the same kind it was 7,144 of 7,281, and here it is 6,816 of 7,299. The baseline alone moved from 6,124 to 6,532 between those two. How much of a file comes into memory along with one page of it is up to the kernel, and that is most of it. So the limit stays, and may be red there by chance.
+Here both limits hold: at rest 3,921 KB of 4,025, at most 6,904 of 7,228. On GitHub's machines the most at once was past in three of five runs of 26 and 27 December, by up to 332 KB, and memory at rest in two of those, by up to 82 KB. This page said that it was chance. It isn't: we sit on the limit, and chance only decides on which side.
+
+| | Times the baseline, five runs there | Here | Limit | Asked for |
+| --- | --- | --- | --- | --- |
+| At rest, with its share of code | 1.07, 1.09, 1.12, 1.15, 1.17 | 1.12 | 1.12 and 96 KB | 1.16 and 96 KB |
+| The most at once | 1.09, 1.10, 1.13, 1.14, 1.17 | 1.06 | 1.10 and 96 KB | 1.17 and 96 KB |
+
+**What it is:** code. All of the program is in memory after a few turns, 1,984 KB of it where the baseline had 1,556. The kernel brings 16 pages for each one that is needed. What belongs to the program alone, and can't be used by anybody else, fell from 1,288 KB to 1,132.
+
+The program could give its code back before it goes to sleep. The number at rest would fall by more than a megabyte, and nobody would have gained anything: the kernel takes those pages by itself when it needs them, and each message would have to fetch them again. So we didn't.
