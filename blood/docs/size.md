@@ -4,10 +4,10 @@ The baseline is commit `fbd3f19`. `python3 tools/gate.py --exact` measures all o
 
 | File | Baseline | Now | First budget | Second | Budget now |
 | --- | --- | --- | --- | --- | --- |
-| `tiny`, the smallest agent | 741 KB | 854 KB | +2% | +9% | +18.5% |
-| `libharness.so` | 854 KB | 985 KB | +2% | +9% | +18% |
-| `harness`, the standard program | 1,951 KB | 2,437 KB | +5% | +15% | +26% |
-| `broker` | 172 KB | 181 KB | +2% | +2% | +6% |
+| `tiny`, the smallest agent | 741 KB | 870 KB | +2% | +9% | +18.5% |
+| `libharness.so` | 854 KB | 1,000 KB | +2% | +9% | +18% |
+| `harness`, the standard program | 1,951 KB | 2,457 KB | +5% | +15% | +26% |
+| `broker` | 172 KB | 182 KB | +2% | +2% | +6% |
 
 **The budgets for size weren't kept, six times.** They were raised by hand, and this is what for. All budgets for running, waiting, writing and requests are the ones from the beginning or tighter, except these: the first request may be 16% larger instead of 2, for `move`, `wait_for` and a question asked of a file, and memory at rest with its share of code, and the start of `harness`, follow its size.
 
@@ -47,7 +47,7 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 803 KB, `web` 336, `harness-part` 1,623, `harness-keep` 1,456, `harness-shelf` 827, `harness-beside` 692, `harness-prove` 625, `harness-agent` 863, `harness-sign` 643, `harness-reach` 431, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
+What runs only while someone uses it is a program of its own: `chat` 815 KB, `web` 337, `harness-part` 1,699, `harness-keep` 1,479, `harness-shelf` 849, `harness-beside` 696, `harness-prove` 627, `harness-agent` 895, `harness-sign` 645, `harness-reach` 432, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 733 KB, is not in that sum: nobody has to install it.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 
