@@ -2145,7 +2145,7 @@ def test_a_program_as_a_part_from_the_first_file_to_the_last():
         assert "hello  Says hello  [ada]" in part()
         # What is off comes back without a question, as long as nobody touched it.
         part("off", "hello"); assert "ada (off)" in part() and "no greeting" in c.ask("three")
-        assert part("on", "hello") == "hello is on for ada.\n" and "Hello Bo." in c.ask("four")
+        on = part("on", "hello"); four = c.ask("four"); assert on == "hello is on for ada.\n" and "Hello Bo." in four, (on, four)
         # Any file that changes, or comes, stops the agent until the owner has looked again.
         open(h.path + "/parts/hello/more.txt", "w").write("x")
         c.send(to="ada", say="five"); assert "isn't what you agreed to" in c.until("trouble", trouble=True)["trouble"]

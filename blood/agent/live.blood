@@ -126,10 +126,15 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     if setup.salt != "" && a.state.parts.jobs.is_empty() && a.state.kept_by("").is_empty() && Moments.any() { a.note(.Put { part: "", key: harness.core.CHANCE, text: setup.salt.clone(), outside: false }) }
     // Keys to confirm once they are on disk.
     let heard: Vec<str> = []
+    // What came after the first look belongs to whoever this is by then.
+    let begun = false
+    let late = false
     loop {
         let pressing = false
         // What it was saying when it was killed comes before anything new, or it would pass for the answer to that.
         let mail = if a.state.is_speaking(rules, now()) { [] } else { Door.take() }
+        late = late || begun && mail.any({ e => e is .Heard { .. } })
+        begun = true
         let letters: Vec<harness.core.Event> = []
         a.settle_first(mut letters)?
         for i in 0..mail.len() {
@@ -182,7 +187,10 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
                 if event is .Drove { .. } { a.add(setup, rules.reserve) }
                 a.note(event.clone())
             }
-            .Ask => { a.add(setup, a.state.next_costs(rules)); a.ask(setup, rules, mut heard)? }
+            .Ask => {
+                if late && Door.changed() { a.confirm(mut heard)?; return .Some(AGAIN) }
+                a.add(setup, a.state.next_costs(rules)); a.ask(setup, rules, mut heard)?
+            }
             .Drive { job } => {
                 let d = a.drive(setup, job)
                 a.note_all(d.events)

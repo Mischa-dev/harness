@@ -7,6 +7,8 @@ service Lab {
     fn script(reply: harness.core.Reply)
     fn change()
     fn arrive(e: harness.core.Event)
+    /// The same, as soon as the agent has said something. Its settings may change in that moment too.
+    fn arrive_then(e: harness.core.Event, changes: bool)
     fn asked() -> Vec<harness.core.Request>
     fn sent() -> Vec<str>
 }
@@ -17,12 +19,14 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
     fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
     let replies: Shared<Mutex<Vec<harness.core.Reply>>> = Shared.new_mutex<Vec<harness.core.Reply>>([])
     let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
+    let later: Shared<Mutex<Vec<(harness.core.Event, bool)>>> = Shared.new_mutex<Vec<(harness.core.Event, bool)>>([])
     let requests: Shared<Mutex<Vec<harness.core.Request>>> = Shared.new_mutex<Vec<harness.core.Request>>([])
     let out: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
     let changes: Shared<Mutex<Vec<bool>>> = Shared.new_mutex<Vec<bool>>([])
 
     fn script(reply: harness.core.Reply) { replies.with_mutex { mut r => r.push(reply.clone()) } }
     fn arrive(e: harness.core.Event) { mail.with_mutex { mut m => m.push(e.clone()) } }
+    fn arrive_then(e: harness.core.Event, changes: bool) { later.with_mutex { mut m => m.push((e.clone(), changes)) } }
     fn asked() -> Vec<harness.core.Request> { requests.with_mutex { mut r => r.clone() } }
     fn sent() -> Vec<str> { out.with_mutex { mut o => o.clone() } }
 
@@ -40,8 +44,11 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
     fn changed() -> bool { changes.with_mutex { mut c => !c.is_empty() } }
     fn show(_what: harness.agent.Shown) {}
 
-    fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } { out.with_mutex { mut o => o.push("$to: $text") } }
-
+    fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } {
+        out.with_mutex { mut o => o.push("$to: $text") }
+        let came = later.with_mutex { mut m => std.mem.replace(mut m, []) }
+        for (e, changes_) in came { mail.with_mutex { mut m => m.push(e.clone()) }; if changes_ { changes.with_mutex { mut c => c.push(true) } } }
+    }
 }
 
 layer harness.policy.Toolbox.Lab: harness.policy.Toolbox needs { harness.own.Outlet, harness.store.Shelf } {
@@ -130,6 +137,24 @@ test "a message gets an answer, once" {
         let _ = live()?
         assert Lab.sent() == ["owner: hello back"]
         assert Lab.asked().len() == 1
+    }
+}
+
+test "what is said in the moment that it is done is answered by the settings of then" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "one"))
+        Lab.arrive_then(owner("2", "two"), true)
+        assert live()?.0 == .Some(harness.agent.AGAIN)
+        assert Lab.asked().len() == 1 && Lab.sent() == ["owner: ok"]
+        // Read again, it is the first thing there is, and nothing of it was lost.
+        let _ = live()?
+        assert Lab.asked().len() == 2 && text_of(last_asked().messages[last_asked().messages.len() - 1]).contains("two")
+    }
+    // Without a change it goes on at once.
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "one"))
+        Lab.arrive_then(owner("2", "two"), false)
+        assert live()?.0 == .None && Lab.asked().len() == 2
     }
 }
 

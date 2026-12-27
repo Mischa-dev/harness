@@ -448,6 +448,7 @@ MUTANTS = [
     ("a work area may lead anywhere while it waits", "full/staff.blood", " || !r.me.is_still_apart(root) ||", " ||"),
     ("a work area stays where it was while it waits", "full/staff.blood", " || !r.kit.hands.is_there(r.walls.root) {", " {"),
     ("a part may change while it waits", "full/staff.blood", "if r.me.parts.is_empty() { return true }", "if ago >= 0 { return true }"),
+    ("a message in the last moment is answered by old settings", "agent/live.blood", "if late && Door.changed()", "if false && Door.changed()"),
     ("long requests can be said to cost less", "home/home.blood", "n >= 1_000_000 && n <= 1_000_000_000 {", "n <= 1_000_000_000 {"),
 ]
 
