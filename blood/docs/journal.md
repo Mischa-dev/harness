@@ -1187,12 +1187,15 @@ Two tests failed on GitHub's machines and never here. Both were right.
 - **A browser that starts slowly was used half set up.** When Chromium took more than 12 seconds for one of its first answers, the tool said that the page doesn't answer, and the next call took the browser for ready. What asks it to hold back
   everything that a page sends is one of these first calls. We didn't see that anything went out. Now it is set up completely or ended, and it has 45 seconds for each.
 
-## Three red runs, one of them a real fault (27 December 2026)
+## Five red runs, three of them real faults (27 December 2026)
 
-GitHub's machines are slower than ours and do things in another order. Of three failures there, each seen once, none was let go as chance.
+GitHub's machines are slower than ours and do things in another order. Of five failures, each seen once, there or in a full run here, none was let go as chance.
 
 - **The runner of the teams pack could die** when somebody wrote `/board` in the wrong moment. The letters come on one thread and the board is carried on another, and both used one line to the database. If both ask the same thing at once, one of them gets a row without
   anything in it, and that ended the program: 4 of 250 times under load here. Each thread has its own line now, and 400 of 400 went well. A test shows it within three seconds, and fails without the change.
 - **Whoever connects right after a kill may be hung up on.** A program that the harness was just starting still shares its socket for a moment, takes the connection, and is gone: 8 of 3,000 times. Our runners of tests connected that fast. They wait for the new socket
   now. A chat or a channel connects again by itself, as after any restart.
 - **A control of the execution pack looked for a line that was rewritten** when other changes were made to it. It stopped there, and didn't count as "not noticed" but as broken, which is how it should be. It looks for all its lines first now, and says so within a second.
+- **A pack that was taken away could leave a folder behind and not say so,** if one of its programs was still writing while it ended. `remove` tries for three seconds now, and then says what stayed.
+- **The broker let callers in with its last files,** and had none for the line to the provider. The caller heard that it "couldn't connect to the provider", which wasn't true: with room for 100 files, 80 calls at once always showed it. It lets in only as many as have room for both lines, and the others wait at the door.
+  With the limit most systems give there is room for 500 calls, or as many as the program may ask for.
