@@ -40,3 +40,14 @@ The programs of Harness, by SHA-256:
 | `chat` | `91548b124b82f01cd00bc67e2487bb7a396c0221dbbaf2a1930f36be781ae3af` |
 | `harness-part` | `08f2793e66a55698a8feb7cde4e118888f364ba52371a965a2a688f0b64809ba` |
 | `harness-prove` | `cd17fd2648e779e5e7c61f27490300faaed15f78541312f431c2723f1c4c3645` |
+
+## The number, before the first call
+
+Added on 27 December 2026 at 22:47 UTC. The list was fetched twice, with the same 1,000 lines both times.
+
+| | |
+|---|---|
+| The number | `5d218aceac1f38fbb8df4b3b75799ca848f7ca2989b5dbbe9a3506af630d74f2` |
+| `plan.json` | 192 blocks, 1,152 runs. SHA-256 `413efbdd1036ac93f87c4497cedf58ba61ab3d21a3a9c6706a3312b1c93ed8ca` |
+
+The programs in the table above were checked once more against their checksums. The guess for all of it is $3.30 in the lowest case, which is the one that was right in the pilot, and $13.51 in the middle one. If the $6 are gone first, the run ends there, and what isn't finished is said with the result.
