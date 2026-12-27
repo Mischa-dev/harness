@@ -43,10 +43,10 @@ pub struct Machine {
     waits_for: u32 = 0
     /// What a method name means for each kind of value, once looked up.
     methods: Map<u64, Native> = Map.new()
-    /// The function object of each library row that has been used.
-    library: Map<u32, u32> = Map.new()
+    /// The function object of each library row that has been used, plus one.
+    library: Vec<u32> = []
     pub patterns: Vec<Pattern> = []
-    pub pattern_rows: Map<u32, u32> = Map.new()
+    pub pattern_rows: Map<Val, u32> = Map.new()
 }
 
 /// Slots the stack may have in all.
@@ -465,11 +465,13 @@ pub fn Machine.argument(m: Machine, i: u64) -> Val {
 
 /// The function a library row defines, compiled the first time it is used.
 priv fn Machine.library_function(mut m: Machine, row: u16) -> u32 fails { Fault } {
-    if m.library.lookup(row.to_u32()) is .Some(id) { return id }
+    let at = row.to_u64()
+    if at < m.library.len() && m.library[at] > 0 { return m.library[at] - 1 }
     let id = m.heap.new_object(.Function)?
-    let function = m.compile(LIBRARY[row.to_u64()].1, true)?
+    let function = m.compile(LIBRARY[at].1, true)?
     m.heap.objects[id.to_u64()].link = function
-    m.library.insert(row.to_u32(), id)
+    while m.library.len() <= at { m.library.push(0) }
+    m.library[at] = id + 1
     id
 }
 

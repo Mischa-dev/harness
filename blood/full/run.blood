@@ -62,10 +62,7 @@ fn names_beside(root: str) -> bool needs { std.sys.Fs } { "\n${std.text.from_utf
 /// Has `harness-beside` say how those are that stay. True without any.
 fn ask_beside(root: str, word: str) -> bool needs { Plain } fails { std.sys.IoError } {
     if !names_beside(root) { return true }
-    let command = std.sys.command(beside("harness-beside")?)
-    std.sys.arg(mut command, word)
-    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
-    std.sys.IoChild.wait(move child)? is .Code(0)
+    go("harness-beside", [word.clone()])? == 0
 }
 
 /// Starts a program that ends with this one, in place of the one before.

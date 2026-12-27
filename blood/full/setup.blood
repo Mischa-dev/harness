@@ -40,7 +40,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             for secret in [root.clone(), "$root/keys"] {
                 if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because every program can see the folder of this machine that it is in. Move this home somewhere else.\n"); wrong += 1 }
             }
-            for r in me.reach { let _ = harness.reach.places(r) catch { harness.reach.Wrong { why } => { say("$name: `reach $r`: $why\n"); wrong += 1; continue } } }
+            if !me.reach.is_empty() { let why = wrong_to("harness-reach", me.reach)?; for l in why.lines() { say("$name: $l\n"); wrong += 1 } }
             if !me.reach.is_empty() && me.programs.is_empty() { say("$name has lines `reach`, and runs no programs that could use them. `harness set $name run npm` would let it.\n"); wrong += 1 }
             if !me.programs.is_empty() && !std.sys.Fs.exists(home.bwrap)? { say("$name may run programs, but there is no bubblewrap at ${home.bwrap}, so it can't.\n"); wrong += 1 }
         } catch {
@@ -48,17 +48,20 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             _ => ?
         }
     }
-    if std.sys.Fs.exists("$root/broker.settings")? {
-        let command = std.sys.command(beside("broker")?)
-        for a in ["check", "$root/broker.settings"] { std.sys.arg(mut command, a) }
-        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, ..std.sys.SpawnOptions.piped() })?
-        let out = std.sys.IoChild.close(move child)?
-        if !(out.status is .Code(0)) { say(out.stderr); wrong += 1 }
-    }
+    if std.sys.Fs.exists("$root/broker.settings")? { let why = wrong_to("broker", ["$root/broker.settings"])?; if why != "" { say(why); wrong += 1 } }
     if !ask_beside(root, "faults")? { wrong += 1 }
     if says_over(root) { wrong += 1 }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0
+}
+
+/// What another program of this harness finds wrong in what is its own, or nothing.
+@inline(never)
+fn wrong_to(program: str, args: Vec<str>) -> str needs { Machine } fails { std.sys.IoError, Oops } {
+    let words: Vec<str> = [beside(program)?, "check"]
+    words.append_cloned(args)
+    let (exit, said) = run_out(words, 60)?
+    if exit == 0 { "" } else { said }
 }
 
 /// Whether this model runs on this machine or next to it, as the broker's settings say. Nobody sends a bill for that one.
