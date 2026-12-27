@@ -6,7 +6,7 @@
 namespace harness.full
 
 /// A function that the script has for each of these. All take one object, and what is missing in it counts as empty.
-const SERVER_TOOLS: str = "about say complain typed hidden pasted spelled similar isSecret withoutKeys env read head exists resolve list makeDir remove swap putSecret withEntry tools finish go wrongIn brief runs up brokerSays"
+const SERVER_TOOLS: str = "about say complain typed hidden pasted spelled similar isSecret withoutKeys env read head resolve list makeDir remove swap putSecret withEntry tools finish go wrongIn brief runs up brokerSays"
 
 /// Nobody needs more, and one that goes in circles ends.
 const SERVER_LIMITS: harness.script.Limits = harness.script.Limits { steps: 1_000_000_000, bytes: 1_073_741_824, calls: 1_000_000, result: 1_024 }
@@ -33,13 +33,23 @@ priv fn answer_script(root: str, home: harness.home.Home, args: Vec<str>, what: 
     }
 }
 
+@inline(never)
 priv fn yes(b: bool) -> std.json.Value { .Bool(b) }
 
+@inline(never)
 priv fn text_value(text: str) -> std.json.Value { .Str(text.clone()) }
 
+@inline(never)
 priv fn maybe(text: Option<str>) -> std.json.Value { if text is .Some(t) { .Str(t.clone()) } else { .Null } }
 
+@inline(never)
+priv fn words_at(path: str) -> Option<str> needs { std.sys.Fs } {
+    let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    if bytes is .Some(b) { .Some(std.text.from_utf8_lossy(b)) } else { .None }
+}
+
 /// A list or an object, from its words.
+@inline(never)
 priv fn from_json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
 @inline(never)
@@ -47,13 +57,8 @@ priv fn server_does(root: str, home: harness.home.Home, args: Vec<str>, what: st
     let (text, path, name) = (harness.own.text(a, "text"), harness.own.text(a, "path"), harness.own.text(a, "name"))
     match what {
         "about" => {
-            let limit = ""
-            for p in harness.parts.PRLIMIT { if limit == "" && (std.sys.Fs.exists(p) ?? false) { limit = p.clone() } }
-            let bwrap = if std.sys.Fs.exists(home.bwrap) ?? false { home.bwrap.clone() } else { "" }
-            let words = [std.json.encode(w) for w in [root.clone(), std.sys.Env.var("HOME") ?? "/root", std.sys.Fs.resolve(".") ?? "/", std.sys.Env.var("PATH") ?? "/usr/local/bin:/usr/bin:/bin", bwrap, home.bwrap.clone(), limit, std.sys.Env.var("HARNESS_ASKS") ?? ""]]
-            let out = "{"
-            for (i, n) in [(0u64, "root"), (1, "home"), (2, "here"), (3, "path"), (4, "bwrap"), (5, "bwrapAt"), (6, "limit"), (7, "asks")] { out.push("\"$n\":${words[i]},") }
-            from_json("$out\"system\":${std.json.encode(harness.parts.SYSTEM.split(":"))},\"tty\":${std.sys.Stdio.is_tty(0)},\"agents\":${std.json.encode(harness.host.agents_in(root)?)},\"args\":${std.json.encode(args)}}")
+            let words: Vec<Vec<str>> = [[root.clone(), std.sys.Fs.resolve(".") ?? "/", home.bwrap.clone()], harness.parts.SYSTEM.split(":"), harness.parts.PRLIMIT.to_vec(), harness.host.agents_in(root)?, args.clone()]
+            from_json("[${std.sys.Stdio.is_tty(0)},${std.text.join([std.json.encode(w) for w in words], ",")}]")
         }
         "say" => { say(text); .Null }
         "complain" => { std.sys.Stdio.eprintln(text); .Null }
@@ -65,7 +70,7 @@ priv fn server_does(root: str, home: harness.home.Home, args: Vec<str>, what: st
         "isSecret" => yes(name != "" && harness.moving.is_secret_name(name) || harness.moving.is_maybe_key(harness.own.text(a, "value")))
         "withoutKeys" => { let (clean, n) = harness.moving.args_without_keys(harness.parts.strings(a, "args")); from_json("{\"args\":${std.json.encode(clean)},\"found\":$n}") }
         "env" => maybe(std.sys.Env.var(name))
-        "read" => { let bytes: Option<Vec<u8>> = try std.sys.Fs.read(path); if bytes is .Some(b) { text_value(std.text.from_utf8_lossy(b)) } else { .Null } }
+        "read" => maybe(words_at(path))
         "head" => {
             let fd = std.sys.Fs.open(path, .Read) catch { _ => return text_value("") }
             defer std.sys.Fs.close_quiet(move fd)
@@ -73,7 +78,6 @@ priv fn server_does(root: str, home: harness.home.Home, args: Vec<str>, what: st
             let _ = std.sys.Fs.read_some(fd, mut got) catch { _ => 0 }
             text_value(std.text.from_utf8_lossy(got.view_range(0, std.num.min<u64>(got.len(), 300))))
         }
-        "exists" => yes(std.sys.Fs.exists(path) ?? false)
         "resolve" => if std.sys.Fs.exists(path) ?? false { maybe(try std.sys.Fs.resolve(path)) } else { .Null }
         "list" => from_json(std.json.encode([e.name.clone() for e in std.sys.Fs.list(path) ?? []]))
         "makeDir" => { if !std.sys.Fs.exists(path)? { std.sys.Fs.create_dir_mode(path, harness.line.PRIVATE)? }; .Null }
@@ -86,9 +90,7 @@ priv fn server_does(root: str, home: harness.home.Home, args: Vec<str>, what: st
         "swap" => {
             let alone = harness.line.alone(root)?
             defer std.sys.Fs.close_quiet(move alone)
-            let was: Option<Vec<u8>> = try std.sys.Fs.read(path)
-            let before = if was is .Some(b) { std.text.from_utf8_lossy(b) } else { "" }
-            if before != harness.own.text(a, "was") { return yes(false) }
+            if (words_at(path) ?? "") != harness.own.text(a, "was") { return yes(false) }
             harness.line.put(path, harness.own.text(a, "now"))?
             yes(true)
         }
@@ -106,9 +108,11 @@ priv fn server_does(root: str, home: harness.home.Home, args: Vec<str>, what: st
     }
 }
 
+@inline(never)
 priv fn no_tools(why: str) -> std.json.Value { from_json("{\"why\":${std.json.encode(why)}}") }
 
 /// Asks a server for its tools, as the harness does. `entry` is its line in `servers`.
+@inline(never)
 priv fn tools_of(root: str, home: harness.home.Home, a: std.json.Value) -> std.json.Value needs { Machine } {
     let entry = if a.get_view("entry") is .Some(e) { e.encode() } else { "" }
     let problems: Vec<str> = []
@@ -130,6 +134,7 @@ priv fn tools_of(root: str, home: harness.home.Home, a: std.json.Value) -> std.j
 }
 
 /// Runs something to its end, with nothing to read and nothing in its environment. What it said is only for its owner's eyes.
+@inline(never)
 priv fn run_out(args: Vec<str>, seconds: u64) -> (u8, str) needs { std.sys.Clock, std.sys.Process } fails { std.sys.IoError, Oops } {
     let command = std.sys.command(args[0])
     for a in args[1..] { std.sys.arg(mut command, a) }
@@ -150,6 +155,7 @@ priv fn run_out(args: Vec<str>, seconds: u64) -> (u8, str) needs { std.sys.Clock
 }
 
 /// One line and nothing after it, or nothing if there is no more.
+@inline(never)
 priv fn typed_line() -> Option<str> needs { std.sys.Stdio } fails { std.sys.IoError } {
     let got = std.bytes.Bytes.new()
     while got.len() < 16_384 && !got.view_of().any({ b => b == '\n' }) && std.sys.Stdio.read_in_max(mut got, 1)? > 0 {}
@@ -157,6 +163,7 @@ priv fn typed_line() -> Option<str> needs { std.sys.Stdio } fails { std.sys.IoEr
 }
 
 /// JSON from this terminal, until its last bracket. The answers to what is asked then come after it.
+@inline(never)
 priv fn pasted() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
     if std.sys.Stdio.is_tty(0) { say("Paste it here:\n") }
     let got = std.bytes.Bytes.new()
@@ -171,6 +178,7 @@ priv fn pasted() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 /// What the broker has against its settings, or nothing.
+@inline(never)
 priv fn broker_says(root: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let (exit, said) = run_out([beside("broker") catch { _ => return "" }, "check", "$root/broker.settings"], 10) catch { _ => return "" }
     if exit == 0 { "" } else { said.trim().clone() }

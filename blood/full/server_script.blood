@@ -2,7 +2,58 @@
 /// alone was 180 KB, and this is a quarter of that. It is typed a few times in the life of a home, and nothing in it is in a hurry. What it can do
 /// to the machine is in server.blood, a function for each.
 ///
-/// The functions up to `// Doing` ask nobody and change nothing. server_tests.blood runs them.
+/// What a comment would say in the script stands here, since each byte in there is a byte of the program. The functions up to
+/// `// Doing` ask nobody and change nothing. server_tests.blood runs them.
+///
+/// - `CODE`: What it sees of itself in the sandbox: its program, and a folder of its own.
+/// - `plainName`: `github-server` for `GitHub Server`.
+/// - `isPackage`: A name from a shop, with its version, and never an address, a path or what is taken for an option.
+/// - `bought`: What `npx` and the like would fetch each time anew. Here it is fetched once, and stays as it is.
+/// - `isBlank`: What somebody has to fill in before it means anything.
+/// - `keysOf`: The variables with a key in them, and "" for one in the command. Without a value, their owner has said that the server gets it.
+/// - `wrong`: Why it can't be done like this, or nothing. A key is never said again.
+/// - `wishesIn`: The servers in what a README prints, by whatever name the editor has for them, or only what is in there. Each is a wish or the reason
+///   why not.
+/// - `picked`: Which of `names` is meant by `1 3-5`, by names, by `all` or by nothing. `null` if it is none of these.
+/// - `schemaLines`: All that a schema says, since the agent reads every word of it. Only what has no words in it is left out.
+/// - `toldTool`: One tool in all its words, with its number if it can be had.
+/// - `tooMuch`: Why nobody of outside may see this, or nothing.
+/// - `fence`: The walls around a program of somebody else. `sees` and `changes` have `FROM|TO` for what is somewhere else in there.
+/// - `withoutRoute`: The settings of the broker without the route that this gave a server. Another one of this name stays.
+/// - `REPEATS`: These may stand there more than once.
+/// - `withLine`: The settings of an agent with this line, or without it. `null` if there is none to take away.
+/// - `compared`: How what it offers now compares with what its owner agreed to. One is the same only if every word of it is.
+/// - `pick`: Asks until the answer is one, or gives up with whoever can't be asked again.
+/// - `choose`: Which of these an agent gets, and what each may do without a yes.
+/// - `edit`: Changes a file that others change too, and only if it is still the one that was looked at.
+/// - `endOf`: The last of what a program said, for its owner to read.
+/// - `programAt`: A program by its name or its path, as it is found here.
+/// - `see`: Adds a path, unless it is inside of one that is seen already.
+/// - `showProgram`: What has to be seen so that a program runs: the folder it was installed in, with what it needs from there, and the same for what
+///   runs a script.
+/// - `projectOf`: The project that a script belongs to.
+/// - `waysOut`: How this machine reaches others: by a proxy, and with a certificate of its own. A proxy with a password in its address stays unsaid.
+/// - `lodge`: Gives a program its place here and says what it will be able to do. After a yes it is fetched, if it has to be.
+/// - `shop`: Fetches a package, and says which file starts it and which version it is. Nothing of it runs on the way: no scripts of npm, and nothing
+///   that has to be built. The shop's own program runs in the sandbox too, with the network.
+/// - `lastWords`: What it complains about when it is started with nobody to talk to.
+/// - `reach`: Gives an address its route, with its key if there is one.
+/// - `offers`: What it offers now. Once more if there is another key by now.
+/// - `test`: Whether it still is what its owner saw. What is new or says something else is shown and asked about, and nobody gets it before.
+/// - `review`: `harness servers NAME`: what it offers, by whoever wrote its line. What its owner allowed stays allowed while it says the same about
+///   it.
+/// - in `bought`: `uvx` writes versions as npm does.
+/// - in `wishesIn`: Some show only the middle of a file.
+/// - in `wishIn`: Some write the whole line as the command.
+/// - in `fence`: With the network it also sees where names are looked up, and whom to trust.
+/// - in `withoutRoute`: A comment above the next route is about that one, so it stays.
+/// - in `withLine`: The settings of a part are below its line, so a new line goes in front of all parts.
+/// - in `showProgram`: The folder of everything that somebody has isn't shown for the sake of one program.
+/// - in `lodge`: Paths in its arguments are what it is told to work with. In there they have the names that they have here.
+/// - in `shop`: `missed` are the packages that wanted to run something while they were put there.
+/// - in `removeOne`: It may still run and write, so the harness starts anew before its folder goes.
+/// - in `review`: One that nobody has seen yet asks each time. Later ones don't come in by themselves.
+/// - in `set`: A value with a line break in it could bring any other setting with it.
 namespace harness.full
 
 const SERVER_SCRIPT: str = r#"
@@ -28,7 +79,6 @@ harness set [AGENT] NAME - [VALUE]     take one away. For \`run\`, \`ask\` and o
 
 docs/settings.md has all of them.`;
 
-// What it sees of itself in the sandbox: its program, and a folder of its own.
 const CODE = "/server", OWN = "/own";
 const show = text => spelled({ text: String(text) });
 const last = path => path.split("/").at(-1);
@@ -36,75 +86,69 @@ const folder = path => path.slice(0, path.lastIndexOf("/"));
 const below = (path, top) => path === top || path.startsWith(top + "/");
 const cut = (text, by) => { const at = text.indexOf(by); return at < 0 ? [text] : [text.slice(0, at), text.slice(at + by.length)] };
 const and = list => list.join(" and ");
+const no = why => { throw why };
 const isObject = x => typeof x === "object" && x !== null && !Array.isArray(x);
 
 const newWish = name => ({ name, command: [], url: "", env: [], sees: [], changes: [], network: false, outside: false, keyed: false, key: "", header: "Authorization: Bearer", to: "" });
 
-// `github-server` for `GitHub Server`.
 const plainName = text => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 24).replace(/-+$/, "");
 
-// A name from a shop, with its version, and never an address, a path or what is taken for an option.
 const isPackage = name => /^(@[A-Za-z0-9._~-]+\/)?[A-Za-z0-9_][A-Za-z0-9@._[\],=<>~^!*-]*$/.test(name) && !name.includes("..") && name.length < 200;
 
-// What `npx` and the like would fetch each time anew. Here it is fetched once, and stays as it is.
 function bought(command) {
-    const [first, second, third] = [last(command[0] ?? ""), command[1], command[2]];
-    const shop = { npx: ["npm", 1], bunx: ["npm", 1], uvx: ["python", 1] }[first]
-        ?? (["pnpm", "yarn"].includes(first) && second === "dlx" || first === "npm" && second === "exec" ? ["npm", 2] : null)
-        ?? (first === "uv" && second === "tool" && third === "run" ? ["python", 3] : first === "pipx" && second === "run" ? ["python", 2] : null);
-    if (!shop) return null;
-    const b = { shop: shop[0], package: "", runs: "", args: [] };
-    let at = shop[1];
-    while (at < command.length) {
-        const a = command[at++];
-        if (["--", "-y", "--yes", "-q", "--quiet", "--bun"].includes(a)) continue;
-        if (!a.startsWith("-")) { if (b.package) b.runs = a; else b.package = a; break }
-        const [flag, value] = cut(a, "=");
-        if (b.package || !(b.shop === "npm" ? ["-p", "--package"] : ["--from", "--spec"]).includes(flag)) throw `\`${first}\` is told \`${show(a)}\` here, and I don't know what that is for. Leave it out, or get the package yourself and say how it is started.`;
-        b.package = value ?? command[at++] ?? "";
-    }
-    if (!b.package) throw `\`${first}\` needs the name of a package after it.`;
-    for (const name of [b.package, b.runs]) if (name && !isPackage(name)) throw `\`${show(name)}\` isn't a package from ${b.shop === "npm" ? "npm" : "PyPI"}, and nothing is fetched from anywhere else. Get it yourself, and say how it is started from there.`;
-    b.args = command.slice(at);
-    if (b.shop === "npm") b.name = b.package.replace(/(.)@.*$/, "$1");
-    else {
-        // `uvx` writes versions as npm does.
-        b.package = b.package.replace(/@latest$/, "").replace(/@/, "==");
-        b.name = b.package.replace(/[^A-Za-z0-9._-].*$/, "");
-    }
-    b.program = b.runs || last(b.name);
-    return b;
+	const [first, second, third] = [last(command[0] ?? ""), command[1], command[2]];
+	const shop = { npx: ["npm", 1], bunx: ["npm", 1], uvx: ["python", 1] }[first]
+		?? (["pnpm", "yarn"].includes(first) && second === "dlx" || first === "npm" && second === "exec" ? ["npm", 2] : null)
+		?? (first === "uv" && second === "tool" && third === "run" ? ["python", 3] : first === "pipx" && second === "run" ? ["python", 2] : null);
+	if (!shop) return null;
+	const b = { shop: shop[0], package: "", runs: "", args: [] };
+	let at = shop[1];
+	while (at < command.length) {
+		const a = command[at++];
+		if (["--", "-y", "--yes", "-q", "--quiet", "--bun"].includes(a)) continue;
+		if (!a.startsWith("-")) { if (b.package) b.runs = a; else b.package = a; break }
+		const [flag, value] = cut(a, "=");
+		if (b.package || !(b.shop === "npm" ? ["-p", "--package"] : ["--from", "--spec"]).includes(flag)) throw `\`${first}\` is told \`${show(a)}\` here, and I don't know what that is for. Leave it out, or get the package yourself and say how it is started.`;
+		b.package = value ?? command[at++] ?? "";
+	}
+	if (!b.package) throw `\`${first}\` needs the name of a package after it.`;
+	for (const name of [b.package, b.runs]) if (name && !isPackage(name)) throw `\`${show(name)}\` isn't a package from ${b.shop === "npm" ? "npm" : "PyPI"}, and nothing is fetched from anywhere else. Get it yourself, and say how it is started from there.`;
+	b.args = command.slice(at);
+	if (b.shop === "npm") b.name = b.package.replace(/(.)@.*$/, "$1");
+	else {
+		b.package = b.package.replace(/@latest$/, "").replace(/@/, "==");
+		b.name = b.package.replace(/[^A-Za-z0-9._-].*$/, "");
+	}
+	b.program = b.runs || last(b.name);
+	return b;
 }
 
-// What somebody has to fill in before it means anything.
 const isBlank = text => /\$\{|^<.*>$|path[\/\\]to|\/users\/username|\/your|<your|^your[-_ ]|^\.\.\.$/i.test(text);
 
-// The variables with a key in them, and "" for one in the command. Without a value, their owner has said that the server gets it.
 function keysOf(w) {
-    const out = [];
-    for (const e of w.env) {
-        const [name, value] = cut(e, "=");
-        if (value !== undefined && (!/^(true|false|\d{1,7})$/.test(value) && isSecret({ name }) || isSecret({ value }))) out.push(name);
-    }
-    return withoutKeys({ args: w.command }).found ? [...out, ""] : out;
+	const out = [];
+	for (const e of w.env) {
+		const [name, value] = cut(e, "=");
+		if (value !== undefined && (!/^(true|false|\d{1,7})$/.test(value) && isSecret({ name }) || isSecret({ value }))) out.push(name);
+	}
+	return withoutKeys({ args: w.command }).found ? [...out, ""] : out;
 }
 
 const hasKey = url => {
-    const [path, query] = cut(url, "?");
-    return isSecret({ value: path }) || (query ?? "").split("&").some(p => { const [name, value] = cut(p, "="); return isSecret({ name }) || isSecret({ value: value ?? "" }) });
+	const [path, query] = cut(url, "?");
+	return isSecret({ value: path }) || (query ?? "").split("&").some(p => { const [name, value] = cut(p, "="); return isSecret({ name }) || isSecret({ value: value ?? "" }) });
 };
 
-// Why it can't be done like this, or nothing. A key is never said again.
 function wrong(w) {
-    if (w.url) {
-        if (hasKey(w.url)) return "there is a key in this address, and what is in an address is written down in many places. Say the address without it, and `--key`. Then the key is asked for, and only the broker has it.";
-        return isBlank(w.url) ? `\`${show(w.url)}\` has a place in it that you have to fill in.` : "";
-    }
-    if (!w.command[0]) return "it doesn't say what is started.";
-    if ([...w.command, ...w.env].some(x => /[\0\r\n]/.test(x))) return "there is a line break in how it is started.";
-    for (const e of w.env) if (!/^[A-Za-z_][A-Za-z0-9_]*(=|$)/.test(e)) return `\`${show(cut(e, "=")[0])}\` can't be the name of a variable.`;
-    const keys = keysOf(w), named = keys.filter(k => k);
-    if (keys.length) return `it wants ${and(named) || "a key in how it is started"}, and a program of somebody else doesn't get a key here. Three ways on:
+	if (w.url) {
+		if (hasKey(w.url)) return "there is a key in this address, and what is in an address is written down in many places. Say the address without it, and `--key`. Then the key is asked for, and only the broker has it.";
+		return isBlank(w.url) ? `\`${show(w.url)}\` has a place in it that you have to fill in.` : "";
+	}
+	if (!w.command[0]) return "it doesn't say what is started.";
+	if ([...w.command, ...w.env].some(x => /[\0\r\n]/.test(x))) return "there is a line break in how it is started.";
+	for (const e of w.env) if (!/^[A-Za-z_][A-Za-z0-9_]*(=|$)/.test(e)) return `\`${show(cut(e, "=")[0])}\` can't be the name of a variable.`;
+	const keys = keysOf(w), named = keys.filter(k => k);
+	if (keys.length) return `it wants ${and(named) || "a key in how it is started"}, and a program of somebody else doesn't get a key here. Three ways on:
 
   If the service can be asked at an address, the key stays with the broker, and the server never sees it:
     harness server add ${w.name} https://ADDRESS --key
@@ -115,561 +159,524 @@ function wrong(w) {
   If this program is to have the key all the same, only you can hand it over. Then it is written down nowhere, and you start the harness
   by \`harness start\` where the key is set:
     harness server add ${w.name} ${(named.length ? named : ["NAME"]).map(k => "--env " + k).join(" ")} -- ${show(withoutKeys({ args: w.command }).args.join(" "))}`;
-    for (const x of [...w.command, ...w.env.map(e => cut(e, "=")[1] ?? "")]) if (isBlank(x)) return `\`${show(x)}\` stands for something that you have to fill in.`;
-    const program = last(w.command[0]);
-    if (!w.outside && ["docker", "podman"].includes(program)) return `\`${program}\` starts things next to the sandbox and not in it, so it can't be used in there. Many of these servers are at npm or PyPI too, and then it is \`npx\` or \`uvx\` and the name of the package. Or --outside starts it with all rights that you have.`;
-    return "";
+	for (const x of [...w.command, ...w.env.map(e => cut(e, "=")[1] ?? "")]) if (isBlank(x)) return `\`${show(x)}\` stands for something that you have to fill in.`;
+	const program = last(w.command[0]);
+	if (!w.outside && ["docker", "podman"].includes(program)) return `\`${program}\` starts things next to the sandbox and not in it, so it can't be used in there. Many of these servers are at npm or PyPI too, and then it is \`npx\` or \`uvx\` and the name of the package. Or --outside starts it with all rights that you have.`;
+	return "";
 }
 
-// The servers in what a README prints, by whatever name the editor has for them, or only what is in there. Each is a wish or the reason why not.
 function wishesIn(text) {
-    let v;
-    text = text.trim();
-    // Some show only the middle of a file.
-    try { v = JSON.parse(text.startsWith('"') ? `{${text}}` : text) } catch (e) { throw 'That isn\'t JSON. It looks like {"mcpServers": {"files": {"command": "npx", "args": ["-y", "PACKAGE"]}}}. A comment or a comma too many in it is enough.' }
-    const isServer = x => isObject(x) && [x.command, x.url, x.serverUrl, x.httpUrl].some(y => typeof y === "string");
-    v = v?.mcp ?? v;
-    v = v?.mcpServers ?? v?.servers ?? v?.context_servers ?? v;
-    if (isServer(v)) throw "It doesn't say what the server is called. Put a name around it, as in {\"NAME\": {...}}.";
-    const all = isObject(v) ? Object.entries(v).filter(([_, x]) => isServer(x)) : [];
-    if (!all.length) throw "There is no server in it: nothing has a `command` or a `url`.";
-    return all.map(([title, x]) => { try { return { title, wish: wishIn(title, x) } } catch (why) { return { title, why } } });
+	let v;
+	text = text.trim();
+	try { v = JSON.parse(text.startsWith('"') ? `{${text}}` : text) } catch (e) { throw 'That isn\'t JSON. It looks like {"mcpServers": {"files": {"command": "npx", "args": ["-y", "PACKAGE"]}}}. A comment or a comma too many in it is enough.' }
+	const isServer = x => isObject(x) && [x.command, x.url, x.serverUrl, x.httpUrl].some(y => typeof y === "string");
+	v = v?.mcp ?? v;
+	v = v?.mcpServers ?? v?.servers ?? v?.context_servers ?? v;
+	if (isServer(v)) throw "It doesn't say what the server is called. Put a name around it, as in {\"NAME\": {...}}.";
+	const all = isObject(v) ? Object.entries(v).filter(([_, x]) => isServer(x)) : [];
+	if (!all.length) throw "There is no server in it: nothing has a `command` or a `url`.";
+	return all.map(([title, x]) => { try { return { title, wish: wishIn(title, x) } } catch (why) { return { title, why } } });
 }
 
 function wishIn(title, x) {
-    const w = newWish(plainName(title));
-    if (!w.name) throw "its name has no letter that a name can have here.";
-    w.url = x.url ?? x.serverUrl ?? x.httpUrl ?? "";
-    if (w.url) {
-        if ([x.type, x.transport].includes("sse") || w.url.endsWith("/sse")) throw "it is asked in the way from before 2025 (`sse`), which isn't known here. Most have another address by now, that ends in /mcp.";
-        const headers = Object.entries(x.headers ?? {}).filter(([k, _]) => !/^(accept|content-type)$/i.test(k));
-        if (headers.length > 1) throw "it wants more than one header, and only one is taken from here. Write its route yourself: docs/settings.md";
-        for (const [name, value] of headers) {
-            const [_, bearer, key] = String(value).match(/^(bearer )?\s*(.*)$/i);
-            w.keyed = true;
-            w.header = name + (bearer ? ": Bearer" : "");
-            w.key = isBlank(key) || /\$|your/i.test(key) ? "" : key;
-        }
-        return w;
-    }
-    w.command = [x.command, ...(Array.isArray(x.args) ? x.args : []).map(String)];
-    // Some write the whole line as the command.
-    if (w.command.length === 1) w.command = x.command.split(" ").filter(p => p);
-    w.env = Object.entries(x.env ?? {}).map(([k, y]) => `${k}=${typeof y === "string" ? y : JSON.stringify(y)}`);
-    return w;
+	const w = newWish(plainName(title));
+	if (!w.name) throw "its name has no letter that a name can have here.";
+	w.url = x.url ?? x.serverUrl ?? x.httpUrl ?? "";
+	if (w.url) {
+		if ([x.type, x.transport].includes("sse") || w.url.endsWith("/sse")) throw "it is asked in the way from before 2025 (`sse`), which isn't known here. Most have another address by now, that ends in /mcp.";
+		const headers = Object.entries(x.headers ?? {}).filter(([k, _]) => !/^(accept|content-type)$/i.test(k));
+		if (headers.length > 1) throw "it wants more than one header, and only one is taken from here. Write its route yourself: docs/settings.md";
+		for (const [name, value] of headers) {
+			const [_, bearer, key] = String(value).match(/^(bearer )?\s*(.*)$/i);
+			w.keyed = true;
+			w.header = name + (bearer ? ": Bearer" : "");
+			w.key = isBlank(key) || /\$|your/i.test(key) ? "" : key;
+		}
+		return w;
+	}
+	w.command = [x.command, ...(Array.isArray(x.args) ? x.args : []).map(String)];
+	if (w.command.length === 1) w.command = x.command.split(" ").filter(p => p);
+	w.env = Object.entries(x.env ?? {}).map(([k, y]) => `${k}=${typeof y === "string" ? y : JSON.stringify(y)}`);
+	return w;
 }
 
-// Which of `names` is meant by `1 3-5`, by names, by `all` or by nothing. `null` if it is none of these.
 function picked(words, names) {
-    const all = words.split(/[\s,]+/).filter(w => w), out = new Set();
-    if (all.length === 0 || all.length === 1 && /^(none|no)$/.test(all[0]) && !names.includes(all[0])) return [];
-    if (all.length === 1 && all[0] === "all" && !names.includes("all")) return names.map((_, i) => i);
-    for (const w of all) {
-        const named = names.indexOf(w), range = w.match(/^(\d{1,4})(-(\d{1,4}))?$/);
-        if (named >= 0) { out.add(named); continue }
-        if (!range) return null;
-        const from = Number(range[1]), to = Number(range[3] ?? range[1]);
-        if (from < 1 || to < from || to > names.length) return null;
-        for (let i = from; i <= to; i++) out.add(i - 1);
-    }
-    return [...out].sort((a, b) => a - b);
+	const all = words.split(/[\s,]+/).filter(w => w), out = new Set();
+	if (all.length === 0 || all.length === 1 && /^(none|no)$/.test(all[0]) && !names.includes(all[0])) return [];
+	if (all.length === 1 && all[0] === "all" && !names.includes("all")) return names.map((_, i) => i);
+	for (const w of all) {
+		const named = names.indexOf(w), range = w.match(/^(\d{1,4})(-(\d{1,4}))?$/);
+		if (named >= 0) { out.add(named); continue }
+		if (!range) return null;
+		const from = Number(range[1]), to = Number(range[3] ?? range[1]);
+		if (from < 1 || to < from || to > names.length) return null;
+		for (let i = from; i <= to; i++) out.add(i - 1);
+	}
+	return [...out].sort((a, b) => a - b);
 }
 
-// All that a schema says, since the agent reads every word of it. Only what has no words in it is left out.
 function schemaLines(v, before = "") {
-    const out = [];
-    if (!isObject(v)) return out;
-    for (const [k, x] of Object.entries(v)) {
-        if (k === "type" && typeof x === "string" && /^[a-z]+$/.test(x) || k === "additionalProperties" && typeof x === "boolean" || k === "$schema" && /^https?:\/\/json-schema\.org\/[\w\/#-]*$/.test(x)) continue;
-        if (k === "required" && Array.isArray(x) && x.every(r => typeof r === "string" && isObject(v.properties) && Object.hasOwn(v.properties, r))) continue;
-        if (k === "properties" && isObject(x)) {
-            for (const [name, p] of Object.entries(x)) {
-                const about = isObject(p) && typeof p.description === "string" ? p.description : "", kind = isObject(p) && typeof p.type === "string" ? " " + show(p.type) : "";
-                out.push(`${before}${show(name)}${Array.isArray(v.required) && v.required.includes(name) ? "" : "?"}${kind}${about ? ": " + show(about) : ""}`);
-                if (!isObject(p)) { out.push(`${before}  ${show(JSON.stringify(p))}`); continue }
-                const rest = { ...p };
-                if (about) delete rest.description;
-                out.push(...schemaLines(rest, before + "  "));
-            }
-        } else if (["items", "$defs", "definitions"].includes(k) && isObject(x)) {
-            const more = schemaLines(k === "items" ? x : { properties: x, required: Object.keys(x) }, before + "  ");
-            if (more.length) out.push(before + (k === "items" ? "each" : k), ...more);
-        } else out.push(`${before}${show(k)} ${show(JSON.stringify(x))}`);
-    }
-    return out;
+	const out = [];
+	if (!isObject(v)) return out;
+	for (const [k, x] of Object.entries(v)) {
+		if (k === "type" && typeof x === "string" && /^[a-z]+$/.test(x) || k === "additionalProperties" && typeof x === "boolean" || k === "$schema" && /^https?:\/\/json-schema\.org\/[\w\/#-]*$/.test(x)) continue;
+		if (k === "required" && Array.isArray(x) && x.every(r => typeof r === "string" && isObject(v.properties) && Object.hasOwn(v.properties, r))) continue;
+		if (k === "properties" && isObject(x)) {
+			for (const [name, p] of Object.entries(x)) {
+				const about = isObject(p) && typeof p.description === "string" ? p.description : "", kind = isObject(p) && typeof p.type === "string" ? " " + show(p.type) : "";
+				out.push(`${before}${show(name)}${Array.isArray(v.required) && v.required.includes(name) ? "" : "?"}${kind}${about ? ": " + show(about) : ""}`);
+				if (!isObject(p)) { out.push(`${before}  ${show(JSON.stringify(p))}`); continue }
+				const rest = { ...p };
+				if (about) delete rest.description;
+				out.push(...schemaLines(rest, before + "  "));
+			}
+		} else if (["items", "$defs", "definitions"].includes(k) && isObject(x)) {
+			const more = schemaLines(k === "items" ? x : { properties: x, required: Object.keys(x) }, before + "  ");
+			if (more.length) out.push(before + (k === "items" ? "each" : k), ...more);
+		} else out.push(`${before}${show(k)} ${show(JSON.stringify(x))}`);
+	}
+	return out;
 }
 
-// One tool in all its words, with its number if it can be had.
 function toldTool(n, t) {
-    const lines = [`${t.problem ? "  -" : String(n).padStart(3)}  ${show(t.name)}${t.problem ? "  can't be used: " + t.problem : t.looks ? "  says that it only looks" : ""}`];
-    for (const l of t.description.split("\n")) if (l.trim()) lines.push("       " + show(l));
-    const more = schemaLines(t.parameters);
-    if (more.length) lines.push("       it takes", ...more.map(m => "         " + m));
-    return lines.join("\n") + "\n";
+	const lines = [`${t.problem ? "  -" : String(n).padStart(3)}  ${show(t.name)}${t.problem ? "  can't be used: " + t.problem : t.looks ? "  says that it only looks" : ""}`];
+	for (const l of t.description.split("\n")) if (l.trim()) lines.push("       " + show(l));
+	const more = schemaLines(t.parameters);
+	if (more.length) lines.push("       it takes", ...more.map(m => "         " + m));
+	return lines.join("\n") + "\n";
 }
 
 function toldTools(name, tools) {
-    let n = 0;
-    return `\nWhat ${name} says about ${tools.length === 1 ? "its tool" : `its ${tools.length} tools`}. Nobody has looked whether that is true, and the agent reads every word of those that it gets.\n\n${tools.map(t => toldTool(t.problem ? 0 : ++n, t)).join("\n")}\n`;
+	let n = 0;
+	return `\nWhat ${name} says about ${tools.length === 1 ? "its tool" : `its ${tools.length} tools`}. Nobody has looked whether that is true, and the agent reads every word of those that it gets.\n\n${tools.map(t => toldTool(t.problem ? 0 : ++n, t)).join("\n")}\n`;
 }
 
-// Why nobody of outside may see this, or nothing.
 function tooMuch(path, root, home) {
-    if (path === "/" || below(home, path)) return "it has your keys in it, and all that is yours";
-    if (["/proc", "/sys", "/dev"].some(p => below(path, p))) return "it isn't a folder of files";
-    if (below(root, path)) return "the harness is in there, with its keys";
-    if (below(path, root) && !/^\/agents\/[^\/]+\/files(\/|$)/.test(path.slice(root.length))) return "that is a part of the harness";
-    return [CODE, OWN].some(p => below(path, p)) ? "that name is taken in the sandbox" : "";
+	if (path === "/" || below(home, path)) return "it has your keys in it, and all that is yours";
+	if (["/proc", "/sys", "/dev"].some(p => below(path, p))) return "it isn't a folder of files";
+	if (below(root, path)) return "the harness is in there, with its keys";
+	if (below(path, root) && !/^\/agents\/[^\/]+\/files(\/|$)/.test(path.slice(root.length))) return "that is a part of the harness";
+	return [CODE, OWN].some(p => below(path, p)) ? "that name is taken in the sandbox" : "";
 }
 
-// The walls around a program of somebody else. `sees` and `changes` have `FROM|TO` for what is somewhere else in there.
 function fence(m, network, path, sees, changes, env) {
-    const args = `--die-with-parent --new-session --unshare-all ${network ? "--share-net " : ""}--cap-drop ALL --dev /dev --remount-ro /dev --proc /proc --remount-ro /proc --size 536870912 --tmpfs /tmp`.split(" ");
-    // Where names are looked up, and whom to trust.
-    for (const s of [...m.system, ...(network ? ["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl", "/etc/pki", "/etc/ca-certificates"] : [])]) args.push("--ro-bind-try", s, s);
-    for (const [how, all] of [["--ro-bind", sees], ["--bind", changes]]) for (const s of all) args.push(how, s.split("|")[0], s.split("|").at(-1));
-    for (const e of [`HOME=${OWN}`, "LANG=C.UTF-8", "TMPDIR=/tmp", `PATH=${path}`, ...env]) args.push("--setenv", ...cut(e, "="));
-    return [...args, ..."--remount-ro / --chdir /own --".split(" "), m.limit, ..."--data=4294967296 --nproc=1024 --core=0 --nofile=1024: --".split(" ")];
+	const args = `--die-with-parent --new-session --unshare-all ${network ? "--share-net " : ""}--cap-drop ALL --dev /dev --remount-ro /dev --proc /proc --remount-ro /proc --size 536870912 --tmpfs /tmp`.split(" ");
+	for (const s of [...m.system, ...(network ? ["/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/ssl", "/etc/pki", "/etc/ca-certificates"] : [])]) args.push("--ro-bind-try", s, s);
+	for (const [how, all] of [["--ro-bind", sees], ["--bind", changes]]) for (const s of all) args.push(how, s.split("|")[0], s.split("|").at(-1));
+	for (const e of [`HOME=${OWN}`, "LANG=C.UTF-8", "TMPDIR=/tmp", `PATH=${path}`, ...env]) args.push("--setenv", ...cut(e, "="));
+	return [...args, ..."--remount-ro / --chdir /own --".split(" "), m.limit, ..."--data=4294967296 --nproc=1024 --core=0 --nofile=1024: --".split(" ")];
 }
 
 const noKey = "keys/server-none", keyOf = name => `keys/server-${name}.key`;
 
-// The settings of the broker without the route that this gave a server. Another one of this name stays.
 function withoutRoute(text, name) {
-    const lines = text.split("\n"), from = lines.findIndex(l => l.trim() === "route " + name);
-    if (from < 0) return text;
-    let to = lines.findIndex((l, i) => i > from && l.trim().startsWith("route "));
-    if (to < 0) to = lines.length;
-    // What stands above the next one is about that.
-    while (/^\s*(#|$)/.test(lines[to - 1])) to--;
-    if (!lines.slice(from, to).some(l => [noKey, keyOf(name)].includes(l.trim().replace(/^key_file\s+/, "")))) return text;
-    lines.splice(from, to - from);
-    return lines.join("\n").trimEnd() + "\n";
+	const lines = text.split("\n"), from = lines.findIndex(l => l.trim() === "route " + name);
+	if (from < 0) return text;
+	let to = lines.findIndex((l, i) => i > from && l.trim().startsWith("route "));
+	if (to < 0) to = lines.length;
+	while (/^\s*(#|$)/.test(lines[to - 1])) to--;
+	if (!lines.slice(from, to).some(l => [noKey, keyOf(name)].includes(l.trim().replace(/^key_file\s+/, "")))) return text;
+	lines.splice(from, to - from);
+	return lines.join("\n").trimEnd() + "\n";
 }
 
-// These may stand there more than once.
 const REPEATS = ["also", "protect", "unprotect", "secret", "run", "forbid", "ask", "allow", "server"];
 
-// The settings of an agent with this line, or without it. `null` if there is none to take away.
 function withLine(text, what, value, away, which) {
-    const out = [];
-    let done = false;
-    for (const l of text.split("\n")) {
-        const [word, more] = cut(l.trim(), " "), rest = (more ?? "").trim();
-        if (word !== what || !(away ? which === "" || rest === which : !REPEATS.includes(what) || rest === value)) { out.push(l); continue }
-        if (!away && !done) out.push(`${what} ${value}`);
-        done = true;
-    }
-    if (away && !done) return null;
-    // Those of a part are below its line, so this goes in front of all of them.
-    const at = out.findIndex(l => l.trim().startsWith("part "));
-    if (!done) out.splice(at < 0 ? out.length : at, 0, `${what} ${value}`);
-    return out.join("\n").trimEnd() + "\n";
+	const out = [];
+	let done = false;
+	for (const l of text.split("\n")) {
+		const [word, more] = cut(l.trim(), " "), rest = (more ?? "").trim();
+		if (word !== what || !(away ? which === "" || rest === which : !REPEATS.includes(what) || rest === value)) { out.push(l); continue }
+		if (!away && !done) out.push(`${what} ${value}`);
+		done = true;
+	}
+	if (away && !done) return null;
+	const at = out.findIndex(l => l.trim().startsWith("part "));
+	if (!done) out.splice(at < 0 ? out.length : at, 0, `${what} ${value}`);
+	return out.join("\n").trimEnd() + "\n";
 }
 
 const madeOf = (from, all, chosen) => ({ from, left: all.filter(t => !chosen.some(c => c.name === t.name)).map(t => `${t.name} ${t.seal}`) });
 const kept = t => ({ name: t.name, may: t.may, seal: t.seal, description: t.description, parameters: t.parameters });
 
-// How what it offers now compares with what its owner agreed to. One is the same only if every word of it is.
 function compared(had, there, left) {
-    const same = had.filter(h => there.some(t => t.name === h.name && t.seal === h.seal && !t.problem));
-    return {
-        same, gone: had.filter(h => !there.some(t => t.name === h.name)).map(h => h.name),
-        other: there.filter(t => !same.some(s => s.name === t.name) && !left.includes(`${t.name} ${t.seal}`)),
-        changed: there.filter(t => had.some(h => h.name === t.name) && !same.some(s => s.name === t.name)).map(t => t.name),
-    };
+	const same = had.filter(h => there.some(t => t.name === h.name && t.seal === h.seal && !t.problem));
+	return {
+		same, gone: had.filter(h => !there.some(t => t.name === h.name)).map(h => h.name),
+		other: there.filter(t => !same.some(s => s.name === t.name) && !left.includes(`${t.name} ${t.seal}`)),
+		changed: there.filter(t => had.some(h => h.name === t.name) && !same.some(s => s.name === t.name)).map(t => t.name),
+	};
 }
 
 // Doing
 
-const m = about({});
-const { root, home } = m;
+const is = path => resolve({ path }) !== null, ls = path => list({ path }), lose = path => remove({ path }), make = path => makeDir({ path });
+const [tty, [root, here, bwrapAt], system, limits, agents, args] = about({}), of = name => env({ name }) || "", there = path => path && is(path) ? path : "";
+const home = of("HOME") || "/root", bwrap = there(bwrapAt), limit = limits.find(there), m = { system, limit };
 const text = path => read({ path }) ?? "";
 const serversNow = () => { const all = text(root + "/servers"); return all.trim() ? JSON.parse(all).servers ?? [] : [] };
 const entryOf = name => serversNow().find(s => s.name === name);
-const who = name => m.agents.filter(a => text(`${root}/agents/${a}/settings`).split("\n").some(l => l.trim() === "server " + name));
+const who = name => agents.filter(a => text(`${root}/agents/${a}/settings`).split("\n").some(l => l.trim() === "server " + name));
 const tell = t => { say({ text: t + "\n" }) };
 const STOP = "Nothing was changed.";
 const near = (name, all) => similar({ name, all });
 
 function agreed(question) {
-    say({ text: `\n${question} Type yes: ${m.asks}` });
-    while (true) {
-        const words = (typed({}) ?? "").toLowerCase();
-        if (["yes", "y"].includes(words)) return;
-        if (["", "no", "n"].includes(words) || !m.tty) throw STOP;
-        say({ text: "yes or no: " });
-    }
+	say({ text: `\n${question} Type yes: ${of("HARNESS_ASKS")}` });
+	while (true) {
+		const words = (typed({}) ?? "").toLowerCase();
+		if (["yes", "y"].includes(words)) return;
+		if (["", "no", "n"].includes(words) || !tty) throw STOP;
+		say({ text: "yes or no: " });
+	}
 }
 
-// Asks until the answer is one, or gives up with whoever can't be asked again.
 function pick(question, names, among) {
-    say({ text: `${question} ${m.asks}` });
-    while (true) {
-        const words = typed({}) ?? "", got = picked(words, names);
-        if (got?.every(i => among.includes(i))) return got;
-        if (!m.tty) throw `\`${show(words)}\` isn't ${got ? "among those that it gets" : "a number or a name from there"}. ${STOP}`;
-        say({ text: "Numbers or names from there, `all`, or nothing: " });
-    }
+	say({ text: `${question} ${of("HARNESS_ASKS")}` });
+	while (true) {
+		const words = typed({}) ?? "", got = picked(words, names);
+		if (got?.every(i => among.includes(i))) return got;
+		if (!tty) throw `\`${show(words)}\` isn't ${got ? "among those that it gets" : "a number or a name from there"}. ${STOP}`;
+		say({ text: "Numbers or names from there, `all`, or nothing: " });
+	}
 }
 
-// Which of these an agent gets, and what each may do without a yes.
 function choose(all) {
-    const tools = all.filter(t => !t.problem).map(t => ({ ...t, may: "ask" })), names = tools.map(t => t.name);
-    if (!tools.length) { tell("None of them can be used here."); return [] }
-    const gets = pick("Which of them does the agent get? Numbers or names, such as 1 3-5, or `all`. Enter for none:", names, names.map((_, i) => i));
-    if (!gets.length) return [];
-    tell("\nYou are asked for a yes each time that it wants to use one of them.");
-    const reads = pick("Which of them only look at something and change nothing, so that no yes is needed? Enter for none:", names, gets);
-    const rest = gets.filter(i => !reads.includes(i));
-    const acts = rest.length ? pick("And which of the others may do what they do without asking you? Enter for none:", names, rest) : [];
-    for (const i of reads) tools[i].may = "read";
-    for (const i of acts) tools[i].may = "act";
-    return gets.map(i => tools[i]);
+	const tools = all.filter(t => !t.problem).map(t => ({ ...t, may: "ask" })), names = tools.map(t => t.name);
+	if (!tools.length) { tell("None of them can be used here."); return [] }
+	const gets = pick("Which of them does the agent get? Numbers or names, such as 1 3-5, or `all`. Enter for none:", names, names.map((_, i) => i));
+	if (!gets.length) return [];
+	tell("\nYou are asked for a yes each time that it wants to use one of them.");
+	const reads = pick("Which of them only look at something and change nothing, so that no yes is needed? Enter for none:", names, gets);
+	const rest = gets.filter(i => !reads.includes(i));
+	const acts = rest.length ? pick("And which of the others may do what they do without asking you? Enter for none:", names, rest) : [];
+	for (const i of reads) tools[i].may = "read";
+	for (const i of acts) tools[i].may = "act";
+	return gets.map(i => tools[i]);
 }
 
-// Changes a file that others change too, and only if it is still the one that was looked at.
 function edit(path, change) {
-    for (let i = 0; i < 50; i++) { const was = read({ path }), now = change(was ?? ""); if (now === was || swap({ path, was, now })) return }
-    throw `${path} changes all the time. ${STOP}`;
+	for (let i = 0; i < 50; i++) { const was = read({ path }), now = change(was ?? ""); if (now === was || swap({ path, was, now })) return }
+	throw `${path} changes all the time. ${STOP}`;
 }
 
-const putEntry = (name, entry) => edit(root + "/servers", was => withEntry({ text: was, name, entry: entry ? JSON.stringify(entry) : "" }) ?? (() => { throw `${root}/servers has a mistake, or something else in it than servers, so it stays as it is. \`harness check\` may say what it is.` })());
+const putEntry = (name, entry) => edit(root + "/servers", was => withEntry({ text: was, name, entry: entry ? JSON.stringify(entry) : "" }) ?? no(`${root}/servers has a mistake, or something else in it than servers, so it stays as it is. \`harness check\` may say what it is.`));
 
-const dropRoute = name => { edit(root + "/broker.settings", was => withoutRoute(was, name)); remove({ path: `${root}/${keyOf(name)}` }) };
+const dropRoute = name => { edit(root + "/broker.settings", was => withoutRoute(was, name)); lose(`${root}/${keyOf(name)}`) };
 const anew = () => { if (runs({})) go({ program: "harness-keep", args: ["restart"] }) };
 
-// The last of what a program said, for its owner to read.
 const endOf = said => { const all = said.split("\n").filter(l => l.trim()).slice(-8); return all.length ? `\nIt said:\n\n  ${all.map(l => show(l).slice(0, 300)).join("\n  ")}\n` : "" };
 
 function readWish(args) {
-    const w = newWish(""), plain = [];
-    const there = path => resolve({ path }) ?? (() => { throw `There is no ${show(path)} here.` })();
-    for (let at = 0; at < args.length;) {
-        const a = args[at++];
-        if (a === "--") { w.command = args.slice(at); if (!w.command.length) throw "Nothing comes after `--`. It is how the server is started, such as: npx -y PACKAGE"; break }
-        if (["--network", "--outside", "--key"].includes(a)) { w[a === "--key" ? "keyed" : a.slice(2)] = true; continue }
-        if (!a.startsWith("-") || a === "-") { plain.push(a); continue }
-        const value = args[at++];
-        if (value === undefined) throw USAGE;
-        if (a === "--to") w.to = value;
-        else if (a === "--see") w.sees.push(there(value));
-        else if (a === "--change") w.changes.push(there(value));
-        else if (a === "--env") w.env.push(value);
-        else if (a === "--header") { w.header = value; w.keyed = true }
-        else throw `There is no \`${show(a)}\` here. What the server itself is to get comes after \`--\`.\n\n${USAGE}`;
-    }
-    if (plain.length === 2 && !w.command.length) w.url = plain[1]; else if (plain.length !== 1) throw USAGE;
-    if (w.url && !w.url.includes("://")) throw `\`${show(w.url)}\` isn't an address. If that is how it is started, it comes after \`--\`: harness server add ${show(plain[0])} -- ${show(plain[1])}`;
-    if (!w.url && !w.command.length) return { w, file: plain[0] };
-    w.name = plain[0];
-    if (w.name !== plainName(w.name)) throw `A name has 1 to 24 small letters, digits and dashes${plainName(w.name) ? `, such as \`${plainName(w.name)}\`` : ""}.`;
-    return { w };
+	const w = newWish(""), plain = [];
+	const there = path => resolve({ path }) ?? no(`There is no ${show(path)} here.`);
+	for (let at = 0; at < args.length;) {
+		const a = args[at++];
+		if (a === "--") { w.command = args.slice(at); if (!w.command.length) throw "Nothing comes after `--`. It is how the server is started, such as: npx -y PACKAGE"; break }
+		if (["--network", "--outside", "--key"].includes(a)) { w[a === "--key" ? "keyed" : a.slice(2)] = true; continue }
+		if (!a.startsWith("-") || a === "-") { plain.push(a); continue }
+		const value = args[at++];
+		if (value === undefined) throw USAGE;
+		if (a === "--to") w.to = value;
+		else if (a === "--see") w.sees.push(there(value));
+		else if (a === "--change") w.changes.push(there(value));
+		else if (a === "--env") w.env.push(value);
+		else if (a === "--header") { w.header = value; w.keyed = true }
+		else throw `There is no \`${show(a)}\` here. What the server itself is to get comes after \`--\`.\n\n${USAGE}`;
+	}
+	if (plain.length === 2 && !w.command.length) w.url = plain[1]; else if (plain.length !== 1) throw USAGE;
+	if (w.url && !w.url.includes("://")) throw `\`${show(w.url)}\` isn't an address. If that is how it is started, it comes after \`--\`: harness server add ${show(plain[0])} -- ${show(plain[1])}`;
+	if (!w.url && !w.command.length) return { w, file: plain[0] };
+	w.name = plain[0];
+	if (w.name !== plainName(w.name)) throw `A name has 1 to 24 small letters, digits and dashes${plainName(w.name) ? `, such as \`${plainName(w.name)}\`` : ""}.`;
+	return { w };
 }
 
 function add(args) {
-    const { w, file } = readWish(args);
-    if (!w.to && m.agents.length === 1) w.to = m.agents[0];
-    if (!m.agents.length) throw "There is no agent yet. Make one with: harness new NAME";
-    if (!w.to) throw `Say who gets it, with --to. There are ${m.agents.join(", ")}.`;
-    if (!m.agents.includes(w.to)) throw `There is no agent called ${show(w.to)}.${near(w.to, m.agents)}`;
-    if (!file) { addOne(w); return 0 }
-    const all = wishesIn(file === "-" ? pasted({}) : read({ path: file }) ?? (() => { throw `There is no file ${show(file)}. It goes like this:\n\n${USAGE}` })());
-    let bad = 0;
-    for (const { title, wish, why } of all) {
-        if (all.length > 1) tell(`\n# ${show(title)}`);
-        try {
-            if (why) throw `${show(title)}: ${why}`;
-            const names = w.env.map(e => cut(e, "=")[0]);
-            addOne({ ...wish, to: w.to, network: w.network, outside: w.outside, sees: w.sees, changes: w.changes, keyed: w.keyed || wish.keyed, header: w.header === newWish("").header ? wish.header : w.header,
-                env: [...wish.env.filter(e => !names.includes(cut(e, "=")[0])), ...w.env] });
-        } catch (e) { complain({ text: e?.message ?? e }); bad = 1 }
-    }
-    return bad;
+	const { w, file } = readWish(args);
+	if (!w.to && agents.length === 1) w.to = agents[0];
+	if (!agents.length) throw "There is no agent yet. Make one with: harness new NAME";
+	if (!w.to) throw `Say who gets it, with --to. There are ${agents.join(", ")}.`;
+	if (!agents.includes(w.to)) throw `There is no agent called ${show(w.to)}.${near(w.to, agents)}`;
+	if (!file) { addOne(w); return 0 }
+	const all = wishesIn(file === "-" ? pasted({}) : read({ path: file }) ?? no(`There is no file ${show(file)}. It goes like this:\n\n${USAGE}`));
+	let bad = 0;
+	for (const { title, wish, why } of all) {
+		if (all.length > 1) tell(`\n# ${show(title)}`);
+		try {
+			if (why) throw `${show(title)}: ${why}`;
+			const names = w.env.map(e => cut(e, "=")[0]);
+			addOne({ ...wish, to: w.to, network: w.network, outside: w.outside, sees: w.sees, changes: w.changes, keyed: w.keyed || wish.keyed, header: w.header === newWish("").header ? wish.header : w.header,
+				env: [...wish.env.filter(e => !names.includes(cut(e, "=")[0])), ...w.env] });
+		} catch (e) { complain({ text: e?.message ?? e }); bad = 1 }
+	}
+	return bad;
 }
 
 function addOne(w) {
-    const { name } = w, why = wrong(w), served = `${root}/served/${name}`;
-    if (why) throw `${name}: ${why}\n${STOP}`;
-    if (entryOf(name)) throw `There is a server called ${name} already. \`harness server test ${name}\` looks at its tools, and \`harness server remove ${name}\` takes it away.`;
-    if (exists({ path: served })) throw `${served} is there already, and no server has it. Look whether you need what is in it, and take it away.`;
-    let signed = false, chosen;
-    try {
-        const made = w.url ? reach(w) : lodge(w);
-        let got = tools({ entry: made.entry });
-        if (got.why && w.url && got.why.endsWith("doesn't let us in")) {
-            if (w.keyed) throw `${show(w.url)} doesn't take this key. ${STOP}`;
-            tell("It wants to know who you are.\n");
-            dropRoute(name);
-            if (go({ program: "harness-sign", args: ["in", w.url, "--as", name, "--on"] })) throw `${STOP} If you have a key for it, say --key.`;
-            signed = true;
-            got = tools({ entry: made.entry });
-            if (got.why) throw `${got.why}. \`harness servers ${name}\` tries again.`;
-        }
-        if (got.why) throw `${got.why}.${w.url ? "" : lastWords(made.entry)}\n${STOP}`;
-        if (!got.tools.length) throw `It has no tools, so there is nothing that an agent could do with it. ${signed ? `\`harness sign out ${name}\` takes the key away.` : STOP}`;
-        tell(toldTools(name, got.tools));
-        chosen = choose(got.tools);
-        if (!chosen.length) throw signed ? `${w.to} gets none of them. You are still signed in: \`harness sign out ${name}\`.` : STOP;
-        if (!signed && entryOf(name)) throw `Somebody else just added a server called ${name}. ${STOP}`;
-        putEntry(name, { ...made.entry, made: madeOf(made.from, got.tools, chosen), tools: chosen.map(kept) });
-    } catch (e) {
-        remove({ path: served });
-        if (w.url && !signed) dropRoute(name);
-        throw e;
-    }
-    tell("");
-    set([w.to, "server", name]);
-    const waits = w.env.filter(e => !e.includes("="));
-    if (waits.length) tell(`It gets ${and(waits)} from where the harness is started. So \`harness stop\`, and then \`harness start\` where that is set.`); else anew();
+	const { name } = w, why = wrong(w), served = `${root}/served/${name}`;
+	if (why) throw `${name}: ${why}\n${STOP}`;
+	if (entryOf(name)) throw `There is a server called ${name} already. \`harness server test ${name}\` looks at its tools, and \`harness server remove ${name}\` takes it away.`;
+	if (is(served)) throw `${served} is there already, and no server has it. Look whether you need what is in it, and take it away.`;
+	let signed = false, chosen;
+	try {
+		const made = w.url ? reach(w) : lodge(w);
+		let got = tools({ entry: made.entry });
+		if (got.why && w.url && got.why.endsWith("doesn't let us in")) {
+			if (w.keyed) throw `${show(w.url)} doesn't take this key. ${STOP}`;
+			tell("It wants to know who you are.\n");
+			dropRoute(name);
+			if (go({ program: "harness-sign", args: ["in", w.url, "--as", name, "--on"] })) throw `${STOP} If you have a key for it, say --key.`;
+			signed = true;
+			got = tools({ entry: made.entry });
+			if (got.why) throw `${got.why}. \`harness servers ${name}\` tries again.`;
+		}
+		if (got.why) throw `${got.why}.${w.url ? "" : lastWords(made.entry)}\n${STOP}`;
+		if (!got.tools.length) throw `It has no tools, so there is nothing that an agent could do with it. ${signed ? `\`harness sign out ${name}\` takes the key away.` : STOP}`;
+		tell(toldTools(name, got.tools));
+		chosen = choose(got.tools);
+		if (!chosen.length) throw signed ? `${w.to} gets none of them. You are still signed in: \`harness sign out ${name}\`.` : STOP;
+		if (!signed && entryOf(name)) throw `Somebody else just added a server called ${name}. ${STOP}`;
+		putEntry(name, { ...made.entry, made: madeOf(made.from, got.tools, chosen), tools: chosen.map(kept) });
+	} catch (e) {
+		lose(served);
+		if (w.url && !signed) dropRoute(name);
+		throw e;
+	}
+	tell("");
+	set([w.to, "server", name]);
+	const waits = w.env.filter(e => !e.includes("="));
+	if (waits.length) tell(`It gets ${and(waits)} from where the harness is started. So \`harness stop\`, and then \`harness start\` where that is set.`); else anew();
 }
 
-// A program by its name or its path, as it is found here.
 function programAt(name) {
-    if (name.includes("/")) return exists({ path: name }) ? (name.startsWith("/") ? name : `${m.here}/${name}`) : "";
-    const at = m.path.split(":").find(p => p.startsWith("/") && exists({ path: `${p}/${name}` }));
-    return at ? `${at}/${name}` : "";
+	if (name.includes("/")) return is(name) ? (name.startsWith("/") ? name : `${here}/${name}`) : "";
+	const at = (of("PATH") || "/usr/local/bin:/usr/bin:/bin").split(":").find(p => p.startsWith("/") && is(`${p}/${name}`));
+	return at ? `${at}/${name}` : "";
 }
 
-// Adds a path, unless it is inside of one that is seen already.
-const see = (path, sees) => { if (![...m.system, ...sees].some(s => below(path, s))) sees.push(path) };
+const see = (path, sees) => { if (![...system, ...sees].some(s => below(path, s))) sees.push(path) };
 
-// What has to be seen so that a program runs: the folder it was installed in, with what it needs from there, and the same for what runs a script.
 function showProgram(program, sees, deep = 3) {
-    for (const at of [program, resolve({ path: program }) ?? program]) {
-        const top = folder(at).replace(/\/bin$/, "");
-        // The folder of everything that somebody has is no such place.
-        see(!top || top === home + "/.local" || below(home, top) ? at : top, sees);
-    }
-    const words = (head({ path: program }).match(/^#!\s*([^\n]*)/)?.[1] ?? "").split(" ").filter(w => w && !w.startsWith("-"));
-    if (deep && words.length) { const by = last(words[0]) === "env" && words[1] ? programAt(words[1]) : words[0]; if (by.startsWith("/")) showProgram(by, sees, deep - 1) }
+	for (const at of [program, resolve({ path: program }) ?? program]) {
+		const top = folder(at).replace(/\/bin$/, "");
+		see(!top || top === home + "/.local" || below(home, top) ? at : top, sees);
+	}
+	const words = (head({ path: program }).match(/^#!\s*([^\n]*)/)?.[1] ?? "").split(" ").filter(w => w && !w.startsWith("-"));
+	if (deep && words.length) { const by = last(words[0]) === "env" && words[1] ? programAt(words[1]) : words[0]; if (by.startsWith("/")) showProgram(by, sees, deep - 1) }
 }
 
-// The project that a script belongs to.
 function projectOf(file) {
-    for (let at = folder(file), i = 0; at && i < 4; at = folder(at), i++) if (["package.json", "pyproject.toml", "requirements.txt", "setup.py", ".git"].some(f => exists({ path: `${at}/${f}` }))) return at;
-    return folder(file);
+	for (let at = folder(file), i = 0; at && i < 4; at = folder(at), i++) if (["package.json", "pyproject.toml", "requirements.txt", "setup.py", ".git"].some(f => is(`${at}/${f}`))) return at;
+	return folder(file);
 }
 
-// How this machine reaches others: by a proxy, and with a certificate of its own. A proxy with a password in its address stays unsaid.
 function waysOut(sees) {
-    const out = [], had = name => env({ name }) ?? "";
-    for (const n of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "NO_PROXY", "no_proxy"]) if (had(n) && !had(n).includes("@")) out.push(`${n}=${had(n)}`);
-    for (const n of ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE"]) if (had(n).startsWith("/") && exists({ path: had(n) })) { see(had(n), sees); out.push(`${n}=${had(n)}`) }
-    return out;
+	const out = [], had = name => env({ name }) ?? "";
+	for (const n of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "NO_PROXY", "no_proxy"]) if (had(n) && !had(n).includes("@")) out.push(`${n}=${had(n)}`);
+	for (const n of ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE"]) if (had(n).startsWith("/") && is(had(n))) { see(had(n), sees); out.push(`${n}=${had(n)}`) }
+	return out;
 }
 
-// Gives a program its place here and says what it will be able to do. After a yes it is fetched, if it has to be.
 function lodge(w) {
-    const b = bought(w.command), served = `${root}/served/${w.name}`, sees = [];
-    if (!m.bwrap && (b || !w.outside)) throw `A program of somebody else runs in a sandbox, and Bubblewrap isn't installed at \`${m.bwrapAt}\`. Install the package \`bubblewrap\`${b ? "" : ", or say --outside if you trust it with all that you can do"}.`;
-    if (!m.limit) throw "`prlimit` from util-linux isn't installed, and without limits nothing of somebody else runs here.";
-    const wants = b ? { npm: "node", python: "python3" }[b.shop] : w.command[0];
-    const program = programAt(wants);
-    if (!program) throw `There is no program \`${show(wants)}\` here${b ? `, and ${show(b.package)} needs it` : ""}.`;
-    showProgram(program, sees);
-    // What it is told to work with. In there it is by the name that it has here.
-    let first = !b;
-    const args = (b ? b.args : w.command.slice(1)).map(a => {
-        const equals = a.startsWith("-") ? a.indexOf("=") + 1 : 0, path = a.slice(equals);
-        const script = first && !a.startsWith("-") && /\.([cm]?js|ts|py|rb|sh)$/.test(a);
-        if (!a.startsWith("-")) first = false;
-        if (path.startsWith("~/")) throw `\`${show(path)}\`: say the whole path, since \`~\` means nothing to a program.`;
-        if (!path.startsWith("/") && !(script && exists({ path })) || below(path, OWN)) return a;
-        const at = resolve({ path });
-        if (!at) { if (equals) return a; throw `There is no ${show(path)} here, and ${w.name} is told to use it.` }
-        if (!w.changes.some(c => below(at, c))) see(script ? projectOf(at) : at, sees);
-        return a.slice(0, equals) + at;
-    });
-    for (const s of w.sees) see(s, sees);
-    for (const s of [...sees, ...w.changes]) { const why = tooMuch(s, root, home); if (why && !w.outside) throw `${w.name} would see ${show(s)}, and ${why}. Name what it needs of it.` }
+	const b = bought(w.command), served = `${root}/served/${w.name}`, sees = [];
+	if (!bwrap && (b || !w.outside)) throw `A program of somebody else runs in a sandbox, and Bubblewrap isn't installed at \`${bwrapAt}\`. Install the package \`bubblewrap\`${b ? "" : ", or say --outside if you trust it with all that you can do"}.`;
+	if (!limit) throw "`prlimit` from util-linux isn't installed, and without limits nothing of somebody else runs here.";
+	const wants = b ? { npm: "node", python: "python3" }[b.shop] : w.command[0];
+	const program = programAt(wants);
+	if (!program) throw `There is no program \`${show(wants)}\` here${b ? `, and ${show(b.package)} needs it` : ""}.`;
+	showProgram(program, sees);
+	let first = !b;
+	const args = (b ? b.args : w.command.slice(1)).map(a => {
+		const equals = a.startsWith("-") ? a.indexOf("=") + 1 : 0, path = a.slice(equals);
+		const script = first && !a.startsWith("-") && /\.([cm]?js|ts|py|rb|sh)$/.test(a);
+		if (!a.startsWith("-")) first = false;
+		if (path.startsWith("~/")) throw `\`${show(path)}\`: say the whole path, since \`~\` means nothing to a program.`;
+		if (!path.startsWith("/") && !(script && is(path)) || below(path, OWN)) return a;
+		const at = resolve({ path });
+		if (!at) { if (equals) return a; throw `There is no ${show(path)} here, and ${w.name} is told to use it.` }
+		if (!w.changes.some(c => below(at, c))) see(script ? projectOf(at) : at, sees);
+		return a.slice(0, equals) + at;
+	});
+	for (const s of w.sees) see(s, sees);
+	for (const s of [...sees, ...w.changes]) { const why = tooMuch(s, root, home); if (why && !w.outside) throw `${w.name} would see ${show(s)}, and ${why}. Name what it needs of it.` }
 
-    const told = w.env.filter(e => !e.endsWith("=")), waits = told.filter(e => !e.includes("="));
-    tell(`${w.name} is a program that somebody else made${b ? `, called ${show(b.package)} at ${b.shop === "npm" ? "npm" : "PyPI"}. It is fetched once, without running anything of it, and stays as it is then` : ""}.\n
+	const told = w.env.filter(e => !e.endsWith("=")), waits = told.filter(e => !e.includes("="));
+	tell(`${w.name} is a program that somebody else made${b ? `, called ${show(b.package)} at ${b.shop === "npm" ? "npm" : "PyPI"}. It is fetched once, without running anything of it, and stays as it is then` : ""}.\n
   runs      ${show(w.command.join(" "))}
 ${w.outside ? "  sees      everything that you can see, your keys too, since it isn't in the sandbox\n  changes   everything that you can change\n  reaches   everything" :
 `  sees      the programs of this machine${sees.map(s => ", " + show(s)).join("")}
   changes   a folder of its own, which it knows as ${OWN}${w.changes.map(s => ", " + show(s)).join("")}
   reaches   ${w.network ? "every other machine, and what listens on this one and next to it" : "nothing. If it has to ask others, say --network"}`}${told.length ? `\n  is told   ${told.map(e => e.includes("=") ? show(e) : e + ", as it is where the harness is started").join(", ")}` : ""}`);
-    if (waits.length && (w.network || w.outside)) tell(`\nIt gets ${and(waits)} itself and reaches other machines, so it can do with that what it likes.`);
-    agreed(b ? "Fetch it and start it, to see what it offers?" : "Start it, to see what it offers?");
+	if (waits.length && (w.network || w.outside)) tell(`\nIt gets ${and(waits)} itself and reaches other machines, so it can do with that what it likes.`);
+	agreed(b ? "Fetch it and start it, to see what it offers?" : "Start it, to see what it offers?");
 
-    for (const d of [`${root}/served`, served, served + "/own"]) makeDir({ path: d });
-    const start = [program], more = [];
-    let from = w.command.join(" ");
-    if (b) {
-        const got = shop(w, b, program, served), code = w.outside ? served + "/code" : CODE;
-        from = `${b.shop} ${b.name} ${got.version}`;
-        tell(`It is ${show(b.name)} ${show(got.version)}.`);
-        start.push(`${code}/${got.entry}`);
-        sees.push(`${served}/code|${CODE}`);
-        if (b.shop === "python") more.push(`PYTHONPATH=${code}`, "PYTHONDONTWRITEBYTECODE=1");
-    }
-    start.push(...args);
-    const values = [...told.filter(e => e.includes("=")), ...more], entry = { name: w.name };
-    if (w.outside) return { from, entry: { ...entry, program: start[0], args: start.slice(1), env: Object.fromEntries([["PATH", ""], ["HOME", ""], ...values.map(e => cut(e, "=")), ...waits.map(e => [e, ""])]), folder: served + "/own" } };
-    if (w.network) values.push(...waysOut(sees));
-    return { from, entry: { ...entry, program: m.bwrap, env: Object.fromEntries(waits.map(e => [e, ""])),
-        args: [...fence(m, w.network, `${folder(program)}:/usr/local/bin:/usr/bin:/bin:/run/current-system/sw/bin`, sees, [...w.changes, `${served}/own|${OWN}`], values), ...start] } };
+	for (const d of [`${root}/served`, served, served + "/own"]) make(d);
+	const start = [program], more = [];
+	let from = w.command.join(" ");
+	if (b) {
+		const got = shop(w, b, program, served), code = w.outside ? served + "/code" : CODE;
+		from = `${b.shop} ${b.name} ${got.version}`;
+		tell(`It is ${show(b.name)} ${show(got.version)}.`);
+		start.push(`${code}/${got.entry}`);
+		sees.push(`${served}/code|${CODE}`);
+		if (b.shop === "python") more.push(`PYTHONPATH=${code}`, "PYTHONDONTWRITEBYTECODE=1");
+	}
+	start.push(...args);
+	const values = [...told.filter(e => e.includes("=")), ...more], entry = { name: w.name };
+	if (w.outside) return { from, entry: { ...entry, program: start[0], args: start.slice(1), env: Object.fromEntries([["PATH", ""], ["HOME", ""], ...values.map(e => cut(e, "=")), ...waits.map(e => [e, ""])]), folder: served + "/own" } };
+	if (w.network) values.push(...waysOut(sees));
+	return { from, entry: { ...entry, program: bwrap, env: Object.fromEntries(waits.map(e => [e, ""])),
+		args: [...fence(m, w.network, `${folder(program)}:/usr/local/bin:/usr/bin:/bin:/run/current-system/sw/bin`, sees, [...w.changes, `${served}/own|${OWN}`], values), ...start] } };
 }
 
-// Fetches a package, and says which file starts it and which version it is. Nothing of it runs on the way: no scripts of npm, and nothing that has
-// to be built. The shop's own program runs in the sandbox too, with the network.
 function shop(w, b, program, served) {
-    const code = served + "/code", rest = served + "/fetch", sees = [];
-    makeDir({ path: code });
-    makeDir({ path: rest });
-    showProgram(program, sees);
-    const ways = waysOut(sees), by = programAt(b.shop === "npm" ? "npm" : "uv");
-    if (by) showProgram(by, sees); else if (b.shop === "npm") throw "There is no `npm` here, which would fetch it.";
-    const run = b.shop === "npm" ? [by, ..."install --ignore-scripts --no-audit --no-fund --no-bin-links --no-update-notifier --prefix /server --".split(" "), b.package]
-        : [...(by ? [by, "pip", "install", "--no-config", "--link-mode", "copy", "--python", program] : [program, "-m", "pip", "install", "--no-input", "--disable-pip-version-check"]), "--target", CODE, "--only-binary", ":all:", b.package];
-    tell("Fetching it.");
-    const { exit, said } = finish({ args: [m.bwrap, ...fence(m, true, `${folder(program)}:/usr/local/bin:/usr/bin:/bin`, sees, [`${code}|${CODE}`, `${rest}|${OWN}`], ways), ...run], seconds: 300 });
-    remove({ path: rest });
-    if (exit) throw `${show(b.package)} couldn't be fetched.${endOf(said)}\n${STOP}`;
-    const none = (all, how) => { throw `${show(b.name)} has no program called \`${show(b.program)}\`.${all.length ? ` It has ${show(all.join(", "))}. Say which: ${how} NAME` : ""}\n${STOP}` };
-    if (b.shop === "npm") {
-        const at = "node_modules/" + b.name, about = JSON.parse(text(`${code}/${at}/package.json`) || "{}");
-        const bin = typeof about.bin === "string" ? { [last(b.name)]: about.bin } : about.bin ?? {}, names = Object.keys(bin);
-        const entry = bin[b.program] ?? (names.length === 1 && !b.runs ? bin[names[0]] : null) ?? none(names, `npx -p ${b.package}`);
-        if (entry.startsWith("/") || entry.split("/").includes("..")) throw `Its package names a program outside of itself. ${STOP}`;
-        // What it wanted to do while it was put there.
-        const missed = Object.entries(JSON.parse(text(code + "/node_modules/.package-lock.json") || "{}").packages ?? {}).filter(([_, p]) => p.hasInstallScript).map(([k, _]) => k.replace(/^.*node_modules\//, ""));
-        if (missed.length) tell(`${show(missed.join(", "))} wanted to run something while being put there, and nothing was run. It may miss that.`);
-        return { entry: `${at}/${entry.replace(/^\.\//, "")}`, version: about.version ?? "" };
-    }
-    const flat = n => n.toLowerCase().replace(/[-.]/g, "_"), all = list({ path: code }), names = list({ path: code + "/bin" });
-    const version = all.map(n => n.match(/^(.*)-([^-]+)\.dist-info$/)).find(x => x && flat(x[1]) === flat(b.name))?.[2] ?? "";
-    return { entry: "bin/" + (names.includes(b.program) ? b.program : names.length === 1 && !b.runs ? names[0] : none(names, `uvx --from ${b.package}`)), version };
+	const code = served + "/code", rest = served + "/fetch", sees = [];
+	make(code);
+	make(rest);
+	showProgram(program, sees);
+	const ways = waysOut(sees), by = programAt(b.shop === "npm" ? "npm" : "uv");
+	if (by) showProgram(by, sees); else if (b.shop === "npm") throw "There is no `npm` here, which would fetch it.";
+	const run = b.shop === "npm" ? [by, ..."install --ignore-scripts --no-audit --no-fund --no-bin-links --no-update-notifier --prefix /server --".split(" "), b.package]
+		: [...(by ? [by, "pip", "install", "--no-config", "--link-mode", "copy", "--python", program] : [program, "-m", "pip", "install", "--no-input", "--disable-pip-version-check"]), "--target", CODE, "--only-binary", ":all:", b.package];
+	tell("Fetching it.");
+	const { exit, said } = finish({ args: [bwrap, ...fence(m, true, `${folder(program)}:/usr/local/bin:/usr/bin:/bin`, sees, [`${code}|${CODE}`, `${rest}|${OWN}`], ways), ...run], seconds: 300 });
+	lose(rest);
+	if (exit) throw `${show(b.package)} couldn't be fetched.${endOf(said)}\n${STOP}`;
+	const none = (all, how) => { throw `${show(b.name)} has no program called \`${show(b.program)}\`.${all.length ? ` It has ${show(all.join(", "))}. Say which: ${how} NAME` : ""}\n${STOP}` };
+	if (b.shop === "npm") {
+		const at = "node_modules/" + b.name, about = JSON.parse(text(`${code}/${at}/package.json`) || "{}");
+		const bin = typeof about.bin === "string" ? { [last(b.name)]: about.bin } : about.bin ?? {}, names = Object.keys(bin);
+		const entry = bin[b.program] ?? (names.length === 1 && !b.runs ? bin[names[0]] : null) ?? none(names, `npx -p ${b.package}`);
+		if (entry.startsWith("/") || entry.split("/").includes("..")) throw `Its package names a program outside of itself. ${STOP}`;
+		const missed = Object.entries(JSON.parse(text(code + "/node_modules/.package-lock.json") || "{}").packages ?? {}).filter(([_, p]) => p.hasInstallScript).map(([k, _]) => k.replace(/^.*node_modules\//, ""));
+		if (missed.length) tell(`${show(missed.join(", "))} wanted to run something while being put there, and nothing was run. It may miss that.`);
+		return { entry: `${at}/${entry.replace(/^\.\//, "")}`, version: about.version ?? "" };
+	}
+	const flat = n => n.toLowerCase().replace(/[-.]/g, "_"), all = ls(code), names = ls(code + "/bin");
+	const version = all.map(n => n.match(/^(.*)-([^-]+)\.dist-info$/)).find(x => x && flat(x[1]) === flat(b.name))?.[2] ?? "";
+	return { entry: "bin/" + (names.includes(b.program) ? b.program : names.length === 1 && !b.runs ? names[0] : none(names, `uvx --from ${b.package}`)), version };
 }
 
-// What it complains about when it is started with nobody to talk to.
 function lastWords(entry) {
-    if (entry.program !== m.bwrap || !entry.args || Object.keys(entry.env ?? {}).length) return "";
-    try { return endOf(finish({ args: [entry.program, ...entry.args], seconds: 10 }).said) } catch (e) { return "" }
+	if (entry.program !== bwrap || !entry.args || Object.keys(entry.env ?? {}).length) return "";
+	try { return endOf(finish({ args: [entry.program, ...entry.args], seconds: 10 }).said) } catch (e) { return "" }
 }
 
-// Gives an address its route, with its key if there is one.
 function reach(w) {
-    const { name } = w, [_, origin, host, path] = w.url.match(/^(https?:\/\/([a-z0-9.:[\]-]+))(\/[^\s"\\#\x7f-\uffff]*)?$/) ?? (() => { throw "That address can't be used here. It begins with https://, has small letters and no name or password in it, and no `#`." })();
-    if (origin.startsWith("http:") && !/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host)) throw "An address begins with https://. Only one on this machine can have http://.";
-    const settings = root + "/broker.settings", there = read({ path: settings });
-    if (exists({ path: `${root}/keys/signin/${name}.json` })) throw `You are signed in to something that is called ${name}. \`harness servers ${name}\` shows its tools, or give this one another name.`;
-    if (there === null) throw "The keys of this home are somewhere else, so there is no place here for a route. docs/settings.md says what `servers` and broker.settings need.";
-    if (there.split("\n").some(l => l.trim() === "route " + name)) throw `There is a route \`${name}\` in broker.settings already. Give this one another name.`;
-    tell(`${name} is asked at ${show(origin)}. Whoever runs that sees what the agent asks it for, and says what its tools are.`);
-    const key = w.keyed ? w.key || (hidden({ text: "Its key (it won't be shown): " }) ?? "") : "";
-    if (w.keyed && !/^[!-~]+$/.test(key)) throw `${key ? "A key has no spaces and no such letters in it" : "There was no key"}. ${STOP}`;
-    const file = key ? keyOf(name) : noKey;
-    makeDir({ path: root + "/keys" });
-    if (key) remove({ path: `${root}/${file}` });
-    if (key || !exists({ path: `${root}/${file}` })) putSecret({ path: `${root}/${file}`, text: key || "none" });
-    edit(settings, was => `${was.trimEnd()}\n\nroute ${name}\nupstream ${origin}\nkey_header ${key ? w.header : "x-no-key"}\nkey_file ${file}\n`);
-    const why = brokerSays({});
-    if (why) throw `${why}\n${STOP}`;
-    up({});
-    return { from: w.url, entry: { name, url: `/${name}${path ?? "/"}` } };
+	const { name } = w, [_, origin, host, path] = w.url.match(/^(https?:\/\/([a-z0-9.:[\]-]+))(\/[^\s"\\#\x7f-\uffff]*)?$/) ?? no("That address can't be used here. It begins with https://, has small letters and no name or password in it, and no `#`.");
+	if (origin.startsWith("http:") && !/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(host)) throw "An address begins with https://. Only one on this machine can have http://.";
+	const settings = root + "/broker.settings", there = read({ path: settings });
+	if (is(`${root}/keys/signin/${name}.json`)) throw `You are signed in to something that is called ${name}. \`harness servers ${name}\` shows its tools, or give this one another name.`;
+	if (there === null) throw "The keys of this home are somewhere else, so there is no place here for a route. docs/settings.md says what `servers` and broker.settings need.";
+	if (there.split("\n").some(l => l.trim() === "route " + name)) throw `There is a route \`${name}\` in broker.settings already. Give this one another name.`;
+	tell(`${name} is asked at ${show(origin)}. Whoever runs that sees what the agent asks it for, and says what its tools are.`);
+	const key = w.keyed ? w.key || (hidden({ text: "Its key (it won't be shown): " }) ?? "") : "";
+	if (w.keyed && !/^[!-~]+$/.test(key)) throw `${key ? "A key has no spaces and no such letters in it" : "There was no key"}. ${STOP}`;
+	const file = key ? keyOf(name) : noKey;
+	make(root + "/keys");
+	if (key) lose(`${root}/${file}`);
+	if (key || !is(`${root}/${file}`)) putSecret({ path: `${root}/${file}`, text: key || "none" });
+	edit(settings, was => `${was.trimEnd()}\n\nroute ${name}\nupstream ${origin}\nkey_header ${key ? w.header : "x-no-key"}\nkey_file ${file}\n`);
+	const why = brokerSays({});
+	if (why) throw `${why}\n${STOP}`;
+	up({});
+	return { from: w.url, entry: { name, url: `/${name}${path ?? "/"}` } };
 }
 
 function listAll() {
-    const all = serversNow();
-    if (!all.length) tell("There is no server. `harness server` says how one gets here.");
-    for (const s of all) {
-        const has = who(s.name), n = may => (s.tools ?? []).filter(t => (["read", "act"].includes(t.may) ? t.may : "ask") === may).length;
-        tell(`${show(s.name)}  ${show(s.made?.from ?? s.url ?? [s.program, ...withoutKeys({ args: s.args ?? [] }).args].join(" ")).slice(0, 100)}
+	const all = serversNow();
+	if (!all.length) tell("There is no server. `harness server` says how one gets here.");
+	for (const s of all) {
+		const has = who(s.name), n = may => (s.tools ?? []).filter(t => (["read", "act"].includes(t.may) ? t.may : "ask") === may).length;
+		tell(`${show(s.name)}  ${show(s.made?.from ?? s.url ?? [s.program, ...withoutKeys({ args: s.args ?? [] }).args].join(" ")).slice(0, 100)}
   ${n("ask")} of its tools ask you each time, ${n("act")} act without, ${n("read")} only look. ${has.length ? `${and(has)} ${has.length === 1 ? "has" : "have"} it` : "Nobody has it"}.`);
-    }
-    return 0;
+	}
+	return 0;
 }
 
-const known = name => entryOf(name) ?? (() => { throw `There is no server called ${show(name)}.${near(name, serversNow().map(s => String(s.name)))}` })();
+const known = name => entryOf(name) ?? no(`There is no server called ${show(name)}.${near(name, serversNow().map(s => String(s.name)))}`);
 
-// What it offers now. Once more if there is another key by now.
 function offers(entry) {
-    const got = tools({ entry });
-    return got.why?.endsWith("doesn't let us in") && go({ program: "harness-sign", args: ["mcp:" + entry.name] }) === 0 ? tools({ entry }) : got;
+	const got = tools({ entry });
+	return got.why?.endsWith("doesn't let us in") && go({ program: "harness-sign", args: ["mcp:" + entry.name] }) === 0 ? tools({ entry }) : got;
 }
 
-// Whether it still is what its owner saw. What is new or says something else is shown and asked about, and nobody gets it before.
 function test(name) {
-    const entry = known(name);
-    if (entry.url) up({});
-    const got = offers(entry);
-    if (got.why) throw `${got.why}.${lastWords(entry)}`;
-    const { same, gone, other, changed } = compared(entry.tools ?? [], got.tools, entry.made?.left ?? []);
-    tell(`${name} answers. ${same.length === 1 ? "1 tool is as you saw it" : `${same.length} tools are as you saw them`}.`);
-    if (gone.length) tell(`It no longer has ${show(gone.join(", "))}.`);
-    if (!other.length) return gone.length ? 1 : 0;
-    if (changed.length) tell(`It says something else now about ${show(changed.join(", "))}. Nobody can use that before you say so again.`);
-    tell(toldTools(name, other));
-    const chosen = choose(other);
-    if (!chosen.length) { tell("So nobody gets them, and the rest stays as it is."); return 1 }
-    const { tools: _, ...rest } = entry;
-    putEntry(name, { ...rest, made: madeOf(entry.made?.from ?? "", got.tools.filter(t => !same.some(s => s.name === t.name)), chosen), tools: [...same, ...chosen.map(kept)] });
-    anew();
-    return 0;
+	const entry = known(name);
+	if (entry.url) up({});
+	const got = offers(entry);
+	if (got.why) throw `${got.why}.${lastWords(entry)}`;
+	const { same, gone, other, changed } = compared(entry.tools ?? [], got.tools, entry.made?.left ?? []);
+	tell(`${name} answers. ${same.length === 1 ? "1 tool is as you saw it" : `${same.length} tools are as you saw them`}.`);
+	if (gone.length) tell(`It no longer has ${show(gone.join(", "))}.`);
+	if (!other.length) return gone.length ? 1 : 0;
+	if (changed.length) tell(`It says something else now about ${show(changed.join(", "))}. Nobody can use that before you say so again.`);
+	tell(toldTools(name, other));
+	const chosen = choose(other);
+	if (!chosen.length) { tell("So nobody gets them, and the rest stays as it is."); return 1 }
+	const { tools: _, ...rest } = entry;
+	putEntry(name, { ...rest, made: madeOf(entry.made?.from ?? "", got.tools.filter(t => !same.some(s => s.name === t.name)), chosen), tools: [...same, ...chosen.map(kept)] });
+	anew();
+	return 0;
 }
 
 function removeOne(name) {
-    const served = `${root}/served/${name}`, has = who(name);
-    if (name !== plainName(name) || !exists({ path: served })) known(name);
-    if (has.length) tell(`${and(has)} ${has.length === 1 ? "loses" : "lose"} its tools.`);
-    if (list({ path: served + "/own" }).length) tell(`What it wrote down itself goes too: ${served}/own`);
-    agreed(`Take ${show(name)} away?`);
-    for (const a of has) set([a, "server", "-", name]);
-    putEntry(name, null);
-    // It may still run, and write.
-    anew();
-    if (name === plainName(name)) {
-        dropRoute(name);
-        remove({ path: served });
-        if (exists({ path: `${root}/keys/signin/${name}.json` })) go({ program: "harness-sign", args: ["out", name] });
-    }
-    tell(`${show(name)} is gone.`);
-    return 0;
+	const served = `${root}/served/${name}`, has = who(name);
+	if (name !== plainName(name) || !is(served)) known(name);
+	if (has.length) tell(`${and(has)} ${has.length === 1 ? "loses" : "lose"} its tools.`);
+	if (ls(served + "/own").length) tell(`What it wrote down itself goes too: ${served}/own`);
+	agreed(`Take ${show(name)} away?`);
+	for (const a of has) set([a, "server", "-", name]);
+	putEntry(name, null);
+	anew();
+	if (name === plainName(name)) {
+		dropRoute(name);
+		lose(served);
+		if (is(`${root}/keys/signin/${name}.json`)) go({ program: "harness-sign", args: ["out", name] });
+	}
+	tell(`${show(name)} is gone.`);
+	return 0;
 }
 
-// `harness servers NAME`: what it offers, by whoever wrote its line. What its owner allowed stays allowed while it says the same about it.
 function review(name) {
-    const entry = known(name), got = offers(entry), had = entry.tools ?? [];
-    if (got.why) throw `${got.why}.`;
-    const { same, other } = compared(had, got.tools, []), first = !had.length;
-    // One that nobody has seen yet asks each time. Later ones don't come in by themselves.
-    const all = got.tools.map(t => same.find(s => s.name === t.name) ?? { ...kept(t), may: "ask", problem: t.problem });
-    for (const t of all) tell(`${(first || !other.some(o => o.name === t.name) ? t.may ?? "ask" : "new").padEnd(4)}  ${show(t.name)}  ${brief({ text: t.description })}${t.problem ? ` (can't be used: ${t.problem})` : ""}`);
-    if (first || same.length !== had.length) putEntry(name, { ...entry, tools: first ? all : had.filter(h => got.tools.some(t => t.name === h.name)) });
-    if (first || !other.length) tell(`\nThis is in ${root}/servers. Change \`ask\` to \`read\` for tools that only look, or to \`act\` for those that need no yes.\nThen give the server to an agent with \`server ${name}\` in its settings, and restart.`);
-    else tell(`\nWhat is \`new\` here wasn't there when you last looked, or said something else. Nobody gets it. \`harness server test ${name}\` shows all of it and asks you.`);
-    return 0;
+	const entry = known(name), got = offers(entry), had = entry.tools ?? [];
+	if (got.why) throw `${got.why}.`;
+	const { same, other } = compared(had, got.tools, []), first = !had.length;
+	const all = got.tools.map(t => same.find(s => s.name === t.name) ?? { ...kept(t), may: "ask", problem: t.problem });
+	for (const t of all) tell(`${(first || !other.some(o => o.name === t.name) ? t.may ?? "ask" : "new").padEnd(4)}  ${show(t.name)}  ${brief({ text: t.description })}${t.problem ? ` (can't be used: ${t.problem})` : ""}`);
+	if (first || same.length !== had.length) putEntry(name, { ...entry, tools: first ? all : had.filter(h => got.tools.some(t => t.name === h.name)) });
+	if (first || !other.length) tell(`\nThis is in ${root}/servers. Change \`ask\` to \`read\` for tools that only look, or to \`act\` for those that need no yes.\nThen give the server to an agent with \`server ${name}\` in its settings, and restart.`);
+	else tell(`\nWhat is \`new\` here wasn't there when you last looked, or said something else. Nobody gets it. \`harness server test ${name}\` shows all of it and asks you.`);
+	return 0;
 }
 
 function set(args) {
-    const name = m.agents.includes(args[0]) ? args[0] : m.agents[0], rest = m.agents.includes(args[0]) ? args.slice(1) : args;
-    if (!name) throw "There is no agent yet. Make one with: harness new NAME";
-    const file = `${root}/agents/${name}/settings`, [what, ...words] = rest, value = words.join(" "), away = words[0] === "-", which = away ? words.slice(1).join(" ") : "";
-    if (!rest.length) { tell(text(file).split("\n").map(l => l.trim()).filter(l => l && l[0] !== '#').join("\n") || `${name} has no settings of its own, so all is as docs/settings.md says.`); return 0 }
-    if (!words.length) throw SET;
-    if (what === "part" || what === "set") throw "Parts have a command of their own: harness part";
-    // A line of its own could be anything.
-    if (value.includes("\n") || /[ \n]|^#/.test(what)) throw "A setting is one word and a value, on one line.";
-    if (away && !which && REPEATS.includes(what)) throw `Say which: harness set ${name} ${what} - VALUE`;
-    let was;
-    edit(file, now => { was = now; return withLine(now, what, value, away, which) ?? (() => { throw `${name} has no such line.` })() });
-    const why = wrongIn({ name });
-    if (why) { edit(file, () => was); throw `${why}. ${STOP}` }
-    tell(away ? `It is gone, from ${name}'s next turn on.` : `${what} ${value}, from ${name}'s next turn on.`);
-    return 0;
+	const name = agents.includes(args[0]) ? args[0] : agents[0], rest = agents.includes(args[0]) ? args.slice(1) : args;
+	if (!name) throw "There is no agent yet. Make one with: harness new NAME";
+	const file = `${root}/agents/${name}/settings`, [what, ...words] = rest, value = words.join(" "), away = words[0] === "-", which = away ? words.slice(1).join(" ") : "";
+	if (!rest.length) { tell(text(file).split("\n").map(l => l.trim()).filter(l => l && l[0] !== '#').join("\n") || `${name} has no settings of its own, so all is as docs/settings.md says.`); return 0 }
+	if (!words.length) throw SET;
+	if (what === "part" || what === "set") throw "Parts have a command of their own: harness part";
+	if (value.includes("\n") || /[ \n]|^#/.test(what)) throw "A setting is one word and a value, on one line.";
+	if (away && !which && REPEATS.includes(what)) throw `Say which: harness set ${name} ${what} - VALUE`;
+	let was;
+	edit(file, now => { was = now; return withLine(now, what, value, away, which) ?? no(`${name} has no such line.`) });
+	const why = wrongIn({ name });
+	if (why) { edit(file, () => was); throw `${why}. ${STOP}` }
+	tell(away ? `It is gone, from ${name}'s next turn on.` : `${what} ${value}, from ${name}'s next turn on.`);
+	return 0;
 }
 
 function main([kind, what, ...rest]) {
-    if (kind === "settings") return set(m.args.slice(1));
-    if (kind === "review" && what && !rest.length) return review(what);
-    if (what === "add" && rest.length) return add(rest);
-    if (what === "list" && !rest.length) return listAll();
-    if (what === "test" && rest.length === 1) return test(rest[0]);
-    if (what === "remove" && rest.length === 1) return removeOne(rest[0]);
-    throw USAGE;
+	if (kind === "settings") return set(args.slice(1));
+	if (kind === "review" && what && !rest.length) return review(what);
+	if (what === "add" && rest.length) return add(rest);
+	if (what === "list" && !rest.length) return listAll();
+	if (what === "test" && rest.length === 1) return test(rest[0]);
+	if (what === "remove" && rest.length === 1) return removeOne(rest[0]);
+	throw USAGE;
 }
-return main(m.args);
+return main(args);
 "#
