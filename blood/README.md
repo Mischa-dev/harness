@@ -148,6 +148,7 @@ store/                   everything that ever happened to anyone
 - [docs/phase-two.md](docs/phase-two.md): the report on the last phase: what works, how it compares, what is proved, and what isn't known
 - [docs/evidence.md](docs/evidence.md): what is established, tested and only assumed
 - [docs/limits.md](docs/limits.md): what isn't Blood, what is missing, weak spots
+- [docs/changelog.md](docs/changelog.md): what changed for you, day by day
 - [docs/journal.md](docs/journal.md): how it got small and fast, with the mistakes. [docs/experiments.md](docs/experiments.md) has what was tried before that
 - [docs/operations.md](docs/operations.md): what they cost, whether they are well, what a turn did, and a file for a bug report
 - [docs/moving.md](docs/moving.md): coming from Hermes, OpenClaw or an earlier version

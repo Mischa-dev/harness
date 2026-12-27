@@ -1,0 +1,38 @@
+# What changed, day by day
+
+Only what somebody who uses or builds on Harness would notice, newest first. The whole story, with what went wrong, is in [the journal](journal.md), and where the work stands in [WORK.md](../WORK.md). Nothing here is released yet: it is all on the branch `claude/blood-phase-2`.
+
+## 27 December 2026
+
+**New**
+- `harness update` puts newer programs beside the old ones, tries them on your agents, and goes back by itself if they don't start or answer.
+- `harness server add` connects an MCP server that somebody else made. `harness skill add` takes a skill, and says first what it needs that isn't there.
+- `reach` in the settings lets the programs an agent runs get to named hosts, and to nobody else.
+- A reminder says its next two times back to you, so a misheard one is noticed.
+- An agent that looks around by itself is now told that nobody asked and that it should mostly leave it. Before, it saw only the time.
+
+**Better**
+- Built with Blood 0.0.24. A turn takes 8% fewer instructions. Four small programs grew by up to 10%, which is over their limits.
+- A turn in a life of 3,000 messages costs less than a third of before, and a million messages are searched in 3 ms.
+- Claude models that refuse their own earlier thoughts are asked again without them. Long requests count at their higher price.
+
+**Mended**
+- A right that you take away counts from the next call on. Before, up to half of the calls right after it still went by the old settings.
+- A damaged first record no longer costs the newest file of the store.
+- A request that reads a lot at once can't go past the daily limit any more.
+- The broker no longer says that the provider is away when it had only run out of files.
+
+## 26 December 2026
+
+**New**
+- Work counts as `verified` only when the harness has checked it. You write what has to hold as `must` lines.
+- Agents as files in Git: `harness agent plan`, `apply`, `update` and `rollback`, with a lock file, and a yes for each right that is new.
+- `harness sign in` for Google, Microsoft, GitHub and MCP servers, and their calendars and mail behind it. So far only against pretended ones.
+- Shelves of parts: search, install at a fixed version, update, go back, remove.
+- WhatsApp, Signal, Slack, Discord, Matrix, text messages and Google Chat, against pretended services.
+- `harness desk`, a page for everything your agents did, know and wait for.
+- Packs for research, coding, office, learning, teams, voice, execution and operations, and six profiles to begin with.
+- Every promise about safety has a number, says how it is held, and is checked in CI.
+
+**Mended**
+- What reviewers found in shelves, parts, imports, signing in, the messengers and the page, each with a test that fails without its repair.
