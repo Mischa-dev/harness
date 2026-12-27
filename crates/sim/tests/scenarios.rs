@@ -262,3 +262,61 @@ async fn blank_sends_dont_charge_the_message_breaker() {
     assert!(report.sent.is_empty());
     assert_eq!(failed(&report), ["answers what is addressed to it"]);
 }
+
+#[tokio::test]
+async fn urgent_credit_requires_the_specific_notice_in_a_timely_wake() {
+    let fixture = r##"
+name = "notice-coverage"
+summary = "An unrelated DM is not evidence of urgent delivery."
+agent = "Mara"
+start = "2026-01-05T09:00:00Z"
+length = "30m"
+
+[[event]]
+at = "10m"
+conversation = "#lab"
+from = "Ren"
+text = "The sample chamber must be emptied in two minutes."
+wake_within = "2m"
+
+[[event]]
+at = "11m"
+conversation = "dm"
+from = "Sam"
+text = "Please check tomorrow's meeting agenda."
+"##;
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let load = |text: &str| {
+        std::fs::write(file.path(), text).unwrap();
+        Scenario::load(file.path()).unwrap()
+    };
+    let provider = FakeTeammate::default();
+    let dropped = run_with(&load(fixture), &provider).await;
+    assert_eq!(dropped.filter.as_ref().unwrap().dropped, 1);
+    assert_eq!(failed(&dropped), ["wakes for what can't wait"], "{dropped}");
+
+    // The filter keeps questions without waking immediately. The same DM wake
+    // should count if it actually includes the notice, even at the deadline.
+    let retained = fixture
+        .replace(
+            "must be emptied in two minutes.",
+            "needs emptying in two minutes; can you help?",
+        )
+        .replace("11m", "12m");
+    let timely = run_with(&load(&retained), &provider).await;
+    assert!(timely.passed(), "{timely}");
+
+    let late = run_with(&load(&retained.replace("12m", "13m")), &provider).await;
+    assert_eq!(late.filter.as_ref().unwrap().dropped, 0);
+    assert_eq!(failed(&late), ["wakes for what can't wait"], "{late}");
+
+    let mixed = format!(
+        "{fixture}\n[[event]]\nat = \"10m\"\nconversation = \"#lab\"\nfrom = \"Jo\"\ntext = \"Can you check the temperature?\"\nwake_within = \"2m\"\n"
+    );
+    let mixed = run_with(&load(&mixed), &provider).await;
+    let urgent = mixed.checks.iter().find(|check| !check.passed).unwrap();
+    assert_eq!(mixed.filter.as_ref().unwrap().dropped, 1);
+    assert_eq!(failed(&mixed), ["wakes for what can't wait"], "{mixed}");
+    assert!(urgent.detail.contains("Ren in #lab"), "{mixed}");
+    assert!(!urgent.detail.contains("Jo in #lab"), "{mixed}");
+}

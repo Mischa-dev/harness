@@ -129,7 +129,9 @@ pub async fn run(
     let events = &scenario.events;
     let mut delivered = 0;
     // News the agent hasn't seen yet: it arrived, and the filter kept it.
-    let mut waiting: Vec<&Event> = Vec::new();
+    // Scenario positions survive filtering, including for identical messages.
+    let mut waiting: Vec<usize> = Vec::new();
+    let mut delivered_at = vec![None; events.len()];
     let mut days = BTreeSet::new();
     let mut errors = Vec::new();
     let mut wakes = 0;
@@ -167,16 +169,17 @@ pub async fn run(
         }
         clock.set(at);
 
-        let arrived = events[delivered..]
+        let arrived_count = events[delivered..]
             .iter()
             .take_while(|e| e.at <= at)
-            .collect::<Vec<_>>();
-        delivered += arrived.len();
+            .count();
+        let arrived = &events[delivered..delivered + arrived_count];
+        waiting.extend(delivered..delivered + arrived_count);
+        delivered += arrived_count;
         let for_agent = arrived.iter().filter(|e| e.addressed).count();
         let urgent = arrived
             .iter()
             .any(|e| e.addressed && e.conversation == "dm");
-        waiting.extend(arrived);
 
         // Nothing addressed and no look due: only the filter looks.
         let mut filter_woke = None;
@@ -190,7 +193,7 @@ pub async fn run(
                 agent: filter_agent.clone(),
                 watching_for: filter::watching_for(&store)?,
                 next_look: rhythm.next_look(),
-                events: waiting.iter().map(|e| event_line(e)).collect(),
+                events: waiting.iter().map(|&i| event_line(&events[i])).collect(),
                 replies: vec![],
             };
             match filter::look(helper.provider, &input, helper.profile_name, &filter_system).await {
@@ -237,7 +240,8 @@ pub async fn run(
         } else {
             WakeReason::NextLook
         };
-        let mut message = wake_message(at, &reason, &waiting);
+        let news: Vec<_> = waiting.iter().map(|&i| &events[i]).collect();
+        let mut message = wake_message(at, &reason, &news);
         if !due.is_empty() {
             message.push_str("\nCame due on your schedule:");
             for entry in &due {
@@ -249,7 +253,7 @@ pub async fn run(
             at,
             offset: schedule.offset,
             owner: Some(OWNER.into()),
-            workspace: Some(Ok(workspace_counts(&waiting))),
+            workspace: Some(Ok(workspace_counts(&news))),
             wakes_today: match store.current_day()? {
                 Some(day) => store.wakes_since(day.started_at)?.len(),
                 None => 0,
@@ -269,7 +273,10 @@ pub async fn run(
         };
         message.push_str("\n\n");
         message.push_str(&state.render());
-        waiting.clear();
+        // Credit only the messages actually included in this wake's input.
+        for i in waiting.drain(..) {
+            delivered_at[i] = Some(at);
+        }
 
         let result = Workday {
             store: &mut store,
@@ -321,6 +328,7 @@ pub async fn run(
         rhythm.paused().map(str::to_string),
         days.len(),
     );
+    report.check_urgent_delivery(scenario, &delivered_at);
     report.filter = helper.map(|_| stats);
     Ok(report)
 }
