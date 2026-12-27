@@ -217,7 +217,11 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
     let s = Shape { needs: Needs {} }
     if v.get_view("about") is .Some(about) {
         s.about = harness.own.text(about, "about")
-        if harness.own.number(about, "api") is .Some(n) && n != API.to_i64() { fail Broken { why: "it is written for version $n of parts, and this program has $API" } }
+        if about.get_view("api") is .Some(said) {
+            // As it was written, since what isn't a number may well be meant for another version too.
+            let api = std.json.encode(said.to_owned())
+            if api != "$API" { fail Broken { why: "it is written for version ${harness.line.brief(api)} of parts, and this program has $API" } }
+        }
         if about.get_view("needs") is .Some(needs) { s.needs = needs_of(needs)? }
     }
     s.sections = strings(v, "sections")

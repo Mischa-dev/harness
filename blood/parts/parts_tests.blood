@@ -169,6 +169,27 @@ test "a tool in a few lines" {
     }
 }
 
+test "a part for another version is refused with words that say so, however it says it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let tool = "\ntool(\"t\", \"\", {}, () => 1)"
+        for api in ["0", "2", "-1", "1.5", "\"1\"", "\"2\"", "null", "true", "[1]", "{}", "1e400", "1000000007", "99999999999999999999", "4294967297", "18446744073709551617"] {
+            let p = try part("part({ api: $api })$tool")
+            let right = p is .Err(e) && e.why.starts_with("it is written for version ") && e.why.contains("of parts, and this program has 1")
+            assert "$api $right" == "$api true"
+        }
+        for api in ["", "api: 1", "api: 1.0", "api: 2 - 1", "api: undefined"] {
+            let p = try part("part({ $api })$tool")
+            assert "$api ${p is .Ok(_)}" == "$api true"
+        }
+        // What only another version has is missed by its name.
+        for (words, what) in [("part({ api: 1 })\nweaver(\"x\")", "weaver"), ("part({ api: 1, needs: { weave: true } })", "weave")] {
+            let p = try part("$words$tool")
+            let right = p is .Err(e) && e.why.contains(what)
+            assert "$words $right" == "$words true"
+        }
+    }
+}
+
 test "a mistake in a part says where it is" {
     assert (try part("tool('x', 'y', {}, () => 1)\n\nconst a = ;")) is .Err(b) && b.line == 3
     assert (try part("part({})\ntool('x', 'y', { a: 'strin' }, () => 1)")) is .Err(b) && b.line == 2 && b.why.contains("`a` of `x`")

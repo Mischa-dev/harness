@@ -898,7 +898,7 @@ A program does one play after the other. It ends when its input ends. [sdks.py](
 
 ## Versions
 
-`"api": 1` in `part.json` is the version of everything on this page. New things may be added to it, so leave what you don't know alone. If something has to change or go, the number goes up, and a part for another version is refused with words that say so. A script can say it too, with `part({ api: 1 })`.
+`"api": 1` in `part.json` is the version of everything on this page. New things may be added to it, so leave what you don't know alone. If something has to change or go, the number goes up, and a part for another version is refused with words that say so. A script can say it too, with `part({ api: 1 })`. Anything else than that number is refused, also `"1"` or `1.5`.
 
 ## What parts cost
 

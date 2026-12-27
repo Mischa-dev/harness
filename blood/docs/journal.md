@@ -1153,3 +1153,5 @@ Somebody who hadn't written them took apart what had landed last: calendar and m
 The line isn't in the log, because it follows from what is. So the past is gone through again by the same rules, and only for a page that has such a turn on it. That is 3.5 KB of `harness`. A second kind of event would have been smaller, and the harness of last week would have refused the whole life for it.
 
 A test that plays one life to everybody at once is cheap: nine turns, six ways to look, two seconds.
+
+A script part could say `part({ api: "2" })`, and it ran as one of version 1, since only a number was looked at. A program part was refused for the same. Now both are.

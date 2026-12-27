@@ -401,6 +401,8 @@ MUTANTS = [
     ("a second greeting isn't looked at", "reach/cli/run.blood", ".Some(true) => { w.stage = .GreetsAgain;", ".Some(true) => { w.stage = .Open;"),
     ("whoever comes later reads only what the agent says of its work", "full/shown.blood", "if looked { add_verdicts(", "if false { add_verdicts("),
     ("an answer that nobody got stands in the past as if", "full/shown.blood", "if back { let _ = try things.insert(", "if false { let _ = try things.insert("),
+    ("a script for another version runs if it doesn't say it as a number", "parts/part.blood", "if api != \"$API\" {", "if harness.own.number(about, \"api\") is .Some(n) && n != API.to_i64() {"),
+    ("a program for another version runs", "parts/folder.blood", "if api != .Some(API.to_i64()) {", "if api is .None {"),
     ("another port of a named host is open", "reach/place.blood", "p.host == host && p.port == port", "p.host == host"),
     ("a sandbox with a network is taken for one without", "reach/cli/order.blood", " || o.options.contains(\"--share-net\")", ""),
 ]

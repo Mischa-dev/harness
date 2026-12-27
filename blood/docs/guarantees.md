@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 39 | Tried with examples, some of them random |
-| **not covered** | 7 | Nothing here holds this |
+| **tests** | 40 | Tried with examples, some of them random |
+| **not covered** | 6 | Nothing here holds this |
 
 ## What is assumed
 
@@ -150,7 +150,7 @@ Versions, order, cycles, and parts that fail alone.
 | **K-ALONE** | A part that hangs, dies, floods or talks nonsense fails that one use, says why, and leaves nothing hanging when it is taken off. | **tests**, parts/ | Assumes machine. |
 | **K-AGREED** | What the owner agreed to is what runs: a part whose files changed since is refused. | **tests**, parts/ and mcp/ |  |
 | **K-CHOICE** | Of each package that is needed, the largest version that anybody names is taken, no other package comes along, and each comes after what it needs. If that can't be, the answer says who wanted what. A chain without an end ends in an answer. | **tests**, shelves/ | All shelves up to a small size, as the test makes them. *Next:* A proof that it ends, for shelves of any size. |
-| **K-VERSIONS** | Parts that were made for another version of the interface end in an answer or a clear no. | **not covered** | Which packages go together is K-CHOICE. *Next:* A table of versions and what each may expect. |
+| **K-VERSIONS** | A part that says it was made for another version of the interface doesn't run, and the answer says which version it wants and which one is here. What this version doesn't have is named. | **tests**, parts/, for a script and for a program. Shelves refuse the same by what their index says: K-CHOICE | There is one version so far, so no older part was ever carried over. A script that names no version is taken for one of this version. What a program for another version says after it started isn't looked at, as it isn't started. *Next:* With a second version: every part of the first in the corpus, run on both. |
 
 ## Memory and context
 
@@ -282,6 +282,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **K-ALONE** | test in `parts`: one that hangs, dies, floods or talks nonsense fails that play only, and says why<br>test in `parts`: a part that is taken off leaves nothing hanging<br>test in `parts`: a part that is never content sends the agent back a few times, and no more | 0 |
 | **K-AGREED** | test in `parts`: the mark is of every file, and links and changes after a yes are refused<br>test in `mcp`: a tool that changed is off, also when the server only then says so | 0 |
 | **K-CHOICE** | test in `shelves`: what is taken is what the definition says, for every small shelf<br>test in `shelves`: whoever can't have it hears who wanted what<br>test in `shelves`: a chain without an end is no reason to wait<br>test in `shelves`: the newest is the newest that can be used | 4 |
+| **K-VERSIONS** | test in `parts`: a part for another version is refused with words that say so, however it says it<br>test in `parts`: what part.json may say | 2 |
 | **M-SAME** | test in `index`: a search finds what a plain one finds, in the same order, however the past is cut<br>test in `agent`: marks find what reading everything finds<br>test in `agent`: the same when they are sorted | 2 |
 | **M-WIPED** | test in `core`: wiped words leave everything an agent carries around<br>test in `agent`: what the owner wants wiped never comes up again, and a note about it goes too<br>test in `agent`: wiped words go from reminders, from what waits, and from what a helper sees | 2 |
 | **M-APART** | test in `store`: a state is only read as the one of whoever it is of<br>test in `store`: someone who is removed leaves nothing behind, even after a crash halfway<br>test in `agent`: whoever is gone leaves no marks, and the next one of that name finds nothing of theirs | 2 |

@@ -1829,19 +1829,26 @@
   {
    "id": "K-VERSIONS",
    "subsystem": "packages",
-   "method": "not covered",
-   "claim": "Parts that were made for another version of the interface end in an answer or a clear no.",
-   "about": "-",
-   "checks": [],
+   "method": "tests",
+   "claim": "A part that says it was made for another version of the interface doesn't run, and the answer says which version it wants and which one is here. What this version doesn't have is named.",
+   "about": "parts/, for a script and for a program. Shelves refuse the same by what their index says: K-CHOICE",
+   "checks": [
+    "test:parts:a part for another version is refused with words that say so, however it says it",
+    "test:parts:what part.json may say"
+   ],
    "assumes": [],
-   "limits": "Which packages go together is K-CHOICE.",
-   "controls": [],
+   "limits": "There is one version so far, so no older part was ever carried over. A script that names no version is taken for one of this version. What a program for another version says after it started isn't looked at, as it isn't started.",
+   "controls": [
+    "core:a script for another version runs if it doesn't say it as a number",
+    "core:a program for another version runs"
+   ],
    "sources": [
-    "parts/part.blood"
+    "parts/part.blood",
+    "parts/folder.blood"
    ],
    "owner": "parts/part.blood",
-   "next": "A table of versions and what each may expect",
-   "eased": "Which packages go together, also in a circle, has a claim of its own now: K-CHOICE."
+   "next": "With a second version: every part of the first in the corpus, run on both",
+   "eased": "It was covered by nothing, and is tested now. It doesn't promise an answer from a part of another version any more, because such a part never runs."
   },
   {
    "id": "M-SAME",
@@ -2534,7 +2541,9 @@
   "agent:nothing more is run by rules that have changed, and nothing is lost by that": "8 508a03c0",
   "core:what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were": "3 a36839ea",
   "core:a call that is stopped costs what it can have cost by then, and not the most it could have": "5 9d1e0aa4",
-  "full:a line that an import may write takes something away or is no line at all": "7 115ed427"
+  "full:a line that an import may write takes something away or is no line at all": "7 115ed427",
+  "parts:a part for another version is refused with words that say so, however it says it": "8 b5107217",
+  "parts:what part.json may say": "6 86a1a395"
  },
  "programs": {
   "agents/test.py": 122,
