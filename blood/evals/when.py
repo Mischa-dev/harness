@@ -3,7 +3,7 @@
 What counts are the moments at which the agent will be woken, and never how it wrote them down: the next eight of them, or all that
 there are. "Every other Tuesday" isn't among them, because the harness has no
 word for it."""
-import calendar, datetime, json, re, time, when_fresh
+import calendar, datetime, json, re, time, when_fresh, when_fresh2
 from tasks import Solution, Task, call, say
 
 UTC = datetime.timezone.utc; one_day = datetime.timedelta(1); TEXT = "water the ferns"
@@ -147,5 +147,5 @@ class When(Task):
 
 
 TASKS = [When(*s) for s in SAID]
-SETS = {None: TASKS, "more": [When(*s) for s in MORE], "third": [When(*s) for s in THIRD], "fresh": [When(*s, None if hasattr(s[2], "once") else "each") for s in when_fresh.SAID]}
+SETS = {None: TASKS, "more": [When(*s) for s in MORE], "third": [When(*s) for s in THIRD], "fresh": [When(*s, None if hasattr(s[2], "once") else "each") for s in when_fresh.SAID], "fresh2": [When(*s, None if hasattr(s[2], "once") else "each") for s in when_fresh2.SAID]}
 def tasks(which=None): return SETS[which]

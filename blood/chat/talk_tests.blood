@@ -25,6 +25,17 @@ test "a reply streams, folds what was done, and isn't said twice" {
     assert t.above[t.above.len() - 1] == "and more" && t.above.len() == 5 && !t.busy
 }
 
+test "what a reminder was set for is shown, whatever the agent says of it" {
+    let set = "Set for Mon 2027-01-04 07:30, every 20160 minutes. Then Mon 2027-01-18 07:30 and Mon 2027-02-01 07:30."
+    for more in [false, true] {
+        let t = new_talk()
+        hears(mut t, 0, ["{\"from\":\"ada\",\"calling\":\"remind\",\"call\":1,\"with\":\"{\\\"key\\\":\\\"ferns\\\"}\"}", "{\"from\":\"ada\",\"called\":\"remind\",\"call\":1,\"failed\":false,\"outside\":false,\"gave\":\"$set\"}"])
+        if more { hears(mut t, 0, ["{\"from\":\"ada\",\"calling\":\"look\",\"call\":2,\"with\":\"{}\"}", "{\"from\":\"ada\",\"called\":\"look\",\"call\":2,\"failed\":false,\"outside\":false,\"gave\":\"a\"}"]) }
+        hears(mut t, 0, ["{\"from\":\"ada\",\"words\":\"Every six weeks.\\n\"}"])
+        assert std.text.join(t.above, " ").contains("2027-01-18")
+    }
+}
+
 test "what comes in between doesn't make a reply come twice" {
     let t = new_talk()
     hears(mut t, 0, ["{\"from\":\"ada\",\"words\":\"One. \"}", "{\"from\":\"ada\",\"heard\":\"wait\",\"by\":\"you\",\"outside\":false,\"key\":\"k\"}", "{\"from\":\"ada\",\"words\":\"Two.\"}", "{\"from\":\"ada\",\"said\":\"One. Two. Three.\"}"])

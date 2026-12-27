@@ -91,6 +91,7 @@ th { font-weight: 600; font-size: .8125rem; color: var(--quiet); }
 .step .one h3 { font-size: .875rem; font-weight: 600; }
 .step pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow-y: auto; margin-top: .375rem; }
 .failed { color: var(--bad); }
+.set { display: block; margin-left: 1em; }
 .note { font-size: .875rem; color: var(--quiet); overflow-wrap: anywhere; }
 .note.warn { color: var(--ask); }
 

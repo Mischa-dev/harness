@@ -187,6 +187,8 @@ function title(g) {
   const s = g.e.firstChild; s.replaceChildren(words);
   if (bad) s.append(make("span", {className: "failed", textContent: one ? "  failed" : `  ${bad} failed`}));
   else if (open) s.append(" \u2026");
+  // What a model says of a time and what it set aren't always the same, so its owner sees what was set.
+  for (const t of g.all) if (t.tool === "remind" && t.gave && !t.failed) s.append(make("span", {className: "set", textContent: brief(clean(t.gave), 200)}));
 }
 function step(s) {
   if (past) return;

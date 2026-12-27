@@ -181,6 +181,8 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
         t.note(dim("$who${gist(tool, text(v, "with"))}", t.color))
     } else if has(v, "called") {
         if v.get_view("failed") is .Some(f) { if f.as_bool() ?? false { t.note(dim("${who}that failed", t.color)) } }
+        // What a model says of a time and what it set aren't always the same, so the owner sees what was set.
+        if text(v, "called") == "remind" && !(v.get_view("failed") is .Some(f) && (f.as_bool() ?? false)) { t.note(dim("$who${harness.line.brief_in(harness.line.plain(text(v, "gave")), 200)}", t.color)) }
     } else if has(v, "needs_yes") {
         let n = number(v, "needs_yes")
         t.shown = ""

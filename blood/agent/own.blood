@@ -238,7 +238,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
             fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.repeat.words()}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
         }
     }
-    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${next_two(due, me)}${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
     // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
     if repeat is .Cron(_) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
     let week: i64 = 604_800_000
@@ -252,6 +252,16 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
         text.push(" You have another one then: [${d.key}] ${harness.core.brief(d.text)}. If it is the same, cancel one.")
     } }
     did(text, [.Planned { due }])
+}
+
+/// The next times, for whoever set every six weeks as every two. Every few minutes needs no telling.
+priv fn next_two(d: harness.core.Due, me: harness.policy.Caller) -> str {
+    if d.repeat.is_often() && !(d.repeat is .Every { ms } && ms >= 86_400_000) { return "" }
+    let ahead = me.rules.offset.to_i64() * 60_000
+    let one = d.after(d.at, me.rules.offset)
+    let one = one ?? { return "" }
+    let two = harness.core.Due { at: one, ..d.clone() }
+    " Then ${harness.core.clock_text(one + ahead)}${if two.after(one, me.rules.offset) is .Some(t) { " and ${harness.core.clock_text(t + ahead)}" } else { "" }}."
 }
 
 /// Models name what they write, as in "cron 0 12 L * *".

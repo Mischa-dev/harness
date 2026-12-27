@@ -137,7 +137,7 @@ In the fourth round one rule is turned around for that time only. The share that
 ### Times in words
 
 `when.py` has 20 sentences such as "every first Monday of the month at nine", also in Dutch and German. What counts are the next eight moments that were really planned, worked out here a second time. `--split when-more` has 13 others,
-which were written after the first 20 had been used to repair something, and `when-third` another 14 for the same reason. `when-fresh` has 30 by an author who had seen neither the harness nor a result.
+which were written after the first 20 had been used to repair something, and `when-third` another 14 for the same reason. `when-fresh` has 30 by an author who had seen neither the harness nor a result, and `when-fresh2` 30 more.
 
 ### The sealed families
 

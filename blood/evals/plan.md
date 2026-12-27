@@ -153,3 +153,7 @@ it is in this commit, three times each, $0.10 at most. Done with 95 of 100, as b
 **What came of it: 81 of 90, 90% (81 to 97), $0.011. Not done.** Three misses are one sentence: "19 December", said on the 27th, where it says that this has passed and asks if next year is meant. The other six are silent: tomorrow that is today,
 the first Thursday on a Friday, "every six weeks" as every two, a week from tomorrow a day early, a Thursday a week late, and one Tuesday instead of all. In four of these the agent names the wrong day in its
 answer, so whoever reads it can see it. In two it says the right thing and has planned another.
+
+**Then the harness learned one thing that isn't about any of those sentences** (27 December 2026, 01:20 UTC): its answer names the next two times as well, so whoever set every two weeks for every six can see it, and the terminal and the page show
+that line to the owner whatever the agent says. Does it help the agent too? `--split when-fresh2` has 30 more by the same author, who was told nothing of what came of the first. Two sides: the harness before this and with it, three times each,
+$0.10 at most for each. Done with 95 of 100, for the one with it. A difference counts if its range doesn't hold zero, and with 30 sentences and nine misses to begin with it most likely will hold it. This is the last run of this kind.
