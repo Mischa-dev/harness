@@ -181,10 +181,24 @@ jobs:
       - run: python3 examples/embedded/test.py
       # Profiles, archives, and the way of somebody with nothing: a plain Ubuntu, from the archive to a first answer, updates and out again.
       - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test.py
-      # An update of agents that live, and the way back, also after an end at each step. And a machine with a real systemd that is restarted.
-      - run: HARNESS_BIN=$PWD/bin/small python3 profiles/test_update.py
       - run: HARNESS_BIN=$PWD/bin/small CONTAINER_REAL=1 python3 container/test.py
-      - run: HARNESS_BIN=$PWD/bin/small MACHINE_REAL=1 python3 container/machine.py
+
+  # An update of agents that live, and the way back, also after an end at each step. And a machine with a real systemd that is restarted.
+  updates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      HARNESS_BIN: ${{ github.workspace }}/blood/bin/small
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: make small OUT=bin/small
+      - run: python3 profiles/test_update.py
+      - run: MACHINE_REAL=1 python3 container/machine.py
 
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:
