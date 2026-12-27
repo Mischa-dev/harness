@@ -205,6 +205,11 @@ def test_pages_that_break_the_browser():
         # All of the browser is shot, as the system does when memory is short.
         pid = int(subprocess.run(["pgrep", "-P", str(a.p.pid)], capture_output=True, text=True).stdout.split()[0]); os.kill(pid, signal.SIGKILL); time.sleep(0.5); said = a.do("click Teapot"); assert "no page is open" in said or "broke down" in said, said; has(a.go("shop"), "Done.")
 
+def test_a_site_opens_again_after_one_of_its_pages_hung():
+    w = web()
+    with Agent(w) as a:
+        for _ in range(3): a.go("evil", "/hangs"); has(a.do("click Hang"), "doesn't answer any more"); has(a.go("evil", "/endless"), "Done."); has(a.look(), "Line 1 goes")
+
 def test_an_answer_that_got_lost():
     w = web(); w.lost = True; fill = ("fill Name = Sam", "fill Phone = 020123456", "choose Time = 18:00", "click Friday, March 6", "click Book the table")
     with Agent(w) as a:
