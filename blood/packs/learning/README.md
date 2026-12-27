@@ -6,7 +6,8 @@ Two parts for one of your agents, and an example of a memory of another kind.
 - **`corrections`** makes a note of what you correct, and of what you said no to. What the agent wants to note after it has read a page or a mail waits for your yes.
 - **A memory of another kind** looks things up in an SQLite file instead of in the harness's log. It shows how a memory is replaced, for one agent, without a change to the harness.
 
-**Nobody has tried yet whether this makes an agent better with a real model.** All tests use a pretend one. That a skill can also do harm is why each is tried first, and why it is easy to be rid of. [What was tried](#what-was-tried) has the list.
+**You most likely don't need it.** With GPT-6 Luna, on eight kinds of work that came six times each, an agent without this pack kept 89% of the rules it had been told once. With it, 94%, and it cost 1.53 times as much. That isn't the 10 points we had
+asked for beforehand, so none of our [profiles](../../profiles) switch it on any more. [What was tried](#what-was-tried) has the numbers. It may do more for longer work, or with another model, and nobody has tried that. That a skill can also do harm is why each is tried first, and why it is easy to be rid of.
 
 ## Set it up
 
@@ -166,4 +167,15 @@ The files of the home are then what they were before, to the byte, unless you ch
 
 `tests/controls.py` breaks one place at a time, 21 in all, and looks whether the test for it fails.
 
-**Never tried:** a real model, so nobody knows how good proposals, cases and trials are. A real person who corrects it for a week. An agent with thousands of messages in the other memory. A Mac.
+**With a real model, once** (27 December 2026, GPT-6 Luna, 24 lives on each side, [what was asked](../../evals/plan.md)). Invoices, time sheets, phone numbers and five more come six times, with three house rules that the owner only names once a
+result was wrong:
+
+| | Rules kept at the first try, rounds 2 to 6 | Times the owner had to correct it | A life costs |
+| --- | --- | --- | --- |
+| without the pack | 88.6% | 1.92 | $0.0078 |
+| with it | 94.4%, +5.8 points (1.4 to 10.8) | 1.58 | $0.0119, 1.53 times |
+| `learns yes` instead, no pack | 91.1%, +2.5 points (-4.7 to 9.4) | 1.79 | $0.0076 |
+
+Which of the two parts the gain comes from wasn't looked at.
+
+**Never tried:** another model. A real person who corrects it for a week. An agent with thousands of messages in the other memory. A Mac.

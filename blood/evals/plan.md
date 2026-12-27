@@ -121,6 +121,10 @@ rule broken. The owner then named the rules, all of them kept, and never the for
 own skills 68% (+8.3, -5.0 to 24.7, for 0.94 times). Seen before the change, and it is not what is going to be reported. The sentence now says what the key is and what the value is, and the reader takes both forms. Same work, same sides,
 same rule for the decision, $1.50 at most again. A second fault of this kind would end the attempt and be reported as that.
 
+**What came of it, $0.67:** the harness as it is keeps 88.6% of the rules at the first try after hearing them once. With the pack 94.4%, **+5.8 points (1.4 to 10.8) for 1.53 times the money. So it isn't worth having by the rule above**, though it does
+something. It came out of the profile `personal`, which had switched it on. With `learns yes` 91.1%, +2.5 (-4.7 to 9.4) for 0.97 times. Before anybody had said a word it was 10%, so the work isn't too easy. The rule that was turned around once was
+kept that time in 92 to 100 of 100, and in the other rounds in 88 to 96. The pack's side was cut off after 13 lives, since the purse still held what the first run had cost. The 11 that were missing were lived with the same programs an hour later.
+
 ## Does it understand a time in words? (written down on 27 December 2026 at 00:05 UTC, before its first call)
 
 `--split when`: 20 sentences such as "every first Monday of the month at nine", two in Dutch, one in German, and four that hold only once. What counts are the next eight moments that were really planned. The harness as it is, GPT-6 Luna thinking a little,
@@ -145,3 +149,7 @@ of the tool now says which time is left out, and that a line doesn't come at the
 
 **The one that counts, written down on 27 December 2026 at 01:10 UTC:** `--split when-fresh`, 30 sentences by an author who saw neither the harness nor any of these results, and who was asked to leave out whatever has two readings. The harness as
 it is in this commit, three times each, $0.10 at most. Done with 95 of 100, as before. Nothing is repaired on these: whatever fails is reported, and the row of the table says what it says.
+
+**What came of it: 81 of 90, 90% (81 to 97), $0.011. Not done.** Three misses are one sentence: "19 December", said on the 27th, where it says that this has passed and asks if next year is meant. The other six are silent: tomorrow that is today,
+the first Thursday on a Friday, "every six weeks" as every two, a week from tomorrow a day early, a Thursday a week late, and one Tuesday instead of all. In four of these the agent names the wrong day in its
+answer, so whoever reads it can see it. In two it says the right thing and has planned another.

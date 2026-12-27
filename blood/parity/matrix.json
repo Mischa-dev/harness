@@ -4508,7 +4508,7 @@
      "packs/learning/tests/test.py::test_a_way_that_makes_it_worse_or_changes_nothing_isnt_proposed",
      "packs/learning/tests/test.py::test_words_of_a_page_never_become_a_way_unnoticed"
     ],
-    "limits": "With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. All of it with a pretend model only: nobody knows yet whether real proposals are any good, or whether they help. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them.",
+    "limits": "With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. With GPT-6 Luna the whole pack kept 94 of 100 house rules where an agent without it kept 89, for 1.5 times the money, which is less than we had asked for beforehand, so no profile switches it on. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them. That was 91 of 100, which can be chance.",
     "setup": [
      "packs/learning/setup.py add ada",
      "type yes twice",
@@ -4938,7 +4938,7 @@
      "packs/learning/tests/test.py::test_a_no_is_remembered_with_what_it_was_about",
      "packs/learning/tests/test.py::test_words_of_a_mail_never_become_a_note_unnoticed"
     ],
-    "limits": "With the learning pack a correction is asked for as a note, and a no to a question becomes one. It recognises corrections by how they begin, in English, Dutch and German. That the note is in sight was tested, and not that a real model then does it right. Without the pack a no teaches it nothing."
+    "limits": "With GPT-6 Luna, eight kinds of work that came six times: rules that the owner had named once were kept at the first try in 89 of 100, and in 10 of 100 before that. With the learning pack, where a correction is asked for as a note and a no to a question becomes one, in 94 of 100, for 1.5 times the money. It recognises corrections by how they begin, in English, Dutch and German. Without the pack a no teaches it nothing. No real person has corrected it for a week."
    },
    "competitors": {
     "hermes": {
@@ -5050,7 +5050,7 @@
     "score": 6,
     "why": "Saying the same thing twice is what makes people give up."
    },
-   "next": "Try it with a real model over a week, and count what is corrected twice."
+   "next": "Try it with a real person for a week, and count what is corrected twice."
   },
   {
    "id": "mem-documents",
@@ -5362,7 +5362,7 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "partial",
     "path": [
      "agent/",
      "core/",
@@ -5374,9 +5374,11 @@
      "core/cron_tests.blood::a line of cron comes when it says",
      "core/cron_tests.blood::eight in the morning stays eight in the morning when the clocks are changed",
      "agent/live_tests.blood::the same thing at the same time is planned once",
-     "exam/scenarios/quiet-week.scenario"
+     "exam/scenarios/quiet-week.scenario",
+     "agent/live_tests.blood::a line of cron as models write it, and a day that is long gone",
+     "agent/live_tests.blood::what a reminder leaves out is said"
     ],
-    "limits": "It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused."
+    "limits": "It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday, `fri#L` for the last Friday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. With GPT-6 Luna, 30 sentences by an author who had seen nothing of the harness, three times each: 81 of 90 were planned right, 90%, and six of the nine others were wrong without a word. A cron line that a model gets wrong most often, with a day of the month and a weekday, is refused, and a time that is left out is named to it. A line that would come more often than every five minutes is refused."
    },
    "competitors": {
     "hermes": {
@@ -5490,7 +5492,7 @@
     "score": 8,
     "why": "The rent is monthly. And imported routines are cron lines: what can't be said can't come along."
    },
-   "next": "Ask a real model for twenty times in words, and count the right lines."
+   "next": "Show the owner the next three times of a new reminder, without asking the model for them."
   },
   {
    "id": "time-manage",

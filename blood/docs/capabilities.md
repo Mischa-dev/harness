@@ -76,7 +76,7 @@ This comes from reading their code and documents, not from trying every feature.
 1. A browser that has been used on real sites. [The one there is](../packs/research/README.md) fills in forms and stays signed in, and was only tried on sites of our own.
 2. A real provider for mail and calendar. [The office](../packs/office/README.md) speaks with Google and Microsoft after a [sign-in](signin.md), and with others by a password, and so far only with pretended ones and with servers on this machine.
 3. Voice calls. Voice notes, both ways, need [a pack](../packs/voice/README.md) and a speech engine of yours or a service.
-4. Learning that is known to help. [The learning pack](../packs/learning/README.md) looks back at finished work and tries what it proposes, and no real model has done that yet.
+4. Learning that is known to help. [The learning pack](../packs/learning/README.md) looks back at finished work and tries what it proposes. With a real model it added 6 points to the 89% of house rules that an agent keeps anyway after hearing them once, for 1.5 times the money.
 5. For coding: [the pack for it](../packs/developer/README.md) on a real GitLab or Forgejo, and its workers with a real model.
 6. Changing settings in the browser.
 7. Services that keep running and can be reached. `/undo` only takes back changes by its own tools for files, and what programs changed needs the pack `developer`.

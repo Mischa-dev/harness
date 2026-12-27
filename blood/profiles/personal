@@ -14,12 +14,6 @@ set      quiet 22:00-07:30
 set      unasked_per_day 4
   gives  and this many of those in a day
 
-do       packs/learning/setup.py add {agent}
-  gives  notes of what you correct, and ways of working that it tries first and then proposes. That asks a model at 20:40 on days with work
-  adds   part learning, part corrections
-  needs  python3.11 python3
-  undo   packs/learning/setup.py remove {agent}
-
 do       packs/research/setup.py research {agent}
   gives  finding, opening and keeping sources, and a check of quotes against them. It asks Wikipedia, Crossref, arXiv and Europe PMC
   adds   part cited, server library
@@ -37,4 +31,5 @@ do       packs/voice/setup.py skill {agent}
 later    harness phone                                 talk with it on your phone. It asks for the key of a Telegram bot
 later    packs/office/setup.py mail {agent}            your mail. It asks for the servers and the password
 later    packs/office/setup.py calendar {agent}        your calendar, the same way
+later    packs/learning/setup.py add {agent}           notes of what you correct, and ways of working that it tries first. It keeps a little more of what you say once, for half as much money again
 later    packs/voice/setup.py program {agent} own hear -- PROGRAM ...     voice notes, with a program of yours

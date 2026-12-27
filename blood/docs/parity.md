@@ -52,7 +52,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 32 | 5 |  | 7 |  |  |  |  |  |
+| **Blood** | 32 | 4 |  | 8 |  |  |  |  |  |
 | Hermes Agent | 4 | 32 |  | 7 |  |  |  | 1 |  |
 | OpenClaw | 3 | 34 |  | 6 |  |  |  | 1 |  |
 | Pi | 1 | 17 |  | 6 | 4 |  | 4 | 9 | 3 |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 54 | 7 | 15 | 25 | 3 |  | 3 |  |  |
+| **Blood** | 54 | 6 | 15 | 26 | 3 |  | 3 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 70 | 8 | 26 | 30 | 5 |  | 6 |  |  |
+| **Blood** | 70 | 7 | 26 | 31 | 5 |  | 6 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -202,7 +202,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It writes a mail for me and sends it after I have seen it (office-mail-send) | a week | ◐ | 4 | 2 | 5 | 2 | 9 | A draft in your own mailbox is nearly as good and can't go wrong. | One real mailbox from each of three providers. Then files that go with a mail. |
 | I reach it from another computer, safely (talk-remote) | a week | ◇ | 4 | 3 | 5 | 3 | 9 | An agent that is always on lives elsewhere. Opening the page without care gives it to strangers, so this has to be right. | A recipe for ssh and Tailscale that a test follows. Then an address of its own with a login, after a security review. |
 | Skills that people wrote for other agents work here (ext-skills) | an hour | ◔ | 4 | 4 | 2 | 2 | 8 | Many skills would seem to work and fail in the middle. | Read what a skill needs, say what is missing before it is taken, and fill in the names for its own folder. |
-| I say "every first Monday at nine" and it understands (time-words) | an hour | ○ | 4 | 3 | 3 | 2 | 8 | The rent is monthly. And imported routines are cron lines: what can't be said can't come along. | Ask a real model for twenty times in words, and count the right lines. |
+| I say "every first Monday at nine" and it understands (time-words) | an hour | ◔ | 4 | 3 | 3 | 2 | 8 | The rent is monthly. And imported routines are cron lines: what can't be said can't come along. | Show the owner the next three times of a new reminder, without asking the model for them. |
 | It looks things up on the web and says where it found them (web-search) | an hour | ◐ | 5 | 3 | 2 | 2 | 8 | Asked within the first ten minutes. A fresh Hermes searches without any key, in turn over the free tiers of four services. | Try the four without an account for real, and offer them in the first start with one question. |
 | I say which addresses its programs may reach (safe-network-list) | a week | ◔ | 4 | 3 | 4 | 3 | 8 | All or nothing means people who need `npm install` do it by hand, or leave. | A small proxy in the sandbox that lets named hosts through, with ready lists for the registries. |
 | It clicks and types on a page for me (web-act) | a week | ◐ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Ten real sites that somebody uses, with that person beside it. |
@@ -214,7 +214,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I look for something ready-made, and take it (ext-catalogue) | an hour | ◔ | 4 | 3 | 3 | 4 | 6 | Hermes lists 3,335 plugins at a fixed commit. A list of ours would be empty, so use theirs for skills. | `harness skill find` over sources that others already read: folders on GitHub and /.well-known/skills. Each at a commit, shown before it is taken. |
 | I send a voice note, and it understands (media-voice-in) | an hour | ◐ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | One real bot, one real phone and one real service. Then a larger model, and languages other than English. |
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | ◐ | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | Try each with a cheap real model on a few tasks, and Claude Code at all. |
-| I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Try it with a real model over a week, and count what is corrected twice. |
+| I correct it once, and it doesn't make that mistake again (mem-corrections) | a week | ◔ | 4 | 2 | 3 | 3 | 6 | Saying the same thing twice is what makes people give up. | Try it with a real person for a week, and count what is corrected twice. |
 | It writes down how it did something, and does it better the next time (mem-learn-skill) | a week | ◔ | 4 | 3 | 2 | 3 | 6 | The reason many give for Hermes. The way from work to a tried proposal is there. What is missing is a measurement with a real model. | Measure it with a real model on tasks that come again: with the pack, without it, and with `learns yes`. |
 | It puts an appointment in my calendar, and moves one (office-calendar-write) | a week | ◐ | 4 | 2 | 3 | 3 | 6 | "Put it in my calendar" follows right after "when am I free". | One real calendar from each of two providers. |
 | It reads and writes my notes in Obsidian, Notion or the like (office-notes) | a week | ◇ | 3 | 2 | 2 | 1 | 6 | Much used by those who like such agents, and nearly free for us. | Try both once and write the recipe. A test with a small vault of our own. |
@@ -313,10 +313,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `mem-long-talk` implemented but unverified. Use: fold, keep, bring in settings. 3 tests. Putting a conversation away was tested in the test host and in simulated months. In the installed program only one very long message. In the first month sending everything shows more than looking things up: 38 of 42 answers in sight, and 29 (docs/limits.md).
 - `mem-edit-forget` verified end-to-end. Use: harness memory note; harness memory forget; "forget that". 3 tests. Wiped words leave its sight and not the disk. Only removing the whole agent does that.
 - `mem-provider` verified end-to-end. Use: packs/learning/setup.py memory ada; recall(), settle() in a part. 5 tests. The example keeps everything in an SQLite file on this machine. Whatever stands there has to be an MCP server that the owner calls trusted. A service on the web that others write to can't be used for what comes up by itself. No known memory service was tried, and nobody compared the example with what is built in.
-- `mem-learn-skill` partial. Use: packs/learning/setup.py add ada; /learned. Or learns yes. 5 tests. With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. All of it with a pretend model only: nobody knows yet whether real proposals are any good, or whether they help. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them.
+- `mem-learn-skill` partial. Use: packs/learning/setup.py add ada; /learned. Or learns yes. 5 tests. With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. With GPT-6 Luna the whole pack kept 94 of 100 house rules where an agent without it kept 89, for 1.5 times the money, which is less than we had asked for beforehand, so no profile switches it on. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them. That was 91 of 100, which can be chance.
 - `mem-skill-care` partial. Use: /learned; /learned off, back, forget. 4 tests. Only for what the learning pack learned: it counts uses and how they went, switches off what goes badly or isn't used for 120 days, and keeps two versions. It goes by failed calls and by corrections it recognises. Skills in files are counted by nobody, and two that say nearly the same under two names aren't found.
 - `mem-project-rules` partial. Use: AGENTS.md in the folder it works in. 1 test. It is told that the file is there and to read it before it changes anything. The test sees that it is told, not that it reads. CLAUDE.md, rules in folders below and rules of your own for all projects aren't looked for.
-- `mem-corrections` partial. Use: say it; /notes with the learning pack. 6 tests. With the learning pack a correction is asked for as a note, and a no to a question becomes one. It recognises corrections by how they begin, in English, Dutch and German. That the note is in sight was tested, and not that a real model then does it right. Without the pack a no teaches it nothing.
+- `mem-corrections` partial. Use: say it; /notes with the learning pack. 6 tests. With GPT-6 Luna, eight kinds of work that came six times: rules that the owner had named once were kept at the first try in 89 of 100, and in 10 of 100 before that. With the learning pack, where a correction is asked for as a note and a no to a question becomes one, in 94 of 100, for 1.5 times the money. It recognises corrections by how they begin, in English, Dutch and German. Without the pack a no teaches it nothing. No real person has corrected it for a week.
 - `mem-documents` partial. Use: files FOLDER; find; look with ask. 3 tests. It looks for words in text files, and has a file read. PDFs only one by one. No index of a large folder.
 
 ## By the clock
@@ -324,7 +324,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | It reminds me at the right time, also if it was off in between | **●** | ○ | ○ | ◇ | ○ | ◔ | ? | ○ | ○ | ○ | ○ | – |
-| I say "every first Monday at nine" and it understands | **○** | ○ | ○ | ? | ○ | ○ | ? | ◔ | ○ | ○ | ○ | – |
+| I say "every first Monday at nine" and it understands | **◔** | ○ | ○ | ? | ○ | ○ | ? | ◔ | ○ | ○ | ○ | – |
 | I see all that is planned, and change, pause or delete it | **●** | ● | ● | ? | ○ | ○ | ? | ○ | ○ | ○ | ○ | · |
 | A script runs by the clock and costs nothing, unless there is something to say | **●** | ● | ● | ? | ○ | ◔ | ? | ? | ○ | ○ | ○ | ◇ |
 | It tells me when something on a page changes | **◇** | ○ | ◔ | ? | ? | ◔ | ? | ? | ◔ | ? | ? | – |
@@ -336,7 +336,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It looks around now and then by itself, and writes only if there is a reason | **○** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ○ | ◔ | – |
 
 - `time-remind` verified end-to-end. Use: "remind me at five". 5 tests. The machine has to be on, and the harness has to run: see `harness service install`. In one test the clock is moved while the harness is stopped. Whether a real model writes down the right time for your words is in `exam/`, not here.
-- `time-words` implemented but unverified. Use: "every weekday at eight"; "on the first of the month". 5 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. A pretend model wrote the lines in the test. No real one was asked whether it finds the right line for your words. A line that would come more often than every five minutes is refused.
+- `time-words` partial. Use: "every weekday at eight"; "on the first of the month". 7 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday, `fri#L` for the last Friday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. With GPT-6 Luna, 30 sentences by an author who had seen nothing of the harness, three times each: 81 of 90 were planned right, 90%, and six of the nine others were wrong without a word. A cron line that a model gets wrong most often, with a day of the month and a weekday, is refused, and a time that is left out is named to it. A line that would come more often than every five minutes is refused.
 - `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
 - `time-no-model` verified end-to-end. Use: every() in a part; `every` in a crew. 4 tests. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
