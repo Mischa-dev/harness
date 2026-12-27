@@ -575,6 +575,31 @@ test "a store that a newer version wrote is refused, and stays as it is to the b
     }
 }
 
+test "a store whose format can't be read is refused too, and nobody writes over it" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s => let _ = s.born("a", 0)?; s.save()? }?
+        for said in ["two\n", "99999999999\n", "2 beta\n"] {
+            std.sys.Fs.write("$F/format", std.bytes.of_str(said))?
+            let before = all_of(F)?
+            let (one, two) = refused(F)
+            assert one == two && one.contains("$F/format")
+            assert all_of(F)? == before
+        }
+        // What the power can leave of it, from when nobody waited for the disk.
+        for said in ["", "\0\0"] { std.sys.Fs.write("$F/format", std.bytes.of_str(said))?; using(F) { mut s => assert life(s, "a")? == ["a"] }? }
+    }
+}
+
+test "once a store was opened, its format outlasts the power" {
+    for n in 1..40u64 {
+        provide { std.sim.SimDisk, std.sys.Random.Live } { provide { std.sys.SimFs } {
+            { let s = Store.open("/s")?; s.close() }
+            std.sim.Disk.crash(n)
+            assert std.text.from_utf8_lossy(std.sys.Fs.read("/s/format")?) == "$FORMAT\n"
+        } }
+    }
+}
+
 test "something whole that this version doesn't know isn't taken for the rest of a crash" {
     provide { std.sys.MemFs, std.sys.Random.Live } {
         using(F) { mut s =>

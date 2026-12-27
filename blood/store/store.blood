@@ -93,11 +93,19 @@ pub const FORMAT: u32 = 1
 /// Refuses a store that a newer program wrote, before anything in it is read or put right. The number is in a file of its own that
 /// a person and a script can read, and it never goes down.
 priv fn fits(folder: str, looks: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let said: Option<Vec<u8>> = try std.sys.Fs.read("$folder/format")
-    let n: Option<u32> = try std.num.parse_u32(std.text.from_utf8_lossy(said ?? []).trim())
-    let n = n ?? 0
+    let said = std.sys.Fs.read("$folder/format") catch { std.sys.IoError { kind: .NotFound, .. } => [], _ => ? }
+    // The first versions didn't wait for the disk here, so after the power went it may be empty or all zeros. That is one of theirs.
+    let is_blank = said.all({ b => b == 0 })
+    let n: Option<u32> = if is_blank { .Some(0) } else { try std.num.parse_u32(std.text.from_utf8_lossy(said).trim()) }
+    let .Some(n) = n else { fail std.sys.IoError { kind: .Other { code: 95 }, path: "$folder/format doesn't say of which format this store is, so it isn't touched. This version writes $FORMAT there" } }
     if n > FORMAT { fail std.sys.IoError { kind: .Other { code: 95 }, path: "$folder is from a newer version of this program. It is of format $n, and this one knows $FORMAT" } }
-    if n < FORMAT && !looks { std.sys.Fs.write_atomic("$folder/format", std.bytes.of_str("$FORMAT\n"))? }
+    if n == FORMAT || looks { return }
+    std.sys.Fs.write_atomic("$folder/format", std.bytes.of_str("$FORMAT\n"))?
+    // On the disk before anything of that format is.
+    let fd = std.sys.Fs.open("$folder/format", .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.sync(fd, .Stable)?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder))?
 }
 
 /// Where the next thing in a file goes, as a place.
