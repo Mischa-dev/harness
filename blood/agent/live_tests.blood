@@ -834,6 +834,13 @@ test "a line of cron as models write it, and a day that is long gone" {
             r#"{"key":"october","text":"ferns","at":"2025-10-29 19:00"}"#, r#"{"key":"weekly","text":"ferns","at":"2025-12-31 19:00","repeat":"weekly"}"#, r#"{"key":"late","text":"ferns","at":"2026-01-01 00:59"}"#, r#"{"key":"no","text":"t","repeat":"cron 0 9"}"#] { Lab.script(calls("remind", r)) }
         let s = live_with(WINTER)?.1
         assert std.text.join(["${d.key} ${harness.core.clock_text(d.at + 3_600_000)}" for d in s.due], ", ") == "last Sat 2026-01-31 12:00, named Sat 2026-01-03 07:30"
+        // Cron takes either of the two days, and nobody who writes this means that.
+        Lab.arrive(owner("2", "Every third Wednesday."))
+        for r in [r#"{"key":"third","text":"t","repeat":"0 7 15-21 * 3"}"#, r#"{"key":"third","text":"t","repeat":"0 7 * * wed#3"}"#] { Lab.script(calls("remind", r)) }
+        let again = live_with(WINTER)?.1
+        assert again.due.any({ d => d.key == "third" && harness.core.clock_text(d.at + 3_600_000) == "Wed 2026-01-21 07:00" })
+        let refused = last_asked().messages.count({ m => text_of(m).contains("comes on either of them") })
+        assert refused == 1
         // Told that it is due, a model reminded its owner in December of what was meant for next October.
         let told = [text_of(m) for m in last_asked().messages]
         assert told.count({ m => m.contains("that is past: it is Thu 2026-01-01 01:00 now. Give the next time that is meant, which may be next year") }) == 2

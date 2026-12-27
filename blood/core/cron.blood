@@ -113,7 +113,7 @@ pub fn Cron.after(c: Cron, now: i64, offset: i32) -> Option<i64> {
         let (nth, weekday) = ((date.day.to_u64() - 1) / 7 + 1, ((day + 4) % 7).to_u64())
         let a = fits(c.days, date.day.to_u64()) || fits(c.days, LAST_DAY) && std.time.civil_from_days(day + 1).day == 1
         let b = fits(c.weekdays, weekday) || fits(c.weekdays, nth * 7 + weekday) || fits(c.weekdays, LAST_WEEK * 7 + weekday) && std.time.civil_from_days(day + 7).month != date.month
-        if !fits(c.months, date.month.to_u64()) || !(if c.days == EVERY_DAY || c.weekdays == EVERY_WEEKDAY { a && b } else { a || b }) { continue }
+        if !fits(c.months, date.month.to_u64()) || !(if c.is_either() { a || b } else { a && b }) { continue }
         for m in (if day == today { local % 1_440 + 1 } else { 0 })..1_440 {
             if fits(c.hours, (m / 60).to_u64()) && fits(c.minutes, (m % 60).to_u64()) { return .Some((day * 1_440 + m - offset.to_i64()) * 60_000) }
         }
@@ -124,9 +124,12 @@ pub fn Cron.after(c: Cron, now: i64, offset: i32) -> Option<i64> {
 /// Every hour of the day has one, so it goes by how much time has passed and not by the hands of the clock.
 pub fn Cron.is_hourly(c: Cron) -> bool { c.hours == EVERY_HOUR }
 
+/// Both the day of the month and the weekday are given, and either will do.
+pub fn Cron.is_either(c: Cron) -> bool { c.days != EVERY_DAY && c.weekdays != EVERY_WEEKDAY }
+
 /// The line again. What was a step or a range is a list now.
 pub fn Cron.line(c: Cron) -> str {
-    "${in_words(c.minutes, EVERY_MINUTE)} ${in_words(c.hours, EVERY_HOUR)} ${in_words(c.days, EVERY_DAY)} ${in_words(c.months, EVERY_MONTH)} ${in_words(c.weekdays, EVERY_WEEKDAY)}${if c.days == EVERY_DAY || c.weekdays == EVERY_WEEKDAY { "" } else { ", on either of these days" }}"
+    "${in_words(c.minutes, EVERY_MINUTE)} ${in_words(c.hours, EVERY_HOUR)} ${in_words(c.days, EVERY_DAY)} ${in_words(c.months, EVERY_MONTH)} ${in_words(c.weekdays, EVERY_WEEKDAY)}${if c.is_either() { ", on either of these days" } else { "" }}"
 }
 
 priv fn in_words(bits: u64, all: u64) -> str { if bits == all { "*" } else { std.text.join([if all == EVERY_WEEKDAY && n > 6 { if n / 7 == LAST_WEEK { "${n % 7}#L" } else { "${n % 7}#${n / 7}" } } else if all == EVERY_DAY && n == LAST_DAY { "L" } else { "$n" } for n in 0..60u64 if fits(bits, n)], ",") } }

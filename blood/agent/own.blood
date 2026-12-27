@@ -44,7 +44,7 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
             r#"{"to":{"type":"string","description":"owner, or an address you got"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake then with `text`. The same key replaces it. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `to`, `text` is sent there and you don't wake.",
-            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, minutes or a cron line"},"to":{"type":"string","description":"owner, or an address you got"}}"#, r#""key","text""#),
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, minutes or a cron line, such as 5 16 * * tue,fri"},"to":{"type":"string","description":"owner, or an address you got"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
         spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
             r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
@@ -205,6 +205,8 @@ priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) i
 /// that is empty.
 pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
     let .Some(repeat) = harness.core.Repeat.read(bare(text(args, "repeat"))) else { fail problem("`repeat` is once, daily, weekdays, weekly, a number of minutes or a cron line, such as 0 9 1 * *, 0 9 L * * for the last day, 0 9 * * mon#1 or fri#L for the last Friday, that comes every 5 minutes at most") }
+    // Whoever means both days writes it like this too, and would be woken on ten days instead of one.
+    if repeat is .Cron(c) && c.is_either() { fail problem("a cron line with a day of the month and a weekday comes on either of them, so 0 9 15-21 * 3 isn't the third Wednesday. That is 0 9 * * wed#3, and fri#L is the last Friday. If you mean either, set one for each") }
     // A model that takes this for what there is to do would never wake, and nobody would hear of it. And a routine of a part
     // begins by its own clock alone.
     if to != "" && !harness.core.is_owner(to) && (harness.core.own_part(to) == 0 || to.contains(" ") || to.starts_with(harness.core.PART)) {

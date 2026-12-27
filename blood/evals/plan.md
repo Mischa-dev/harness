@@ -131,3 +131,8 @@ model took this year's, the harness told it that this is due now, and it reminde
 "the last Friday" (`fri#L`) was added, which had no form at all. The other three misses are the model's (a week off, a Sunday left out, one day of two).
 
 These 20 have been used now. So 13 others were written after the repair and before anything was run on them, `--split when-more`. Both sets run once with the repaired harness, three times each, $0.20 at most. **The 13 are what counts**: done with 95 of 100.
+
+**What came of it: 35 of 39 (90%) of the 13, and 55 of 60 (92%) of the 20, $0.015.** Not done. Seven of the nine misses are one thing. For "every third Wednesday" the model writes `0 7 15-21 * 3` and means both, and cron takes either:
+the owner is told "every third Wednesday" and would be reminded on ten days of the month. That is the harness's to prevent: such a line is now refused with the form that says it, `wed#3`. The other two are the model's (`weekly` for two days
+of the week, and a first Thursday that is a week late), and the tool now shows a line for two days. Used up, both sets. The third, `--split when-third`, has 14 sentences that were written after that and before anything was run on them.
+Same rule, three times each, $0.10 at most. This is the third try, so if it says 95 it says it after two repairs, and that is how it is reported.

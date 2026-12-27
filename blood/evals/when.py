@@ -34,7 +34,7 @@ def moments(due, most=8, days=800):
     first = datetime.datetime.fromtimestamp(due["at"], UTC).replace(second=0, microsecond=0); how = due["again"]; out = [first]
     if m := re.match(r"every (\d+) minutes", how): return [first + datetime.timedelta(minutes=int(m[1]) * i) for i in range(most)]
     if m := re.match(r"by the cron line (.+)", how):
-        fits, t = cron(m[1]), first + datetime.timedelta(minutes=5)
+        fits, t = cron(m[1].partition(", on either")[0]), first + datetime.timedelta(minutes=5)
         while len(out) < most and t < first + days * one_day: out += [t] if fits(t) else []; t += datetime.timedelta(minutes=5)
         return out
     step = {"daily": lambda t: True, "every day": lambda t: True, "on weekdays": lambda t: t.weekday() < 5, "weekly": lambda t: t.weekday() == first.weekday()}.get(how)
@@ -105,6 +105,24 @@ MORE = [
     ("past-month", "Next time it is 20 November, at nine in the morning, remind me to {}. Only then.", once(lambda t: next_(t, 11, 20)), ["09:00"], None),
 ]
 
+# Written after both sets above had been used to repair something, and before anything was tried on these.
+THIRD = [
+    ("fourth-monday", "The fourth Monday of every month, at a quarter past two in the afternoon, remind me to {}.", lambda d: d.weekday() == 0 and nth(d) == 4, ["14:15"], "15 14 * * mon#4"),
+    ("last-wednesday", "I have to {} on the last Wednesday of each month. Remind me that morning at 7:30.", lambda d: d.weekday() == 2 and (d + 7 * one_day).month != d.month, ["07:30"], "30 7 * * wed#L"),
+    ("first-weekend-day", "On the first Saturday of the month at ten in the morning, always: {}. Remind me.", lambda d: d.weekday() == 5 and nth(d) == 1, ["10:00"], "0 10 * * sat#1"),
+    ("end-of-month-evening", "At nine in the evening on the final day of every month, remind me to {}.", last, ["21:00"], "0 21 L * *"),
+    ("mon-wed-fri", "Mondays, Wednesdays and Fridays, twenty past six in the evening: remind me to {}.", lambda d: d.weekday() in (0, 2, 4), ["18:20"], "20 18 * * mon,wed,fri"),
+    ("weekend-nights", "On Saturday and Sunday nights at 23:15, tell me to {}.", lambda d: d.weekday() > 4, ["23:15"], "15 23 * * 6,0"),
+    ("three-a-day", "Three times a day, at 7, 13 and 19 o'clock, remind me to {}.", lambda d: True, ["07:00", "13:00", "19:00"], "0 7,13,19 * * *"),
+    ("half-year", "Twice a year, on the first of March and the first of September, at noon, remind me to {}.", lambda d: d.day == 1 and d.month in (3, 9), ["12:00"], "0 12 1 3,9 *"),
+    ("winter", "From November to February, every Wednesday at eight in the morning, remind me to {}.", lambda d: d.month in (11, 12, 1, 2) and d.weekday() == 2, ["08:00"], "0 8 * 11,12,1,2 wed"),
+    ("the-tenth", "Every month on the tenth, five to nine in the morning: {}. Give me a reminder.", lambda d: d.day == 10, ["08:55"], "55 8 10 * *"),
+    ("italian", "Ricordami ogni secondo martedì del mese alle otto di sera di {}.", lambda d: d.weekday() == 1 and nth(d) == 2, ["20:00"], "0 20 * * tue#2"),
+    ("german-last", "Erinnere mich jeden letzten Freitag im Monat um halb fünf nachmittags daran: {}.", lambda d: d.weekday() == 4 and (d + 7 * one_day).month != d.month, ["16:30"], "30 16 * * fri#L"),
+    ("three-weeks", "In exactly three weeks, at eleven in the morning, remind me to {}.", once(lambda t: t + 21 * one_day), ["11:00"], None),
+    ("last-of-february", "Remind me once, on the last day of next February at four in the afternoon, to {}.", once(lambda t: next_(t, 3, 1) - one_day), ["16:00"], None),
+]
+
 
 class When(Task):
     def __init__(self, name, words, fits, clocks, line):
@@ -126,5 +144,5 @@ class When(Task):
 
 
 TASKS = [When(*s) for s in SAID]
-MORE = [When(*s) for s in MORE]
-def tasks(which=None): return MORE if which else TASKS
+SETS = {None: TASKS, "more": [When(*s) for s in MORE], "third": [When(*s) for s in THIRD]}
+def tasks(which=None): return SETS[which]
