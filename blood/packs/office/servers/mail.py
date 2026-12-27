@@ -169,7 +169,15 @@ def sender(text):
     return text if len(text) <= 120 else text[:60] + " … " + text[-57:]
 
 def header(m, name, default=""):
-    try: return re.sub(r"\s+", " ", str(m.get(name, default))).strip()
+    """What a line of its head says. If who it names isn't written as the rules want, a program that reads it by them finds the first address
+    and drops the rest, so somebody could put another's in front of their own. Then it is shown as it came."""
+    plain = lambda text: re.sub(r"\s+", " ", str(text)).strip()
+    try:
+        if name in ("From", "Reply-To", "To", "Cc") and hasattr(m, "raw_items"):
+            came = [plain(v) for k, v in m.raw_items() if k.lower() == name.lower()]
+            if len(came) > 1: return f"{len(came)} at once, which no proper mail has: " + " | ".join(came)
+            if came and getattr(m[name], "defects", None): return came[0]
+        return plain(m.get(name, default))
     except Exception: return default
 
 def words_of(m):

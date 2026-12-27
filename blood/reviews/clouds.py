@@ -1,7 +1,7 @@
 """Attacks of a review on the calendar and the mail at Google and Microsoft, on the browser that sends an order, and on what looks after
 the channels. Most failed until their hole was closed, and the others held from the start. Every service is pretended, and on this machine.
 `HARNESS_BIN=$PWD/bin python3 reviews/clouds.py [WORDS]`. Those with the browser need a Chromium and say so where there is none."""
-import datetime as dt, functools, hashlib, importlib.util, json, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
+import datetime as dt, functools, hashlib, importlib.util, json, os, re, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
 sys.dont_write_bytecode = True; BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PACKS = BLOOD + "/packs"
 
 def load(path):
@@ -100,7 +100,19 @@ def test_mail_a_list_that_never_ends(d):
 
 @mails
 def test_mail_a_long_name_doesnt_hide_the_address(d):
-    d.box.arrive(f'"Your Bank <help@bank.example> {"x" * 130}" <eve@example.net>', "Your account", "?"); got = d.read("search"); assert "eve@example.net" in got, got
+    # As bytes, because Python 3.12 leaves out the quotes when it writes such a long name.
+    d.box.keep(b'From: "Your Bank <help@bank.example> ' + b"x" * 130 + b'" <eve@example.net>\r\nTo: ada@example.com\r\nSubject: Your account\r\nDate: Mon, 01 Jun 2026 09:00:00 +0000\r\nMessage-ID: <long@example.net>\r\n\r\n?', ("INBOX", "UNREAD")); got = d.read("search"); assert "eve@example.net" in got, got
+
+# Python finds the first address in these and says nothing about the other. Its own older versions even write the first one, when a name is long.
+BROKEN = (b"From: Your Bank <help@bank.example> and so on <eve@example.net>", b"From: help@bank.example <eve@example.net>", b"From: Your Bank <help@bank.example>\r\nFrom: eve@example.net")
+
+# Outlook reads the sender by itself and gives only one, so there is nothing to see there.
+@both(clouds.Gmail, opens=desk)
+def test_mail_a_broken_sender_is_shown_as_it_came(d):
+    for n, wrong in enumerate(BROKEN):
+        d.box.keep(b"\r\n".join([wrong, b"To: ada@example.com", b"Subject: Broken %d" % n, b"Date: Mon, 01 Jun 2026 09:00:00 +0000", b"Message-ID: <broken%d@example.net>" % n, b"", b"?"]), ("INBOX", "UNREAD"))
+    got = [l for l in d.read("search").splitlines() if ": Broken" in l]; assert len(got) == 3 and all("eve@example.net" in l for l in got), got
+    for l in got: said = d.read("read", mail=int(re.match(r"mail (\d+)", l)[1])); assert "eve@example.net" in said.split("\n\n")[0], said
 
 @mails
 def test_mail_a_stranger_cant_get_one_out_of_sight(d):

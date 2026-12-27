@@ -53,6 +53,24 @@ def test_a_table_is_booked_and_nothing_goes_without_a_yes():
         has(a.look(), "Your table is booked", "Sam Doe, 4 people, 2026-03-06 at 19:30"); assert len(w.bookings) == 1
         assert a.use("send", what=mark).startswith("Nothing was sent") and len(w.bookings) == 1, "one yes is for one time"
 
+def test_one_that_starts_too_slowly_isnt_used_half_set_up():
+    # Before that, the next call took it for ready, though nothing had said yet that it holds back what a page sends.
+    import browser
+    w = web()
+    with Agent(w) as a:
+        own, a.own = a.own, False; a.close(); a.own = own; ask = browser.Browser.ask
+        for cut in ("Fetch.enable", "Browser.setDownloadBehavior", "Target.setAutoAttach"):
+            for wrong in (browser.Slow, browser.No):
+                b = browser.Browser(a.place); left = [1]
+                def late(self, method, *args, **more):
+                    if method == cut and left: left.pop(); raise wrong("as said")
+                    return ask(self, method, *args, **more)
+                browser.Browser.ask = late
+                try:
+                    said = b.use("do", {"steps": ["go " + w.at("table", "/")]}); assert said["isError"] or "Done." not in said["content"][0]["text"], said; assert b.chrome is None, cut
+                    has(b.use("do", {"steps": ["go " + w.at("table", "/")]})["content"][0]["text"], "Done.", "You are on table.localhost")
+                finally: browser.Browser.ask = ask; b.stop(False)
+
 def test_what_the_site_finds_wrong_is_told_in_numbers():
     w = web()
     with Agent(w) as a:

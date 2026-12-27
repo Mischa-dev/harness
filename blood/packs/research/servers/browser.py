@@ -12,7 +12,7 @@ from forms import Asked, clean
 from gate import Gate, No, Site, site_of, split
 
 PIECE, STEPS, TABS, HELD, LARGEST = 12_000, 30, 6, 8, 60_000_000
-ONE, SETTLE, QUIET, PATIENCE = 12, 10, 0.4, 60
+ONE, SETTLE, QUIET, PATIENCE, START = 12, 10, 0.4, 60, 45
 KEYS = {"Enter": 13, "Escape": 27, "Tab": 9, "Backspace": 8, "Delete": 46, "ArrowUp": 38, "ArrowDown": 40, "ArrowLeft": 37, "ArrowRight": 39, "Home": 36, "End": 35, "PageUp": 33, "PageDown": 34, "Space": 32}
 WORLD = "of-the-harness"
 UNKNOWN = "Nobody knows whether it went out. Don't do it again: look on the site whether it is there, or let your owner look"
@@ -148,15 +148,20 @@ class Browser:
         self.gate = Gate(self.place + "/gate", lambda: (self.set.sites, self.set.others or bool(window)), lambda host: host not in self.asked and forms.says(host, [t[1] for t in self.typed]))
         self.chrome = Chromium(self.place, find(self.set.program), self.place + "/gate", self.set.root, self.set.see, self.set.bwrap, self.set.language, window)
         try:
-            self.ask("Browser.getVersion", seconds=30)
-            if not window: self.ask("Fetch.enable", patterns=[{"urlPattern": "*"}])
-            self.ask("Browser.setDownloadBehavior", behavior="allowAndName", downloadPath="/browser/coming", eventsEnabled=True)
-            if os.path.exists(self.place + "/session"): self.ask("Storage.setCookies", cookies=json.load(open(self.place + "/session")))
-            self.ask("Target.setAutoAttach", autoAttach=True, waitForDebuggerOnStart=True, flatten=True)
-            if not self.until(lambda: self.tabs, 20): self.ask("Target.createTarget", url="about:blank"); self.until(lambda: self.tabs, 20)
+            # The first start after the machine's own can take long, while its disk is slow.
+            self.ask("Browser.getVersion", seconds=START)
+            if not window: self.ask("Fetch.enable", seconds=START, patterns=[{"urlPattern": "*"}])
+            self.ask("Browser.setDownloadBehavior", seconds=START, behavior="allowAndName", downloadPath="/browser/coming", eventsEnabled=True)
+            if os.path.exists(self.place + "/session"): self.ask("Storage.setCookies", seconds=START, cookies=json.load(open(self.place + "/session")))
+            self.ask("Target.setAutoAttach", seconds=START, autoAttach=True, waitForDebuggerOnStart=True, flatten=True)
+            if not self.until(lambda: self.tabs, 20): self.ask("Target.createTarget", seconds=START, url="about:blank"); self.until(lambda: self.tabs, 20)
             if not self.tabs: raise Gone()
             self.at = self.tabs[0]
             if window: self.ask("Page.navigate", self.at.session, seconds=60, url=window[0])
+        except Slow:
+            # Half of it is set up, and the next call must not take that for a browser that holds back what is sent.
+            self.stop(False); raise No("the browser takes too long to start. Perhaps the machine is very busy. Try again in a while") from None
+        except No: self.stop(False); raise
         except Gone:
             why = self.chrome.why(); self.stop(False)
             if "sandbox" in why.lower(): raise No("the browser couldn't set up its own sandbox. README.md of the pack says what the owner can do about it") from None

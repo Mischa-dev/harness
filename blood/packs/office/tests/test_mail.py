@@ -59,6 +59,12 @@ def test_a_mail_that_came_twice_is_shown_once(d):
     for _ in range(2): d.box.arrive("bo@example.com", "Bill", "Pay", mid="<same@example.com>")
     got = d.read("search"); assert got.count("Bill") == 1 and "it came twice" in got, got
 
+def test_a_sender_that_breaks_the_rules_is_shown_as_it_came(d):
+    for n, wrong in enumerate((b"From: Your Bank <help@bank.example> and so on <eve@example.net>", b"From: help@bank.example <eve@example.net>", b"From: Your Bank <help@bank.example>\r\nFrom: eve@example.net")):
+        d.box.put("INBOX", b"\r\n".join([wrong, b"To: ada@example.com", b"Subject: Broken %d" % n, b"Date: Mon, 01 Jun 2026 09:00:00 +0000", b"Message-ID: <broken%d@example.net>" % n, b"", b"?"]))
+    got = [l for l in d.read("search").splitlines() if ": Broken" in l]; assert len(got) == 3 and all("eve@example.net" in l for l in got), got
+    for l in got: said = d.read("read", mail=int(re.match(r"mail (\d+)", l)[1])); assert "eve@example.net" in said.split("\n\n")[0], said
+
 def test_new_numbers_are_noticed(d):
     n = d.box.arrive("bo@example.com", "One", "1"); d.read("search"); d.again("read"); d.box.folders["INBOX"]["age"] += 1
     assert "new numbers" in d.read("read", mail=n); d.read("search"); assert "One" in d.read("read", mail=n)

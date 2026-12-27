@@ -502,7 +502,7 @@ class Gmail(Cloud):
     def shown(self, id, m, kind, names):
         out = {"id": id, "threadId": m["thread"], "labelIds": sorted(m["labels"]), "snippet": BAD, "sizeEstimate": len(m["raw"]), "internalDate": str(int(m["at"] * 1000)), "historyId": "9"}
         if kind == "raw": out["raw"] = base64.urlsafe_b64encode(m["raw"]).decode()
-        if kind in ("metadata", "full"): out["payload"] = {"mimeType": "text/plain", "headers": [{"name": k, "value": str(v)} for k, v in m["mail"].items() if not names or k.lower() in {n.lower() for n in names}]}
+        if kind in ("metadata", "full"): out["payload"] = {"mimeType": "text/plain", "headers": [{"name": k, "value": str(v)} for k, v in m["mail"].raw_items() if not names or k.lower() in {n.lower() for n in names}]}
         return out
 
 
