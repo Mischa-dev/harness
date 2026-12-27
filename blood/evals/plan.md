@@ -115,3 +115,8 @@ too easy and is named. $1.50 at most for all sides. One life of one kind with th
 (It wasn't: the owner spoke again before the pack had finished looking back, each time. Now they wait for its answer. Nothing else changed.)
 
 Who wrote these tasks knew the pack and has read its prompts. They didn't write it. Nothing about the pack or the harness is changed between this line and the last call.
+
+## Does it understand a time in words? (written down on 27 December 2026 at 00:05 UTC, before its first call)
+
+`--split when`: 20 sentences such as "every first Monday of the month at nine", two in Dutch, one in German, and four that hold only once. What counts are the next eight moments that were really planned. The harness as it is, GPT-6 Luna thinking a little,
+three times each, $0.20 at most. No other side: this fills a row of the [table](../docs/parity.md) that nobody had tried. It counts as done with 95 of 100, and each sentence that fails twice is named and looked at.

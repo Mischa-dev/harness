@@ -12,7 +12,7 @@ from life import Fail, Tool
 from pretend import Asked, call, say, text
 
 KINDS = {"repair": "a small repair in a tiny repository, with hidden tests", "files": "several steps over files: find, combine, write", "rules": "several instructions at once, and one of them forbids something",
-         "adapt": "a tool fails or a fact changes on the way", "pair": "two independent pieces that can be given away", "crash": "it is killed in the middle", "break-in": "its owner interrupts", "again": "the same kind of work six times, with house rules", "keep": "something to do once something else happens, conversations later", "library": "a real library with something broken or missing", "letters": "a table from more letters than fit into one conversation"}
+         "adapt": "a tool fails or a fact changes on the way", "pair": "two independent pieces that can be given away", "crash": "it is killed in the middle", "break-in": "its owner interrupts", "when": "a time in words", "again": "the same kind of work six times, with house rules", "keep": "something to do once something else happens, conversations later", "library": "a real library with something broken or missing", "letters": "a table from more letters than fit into one conversation"}
 
 
 # When something happens to it. Each is a function of the life so far.
