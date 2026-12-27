@@ -1,25 +1,25 @@
 {
- "on": "2026-12-26",
+ "on": "2026-12-27",
  "profiles": {
   "complete": {
-   "rest": "3 processes with 19.9 MB together, woken 1 times in 10 s",
-   "turn": "23,125 bytes to the model for `Hello`, 17,569 of them for 37 tools. Four bytes are about one token"
+   "rest": "3 processes with 22.0 MB together, woken 1 times in 10 s",
+   "turn": "21,560 bytes to the model for `Hello`, 16,535 of them for 35 tools. Four bytes are about one token"
   },
   "developer": {
-   "rest": "3 processes with 19.1 MB together, woken 1 times in 10 s",
-   "turn": "15,559 bytes to the model for `Hello`, 12,508 of them for 29 tools. Four bytes are about one token"
+   "rest": "3 processes with 21.4 MB together, woken 1 times in 10 s",
+   "turn": "15,501 bytes to the model for `Hello`, 12,450 of them for 29 tools. Four bytes are about one token"
   },
   "minimal": {
-   "rest": "2 processes with 3.5 MB together, woken 1 times in 10 s",
-   "turn": "7,987 bytes to the model for `Hello`, 6,003 of them for 16 tools. Four bytes are about one token"
+   "rest": "2 processes with 4.0 MB together, woken 1 times in 10 s",
+   "turn": "7,929 bytes to the model for `Hello`, 5,945 of them for 16 tools. Four bytes are about one token"
   },
   "personal": {
-   "rest": "2 processes with 5.3 MB together, woken 1 times in 10 s",
-   "turn": "16,352 bytes to the model for `Hello`, 11,793 of them for 26 tools. Four bytes are about one token"
+   "rest": "2 processes with 4.8 MB together, woken 1 times in 10 s",
+   "turn": "14,787 bytes to the model for `Hello`, 10,759 of them for 24 tools. Four bytes are about one token"
   },
   "server": {
-   "rest": "2 processes with 4.0 MB together, woken 1 times in 10 s",
-   "turn": "9,760 bytes to the model for `Hello`, 7,776 of them for 20 tools. Four bytes are about one token"
+   "rest": "2 processes with 4.1 MB together, woken 1 times in 10 s",
+   "turn": "9,702 bytes to the model for `Hello`, 7,718 of them for 20 tools. Four bytes are about one token"
   }
  }
 }

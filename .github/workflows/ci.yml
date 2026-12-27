@@ -71,6 +71,31 @@ jobs:
       - run: python3 reviews/desk.py && python3 reviews/shelf.py
       # And how a third one got something called verified that wasn't, and past the gate of the proofs.
       - run: python3 reviews/claims.py
+
+  # The rest of the same, in a job of its own because of the time.
+  blood-around:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    env:
+      # What `make` builds. By themselves some of the tests take the small build in bin/small.
+      HARNESS_BIN: ${{ github.workspace }}/blood/bin
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap poppler-utils ffmpeg strace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      # The searches through all states need more than the usual 30 seconds.
+      - run: make
       # Agents from Git, killed at every step and from hostile repositories. Each program that is started is seen by strace.
       - run: python3 agents/test.py
       - run: python3 full/desk.py
@@ -146,6 +171,30 @@ jobs:
       - run: for t in test test_mail test_diary test_clouds test_webmail test_signed test_documents; do python3 packs/office/tests/$t.py || exit 1; done
       # What it learns and forgets, and a week with an assistant, with a clock that is moved on. Then each is broken in one place at a time.
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
+
+  # The second half of the packs, in a job of its own because of the time: what reviewers found in them, and those that run programs.
+  packs-reviewed:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    env:
+      # What `make` builds. By themselves some of the tests take the small build in bin/small.
+      HARNESS_BIN: ${{ github.workspace }}/blood/bin
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap poppler-utils ffmpeg strace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: make
       # What a reviewer found in the packs that reach outside.
       - run: python3 reviews/packs.py
       - run: python3 reviews/doors.py
