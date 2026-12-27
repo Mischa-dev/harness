@@ -69,7 +69,7 @@ layer harness.host.Staff.Echo(move root: str, move model: str): harness.host.Sta
     fn answer(_ask: std.json.Value) -> str { "{\"trouble\":\"this program answers no questions\"}" }
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError, harness.agent.Unreadable } {
         provide {
-            harness.agent.Door.Desk(root.clone(), name.clone()), harness.own.Outlet.Desk(root.clone(), name.clone()),
+            harness.agent.Door.Desk(root.clone(), name.clone(), ""), harness.own.Outlet.Desk(root.clone(), name.clone()),
             harness.agent.Mind.Echo, harness.policy.Toolbox.Own,
         } {
             let setup = harness.agent.Setup {
