@@ -1,7 +1,7 @@
 """Attacks of a review on the calendar and the mail at Google and Microsoft, on the browser that sends an order, and on what looks after
 the channels. Most failed until their hole was closed, and the others held from the start. Every service is pretended, and on this machine.
 `HARNESS_BIN=$PWD/bin python3 reviews/clouds.py [WORDS]`. Those with the browser need a Chromium and say so where there is none."""
-import datetime as dt, functools, importlib.util, os, shutil, socket, ssl, sys, tempfile, threading, time, traceback, types
+import datetime as dt, functools, importlib.util, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
 sys.dont_write_bytecode = True; BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PACKS = BLOOD + "/packs"
 
 def load(path):
@@ -11,6 +11,8 @@ def load(path):
 B = load("research/tests/test_browser.py"); import gate
 # This file has the name of the pretended services, so theirs has to be found first.
 sys.path.insert(0, PACKS + "/office/tests"); import clouds, test_clouds, test_webmail
+
+os.environ.setdefault("HARNESS_BIN", BLOOD + "/bin"); sys.path.insert(0, BLOOD + "/full"); C = load("../full/beside.py")
 
 def both(*services, opens=lambda s: s):
     """Runs a test with each of these."""
@@ -168,6 +170,68 @@ def test_browser_a_line_that_was_open_before_doesnt_carry_it_again():
         two.sendall(b"an order"); assert at_two.recv(100) == b"", "the same went out on a second line"
         g.end()
     finally: [x.close() for l in lines for x in l]; g.close(); there.close(); shutil.rmtree(d)
+
+
+# Whoever looks after the channels. Real programs and the real sandbox.
+
+class Yard(C.Place):
+    """A home with a channel that says nothing, and programs of its own, so that one of them can be broken."""
+    QUIET = "import time\nfrom harness_channel import Channel\nc = Channel()\n@c.listens\ndef hear(): time.sleep(1000)\n@c.speaks\ndef send(m): pass\nc.run()\n"
+    def __init__(self):
+        super().__init__(); self.h.bin = self.there + "/bin"; os.mkdir(self.h.bin); [shutil.copy2(f"{C.BIN}/{f}", self.h.bin) for f in ("harness", "broker", "harness-beside", "harness-part")]
+        self.part("add", self.own("quiet", "channel", self.QUIET), yes="yes\n"); self.count = self.there + "/count"
+    def swap(self, script=None):
+        new = self.h.bin + "/new"
+        if script: open(new, "w").write(script); os.chmod(new, 0o755)
+        else: shutil.copy2(C.BIN + "/harness-beside", new)
+        os.rename(new, self.h.bin + "/harness-beside")
+    def ends(self): return [len(self.pids("harness-beside " + w)) for w in ("child", "run")]
+    def kill(self, which): [os.kill(x, signal.SIGKILL) for x in self.pids("harness-beside " + which)]
+
+def yard(test):
+    @functools.wraps(test)
+    def run():
+        y = Yard()
+        try: test(y)
+        finally: y.close()
+    return run
+
+@yard
+def test_channels_one_that_dies_at_once_keeps_nobody_waiting(y):
+    # Each that was started asked three times for another. After ten seconds a client waited half a minute, and after forty for more than a minute.
+    y.swap(f'#!/bin/sh\necho x >> {y.count}\nexec 3<>"$2/beside/.run/lock"\nexit 1\n'); c = y.h.start(); c.s.settimeout(60); time.sleep(8); took = []
+    for _ in range(2): t = time.time(); c.send(change="beside"); c.until("changed", "beside"); took.append(time.time() - t)
+    assert max(took) < 6, f"a question took {took} seconds"; n = len(open(y.count).readlines()); time.sleep(5); assert len(open(y.count).readlines()) - n < 25
+    y.swap(); y.until("quiet", "runs", 20)
+
+@yard
+def test_channels_come_back_after_a_start_that_failed(y):
+    # A machine without room for one more program for a moment, or a file that is just being put there.
+    c = y.h.start(); y.until("quiet", "runs"); time.sleep(1.5); os.chmod(y.h.bin + "/harness-beside", 0); y.kill("child"); time.sleep(3); os.chmod(y.h.bin + "/harness-beside", 0o755)
+    c.ask("hello"); C._eventually(lambda: y.ends() == [1, 1], 20, lambda: f"nobody looks after them any more: {y.ends()}")
+
+@yard
+def test_channels_one_that_comes_while_the_last_one_goes(y):
+    c, path = y.h.start(), y.h.path + "/settings"; full = open(path).read(); less = "".join(l for l in full.splitlines(True) if not l.startswith("beside ")); lost = []
+    def put(text): open(path + ".new", "w").write(text); os.rename(path + ".new", path)
+    for i in range(20):
+        # The one before is ended some 300 ms after the settings changed.
+        y.until("quiet", "runs"); pause = 0.295 + 0.0015 * i; put(less); time.sleep(pause); put(full); c.send(change="beside"); c.until("changed", "beside")
+        try: C._eventually(lambda: y.ends() == [1, 1] and y.state("quiet")[1] == "runs", 8)
+        except AssertionError: lost.append(round(pause, 4)); c.send(change="beside"); c.until("changed", "beside")
+    assert not lost, f"never started when it came after {lost} seconds"
+
+@yard
+def test_channels_killed_again_and_again_leave_nothing_open(y):
+    y.h.start(); y.until("quiet", "runs"); time.sleep(1.5); held = lambda: sorted(os.readlink(f"/proc/{y.h.host.pid}/fd/{f}").split(":")[0] for f in os.listdir(f"/proc/{y.h.host.pid}/fd")); watched = lambda: sum(l.startswith("inotify wd") for f in os.listdir(f"/proc/{y.h.host.pid}/fdinfo") for l in open(f"/proc/{y.h.host.pid}/fdinfo/{f}")); kids = lambda pid: [int(k) for k in subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()]; below = lambda pid: sum(1 + below(k) for k in kids(pid)); programs = lambda: below(y.h.host.pid); before = held(), watched(), programs(); assert before[2] > 3, before
+    for i in range(12):
+        y.kill("child"); end = time.time() + 20
+        while True:
+            now = y.ends(); assert max(now) <= 2, now   # The old one and the new one, which waits for the lock.
+            if now == [1, 1] or time.time() > end: break
+            time.sleep(0.01)
+        assert now == [1, 1], (i, now)
+    time.sleep(3); now = held(), watched(), programs(); assert now == before and y.ends() == [1, 1], (before, now)
 
 
 if __name__ == "__main__":

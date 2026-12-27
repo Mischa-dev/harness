@@ -72,9 +72,10 @@ fn ask_beside(root: str, word: str) -> bool needs { Plain } fails { std.sys.IoEr
 priv fn renew(program: str, about: str, mut all: Vec<std.sys.IoChild>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let command = std.sys.command(beside(program)?)
     for a in ["child", about.clone()] { std.sys.arg(mut command, a) }
-    let gone = std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>())
-    gone.drain_with { move c => std.sys.IoChild.abort(move c) }
-    all.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?)
+    // If it can't be started now, the one before stays in its place, or nobody would know that there was one.
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .Null, stderr: .Inherit, ..std.sys.SpawnOptions.piped() })?
+    std.mem.replace(mut all, Vec.new_linear<std.sys.IoChild>()).drain_with { move c => std.sys.IoChild.abort(move c) }
+    all.push_linear(move child)
 }
 
 /// Answers whether one is there. A harness that was just killed leaves a broker that ends by itself a moment later. If it is
