@@ -1,7 +1,7 @@
 """Attacks of a review on the calendar and the mail at Google and Microsoft, on the browser that sends an order, and on what looks after
 the channels. Most failed until their hole was closed, and the others held from the start. Every service is pretended, and on this machine.
 `HARNESS_BIN=$PWD/bin python3 reviews/clouds.py [WORDS]`. Those with the browser need a Chromium and say so where there is none."""
-import datetime as dt, functools, importlib.util, json, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
+import datetime as dt, functools, hashlib, importlib.util, json, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
 sys.dont_write_bytecode = True; BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PACKS = BLOOD + "/packs"
 
 def load(path):
@@ -185,6 +185,30 @@ def test_import_a_key_in_a_note_never_gets_to_the_model():
         r = h.run("import", there, "hal", stdin="yes\n"); assert r.returncode == 0, r.stdout + r.stderr; h.start().ask("hello", "hal"); sent = json.dumps([a.body for a in h.provider.asked]); assert "Bo likes tea at 10:30" in sent
         kept = "".join(open(f"{at}/{f}", errors="replace").read() for at, _, fs in os.walk(h.agent.replace("/ada", "/hal")) for f in fs); shown = r.stdout
         for where, text in (("what went to the model", sent), ("its files", kept), ("what was shown", shown)): left = [k for k, v in keys.items() if v[-12:] in text]; assert not left, f"in {where}: {left}"
+    finally: h.close()
+
+
+# A backup is given to others, or lies where others can read it. What is said to be left out of it has to be.
+
+def test_backup_a_key_stays_out_however_its_place_is_written():
+    # docs/moving.md: "Keys and secrets: ... what `key_file` and `secret_file` name". The broker takes each of these for the same file.
+    key = "PLANTED-0123456789-abcdef"
+    for written in ("agents/ada/k", "./agents/ada/k", "agents/../agents/ada/k", "{home}//agents/ada/k", "{home}-link/agents/ada/k"):
+        h = C.Home(lambda a: C.say("hi")); file = h.path + "-b.tar"
+        try:
+            open(h.agent + "/k", "w").write(key + "\n"); os.chmod(h.agent + "/k", 0o600); os.symlink(h.path, h.path + "-link")
+            open(h.path + "/broker.settings", "a").write("\nroute extra\nupstream http://127.0.0.1:9\nkey_header x-k\nkey_file " + written.format(home=h.path) + "\n"); assert h.start().ask("hello") == "hi"
+            r = h.run("backup", file); assert r.returncode == 0, r.stderr; assert key.encode() not in open(file, "rb").read(), f"`key_file {written}`: the key is in the backup"; assert "agents/ada/k" in r.stdout, f"`key_file {written}`: nothing says that it was left out"
+        finally: h.close()
+
+def test_backup_one_that_was_made_to_break_it_is_called_damaged():
+    # A name with no letters, and every sum in it right.
+    def block(name, kind, body=b""):
+        b = bytearray(512); b[:len(name)] = name; b[100:107] = b"0000600"; b[124:135] = b"%011o" % len(body); b[156] = kind; b[257:263] = b"ustar\0"; b[148:156] = b" " * 8; b[148:156] = b"%06o\0 " % sum(b); return bytes(b) + body + b"\0" * (-len(body) % 512)
+    h = C.Home(lambda a: C.say("hi")); file = h.path + "-b.tar"
+    try:
+        all = block(b"about", 48, b'{"harness_backup":1}') + block(b"././@LongLink", 76); open(file, "wb").write(all + block(b"SHA256", 48, hashlib.sha256(all).hexdigest().encode() + b"\n") + b"\0" * 1024)
+        r = h.run("restore", file, "--replace"); assert r.returncode == 1 and "This backup is damaged" in r.stderr, (r.returncode, r.stderr[-300:]); assert os.path.exists(h.agent)
     finally: h.close()
 
 
