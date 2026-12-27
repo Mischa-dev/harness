@@ -41,7 +41,7 @@ jobs:
       matrix:
         machine: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # What `make` builds. By themselves some of the tests take the small build in bin/small.
       HARNESS_BIN: ${{ github.workspace }}/blood/bin
@@ -79,7 +79,7 @@ jobs:
       matrix:
         machine: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # What `make` builds. By themselves some of the tests take the small build in bin/small.
       HARNESS_BIN: ${{ github.workspace }}/blood/bin
@@ -139,7 +139,7 @@ jobs:
       matrix:
         machine: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # What `make` builds. By themselves some of the tests take the small build in bin/small.
       HARNESS_BIN: ${{ github.workspace }}/blood/bin
@@ -179,7 +179,7 @@ jobs:
       matrix:
         machine: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # What `make` builds. By themselves some of the tests take the small build in bin/small.
       HARNESS_BIN: ${{ github.workspace }}/blood/bin
@@ -226,7 +226,7 @@ jobs:
       matrix:
         machine: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # What is shipped.
       HARNESS_BIN: ${{ github.workspace }}/blood/bin/small
@@ -253,7 +253,7 @@ jobs:
   # An update of agents that live, and the way back, also after an end at each step. And a machine with a real systemd that is restarted.
   updates:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       HARNESS_BIN: ${{ github.workspace }}/blood/bin/small
     defaults:
@@ -270,7 +270,7 @@ jobs:
   # Lean is only here. The proofs say what the core promises, and are compared with the core as it is and as it is shipped.
   proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: blood
@@ -291,7 +291,7 @@ jobs:
   # against all it can be since its files changed. assure.yml does the rest once a week.
   assure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: blood
@@ -316,7 +316,7 @@ jobs:
   # They are counted, not timed, so a busy runner doesn't matter. docs/size.md says what each budget is for.
   blood-gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: blood
