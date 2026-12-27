@@ -26,7 +26,7 @@ Only what the makers of a program offer themselves was counted, with what they n
 
 | | Version | Released | From | License | Checked |
 |---|---|---|---|---|---|
-| **Blood** | 0.1.0 at `42abb6d` | | this repository | as this repository | 2026-12-26 |
+| **Blood** | 0.1.0 at `claude/blood-phase-2` | | this repository | as this repository | 2026-12-27 |
 | Hermes Agent | 1.0.6 | 2026-12-26, its main branch of that day | NousResearch/hermes-agent at `e160d36cb983` | MIT | 2026-12-26 |
 | OpenClaw | 2026.12.21 | 2026-12-25 | npm openclaw at `v2026.12.21` | MIT | 2026-12-26 |
 | Pi | 1.12.0 | 2026-12-25 | npm @earendil-works/pi-coding-agent | MIT | 2026-12-26 |

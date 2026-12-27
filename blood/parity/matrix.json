@@ -2,8 +2,8 @@
  "about": "What people want from an agent, and who gives it to them. One row for each outcome. Rules and words: make.py. The page made from it: ../docs/parity.md",
  "blood": {
   "version": "0.1.0",
-  "commit": "42abb6d",
-  "checked": "2026-12-26"
+  "commit": "claude/blood-phase-2",
+  "checked": "2026-12-27"
  },
  "products": {
   "hermes": {
