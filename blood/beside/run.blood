@@ -5,6 +5,7 @@ linear struct Yard { root: str, haste: u64, ear: Ear, watch: Option<Watch>, all:
 
 /// After something was changed there is often more to come.
 const GATHERS: u64 = 300_000_000
+const HARNESS_ENDED: u8 = 4
 
 /// Until its standard input ends, which is when `harness` does, or until nobody is left to look after. Answers what it ends with.
 fn run(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
@@ -32,7 +33,7 @@ fn run(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
         let now = std.sys.Clock.now()
         let _ = std.sys.Poll.wait(mut y.ear.poller, mut events, if next == 0 { .None } else { .Some(next.saturating_sub(now)) })?
         for e in events {
-            if e.token.raw == 1 { if ended() { return 0 }; continue }
+            if e.token.raw == 1 { if ended() { return HARNESS_ENDED }; continue }
             if y.watch is .Some(w) && w.token == e.token.raw { if w.heard() { look = std.sys.Clock.now() + GATHERS }; continue }
             for i in 0..y.all.len() { if y.all[i].hear(e.token.raw, (e.hangup || e.error) && !e.readable, mut y.ear) { break } }
         }
@@ -117,7 +118,9 @@ fn mind(root: str) -> u8 needs { Machine } fails { std.sys.IoError } {
         let out = std.bytes.Bytes.new()
         while (child.read_stdout_within(mut out, 3_600_000_000_000) catch { e => if e.kind is .TimedOut { 1u64 } else { 0u64 } }) > 0 { out.clear() }
         let how = std.sys.IoChild.wait(move child)?
-        if how is .Code(0) { return 0 }
+        if how is .Code(HARNESS_ENDED) { return 0 }
+        // Somebody may have added one while the last one was being ended, and `harness` saw this program still there.
+        if how is .Code(0) { if listed(root).any({ l => !l.off }) { continue }; return 0 }
         std.sys.Stdio.eprintln("harness-beside ended${match how { .Code(n) => " (exit $n)", .Signal(n) => " (signal $n)", _ => "" }} and starts again")
         wait = if std.sys.Clock.now() - from > 60_000_000_000 { 1 } else { std.num.min<u64>(wait * 2, 60) }
         std.sys.Clock.sleep(std.time.seconds(wait.to_i64()))

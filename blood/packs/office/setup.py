@@ -115,7 +115,9 @@ def calendar():
         if r.find(f".//{D}resourcetype/{C}calendar") is not None and (not kinds or "VEVENT" in kinds): found.append((urllib.parse.urljoin(at, r.findtext(D + "href").strip()), r.findtext(f".//{D}displayname") or ""))
     if not found: raise SystemExit("There is no calendar at that address.")
     for i, (u, n) in enumerate(found): print(f"  {i + 1}  {n or 'no name'}   {u}")
-    n = int(ask(a.calendar, "Which one", "1")) if len(found) > 1 else 1; url = found[n - 1][0]; u = urllib.parse.urlsplit(url)
+    try: url = dict(enumerate(found, 1))[int(ask(a.calendar, "Which one", "1")) if len(found) > 1 else 1][0]
+    except (ValueError, LookupError): raise SystemExit("That isn't one of them.")
+    u = urllib.parse.urlsplit(url)
     if re.search(r"%(?!40)", u.path): raise SystemExit("That calendar has an address with escapes in it, which the broker doesn't let through. Make one with a plain name.")
     put(f"{HOME}/keys/diary", base64.b64encode(f"{user}:{word}".encode()).decode() + "\n", True); text = without_route(read(HOME + "/broker.settings"))
     put(HOME + "/broker.settings", text.rstrip("\n") + f"\n\nroute diary\nupstream {u.scheme}://{u.netloc}\nkey_header Authorization: Basic\nkey_file keys/diary\n")
@@ -166,8 +168,8 @@ def cloud(kind):
     found = sorted((x for x in found if re.fullmatch(r"[A-Za-z0-9_@.=+-]+", x[0])), key=lambda x: not x[2])
     if not found: raise SystemExit("There is no calendar of yours there.")
     for i, (id, name, _, change) in enumerate(found): print(f"  {i + 1}  {''.join(c if c.isprintable() else ' ' for c in name)}{'' if change else '   (only to look at)'}")
-    try: id = found[int(ask(a.calendar, "Which one", "1")) - 1][0] if len(found) > 1 else found[0][0]
-    except (ValueError, IndexError): raise SystemExit("That isn't one of them.")
+    try: id = dict(enumerate(found, 1))[int(ask(a.calendar, "Which one", "1"))][0] if len(found) > 1 else found[0][0]
+    except (ValueError, LookupError): raise SystemExit("That isn't one of them.")
     me = a.me or (next((x[0] for x in found if x[2]), "") if who is None else (lambda w: w.get("mail") or w.get("userPrincipalName") or "")(look(kind, key, who)))
     if "@" not in me: me = ask(None, "Your own address there")
     withdraw(); give({"kind": kind, "url": url, "key": key, "calendar": id, "me": me}, z)

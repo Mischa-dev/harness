@@ -115,7 +115,7 @@ fn each_item(path: str, each: Item -> () fails E) needs { std.sys.Fs } fails { s
         sum.update(body.view_of())
         at += BLOCK + whole
         body.truncate(n)
-        if h[156] == 'L' { long = std.text.from_utf8_lossy(body.view_of()[..n - 1]); continue }
+        if h[156] == 'L' && n > 0 { long = std.text.from_utf8_lossy(body.view_of()[..n - 1]); continue }
         long = ""
         if h[156] != '0' && h[156] != '5' || !is_inside(name) { fail oops(DAMAGED) }
         each(Item { path: name, mode: (number_at(h, 100, 8) ?? 0).to_u32(), folder: h[156] == '5', bytes: body })?

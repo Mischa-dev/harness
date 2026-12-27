@@ -115,10 +115,13 @@ class Gate:
     def begin(self, method, url):
         """From here to `end` what goes to this place goes once, and rather not at all than twice."""
         with self.lock:
-            self.once = {"at": split(url), "what": (method, url.split("#")[0]), "asked": False, "lost": False}
+            self.once = {"at": split(url), "what": (method, url.split("#")[0]), "asked": False, "lost": False, "carried": False, "unreached": False}
             for l in self.lines: l.used = False
     def end(self):
         with self.lock: self.once = None
+    def nothing(self, once):
+        """Whether it is certain that nothing of it went: its own place couldn't be reached, and no line there carried anything."""
+        with self.lock: return once["unreached"] and not once["carried"]
     def shut_for(self, at, but=None):
         """Whether what may go only once could go again on a line to this place. Whoever asks holds the lock."""
         o = self.once; return bool(o and at == o["at"] and at[0] == "https" and (o["lost"] or any(l.used for l in self.lines if l is not but and l.at == at)))
@@ -130,8 +133,9 @@ class Gate:
             while got := l.c.recv(65536):
                 with self.lock:
                     if (o := self.once) and l.at == o["at"]:
-                        if o["lost"]: break
-                        l.used = True
+                        # It may have gone on another line already, that is still open: after a 408 a browser tries again on its own.
+                        if self.shut_for(l.at, l): break
+                        l.used = o["carried"] = True
                 l.s.sendall(got)
         except OSError: pass
         self.ended(l); shut(l.s, socket.SHUT_WR)
@@ -152,7 +156,9 @@ class Gate:
         if not s and not (others and port == {"https": 443, "http": 80}[scheme] and not self.tells(host)): return None
         try: return connect(host, port, bool(s and s.private))
         except No:
-            with self.lock: self.unreached += 1
+            with self.lock:
+                self.unreached += 1
+                if self.once and self.once["at"] == (scheme, host, port): self.once["unreached"] = True
             raise
     def one(self, c):
         s = l = None
@@ -182,7 +188,7 @@ class Gate:
                 with self.lock:
                     # Another one may have carried it in the meantime.
                     if self.shut_for(at, l): return
-                    if self.once and at == self.once["at"]: l.used = True
+                    if self.once and at == self.once["at"]: l.used = self.once["carried"] = True
                 s.sendall(hello)
             else:
                 with self.lock:
@@ -194,6 +200,8 @@ class Gate:
                 l = self.new(at, c, s); u = urllib.parse.urlsplit(target); path = (u.path or "/") + (f"?{u.query}" if u.query else "")
                 # One request for each connection, so that the next one is looked at too.
                 kept = [h for h in rest.split(b"\r\n\r\n", 1)[0].split(b"\r\n") if not h.lower().startswith((b"proxy-", b"connection:", b"upgrade:"))]
+                with self.lock:
+                    if self.once and at == self.once["at"]: self.once["carried"] = True
                 s.sendall(f"{method} {path} HTTP/1.1\r\n".encode("latin1") + b"\r\n".join(kept) + b"\r\nConnection: close\r\n\r\n" + head.split(b"\r\n\r\n", 1)[1])
             s.settimeout(None); c.settimeout(None)
             t = threading.Thread(target=self.out, args=(l,), daemon=True); t.start(); self.back(l); t.join(30)

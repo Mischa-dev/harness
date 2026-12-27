@@ -164,6 +164,10 @@ def again_if_cut(box, run):
 
 # What a mail says.
 
+def sender(text):
+    """Who wrote it. The address stands at the end, behind a name that they chose, however long that is."""
+    return text if len(text) <= 120 else text[:60] + " … " + text[-57:]
+
 def header(m, name, default=""):
     try: return re.sub(r"\s+", " ", str(m.get(name, default))).strip()
     except Exception: return default
@@ -242,9 +246,11 @@ class Reader:
         out, ids = [], {}
         for n, m, arrived, unread, size in mails:
             mid = header(m, "Message-ID")
+            # Anybody can write the number of somebody else's mail into theirs, and must not get it out of sight by that.
+            mid = mid and (mid, header(m, "From"))
             if mid and mid in ids: out[ids[mid]] += f" (it came twice, also as {n})"; continue
             if mid: ids[mid] = len(out)
-            out.append(f"mail {n}: {self.when(m, arrived)}{', unread' if unread else ''}, from {header(m, 'From')[:120]}{', to ' + header(m, 'To')[:120] if to else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
+            out.append(f"mail {n}: {self.when(m, arrived)}{', unread' if unread else ''}, from {sender(header(m, 'From'))}{', to ' + header(m, 'To')[:120] if to else ''}: {header(m, 'Subject')[:200] or '(no subject)'}{f' ({size // 1000} KB)' if size > 100_000 else ''}")
         return " The number of each mail is needed to read or answer it.\n" + "\n".join(out)
     def read(self, mail, folder="INBOX", file=0, **more):
         age = self.enter(folder)
@@ -308,7 +314,7 @@ class Writer:
         m["Subject"], m["Date"] = subject, email.utils.format_datetime(datetime.datetime.now(self.s.zone()).astimezone())
         # The same words to the same people are the same mail. So it is found again, whoever put it where.
         stands_for = json.dumps([kind, n, me, sorted(a.lower() for a in to), sorted(a.lower() for a in cc), subject, text, answers or 0])
-        m["Message-ID"] = mid = f"<{hashlib.sha256(stands_for.encode()).hexdigest()[:40]}@{me.split('@')[-1]}>"
+        m["Message-ID"] = mid = self.mid = f"<{hashlib.sha256(stands_for.encode()).hexdigest()[:40]}@{me.split('@')[-1]}>"
         if answers:
             theirs = self.answered(answers)
             ids = lambda name: re.findall(r"<[!-;=?-~]{1,300}>", str(theirs.get(name, "")))
@@ -344,9 +350,14 @@ class Writer:
             if time.time() >= end: return False
             time.sleep(0.5)
     def send(self, again=False, **what):
-        """Whatever went wrong before anything was handed over, it says that nothing went out."""
+        """Whatever went wrong before anything was handed over, it says that nothing went out. But not if the same was on its way before,
+        and nobody could find out what became of it."""
+        self.mid = None
         try: return self.try_to_send(again, **what)
-        except No as e: raise No(str(e) if re.match("(?i)nothing was sent|nobody knows", str(e)) else f"nothing was sent: {e}")
+        except No as e:
+            with Book(self.s.path + ".sent") as book: state, at = book.all.get(self.mid, ("", 0))
+            if state.startswith(("began", "draft=")) and not str(e).startswith("Nobody knows"): raise No(f"{self.unknown(at)} It can't be looked up now: {e}")
+            raise No(str(e) if re.match("(?i)nothing was sent|nobody knows", str(e)) else f"nothing was sent: {e}")
     def try_to_send(self, again, **what):
         with Book(self.s.path + ".sent") as book:
             n = 0

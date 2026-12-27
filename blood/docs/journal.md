@@ -1133,3 +1133,15 @@ Ten claims in [the list of guarantees](guarantees.md) said "not covered". We too
 | letters of Ur | 1.0 |
 
 So what tools bring was counted with a third or half less than it can have cost, and the list said that we never round in the agent's favor. What came since the last count has as many tokens as bytes now. That is too much for most of it, and never too little.
+
+## What a review of calendars, mail and the browser found
+
+Somebody who hadn't written them took apart what had landed last: calendar and mail behind a sign-in, orders in the browser, and whoever looks after the channels. For its own two places it took the import from other programs and the backup, since both handle keys and neither had been attacked. Each finding is a test in [reviews/clouds.py](../reviews/clouds.py) that failed before.
+
+**An order went out twice, and the code said that it couldn't.** The gate let no new line carry the order again. But Chromium sends a request again by itself after a 421, on a line that was open before. In a real Chromium that was 1 of 4 orders. And "nothing was sent" was said of orders that had gone, when a page hung after them or when any other host was dead at that moment. The word for the second try then needed no yes.
+
+**"Nobody knows" has to stay "nobody knows".** A mail that may have gone was later called unsent, as soon as the line to look it up was down.
+
+**The hour that comes twice was tested in the owner's zone and not in the event's.** The owner said yes to 07:15, and the calendar had 06:15.
+
+**A list of how keys begin is old on the day it is written.** The import knew 27 beginnings, and none of Telegram, Groq or xAI. The page promised that what stands behind `token` stays out, and that was only so for settings and not for notes. Those notes go to the model with every question. Now the name before it counts in notes too.

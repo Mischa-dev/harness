@@ -308,6 +308,8 @@ pub layer Office.Open(move root: str, board: Shared<Mutex<Board>>, bell: std.sys
     fn wonder(token: u64, ask: std.json.Value) -> bool {
         // The watching thread itself brings this, and looks for work right after.
         board.with_mutex { mut b =>
+            // Its own question waits once at most. One that ends as soon as it is started would ask it faster than it is answered.
+            if token == 0 && b.wonders.any({ w => w.0 == 0 }) { return true }
             if b.wonders.len() >= CURIOUS { return false }
             b.wonders.push((token, ask.clone()))
             true

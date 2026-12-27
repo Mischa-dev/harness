@@ -184,6 +184,7 @@ def asks_add(input, host):
     elif not t.whole and a.zone.wall(a.utc() + dt.timedelta(hours=1)) == a.at: out.append(" (the clocks go back that night, and this is the first of the two)")
     if e.one("RRULE"): out += [", and again: ", input["repeat"], *([" until ", input["until"]] if input.get("until") else [])]
     if input.get("where"): out += [", at ", input["where"]]
+    if input.get("notes"): out += [". Notes: ", input["notes"]]
     if guests: out += [". The calendar will most likely send an invitation to ", ", ".join(guests)]
     return "".join(out) + "."
 
@@ -195,7 +196,13 @@ def add(input, host):
     c, e, a, end, uid, _ = new(input); stamp(e, host, 0)
     went, look = service.add(host, uid, ical.write(c)); there = seen(look, went)
     if not there: raise Failed("The answer of the calendar got lost, and the event isn't there. Nothing was added. You can try again." if went is None else "The calendar took it, and doesn't show it. Tell your owner to look.")
+    if went is False and moved(there[2], a.utc()): raise Failed("This very one was added before, and was moved to another time since. So nothing was added now. Look where it is. If your owner wants it at this time too, say `again`.")
     return said(host, there, "It was there already, and is only there once." if went is False else "It is in the calendar.", lambda t: t.start == a.utc() or bool(e.one("RRULE")), a.utc())
+
+def moved(text, start):
+    """Whether what is there begins at another time than what was asked for."""
+    try: c = ical.Calendar(text, HOME); return c.when((c.master or c.events[0]).one("DTSTART")).utc() != start
+    except ODD: return False
 
 def stamp(e, host, step):
     now = dt.datetime.fromtimestamp(host.now() / 1000, dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -249,7 +256,10 @@ def changed(f, input, host):
         if whole != was.whole: raise Failed("An event with a time stays one with a time, and one of whole days stays one of whole days. Remove it and add another.")
         if whole: new_ = start; stop = end or start + (wall(t.end) - t.when.at)
         else: new_ = was.zone.wall(zone.utc(start)); stop = zone.utc(end) if end else zone.utc(start) + (t.end - t.start)
+        # An hour that comes twice can't be told apart on that clock.
+        twice = not whole and was.zone.utc(new_.replace(fold=0)) != zone.utc(start)
         if every and series:
+            if twice: raise Failed("On the clock of this event that hour comes twice, because the clocks go back. So all of them can't be moved there.")
             # All of it moves by as much as this one does. What stands for one of them goes along.
             by = new_ - t.when.at if t.when.name == was.name else None
             if by is None: raise Failed("This one is in another zone than the rest, so all of them can't be moved by it.")
@@ -259,7 +269,7 @@ def changed(f, input, host):
             new_ = was.at + by; first = was.like(new_); e.put(first.line("DTSTART")); e.drop("DTEND", "DURATION"); e.put(first.like(new_ + (stop - start)).line("DTEND") if whole else until(first, first.utc() + (stop - zone.utc(start))))
             after = ical.Time(c, e, t.when.like(t.when.at + by), HOME.utc(start), stop if not whole else HOME.utc(stop), t.key)
         else:
-            w = was.like(new_); e.put(w.line("DTSTART")); e.drop("DTEND", "DURATION"); e.put(w.like(stop).line("DTEND") if whole else until(w, stop)); after = ical.Time(c, e, w, HOME.utc(start), HOME.utc(stop) if whole else stop, t.key)
+            w = When(zone.utc(start), ical.Flat(), name="Z") if twice else was.like(new_); e.put(w.line("DTSTART")); e.drop("DTEND", "DURATION"); e.put(w.like(stop).line("DTEND") if whole else until(w, stop)); after = ical.Time(c, e, w, HOME.utc(start), HOME.utc(stop) if whole else stop, t.key)
     for key, prop in (("title", "SUMMARY"), ("where", "LOCATION"), ("notes", "DESCRIPTION")):
         if input.get(key): e.put(line(prop, ical.escaped(input[key])))
     if input.get("answer"):
@@ -273,13 +283,16 @@ def changed(f, input, host):
     return c, after
 
 def until(start, end):
-    """DTEND, on the same clock as the start."""
-    return start.like(start.zone.wall(end)).line("DTEND")
+    """DTEND, on the same clock as the start, unless that shows this hour twice."""
+    at = start.like(start.zone.wall(end).replace(fold=0)); return (at if at.utc() == end else When(end, ical.Flat(), name="Z")).line("DTEND")
 
 def shift(c, box, by):
+    first = c.when(box.one("DTSTART")).at
     for i, l in enumerate(box.lines):
         if l.name in ("RECURRENCE-ID", "EXDATE", "RDATE"): box.lines[i] = line(l.name, ",".join((w := c.when(l, v)).like(w.at + by).value() for v in l.value.split(",")), **l.more)
         if l.name == "RRULE" and (m := re.search(r"UNTIL=(\d{8}T\d{6})(Z?)", l.value)): box.lines[i] = line("RRULE", l.value.replace(m[0], "UNTIL=" + (ical.clock(m[1]) + by).strftime("%Y%m%dT%H%M%S") + m[2]))
+        # A last day alone: the last one is on that day at its own hour, and moves from there.
+        elif l.name == "RRULE" and (m := re.search(r"UNTIL=(\d{8})(?!\d|T)", l.value)): box.lines[i] = line("RRULE", l.value.replace(m[0], "UNTIL=" + (dt.datetime.combine(ical.clock(m[1]), first.time()) + by).strftime("%Y%m%d")))
 
 def given(text):
     """What the agent wrote, just as it stands in what it wrote. So it is known not to be from anybody else."""
@@ -290,7 +303,7 @@ def asks_change(input, host):
     f = the_one(host, input); t, e = f.time, f.time.event; title = e.text("SUMMARY").lower(); _, after = changed(f, input, host)
     series = t.key is not None; every = series and input.get("all"); called = input["called"]
     out = ["Take out of the calendar: " if input.get("remove") else "Answer the invitation to " if input.get("answer") else "Change in the calendar: ", given(called)]
-    if not set(called.lower().split()) & set(title.split()) and called.lower() != title: out.append(" (careful: there it is called something else)")
+    if not called.split() or set(called.lower().split()) - set(title.split()): out.append(" (careful: there it is called something else)")
     out += [", ", *spell(t)]
     if series: out.append(". ALL of its repeats, those before too" if every else ". Only this one, and the others stay")
     if f.own and not input.get("remove"): out += [", but not those that were changed on their own: ", f.own]

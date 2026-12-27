@@ -9,7 +9,7 @@ import base64, datetime, email, email.policy, hashlib, http.client, json, os, re
 import mail
 from mail import No, again_if_cut
 
-WAITS, LARGEST = (1, 4), 60_000_000
+WAITS, LARGEST, PAGES = (1, 4), 60_000_000, 20
 # Its name in a mail of ours. Gmail may give a mail a Message-ID of its own.
 MARK = "X-Office-Mail"
 FOLDERS = {"inbox": "INBOX", "sent": "SENT", "drafts": "DRAFT", "spam": "SPAM", "trash": "TRASH", "starred": "STARRED", "important": "IMPORTANT"}
@@ -57,11 +57,12 @@ class Box:
     def listed(self, most, **query):
         """The newest that fit, and whether there are more."""
         out, page = [], {}
-        while True:
+        for _ in range(PAGES):
             got = self.ask("GET", "messages", maxResults=most - len(out), **query, **page) or {}
             out += [str(x["id"]) for x in got.get("messages") or ()]
             if len(out) >= most or not got.get("nextPageToken"): return out[:most], len(out) > most or bool(got.get("nextPageToken"))
             page = {"pageToken": got["nextPageToken"]}
+        return out, True
     def head(self, id, *names):
         """`(what Gmail knows of it, these lines of its head)`"""
         got = self.ask("GET", f"messages/{plain(id)}", format="metadata", metadataHeaders=names)

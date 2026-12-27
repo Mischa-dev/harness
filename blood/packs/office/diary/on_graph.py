@@ -64,7 +64,7 @@ def one(host, href): e = fetched(host, href); return e and known(e)
 def known(e):
     SEEN[e["id"]] = e
     try: text = web.calendar(as_event(e))
-    except (ical.Odd, AttributeError, LookupError, TypeError, ValueError): text = ""
+    except (ical.Odd, ArithmeticError, AttributeError, LookupError, TypeError, ValueError): text = ""
     return e["id"], e.get("@odata.etag") or "", text
 
 ANSWERS = {"accepted": "ACCEPTED", "declined": "DECLINED", "tentativelyAccepted": "TENTATIVE"}
@@ -207,4 +207,4 @@ def whole(host, f):
 def times(host, there, since, until):
     return [there] if not SEEN[there[0]].get("recurrence") else [x for x in between(host, since, until) if SEEN[x[0]].get("seriesMasterId") == there[0]]
 
-def settled(there, sent): return patch(there, sent) == ({}, None)
+def settled(there, sent): return web.settled(patch(there, sent), sent)

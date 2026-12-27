@@ -32,7 +32,7 @@ The folder is `~/.hermes`, `~/.openclaw`, `~/.codex`, `~/.claude`, or a project 
 | plugins, hooks and scripts | stay behind. What one did can be a [part](parts.md) |
 | keys, sign-ins, conversations, channels | stay behind. Files with keys aren't opened. Of `.env` the names are told |
 
-**What it takes for a key**: words that begin as keys of well-known services do, what stands behind a name such as `token` or `password`, long mixed words in what a program is started with, and names with passwords in an address. A password that is a plain word in the middle of a note is taken for a word. So look at your notes before you say yes.
+**What it takes for a key**: words that begin as keys of well-known services do, what stands behind a name such as `token:` or `PASSWORD=` in the same line and has letters and digits, 8 or more, the key of a Telegram bot, addresses that let anybody write into Slack or Discord, long mixed words in what a program is started with, and names with passwords in an address. A password that is a plain word, or that has no such name before it, is taken for a word. So look at your notes before you say yes.
 
 **Again.** Beside the agent is a file `import` with what came, as checksums. The same line once more shows only what is new or was changed there since, and asks. What you or the agent changed here is never written over: if both changed it, it says so once, and yours stays. What you took away stays away. It looks once more after your yes, so what changed while it asked stays too. An agent comes from one folder.
 

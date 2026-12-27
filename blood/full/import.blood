@@ -108,7 +108,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoEr
     say("$name would get this from $from, which is of ${plan.kind}:\n\n")
     summary(plan)
     report(plan.rows, all)
-    say("\nNothing there is changed, and nothing from it was started. No permission, key or conversation is taken along. Skills, notes and\nroutines are words that it will follow, so look at them if others had a hand in them.\n")
+    say("\nNothing there is changed, and nothing from it was started. No permission and no conversation is taken along, and no key that looks like one. Skills, notes and\nroutines are words that it will follow, so look at them if others had a hand in them.\n")
     if preview { say("\nThis was only a look. Without --preview it asks, and then makes $name.\n"); return 0 }
     if !std.sys.Fs.exists("$root/settings")? { fail oops("\nThere is no harness here yet, so there is no place for $name. Make one first: harness init PROVIDER MODEL") }
     agreed("Make $name?")?
