@@ -90,7 +90,8 @@ def test_without_lingering_it_waits_until_somebody_signs_in(m):
 def test_an_update_under_systemd_and_back(m):
     out = m.type(f"harness update {m.new}"); assert "Updated: harness-" in out and "is well" in out, out; assert "0.1.9" in m.type("harness --version") and m.program() == "/home/sam/harness/bin/harness"; m.well(); assert "starts by itself, running" in m.type("harness service status")
     m.restarts(); m.well(); assert "marzipan" in m.type("harness log ada")
-    # Somebody who came by `su` isn't told where their systemd is.
+    # Somebody who came by `su` isn't told where their systemd is. Nothing is stopped then that couldn't be started again.
+    before = m.pid(); assert "can't be reached from here" in m.type("harness restart", ok=False, signed_in=False) and m.pid() == before
     out = m.type("harness update back", signed_in=False); assert "Back: harness-" in out and "0.1.0" in m.type("harness --version"), out; m.well(); assert m.program() == "/home/sam/harness/bin/harness"
 
 def test_one_that_doesnt_start_goes_back_under_systemd(m):

@@ -132,6 +132,15 @@ def test_a_newer_kind_of_store_gets_a_backup_first_and_the_way_back_is_that():
         [(_, exe)] = w.runs(); assert exe == str(w.to / "bin/harness") and "marzipan" in w.run("log", "ada").stdout and "Buy bread" in w.run("reminders", "ada").stdout and "again" in w.ask("again"), out
         aside = [p for p in w.me.iterdir() if (p / "store/format").exists() and (p / "store/format").read_text() == "2\n"]; assert len(aside) == 1, list(w.me.iterdir())
 
+def test_two_homes_go_together_and_come_back_together():
+    with World() as w:
+        w.live(); other = {"HARNESS_HOME": str(w.me / ".other")}; assert w.run("init", f"http://127.0.0.1:{w.model.port}", "pretend", input="sk-pretend\n", **other).returncode == 0; w.ask("The word is nougat", **other)
+        here = lambda: sorted({open(f"/proc/{p}/environ").read().split("HARNESS_HOME=")[1].split("\0")[0] for p, e in w.runs() if e == str(w.to / "bin/harness")}); both = [str(w.me / ".harness"), str(w.me / ".other")]; w.run("restart", HARNESS_HOME=both[0]); assert here() == both, here()
+        out = w.install(w.version("0.1.9")); assert out.returncode == 0 and out.stdout.count("is well") == 2 and here() == both and w.number() == "0.1.9", out
+        # One of them doesn't start with the next version, so none of them gets it.
+        out = w.install(w.version("0.3.9", harness='case "$1 $HARNESS_HOME" in "start "*other) exit 1 ;; esac; exec "$real" "$@"'), HARNESS_TRIAL="3"); assert out.returncode == 1 and "The programs of before are back: harness-minimal 0.1.9" in out.stderr and here() == both and w.number() == "0.1.9", out
+        assert "marzipan" in w.run("log", "ada").stdout and "nougat" in w.run("log", "ada", **other).stdout; w.run("stop", **other)
+
 def test_the_way_back_by_hand_from_a_newer_kind_of_store_is_as_the_page_says():
     with World() as w:
         w.live(); out = w.install(w.version("0.1.9", needs=lambda text: re.sub(r"(?m)^store \d+$", "store 2", text))); assert out.returncode == 0 and (w.home / "before-0.1.9.tar").exists() and "with the keys" in out.stdout, out
