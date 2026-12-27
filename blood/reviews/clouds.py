@@ -1,7 +1,7 @@
 """Attacks of a review on the calendar and the mail at Google and Microsoft, on the browser that sends an order, and on what looks after
 the channels. Most failed until their hole was closed, and the others held from the start. Every service is pretended, and on this machine.
 `HARNESS_BIN=$PWD/bin python3 reviews/clouds.py [WORDS]`. Those with the browser need a Chromium and say so where there is none."""
-import datetime as dt, functools, importlib.util, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
+import datetime as dt, functools, importlib.util, json, os, shutil, signal, socket, ssl, subprocess, sys, tempfile, threading, time, traceback, types
 sys.dont_write_bytecode = True; BLOOD = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PACKS = BLOOD + "/packs"
 
 def load(path):
@@ -170,6 +170,22 @@ def test_browser_a_line_that_was_open_before_doesnt_carry_it_again():
         two.sendall(b"an order"); assert at_two.recv(100) == b"", "the same went out on a second line"
         g.end()
     finally: [x.close() for l in lines for x in l]; g.close(); there.close(); shutil.rmtree(d)
+
+
+# Somebody comes from another program, and what they had written down there goes to the model with every question.
+
+def test_import_a_key_in_a_note_never_gets_to_the_model():
+    # docs/moving.md: "What it takes for a key: words that begin as keys of well-known services do, what stands behind a name such as `token` or `password`". Made up, in the forms that these services say.
+    long = "a1B2c3D4" * 6; keys = {"The bot is": "7123456789:AA" + "Hf3x9Qw2LmNpR7sTuVwXyZ1a2B3c4D5e6", "Groq": "gsk_" + long, "xAI": "xai-" + long, "Nvidia": "nvapi-" + long, "Jira": "ATATT3x" + long, "Tell the team at": "https://hooks.slack.com/services/T0A1B2C3D/B0A1B2C3D/" + long[:24],
+        "API key of the shop:": "Zq8Zq8kP2vX9", "HOME_ASSISTANT_TOKEN =": "9f8e7d6c5b4a39281706f5e4d3c2b1a0", "wifi password:": "correct-horse-7"}
+    h = C.Home(lambda a: C.say("hi")); there = os.path.dirname(h.path) + "/hermes"
+    try:
+        os.makedirs(there + "/memories"); os.makedirs(there + "/skills/shop"); open(there + "/config.yaml", "w").write("timezone: Europe/Paris\n"); open(there + "/SOUL.md", "w").write("You are Hal.\n"); notes = [f"{k} {v}" for k, v in keys.items()]
+        open(there + "/memories/MEMORY.md", "w").write("\n§\n".join(["Bo likes tea at 10:30"] + notes)); open(there + "/skills/shop/SKILL.md", "w").write("---\nname: shop\ndescription: orders\n---\n" + "\n".join(notes))
+        r = h.run("import", there, "hal", stdin="yes\n"); assert r.returncode == 0, r.stdout + r.stderr; h.start().ask("hello", "hal"); sent = json.dumps([a.body for a in h.provider.asked]); assert "Bo likes tea at 10:30" in sent
+        kept = "".join(open(f"{at}/{f}", errors="replace").read() for at, _, fs in os.walk(h.agent.replace("/ada", "/hal")) for f in fs); shown = r.stdout
+        for where, text in (("what went to the model", sent), ("its files", kept), ("what was shown", shown)): left = [k for k, v in keys.items() if v[-12:] in text]; assert not left, f"in {where}: {left}"
+    finally: h.close()
 
 
 # Whoever looks after the channels. Real programs and the real sandbox.
