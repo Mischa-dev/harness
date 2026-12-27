@@ -190,3 +190,5 @@ def test_a_home_of_an_earlier_version_goes_on():
         assert c.ask("look", files=[{"data": b64(png()), "name": "a.png"}]).startswith("I see 1.")
         h.kill(); c = h.start(); assert c.ask("still there?").startswith("I see 1. tea is green") and "bill" in h.run("log", "ada").stdout
     finally: h.close()
+
+if __name__ == "__main__": raise SystemExit("This runs nothing by itself: python3 full/e2e.py WORDS")

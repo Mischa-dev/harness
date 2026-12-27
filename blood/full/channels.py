@@ -409,3 +409,5 @@ def test_a_service_of_your_own_brings_people():
     finally:
         if p: p.kill(); p.wait()
         h.close(); s.server.shutdown()
+
+if __name__ == "__main__": raise SystemExit("This runs nothing by itself: python3 full/e2e.py WORDS")

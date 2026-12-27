@@ -361,3 +361,5 @@ def test_the_exam_can_replay_a_real_life():
         # It only looks, so it says the same again, and she goes on.
         assert run().stdout == out.stdout; c = h.start(); assert c.ask("hello again") == "hi"
     finally: h.close()
+
+if __name__ == "__main__": raise SystemExit("This runs nothing by itself: python3 full/e2e.py WORDS")
