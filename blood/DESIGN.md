@@ -82,6 +82,8 @@ The sandbox still has no network but a loopback of its own. The first program in
 
 Outside, each connection has to begin with `CONNECT HOST:443`. The host has to be one of the owner's, letter by letter. Otherwise its name isn't even looked up, because a question for a name carries a message too. All of its addresses have to be public ones and none of this machine's, and the connection goes to the very address that was looked at. Then the program has to greet that host by TLS, and the name in the greeting has to be the same. A greeting that hides its name or has two is refused, and so is a second one that differs, where the server asked for a second. After that the bytes go through as they are.
 
+What a program wrote is taken for its own only if nobody was reached. The program shares its output with `harness-reach`, and can fill it, empty it or write on for a moment after its end. So a line that says that somebody was reached can be kept away. The harness gives `harness-reach` a word that is new each time, and believes only the opposite, with that word, at the very end.
+
 What else we looked at:
 
 | | Why not |

@@ -598,7 +598,9 @@ def v6():
     except OSError: return False
 
 
-if __name__ == "__main__":
+def world():
+    """Makes the pretend internet, or starts all of this again where it can be made. `reviews/reach.py` lives in it too."""
+    global W, NAMES, WEBS, TRAPS
     if not BWRAP: sys.exit("this needs bubblewrap")
     if "REACH_WORLD" not in os.environ: sys.exit(outside())
     W = os.environ["REACH_WORLD"]
@@ -609,4 +611,8 @@ if __name__ == "__main__":
     NAMES = Names(); NAMES.says.update({"npm.example": [WEB], "two.example": [WEB], "other.example": [WEB], "evil.example": [WEB], "localhost": ["127.0.0.1"]})
     WEBS = Server(WEB, 443)
     TRAPS = [Server(a, p, tls=False) for a in ["127.0.0.1", ME, OWN] for p in (443, 80)] + [Server(WEB, 80, tls=False)]
+
+
+if __name__ == "__main__":
+    world()
     unittest.main(verbosity=2, warnings="ignore")

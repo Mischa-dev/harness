@@ -5,21 +5,21 @@ namespace harness.reach_cli
 
 struct Met { where: str, reached: bool, why: str, sent: u64 = 0, got: u64 = 0, next: u64 = 1_000_000 }
 
-struct Notes { log: str, what: str, met: Vec<Met> = [], more: u64 = 0, told: bool = false }
+struct Notes { log: str, seal: str, what: str, met: Vec<Met> = [], more: u64 = 0, told: bool = false }
 
-/// Of so many hosts it is written down what became of them, and so many are named to the agent.
+/// So many that were refused are written down, and so many are named to the agent. Those that were reached always are: the owner named them, so they are few.
 const MOST_MET: u64 = 64
 const MOST_TOLD: u64 = 8
 /// The file is cut to its newer half when it is longer.
 const MOST_KEPT: u64 = 262_144
 
-fn Notes.new(o: Order) -> Notes { Notes { log: o.log.clone(), what: o.what() } }
+fn Notes.new(o: Order) -> Notes { Notes { log: o.log.clone(), seal: o.seal.clone(), what: o.what() } }
 
 priv fn at(host: str, port: u64) -> str { if host == "" { "" } else if port == 443 || port == 0 { host.clone() } else { "$host:$port" } }
 
 fn Notes.reached(mut n: Notes, p: harness.reach.Place) needs { std.sys.Clock, std.sys.Fs, std.os.Libc } {
     let where = at(p.host, p.port)
-    if n.met.any({ m => m.reached && m.where == where }) || n.met.len() >= MOST_MET { return }
+    if n.met.any({ m => m.reached && m.where == where }) { return }
     n.write("reached", where, "")
     n.met.push(.{ where, reached: true, why: "" })
 }
@@ -51,17 +51,20 @@ fn Notes.count(mut n: Notes, p: harness.reach.Place, sent: u64, got: u64) needs 
     n.write("sending", where, "${n.met[i].sent} bytes so far")
 }
 
-/// The program is over. Whoever started it can tell by this line whether it has words of others in it, so it is always the last one.
+/// The program is over. This line says whether it has words of others in it. Its output may be full, or what it left behind may write on for
+/// a moment, so whoever has to be sure goes by the other line, see [[alone]].
 fn Notes.end(mut n: Notes) needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
     let reached: Vec<str> = []
     for m in n.met.clone() { if m.reached { n.write("sent", m.where, "${m.sent} bytes, and got ${m.got}"); reached.push(m.where.clone()) } }
     if n.more > 0 { n.write("refused", "", "${n.more} more hosts") }
-    if reached.is_empty() { return }
+    if reached.is_empty() { alone(n.seal); return }
     let others = reached.len().saturating_sub(MOST_TOLD)
     let _ = try std.sys.Stdio.write_out("\n$REACHED${std.text.join(reached[..reached.len() - others].to_vec(), ", ")}${if others > 0 { " and $others more" } else { "" }}]\n")
 }
-/// `hands/command.blood` looks for this.
 const REACHED: str = "[Reached: "
+
+/// Says that nobody was reached, with a word that the program in there can't know. `hands/command.blood` believes nothing else, and takes this away again.
+fn alone(seal: str) needs { std.sys.Stdio } { if seal != "" { let _ = try std.sys.Stdio.write_out("\n[Reached nobody $seal]\n") } }
 
 priv fn Notes.write(n: Notes, how: str, where: str, more: str) needs { std.sys.Clock, std.sys.Fs, std.os.Libc } {
     if n.log == "" { return }

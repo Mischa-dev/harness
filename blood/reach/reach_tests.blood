@@ -136,6 +136,9 @@ test "an address inside a network needs the owner's word, and some are never rea
     for o in [[104u8, 16, 10, 34], [172, 32, 0, 1], [172, 15, 0, 1], [100, 63, 0, 1], [100, 128, 0, 1], [192, 167, 1, 1]] { assert may_be_at(o, false) && may_be_at(o, true) }
     for a in ["::1", "fd00::1", "fc00::5"] { assert !may_be_at(six(a), false) && may_be_at(six(a), true) }
     for a in ["::", "fe80::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001::1", "2001:db8::1", "::7f00:1"] { assert !may_be_at(six(a), false) && !may_be_at(six(a), true) }
+    // Some clouds keep them at an address that is inside a network otherwise.
+    assert !may_be_at([100, 100, 100, 200], true) && may_be_at([100, 100, 100, 201], true)
+    for a in ["fd00:ec2::254", "fd20:ce::254"] { assert !may_be_at(six(a), true) }
     assert may_be_at(six("2606:4700::6810:a22"), false)
     assert !may_be_at([], true) && !may_be_at([1, 2, 3], true)
 }

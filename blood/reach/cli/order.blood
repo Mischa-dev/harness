@@ -1,6 +1,6 @@
 /// What this program is told, and what it makes of it for bubblewrap.
 ///
-///     harness-reach run [--may PLACE]... [--port N]... [--log FILE] -- BWRAP OPTIONS -- COMMAND
+///     harness-reach run [--seal WORD] [--may PLACE]... [--port N]... [--log FILE] -- BWRAP OPTIONS -- COMMAND
 ///
 /// Whoever starts it is trusted: `harness`, or a pack. The command is what an agent wants to run.
 namespace harness.reach_cli
@@ -14,6 +14,8 @@ struct Order {
     /// Ports in there that can be reached from this machine.
     ports: Vec<u16> = []
     log: str = ""
+    /// What only whoever started this knows. It is said again at the end if nobody was reached.
+    seal: str = ""
     bwrap: str = ""
     options: Vec<str> = []
     command: Vec<str> = []
@@ -34,6 +36,7 @@ fn Order.read(args: [str]) -> Order fails { Refused } {
                 if n is .Some(n) && n >= 1_024 && n <= 65_535 && n != DOOR.to_u64() && o.ports.len() < MOST_PORTS { o.ports.push(n.to_u16()) } else { fail Refused { why: "a port is a number from 1024 to 65535, and there can be $MOST_PORTS of them" } }
             }
             "--log" => { o.log = v }
+            "--seal" => { o.seal = v }
             _ => fail Refused { why: "harness-reach doesn't know `${args[i]}`" }
         }
         i += 2
