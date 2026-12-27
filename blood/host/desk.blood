@@ -1,14 +1,14 @@
 /// One agent's way to the rest of the host: its mail, its voice, and whoever is watching.
 namespace harness.host
 
-/// `began` is what [[marks_of]] said before its settings were read, or nothing if they stay as they were.
-pub layer harness.agent.Door.Desk(move root: str, move name: str, move began: str): harness.agent.Door needs { Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+/// `began` is what [[marks_of]] said before its settings were read, or 0 if they stay as they were.
+pub layer harness.agent.Door.Desk(move root: str, move name: str, move began: u64): harness.agent.Door needs { Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
     fn take() -> Vec<harness.core.Event> { Office.take(name) }
     fn letters() -> bool { Office.letters(name) }
     fn urgent() -> bool { Office.waiting(name) }
     fn stopped() -> bool { Office.stopped(name) }
     // An owner who takes a right away means the call after this one too, and one answer can have many calls.
-    fn changed() -> bool { began != "" && marks_of(root, name) != began }
+    fn changed() -> bool { began != 0 && marks_of(root, name) != began }
     fn show(what: harness.agent.Shown) {
         match what {
             // If the disk fails now, it is done once the agent wakes again.
@@ -83,12 +83,16 @@ pub layer harness.mind.Interrupt.Desk(move name: str): harness.mind.Interrupt ne
     fn hush() { Office.hang(name, .None) }
 }
 
-/// When what decides about an agent was last written, and how long it is.
-pub fn marks_of(root: str, name: str) -> str needs { std.sys.Fs } {
-    let out = ""
-    for file in ["$root/settings", "$root/agents/${harness.core.kind_of(name)}/settings", "$root/agents/${harness.core.kind_of(name)}/from"] {
-        let s = std.sys.Fs.stat(file) catch { _ => { out.push("-"); continue } }
-        out.push("${s.changed.ns}:${s.len} ")
+priv fn mixed(mark: u64, n: u64) -> u64 { std.u64.wrapping_add(std.u64.wrapping_mul(mark, 6364136223846793005), n) }
+
+/// When what decides about an agent was last written, and how long it is, as one number that isn't 0.
+pub fn marks_of(root: str, name: str) -> u64 needs { std.sys.Fs } {
+    let mark: u64 = 1
+    let file = "$root/settings"
+    for i in 0..3u64 {
+        if i == 1 { file = "$root/agents/${harness.core.kind_of(name)}/settings" } else if i == 2 { file = "${file[..file.len() - 8]}from" }
+        let s = std.sys.Fs.stat(file) catch { _ => { mark = mixed(mark, 7); continue } }
+        mark = mixed(mixed(mark, s.changed.ns.to_u64()), s.len)
     }
-    out
+    if mark == 0 { 1 } else { mark }
 }

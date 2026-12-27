@@ -42,21 +42,21 @@ pub layer harness.policy.Toolbox.OwnAnd: harness.policy.Toolbox needs { harness.
 pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
-            r#"{"to":{"type":"string","description":"owner, or an address you got"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
+            r#"{"to":{"type":"string","description":"owner or an address"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
         spec("remind", "Come back to something later. You wake then with `text`. The same key replaces it. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `to`, `text` is sent there and you don't wake.",
-            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, a number of minutes (20160 is two weeks) or a cron line, such as 5 16 * * tue,fri, or fri#L for the last Friday of a month"},"to":{"type":"string","description":"owner, or an address you got"}}"#, r#""key","text""#),
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, minutes (20160 is two weeks) or a cron line, such as 5 16 * * tue,fri. fri#L is the last Friday of a month"},"to":{"type":"string","description":"owner or an address"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
-        spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: true if it is for each time it happens and not only the next.",
+        spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: each time it happens, and not only the next.",
             r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
         spec("cancel", "Drop a reminder by its key, or stop a worker, such as worker:2.", r#"{"key":{"type":"string"},"sure":{"type":"boolean"}}"#, r#""key""#),
-        spec("remember", "Keep a fact for later conversations. A note with the same key is replaced.",
+        spec("remember", "Keep a fact for later conversations. The same key replaces it.",
             r#"{"key":{"type":"string"},"text":{"type":"string"}}"#, r#""key","text""#),
-        spec("forget", "Drop a note, by its key. Or, when your owner wants something wiped: give a few of the exact words, such as a number or a name, and everything that has them will never come up again.",
+        spec("forget", "Drop a note by its key. Or, when your owner wants something wiped: give a few of the exact words, such as a number or a name, and nothing that has them comes up again.",
             r#"{"key":{"type":"string"},"words":{"type":"string"}}"#, ""),
-        spec("recall", "Search everything you have heard, said, noted and found, back to the beginning. Only a part of that is in sight, so look before you say that you don't know. It finds words and not meanings: give several words that may have been used, in one search.",
+        spec("recall", "Search everything you have heard, said, noted and found, back to the beginning. Only part of that is in sight, so look before you say that you don't know. It finds words and not meanings: give several words that may have been used, in one search.",
             r#"{"words":{"type":"string"}}"#, r#""words""#),
         spec("more", "Read a result again, or on where it was cut.", r#"{"call":{"type":"integer"},"from":{"type":"integer"}}"#, r#""call","from""#),
-        spec("rest", "Choose when you look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
+        spec("rest", "When to look around next, if nothing happens before.", r#"{"minutes":{"type":"integer"}}"#, r#""minutes""#),
     ]
 }
 

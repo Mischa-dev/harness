@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where the numbers of the front page and of the budget proposal come from: numbers.py [--write] [--loose].
+"""Where the numbers of the front page and of the budget proposal come from: figures.py [--write] [--loose].
 
 Every line of SAID is a piece of a document with a hole for each number, and what goes into the holes, taken from a recorded run.
 It fails when a document says something else than its record, and when the front page has a number that nothing here accounts for.

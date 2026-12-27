@@ -2288,16 +2288,16 @@
    "claim": "Every measured number on the front page, and every sum in the budget proposal's first two tables, is what a recorded run says. The front page has no number that isn't accounted for.",
    "about": "README.md and docs/budget-proposal.md, against docs/gate.json, speed.json, scale-1000000.json and context-dev.json",
    "checks": [
-    "ci:python3 tools/numbers.py",
-    "ci:python3 tools/numbers.py --try"
+    "ci:python3 tools/figures.py",
+    "ci:python3 tools/figures.py --try"
    ],
    "assumes": [],
    "limits": "The other documents aren't looked at, and many of their numbers are older than the records that are kept. That a record is from the program of today is not said here: each has its commit in it.",
    "controls": [],
    "sources": [
-    "tools/numbers.py"
+    "tools/figures.py"
    ],
-   "owner": "tools/numbers.py",
+   "owner": "tools/figures.py",
    "next": "docs/size.md and docs/experiments.md",
    "eased": "It was covered by nothing, and is tested now for two documents. It doesn't speak of the others any more."
   },
@@ -2567,6 +2567,6 @@
   "proofs/assure.py": 1,
   "proofs/test_assure.py": 63,
   "reviews/claims.py": 62,
-  "tools/numbers.py": 3
+  "tools/figures.py": 3
  }
 }

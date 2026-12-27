@@ -301,5 +301,5 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **U-SAFE** | test in `chat`: nothing from a model can move the cursor, hide words or turn them around<br>test in `front`: the right browser gets everything, and the token works without a cookie<br>test in `front`: everyone else gets nothing | 0 |
 | **Q-SUMS** | `python3 evals/test_evals.py`<br>`bin/exam exam/scenarios` | 0 |
 | **Q-BENCH** | `agent-bench/bench test` | 0 |
-| **Q-NUMBERS** | `python3 tools/numbers.py`<br>`python3 tools/numbers.py --try` | 0 |
+| **Q-NUMBERS** | `python3 tools/figures.py`<br>`python3 tools/figures.py --try` | 0 |
 | **Q-SELF** | `python3 proofs/test_assure.py`<br>`python3 proofs/assure.py` | 0 |
