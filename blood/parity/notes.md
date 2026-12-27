@@ -9,6 +9,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **1. There is nothing to download** (`start-install`). You need a pinned pre-alpha compiler and some minutes.
 *Smallest:* archives for x86-64 and ARM64 with checksums, from what CI already builds with `make small`, and an install script that a test runs in an empty container.
 *What is lacking:* nothing in the harness. A way to sign and to offer them.
+*Since then:* archives for both, with checksums and an install script, tried in an empty Ubuntu. Nothing is signed or offered for download, so this gap is still the first.
 
 **2. The old agent comes along only in part, and isn't said to** (`start-import`). We ran `harness import` on the two folders in `fixtures/`. It took who it is, notes and skills well. It said nothing of these, which it left behind:
 
@@ -30,6 +31,7 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **3. Connecting an MCP server takes a file, a command and a line for each agent** (`ext-mcp`).
 *Smallest:* `harness server add NAME -- COMMAND` or `ADDRESS`, which starts it, shows its tools with what each may do, asks once, and writes both files.
 *What is lacking:* nothing. The review of tools is in `mcp/`, and `harness servers NAME` prints it.
+*Since then:* `harness server add`, as it says above ([how](../docs/servers.md)). 18 of 19 public servers were added and 10 did what was asked.
 
 **4. Telegram was never tried with the real one, and stops when the terminal closes** (`reach-telegram`, `reach-approve-phone`).
 *Smallest:* the owner tries ten things with a real bot. Then it runs as a service (gap 11).
@@ -42,20 +44,24 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **6. Skills of others come, and some fail in the middle** (`ext-skills`). What a skill needs isn't read, and `${HERMES_SKILL_DIR}` stays in the text.
 *Smallest:* read `platforms`, `required_environment_variables`, `metadata.hermes.requires_tools` and `metadata.openclaw.requires`, say what is lacking, and fill in the name of the folder.
 *What is lacking:* a skill has no way to a key. In ours a key belongs to a route of the broker and a part. Such a skill has to be refused with that reason, and not half taken.
+*Since then:* `harness skill add` says what is lacking before anything is taken, and fills in the folder. What a skill lacks is a guess from its words, right for 14 of 16 that it wasn't made with.
 
 **7. It hears voice notes, and nobody has tried it with a phone** (`media-voice-in`). [Voice and media](../packs/voice/README.md) does it, with a program or a service.
 *Smallest:* one real bot and one real voice note.
 *What is lacking:* a part has at most 64 MB of files, which is less than most models for speech. A folder named with `programs` in the main settings gets around that, and then the model isn't part of what was agreed to.
+*Since then:* tried with stand-ins, and still never with a phone.
 
 **8. No face changes a setting** (`ops-settings-page`). Only the model can be changed there, and what was allowed for good.
 *Smallest:* a `change` at the socket for the owner, with the checks that `harness set` has, and a form in the page.
 *What is lacking:* the socket refuses it on purpose today (docs/clients.md). A setting is a right. So it needs its own list of what may be changed from where. From the phone: nothing that widens a right.
+*Since then:* `harness desk` has a form for each setting, with what stands there now. From the phone still nothing.
 
 **9. No signing in with an account** (`office-connect`, `start-subscription`). Many MCP servers, Google and the plans of providers wait behind it.
 *Smallest:* OAuth for MCP servers, in the broker: it opens the address, keeps the key and renews it.
 *What is lacking:* the broker takes a new key only when its settings file changes, and between calls (`Broker.look_again`). It can't get one by itself, and an answer of 401 doesn't lead to one.
+*Since then:* `harness sign in` for services and for MCP servers ([how](../docs/signin.md)), never tried with a real one. The plans of providers still can't be used.
 
-**10. Nothing keeps running** (`code-long-jobs`). A program ends after 10 minutes at most, so there is no dev server. *Since then:* `packs/execution` runs a build for up to a day. There still is no dev server that anyone can reach.
+**10. Nothing keeps running** (`code-long-jobs`). A program ends after 10 minutes at most, so there is no dev server. *Since then:* `packs/execution` runs a build for up to a day. With a line `port` its dev server can be opened on this machine.
 *Smallest:* a program with a name that stays in its sandbox: start, read what is new, stop. All end with the harness.
 *What is lacking:* the tool `run` has one answer. This needs a state that lives beside the agent, and its place in what comes back after a kill: it says that the program is gone, and doesn't start it again by itself.
 
@@ -84,26 +90,32 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **15. No way in from another computer** (`talk-remote`).
 *Smallest:* a recipe for `ssh -L` and one for Tailscale, followed by a test.
 *What is lacking:* for more than that, a login in the page.
+*Since then:* nothing. `ssh -L` works, and no test follows it.
 
 **16. A ready-made agent has no address, no version and no list of what it needs** (`share-install`, `share-preview`).
 *Smallest:* a file in a pack with its name, version, keys, servers and routines, taken from Git at a commit, with a plan first.
 *What is lacking:* a pack is a folder on this machine today, and its settings are suggestions in comments. OpenClaw's plan is the one to reach (below).
+*Since then:* `harness agent plan` and `install`, from a folder, an archive or Git at a commit ([how](../docs/agents.md)).
 
 **17. A program in the sandbox has all of the network or none** (`safe-network-list`), and it is none. So `npm install` fails.
 *Smallest:* a proxy on a socket inside the sandbox that lets named hosts through, with ready lists for npm, PyPI and crates.
 *What is lacking:* the broker does this for parts, by host. Programs would need the same with `CONNECT`, which it doesn't know.
+*Since then:* `reach npm`, and lists for four more, or any host by name ([how](../docs/settings.md#where-its-programs-may-go)). Real installs with npm, pip, go and cargo went through it.
 
 **18. A line of shell by the clock, and a page that is watched** (`time-no-model`, `time-watch-page`). **Seen** in both: `hermes cron create "every 1m" --no-agent --script t.sh` and `openclaw automations create --every 1m --command '…'` ran without a model.
 *Smallest:* two parts, with what is there: `every`, `fetch`, `keep`, and the tool `run`, which a routine may call.
 *What is lacking:* `run` starts in the work area, in the sandbox, without a network. So a script that looks at the files is easy, and one that looks at the machine or asks a server isn't. That is gap 17 again.
+*Since then:* a part's routine does it without a model. What is kept of a page to compare it with has to be written by hand.
 
 **19. It doesn't look back and learn by itself** (`mem-learn-skill`).
 *Smallest:* when a long task ends, the helper model is asked for one skill or none, and the owner says yes.
 *What is lacking:* a measure. Without tasks that come again nobody can say if it helps.
+*Since then:* [the learning pack](../packs/learning/README.md) suggests a skill and asks. We measured it too: it keeps 5.8 points more of a house's rules (1.4 to 10.8) for half as much money again, which by the rule we set before isn't worth it. So it isn't on by itself.
 
 **20. A no teaches it nothing** (`mem-corrections`).
 *Smallest:* keep each no with the call it was for, and bring it when a call of that kind comes up.
 *What is lacking:* `bring` looks for words of the turn. A call comes later than that.
+*Since then:* the same pack keeps what was corrected, as notes that the owner sees.
 
 **21. No Claude Code or Codex as a worker** (`code-cli-workers`). *Since then:* `packs/developer` runs them in a box without a network, over the broker and with a key for a model. Their own sign-in still doesn't work there.
 *Smallest:* a worker that is a program which speaks ACP, in a copy made with `git yes`.
@@ -124,10 +136,12 @@ Looked at on 26 December 2026: Hermes Agent 1.0.6 at `e160d36cb983`, and OpenCla
 **24. No update and no way back** (`start-update-back`).
 *Smallest:* the version in the store, a clear refusal of a newer one, and the last programs kept.
 *What is lacking:* the table of the store has a mark for its shape (`store/table.blood`). We didn't see a number of a version, or what an older program does with a newer home.
+*Since then:* `harness update` and `harness update back`, killed at every step without losing the programs that were there ([how](../docs/install.md#update)).
 
 **25. A setup can't live in Git and be rolled out from there** (`share-declared`, `share-pin`, `share-update`, `share-export`). Neither of the others has all of it either: Hermes updates a shared agent and pins nothing, OpenClaw pins and shows everything and updates nothing.
 *Smallest:* one definition, one lock file, a plan, and an apply that does just what the plan said.
 *What is lacking:* the mark of a part is a good beginning. Skills, packs and servers have none.
+*Since then:* `harness agent`, with a lock, a plan, an update that asks again for what it wants more, and a way back. A whole setup with its settings can stand in Git that way.
 
 Left out on purpose: **a browser that is signed in** (`web-login`) and one that sends forms (`web-act`). They are wanted as much as mail. But each is every right that the person has, so they come after 9 and 17, and not first.
 

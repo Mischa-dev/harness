@@ -383,7 +383,7 @@ def main():
             timed.append({"name": name, "fixed_ms": statistics.median(a) * 1e3, "now_ms": statistics.median(b) * 1e3, "ratio": mid, "low": low, "high": high, "allowed": rule["ratio"], "verdict": "PAST ITS BUDGET" if not good else "not settled" if unsettled else "ok"})
             print(f"{name:28}{statistics.median(a) * 1e3:>14.3f}{statistics.median(b) * 1e3:>14.3f}{mid:>9.3f}  {low:.3f} to {high:.3f}  {rule['ratio']:.2f}  {'' if good else 'PAST ITS BUDGET'}")
     if unknown: print("\nThese have no budget yet: " + ", ".join(unknown)); bad += unknown
-    if o.json: pathlib.Path(o.json).write_text(json.dumps({"fixed": RULES["fixed"], "commit": run("git", "-C", HERE, "rev-parse", "--short", "HEAD").stdout.strip(), "exact": rows, "timed": timed}, indent=1) + "\n")
+    if o.json: pathlib.Path(o.json).write_text(json.dumps({"fixed": RULES["fixed"], "commit": run("git", "-C", HERE, "rev-parse", "--short", "HEAD").stdout.strip(), "exact": rows, "without_budget": {n: found["now"][n] for n in unknown}, "timed": timed}, indent=1) + "\n")
     if o.accept:
         # A step up from last time is what --accept is for. A budget isn't: that takes an edit of budgets.json.
         past = [r["name"] for r in rows if r["verdict"] == "PAST ITS BUDGET"] + unknown

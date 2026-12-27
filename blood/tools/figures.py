@@ -15,10 +15,11 @@ def read(name): return json.loads((HERE / name).read_text())
 
 class Records:
     def __init__(self):
-        gate = read("docs/gate.json"); self.gate = {r["name"]: r for r in gate["exact"] + (gate.get("timed") or [])}
+        gate = read("docs/gate.json"); self.gate = {r["name"]: r for r in gate["exact"] + (gate.get("timed") or [])} | {n: {"now": v} for n, v in gate["without_budget"].items()}
         self.speed, self.scale, self.context = read("docs/speed.json")["numbers"]["now"], read("docs/scale-1000000.json"), read("docs/context-dev.json")
     def now(self, name): return self.gate[name]["now"]
     def mb(self, *names): return f"{sum(self.now(n) for n in names) / 1e6:.1f}"
+    def sum(self, *names): return f"{sum(self.now(f'harness_{n}_bytes') for n in names):,.0f}"
     def took(self, name, at="median", by=1, digits=0): return f"{self.speed[name][at] / by:,.{digits}f}"
 
 FIVE = ("harness_bytes", "broker_bytes", "chat_bytes", "harness_part_bytes", "harness_keep_bytes")
@@ -31,7 +32,7 @@ SAID = [
     (R, "| {} ({} to {}) µs |\n| Searching", lambda r: [r.took("open_1100_turns_p50_us", a) for a in ("median", "from", "to")]),
     (R, "| {} and {} ms. For a word that is in every message {} ms |", lambda r: [r.took("search_10000_messages_p50_us", by=1000, digits=1), r.took("search_1000000_messages_p50_us", by=1000, digits=1), r.took("search_1000000_messages_common_words_p50_us", by=1000)]),
     (R, "**missed:** {} KB. It was {} |", lambda r: [f"{r.context['lives']['now']['mean_bytes'] / 1000:.1f}", f"{r.context['lives']['as before']['mean_bytes'] / 1000:.0f}"]),
-    (R, "**missed:** {} KB, {} MB for `harness` and `broker`, and {} MB with every face, channel and tool |", lambda r: [f"{r.now('tiny_bytes') / 1000:.0f}", r.mb("harness_bytes", "broker_bytes"), r.mb("installed_bytes")]),
+    (R, "**missed:** {} KB, {} MB for `harness` and `broker`, and {} MB with every face, channel and tool. The page for everything is {} MB more |", lambda r: [f"{r.now('tiny_bytes') / 1000:.0f}", r.mb("harness_bytes", "broker_bytes"), r.mb("installed_bytes"), r.mb("harness_desk_bytes")]),
     (R, "**missed:** {} ({} to {}) ms |", lambda r: [r.took("start_ms", a, digits=1) for a in ("median", "from", "to")]),
     (R, "**missed:** {} ({} to {}) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. {} without a disk |", lambda r: [*(r.took("loop_turn_later_p50_us", a) for a in ("median", "from", "to")), r.took("loop_turn_later_without_a_disk_p50_us")]),
     (B, "| {} | {} | 6,550,000 |", lambda r: [f"{r.gate['installed_bytes']['since']:,.0f}", f"{r.now('installed_bytes'):,.0f}"]),
@@ -40,6 +41,11 @@ SAID = [
     (B, "| `harness`, `broker` | {} | always |", lambda r: [f"{r.now('harness_bytes') + r.now('broker_bytes'):,.0f}"]),
     (B, "| `chat` | {} | while", lambda r: [f"{r.now('chat_bytes'):,.0f}"]),
     (B, "| `web`, `telegram`, `webhook` | {} | who", lambda r: [f"{sum(r.now(n) for n in ('web_bytes', 'telegram_bytes', 'webhook_bytes')):,.0f}"]),
+    (B, "The seven that came since are {} bytes.", lambda r: [r.sum("keep", "shelf", "beside", "prove", "agent", "sign", "reach")]),
+    (B, "| `harness-beside`, `harness-reach`, `harness-sign` | {} | who", lambda r: [r.sum("beside", "reach", "sign")]),
+    (B, "`harness-agent`, `harness-prove` | {} | while", lambda r: [r.sum("part", "keep", "shelf", "agent", "prove")]),
+    (B, "| `harness-beside` | {} | 500,000 as", lambda r: [r.sum("beside")]),
+    *[(B, f"| `harness-{n}` | {{}} | {most} |", lambda r, n=n: [r.sum(n)]) for n, most in (("prove", "639,000"), ("agent", "913,000"), ("sign", "658,000"), ("reach", "441,000"))],
 ]
 # What the front page says that is no measurement. In its table of aims only the last column is one.
 NONE = re.compile(r"127\.0\.0\.1:11434|0\.1\.0|x86[-_]64|ARM64|SHA256SUMS|Ubuntu 24\.04|22:00-08:00|AGENTS=1000000|QUICK=1|row of 32 bytes|4 cores at 2\.1 GHz|^  [123]  .*$", re.M)

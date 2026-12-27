@@ -345,7 +345,8 @@ def test_the_night_is_quiet_in_the_zone_of_the_owner():
         c.close(); h.kill(); c = h.start(); c.s.settimeout(90); c.send(to="ada"); c.until("said", "The disk is full."); assert time.time() >= at, at - time.time()
         time.sleep(1); assert h.run("log", "ada").stdout.count("The disk is full.") == 1
         # One a day was allowed, so the next one waits for another morning, and an answer never does.
-        n = len(c.seen); h.run("tell", "ada", "cron", stdin="DISK 100% again"); once_there(lambda: "hold" in h.run("log", "ada").stdout or len([a for a in h.provider.asked if a.tools and a.messages[-1]["role"] == "tool" and "disk is full" in last_words(a)]) > 1)
+        heard = lambda: len([a for a in h.provider.asked if a.tools and a.messages[-1]["role"] == "tool" and "disk is full" in last_words(a)])
+        n, before = len(c.seen), heard(); h.run("tell", "ada", "cron", stdin="DISK 100% again"); once_there(lambda: heard() > before); time.sleep(0.5)
         assert c.ask("are you awake?") == "yes, I am awake" and not any("The disk is full." in str(l.get("said")) for l in c.seen[n:]), c.seen[n:]
     finally: h.close()
 
@@ -360,3 +361,5 @@ def test_the_exam_can_replay_a_real_life():
         # It only looks, so it says the same again, and she goes on.
         assert run().stdout == out.stdout; c = h.start(); assert c.ask("hello again") == "hi"
     finally: h.close()
+
+if __name__ == "__main__": raise SystemExit("This runs nothing by itself: python3 full/e2e.py WORDS")

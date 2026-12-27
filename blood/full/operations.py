@@ -331,3 +331,5 @@ def test_one_agent_alone_is_backed_up_and_comes_back_beside_the_others():
     finally:
         h.close()
         if other: other.close()
+
+if __name__ == "__main__": raise SystemExit("This runs nothing by itself: python3 full/e2e.py WORDS")

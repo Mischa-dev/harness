@@ -563,5 +563,12 @@
    "verdict": "PAST ITS BUDGET"
   }
  ],
+ "without_budget": {
+  "harness_beside_bytes": 696472,
+  "harness_prove_bytes": 626624,
+  "harness_agent_bytes": 895128,
+  "harness_sign_bytes": 644752,
+  "harness_reach_bytes": 431720
+ },
  "timed": []
 }

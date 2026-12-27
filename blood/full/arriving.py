@@ -303,3 +303,5 @@ def test_the_jobs_of_openclaw_are_read_out_of_its_database_and_nothing_else_is()
         for b in (b"", b"SQLite format 3\0", b"x" * 5000): open(path, "wb").write(b); assert "openclaw automations list --all --json" in a.run(old, "kim2", "--all", "--preview")
         open(path, "wb").write(good); open(path + "-journal", "wb").write(b"\xd9\xd5\x05\xf9"); assert "in the middle of something" in a.run(old, "kim2", "--all", "--preview")
     finally: a.close()
+
+if __name__ == "__main__": raise SystemExit("This runs nothing by itself: python3 full/e2e.py WORDS")
