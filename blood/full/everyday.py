@@ -250,7 +250,7 @@ def test_it_comes_back_after_the_machine_was_off():
         # Once more changes nothing, and doesn't ask.
         n = len(changes()); before = os.stat(folder + "/harness.service").st_mtime_ns; out = h.run("service", "install"); assert out.returncode == 0 and "as before" in out.stdout and len(changes()) == n and os.stat(folder + "/harness.service").st_mtime_ns == before, out
         # The machine goes off, and on again: systemd starts what is on.
-        pid = json.load(open(fake + "/state"))["runs"]["harness.service"]; os.kill(pid, 9); once_there(lambda: not os.path.exists(f"/proc/{pid}") or ") Z" in open(f"/proc/{pid}/stat").read())
+        pid = json.load(open(fake + "/state"))["runs"]["harness.service"]; os.kill(pid, 9); once_there(lambda: not is_there(pid))
         assert "not running" in h.run("service", "status").stdout
         for u in json.load(open(fake + "/state"))["on"]: subprocess.run([fake + "/systemctl", "--user", "start", u], env=h.env, check=True)
         once_there(lambda: h.run("service", "status").returncode == 0); assert "are you there?" in h.run("log", "ada").stdout

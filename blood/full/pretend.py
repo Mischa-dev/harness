@@ -175,3 +175,8 @@ class Client:
     def ask(self, text, name="ada", **more):
         self.send(to=name, say=text, **more); return self.until("said")["said"]
     def close(self): self.s.close()
+
+def is_there(pid):
+    """It can go between any two looks at it, and one that only waits to be collected is gone too."""
+    try: return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (FileNotFoundError, ProcessLookupError): return False

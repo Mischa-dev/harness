@@ -594,7 +594,7 @@ def test_an_idle_harness_never_wakes():
             try:
                 if int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1]) != h.host.pid and int(p) != h.host.pid: continue
                 for t in os.listdir(f"/proc/{p}/task"): out[t] = int(re.search(r"\nvoluntary_ctxt_switches:\s+(\d+)", open(f"/proc/{p}/task/{t}/status").read()).group(1))
-            except FileNotFoundError: pass
+            except (FileNotFoundError, ProcessLookupError): pass
         return out
     try:
         c = h.start(); c.ask("hello"); time.sleep(4)
@@ -953,7 +953,7 @@ def test_the_terminal_is_put_back_whatever_happens():
             t.close(); h.run("line", '{"to":"ada","stop":true}')
         # If even the one who puts it back is killed, the other one goes too.
         t = sit(h); t.until("/help"); face = kids(t.pid)[0]; os.kill(t.pid, signal.SIGKILL); end = time.time() + 3
-        while os.path.exists(f"/proc/{face}") and time.time() < end and open(f"/proc/{face}/stat").read().rsplit(")", 1)[1].split()[0] != "Z": t.pump()
+        while time.time() < end and is_there(face): t.pump()
         assert time.time() < end, "it stayed behind"; t.close()
         # The terminal goes away.
         t = sit(h); t.until("/help"); face = kids(t.pid)[0]; os.close(t.fd); end = time.time() + 5

@@ -825,7 +825,11 @@ def test_it_can_be_had_and_be_gone(K):
         assert "Traceback" not in k.do("nonsense").stderr
     finally: k.close()
 
-def children(pid): return [int(p) for p in os.listdir("/proc") if p.isdigit() and os.path.exists(f"/proc/{p}/stat") and open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1] == str(pid)]
+def parent(p):
+    # It can go between two looks at it.
+    try: return open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1]
+    except (FileNotFoundError, ProcessLookupError): return ""
+def children(pid): return [int(p) for p in os.listdir("/proc") if p.isdigit() and parent(p) == str(pid)]
 
 @each
 def test_an_answer_grows_for_the_owner_alone(K):
