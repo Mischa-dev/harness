@@ -212,6 +212,26 @@ def test_backup_one_that_was_made_to_break_it_is_called_damaged():
     finally: h.close()
 
 
+# The owner writes while the provider is busy. Each message takes one failure away (core/apply.blood, .Heard), and no more than that may come of it.
+
+def test_provider_that_is_busy_is_asked_once_for_each_message_and_answers_in_the_end():
+    busy = [True]; h = C.Home(lambda a: 529 if busy[0] else C.say("there again")); asked = lambda: len(h.provider.asked)
+    def settled(n, seconds=6):
+        end = time.time() + seconds
+        while asked() < n and time.time() < end: time.sleep(0.01)
+    try:
+        c = h.start(); began = time.time(); c.send(to="ada", say="first"); settled(1)
+        # One at a time, each after the last was refused: the most that somebody can get out of it.
+        for i in range(20): n = asked(); c.send(to="ada", say=f"still there {i}?"); settled(n + 1)
+        n, took = asked(), time.time() - began; assert n <= 21 + took / 2 + 1, f"{n} questions for 21 messages in {took:.1f} s"
+        # Forty at once are no forty questions, and what they leave is no pause without an end and none of nothing.
+        for i in range(40): c.send(to="ada", say=f"hello {i}")
+        time.sleep(1); assert asked() - n <= 42, f"{asked() - n} questions for 40 messages"
+        n = asked(); time.sleep(6); quiet = asked() - n; assert quiet <= 3, f"{quiet} questions in 6 s in which nobody wrote"
+        busy[0] = False; c.send(to="ada", say="and now?"); assert c.until("said", trouble=True)["said"] == "there again"; n = asked(); time.sleep(1.5); assert asked() == n, "it goes on asking after the answer"
+    finally: h.close()
+
+
 # Whoever looks after the channels. Real programs and the real sandbox.
 
 class Yard(C.Place):
