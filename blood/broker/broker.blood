@@ -188,13 +188,15 @@ priv fn Broker.look_again(mut b: Broker) needs { Machine, std.sys.Stdio } {
 
 priv fn Broker.complain(mut b: Broker, what: str) needs { std.sys.Stdio } { if b.wrong != what { say(what); b.wrong = what.clone() } }
 
-/// Takes in the callers waiting at a door, as far as there is room. The others wait there.
+/// Takes in the callers waiting at a door, as far as there is room. The others wait there. It looks at the settings when somebody
+/// has come in, and only then who that is: whoever changed them and calls after that must never meet the old ones.
 priv fn Broker.let_in(mut b: Broker, door: u64) needs { Machine, std.sys.Stdio } {
-    if b.doors[door].knocked { b.look_again() }
     while b.doors[door].knocked {
         let .Some(place) = b.free_place() else { return }
-        match move (try b.doors[door].accept(b.hub.settings.allowed_uids)) {
+        match move (try b.doors[door].accept()) {
             .Ok(fd) => {
+                b.look_again()
+                if !b.doors[door].is_welcome(fd, b.hub.settings.allowed_uids) { std.os.close_quiet(move fd); continue }
                 b.exchanges[place].begin(move fd, b.doors[door].is_tcp, b.hub.now)
                 b.exchanges[place].watch_caller(b.hub.watch)
                 b.advance(place)
@@ -209,15 +211,16 @@ priv fn Broker.let_in(mut b: Broker, door: u64) needs { Machine, std.sys.Stdio }
     }
 }
 
-/// The next caller. On the socket, only programs of a user we allow are let in.
-priv fn Door.accept(d: Door, allowed: Vec<u32>) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
-    if d.is_tcp { return std.os.accept_nonblocking(d.fd)? }
-    loop {
-        let fd = std.os.unix_accept(d.fd)?
-        let known = if (try std.os.unix_peer(fd)) is .Ok(peer) { allowed.contains(peer.uid()) } else { false }
-        if known && (try std.os.set_nonblocking(fd)).is_ok() { return move fd }
-        std.os.close_quiet(move fd)
-    }
+/// The next caller, whoever it is.
+priv fn Door.accept(d: Door) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    if d.is_tcp { std.os.accept_nonblocking(d.fd)? } else { std.os.unix_accept(d.fd)? }
+}
+
+/// On the socket, only programs of a user we allow are let in.
+priv fn Door.is_welcome(d: Door, fd: std.os.Fd, allowed: Vec<u32>) -> bool needs { std.os.Libc } {
+    if d.is_tcp { return true }
+    let known = if (try std.os.unix_peer(fd)) is .Ok(peer) { allowed.contains(peer.uid()) } else { false }
+    known && (try std.os.set_nonblocking(fd)).is_ok()
 }
 
 priv fn Broker.free_place(mut b: Broker) -> Option<u64> {

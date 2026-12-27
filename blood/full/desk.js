@@ -72,7 +72,7 @@ const plays = {
     await go("agent/ada/work"); await page.getByRole("button", { name: "Take back what it last changed" }).click(); await page.locator(".note", { hasText: "Took back what ada changed in plan.md" }).waitFor();
     await page.getByRole("button", { name: "Do again" }).click(); await page.locator(".note", { hasText: "Did again" }).waitFor();
     // Somebody it hired, while they work.
-    await go("agent/ada/talk"); await send("hire someone"); await go("agent/ada/work"); await page.locator(".entry", { hasText: "do the slow job" }).waitFor(); await picture("work-hired"); await page.locator(".entry", { hasText: "do the slow job" }).waitFor({ state: "detached" });
+    await go("agent/ada/talk"); await send("hire someone"); await go("agent/ada/work"); await page.locator(".entry", { hasText: "do the slow job" }).waitFor(); await picture("work-hired"); await please("seen"); await page.locator(".entry", { hasText: "do the slow job" }).waitFor({ state: "detached" }); assert.match(JSON.parse(await please("log ada")), /worker 1 is done.*The job is done/);
   },
 
   // What was found about the work, and a check that only the owner can make, from the inbox.
@@ -283,6 +283,9 @@ const LOOK = () => {
     await page.goto(url); await page.waitForURL(u => /^\/\w{32}\/$/.test(u.pathname)); await page.locator("#view .sheet").waitFor(); assert.equal(await page.evaluate(() => document.cookie), "", "a script can read the cookie");
     await plays[play]({ page, go, send, said, picture, text, key, focused, wrong, browser, context, url });
     assert.deepEqual(wrong, []);
-  } catch (e) { if (pictures) await picture("failed"); console.log(e.stack); console.log(wrong.join("\n")); process.exitCode = 1; }
+  } catch (e) { if (pictures) await picture("failed"); console.log(e.stack); console.log(wrong.join("\n")); process.exitCode = 1;
+    // What stood there, and what the agent had done by then.
+    console.log(`It was ${page.url()}, and there stood:\n${await page.innerText("body").catch(() => "")}\n\nIn the log of ada:\n${JSON.parse(await please("log ada").catch(() => '""')).slice(-3000)}`);
+  }
   await browser.close(); process.exit();
 })();

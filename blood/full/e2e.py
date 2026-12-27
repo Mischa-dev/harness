@@ -891,8 +891,10 @@ def test_a_large_file_goes_through_the_page():
         body = json.dumps({"to": "ada", "say": "keep this", "files": [{"name": "big.txt", "data": base64.b64encode(b"x" * 6_000_000).decode()}]})
         got = post(body); assert got == 202, (got, w.r.read())
         folder = h.path + "/agents/ada/kept/ada"; end = time.time() + 10
-        while not (os.path.isdir(folder) and os.listdir(folder)) and time.time() < end: time.sleep(0.05)
-        assert [os.path.getsize(folder + "/" + f) for f in os.listdir(folder)] == [6_000_000]
+        # It is there before all of it is written.
+        sizes = lambda: [os.path.getsize(folder + "/" + f) for f in os.listdir(folder)] if os.path.isdir(folder) else []
+        while sizes() != [6_000_000] and time.time() < end: time.sleep(0.05)
+        assert sizes() == [6_000_000], sizes()
         # It is refused before all of it is read, so it may not be possible to send the rest.
         for size, more in [(17_000_000, {}), (6_000_000, {"Cookie": None})]:
             try: assert post("x" * size, **more) == 413

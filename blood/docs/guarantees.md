@@ -11,7 +11,7 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 43 | Tried with examples, some of them random |
+| **tests** | 44 | Tried with examples, some of them random |
 | **not covered** | 3 | Nothing here holds this |
 
 ## What is assumed
@@ -30,7 +30,7 @@ Nothing here is checked. If one of these isn't so, what rests on it says nothing
 | **policy** | The rules that are written down have a digest. Without a checker they have none, and then nothing is verified either. | W-WORK |
 | **all_goes_well** | From then on whatever was started ends, the provider answers with words, time passes, an agent that rests until some time is woken then, and nothing dies. | S-ANSWER |
 | **blood** | Blood 0.0.19 and what comes after it, LLVM and the linker, translate rightly. | C-CHANGED, C-SPEND, C-TURN, C-DAY, C-MONEY, C-BROKE, C-HIRE, C-WITH, C-NEXT |
-| **machine** | The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given. | L-TORN, L-POWER, A-WALLS, A-LESS, R-LIVE, V-DIGEST, K-ALONE, N-KEYS |
+| **machine** | The kernel, bubblewrap and OpenSSL do what they say, and `fsync` keeps what it was given. | L-TORN, L-POWER, A-WALLS, A-LESS, R-LIVE, V-DIGEST, K-ALONE, N-KEYS, N-NOW |
 | **read_only** | A tool that is marked as one that only looks does only that. | R-ONCE |
 | **small** | `tools/small-clang`, which rewrites the LLVM code that Blood hands on to make programs smaller, leaves what they do as it is. `proofs/small/check.py` compares that block by block with Z3, in CI for `tiny` and the library and with `make rewriting` for all programs. It has assumptions of its own, which stand in `proofs/small/same.py`, and isn't part of what `make assure` runs. | C-CHANGED, C-SPEND, C-TURN, C-DAY, C-MONEY, C-BROKE, C-HIRE, C-WITH, C-NEXT |
 
@@ -175,6 +175,7 @@ Any bytes are read soundly, and every client is told the same.
 | **N-BYTES** | Any bytes from a provider, a server or a page end in a sound answer or a failure, however they are cut. | **tests**, wire/, mcp/, broker/ and page/ | Random bytes, some thousand of each. |
 | **N-ROUND** | What was said comes back to each provider as it was, and nothing of one provider goes to another. | **tests**, wire/ |  |
 | **N-KEYS** | A key goes only to the provider it is for, and never comes back in an answer. | **tests**, broker/ | A key that a provider says back in another form isn't noticed. Assumes machine. |
+| **N-NOW** | Whoever calls the broker after its settings were changed is served by the new ones, however busy it is. | **tests**, the program `broker`, with six others who knock all the time | 600 changes in each run, no search through all orders. Who is in the middle of a call goes on with what was true when it began. With a mistake in the new settings the old ones stay, and it says so. A change that leaves the file's time and number as they were isn't seen. Assumes machine. |
 | **N-VERDICT** | Every client shows the same verdict for the same work, when it is found and to whoever comes later. | **tests**, the installed programs: `harness ask`, `chat`, `log` and `proof`, both pages, Telegram, and the socket that all others use | Verified, failed and not to be checked, for one check, each asked for from three places. A package for another messenger gets the same words from the socket, and what that service makes of them isn't looked at. `harness log` of the time before this was tested showed the checks one by one and no verdict. *Next:* The same for a verdict that waits for a person. |
 
 ## Learning and migration
@@ -293,6 +294,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **N-BYTES** | test in `wire`: fuzz: a damaged answer gives a sound reply or a failure, however it is cut<br>test in `wire`: fuzz: a chunked body reads the same however it is cut<br>test in `wire`: where the bytes are cut never matters<br>test in `mcp`: any bytes are read as a message, a schema, arguments or a file without a trap<br>test in `broker`: whatever a provider sends, the caller gets one sound answer or none<br>test in `page`: nothing in a page breaks the reader | 0 |
 | **N-ROUND** | test in `wire`: a reply can be sent back in the format it came in<br>test in `wire`: what one provider keeps to itself never goes to another<br>test in `wire`: fuzz: every request becomes valid JSON that keeps its text | 0 |
 | **N-KEYS** | test in `broker`: a request goes out with the route's key, and without the caller's<br>test in `broker`: a key that a server says back is hidden, however the answer is cut | 0 |
+| **N-NOW** | `sudo python3 broker/e2e.py bin/broker` | 0 |
 | **N-VERDICT** | `python3 full/e2e.py` | 2 |
 | **T-IMPORT** | test in `full`: what somebody changed here is never written over<br>test in `full`: a note that was changed is known by what it still says<br>test in `shelves`: whatever ends it in the middle, a skill is the old one or the new one<br>test in `moving`: what is surely a key is left out of a text<br>test in `moving`: what a program is started with has no keys either | 3 |
 | **T-RIGHTS** | test in `full`: a line that an import may write takes something away or is no line at all<br>`python3 full/e2e.py` | 2 |

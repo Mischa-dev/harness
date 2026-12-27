@@ -7,10 +7,14 @@ from pretend import BIN, KEY, Client, Home, call, say, slowly
 def git(h, *args):
     return subprocess.run(["git", "-C", h.path, "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false", *args], capture_output=True, text=True, check=True).stdout
 
+SEEN = threading.Event()
+
 def brain(a):
     n, r = newest(a), results(a)
     if "helper" not in a.all and "do the slow job" in n and "delegate" not in a.tools:
-        return say("The job is done.") if len(r) > 3 else {"calls": [("look", {"path": "."})], "text": "Looking around"}
+        # Until it was seen at work, however slow this machine is.
+        if r: SEEN.wait(20)
+        return say("The job is done.") if r else {"calls": [("look", {"path": "."})], "text": "Looking around"}
     if not a.tools: return say("Someone sends a bill and wants money." if "MALLORY" in a.all else "Nothing new.")
     if "earlier call" in n: return say("That is settled.")
     if "[Checked by" in n: return say("Then I look again.")
@@ -53,7 +57,7 @@ class Desk(Web):
 def played(play, before=lambda c: None, patience=170, **more):
     """A play of desk.js in a world, with what only a test can do."""
     if not has_playwright(): return "skipped: no Playwright here"
-    h, paid = world(); c = h.start(); w = None
+    SEEN.clear(); h, paid = world(); c = h.start(); w = None
     try:
         before(c); w = Desk(h)
         node = subprocess.Popen(["node", "full/desk.js", w.url, play, os.environ.get("PICTURES", "")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, **more})
@@ -63,6 +67,7 @@ def played(play, before=lambda c: None, patience=170, **more):
             if what == "log": return json.dumps(h.run("log", more[0], "5000").stdout)
             if what == "read": return json.dumps(open(h.path + "/" + more[0]).read())
             if what == "append": open(h.path + "/" + more[0], "a").write(" ".join(more[1:]) + "\n")
+            if what == "seen": SEEN.set()
             if what == "asked": return str(len(h.provider.asked))
             if what == "kill": h.kill()
             if what == "stop": h.stop()

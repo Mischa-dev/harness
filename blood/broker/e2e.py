@@ -1016,6 +1016,23 @@ class Settings(Case):
         put("late", key); self.assertEqual(b.call("/r/x").status, 200)
         b.stop(); self.assertEqual(b.said.count("The old ones stay"), 2)
 
+    def test_whoever_calls_after_a_change_never_meets_the_old_settings(self):
+        """However busy the door is: a caller who came in right behind another one was once served by what had been true before."""
+        p = self.provider(); os.mkdir(path("busy")); text = f"socket s.sock\nroute p\nupstream {p.base('127.0.0.1')}\nkey_header x-api-key\nkey_file key\n"
+        write("busy/key", KEY); write("busy/conf", text)
+        b = Broker.__new__(Broker); b.settings, b.socket, b.env, b.said = path("busy/conf"), path("busy/s.sock"), {"PATH": os.environ["PATH"]}, ""
+        b.start(); self.addCleanup(b.stop)
+        knock = ("import socket,sys\nwhile True:\n try:\n  s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b'GET /nowhere/x HTTP/1.1\\r\\nhost: localhost\\r\\n\\r\\n'); s.recv(99); s.close()\n except OSError: pass")
+        others = [subprocess.Popen([sys.executable, "-c", knock, b.socket]) for _ in range(6)]
+        try:
+            wrong = []
+            for i in range(600):
+                write("busy/new", text.replace("route p", f"route r{i}")); os.rename(path("busy/new"), path("busy/conf"))
+                if (got := b.call(f"/r{i}/x").status) != 200: wrong.append((i, got))
+        finally:
+            for o in others: o.kill(); o.wait()
+        self.assertEqual(wrong, [])
+
     def test_a_key_in_the_path(self):
         p = self.provider(lambda c: (c.read(), c.answer(b"", "301 Moved", [f"location: /bot{KEY}/there"])), "good")
         conf = write("path.conf", settings(socket=path("y.sock"), upstream=p.base(), key_header=None, key_path="/bot"))

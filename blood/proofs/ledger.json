@@ -2091,6 +2091,26 @@
    "next": ""
   },
   {
+   "id": "N-NOW",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "Whoever calls the broker after its settings were changed is served by the new ones, however busy it is.",
+   "about": "the program `broker`, with six others who knock all the time",
+   "checks": [
+    "ci:sudo python3 broker/e2e.py bin/broker"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "600 changes in each run, no search through all orders. Who is in the middle of a call goes on with what was true when it began. With a mistake in the new settings the old ones stay, and it says so. A change that leaves the file's time and number as they were isn't seen.",
+   "controls": [],
+   "sources": [
+    "broker/broker.blood"
+   ],
+   "owner": "broker/broker.blood",
+   "next": ""
+  },
+  {
    "id": "N-VERDICT",
    "subsystem": "protocols",
    "method": "tests",
@@ -2566,6 +2586,7 @@
  },
  "programs": {
   "agents/test.py": 122,
+  "broker/e2e.py": 215,
   "checks/test.py": 42,
   "evals/test_evals.py": 64,
   "full/desk.py": 55,

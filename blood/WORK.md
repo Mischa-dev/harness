@@ -68,11 +68,12 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 ## Failures that nobody has explained yet
 
 - **26 December, 20:26 UTC.** In a full run beside other builds an agent of `full/desk.py` said "the disk failed at " while it did the first thing it was asked, with 9 GB free and nothing in the log. The message had no place and no reason. It didn't come back in 27 runs of that test and 150 more of its beginning. Now the message says what the system said. Whoever sees it again: write it down here.
-- `broker/e2e.py`, "a folder that moves and settings that change": once, under load, it answered 404 for a key file that had just come. 18 more runs were fine.
 
 ## Failures worth remembering
 
 - Two tests were called flaky for days. One had found that `harness stop` says "Stopped." a moment before the files are closed, so that somebody who copies the home right then gets it half closed. The other one kills everything at any moment, and sometimes letters never came again. We first wrote here that it only didn't allow for the minute a program waits after five deaths, and gave it more time. That was wrong, and more time didn't help: `harness` looked after `harness-beside` only when an agent woke, and with the channel dead no letter could wake one. **"Flaky under load" is a name for something that nobody has looked at.**
+
+- A third one was on the list above for days: the broker had once answered 404 for a key file that had just come, "once, under load, and 18 more runs were fine". Eight at a time it was red in 48 of 320 runs. The broker looked at its settings when somebody knocked, and then let in everybody who came while it was at the door. So with a busy door up to half of the calls right after a change met the old settings: a key that was taken away, or a program that was no longer allowed. PR #41 has it too. Now it looks when somebody has come in, and only then who that is.
 
 - A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
 
