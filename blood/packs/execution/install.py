@@ -1,5 +1,5 @@
 """What the setup of a pack needs: changes to the files of your harness that can be taken back to the byte. packs/developer uses it too."""
-import base64, hashlib, json, os, re, shutil, subprocess, sys
+import base64, hashlib, json, os, re, shutil, subprocess, sys, time
 
 
 def raw(path): return open(path, "rb").read() if os.path.exists(path) else None
@@ -10,6 +10,17 @@ def put(path, text, mode=0o600):
     if os.path.exists(path): mode = os.stat(path).st_mode & 0o777
     with os.fdopen(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: f.write(data)
     os.chmod(path + ".new", mode); os.replace(path + ".new", path)
+
+
+def erase(path):
+    """Takes a folder of ours away with all that is in it. Says why it couldn't, or nothing. A program that is just ending may still write into it."""
+    end = time.monotonic() + 3
+    while os.path.lexists(path):
+        try: shutil.rmtree(path)
+        except OSError as e:
+            if time.monotonic() > end: return f"{path} is still there: {e.strerror}. Look at it and delete it."
+            time.sleep(0.05)
+    return ""
 
 
 def tidy(home, agent):
@@ -113,9 +124,11 @@ class Pack:
             self._back(s, self.servers, None if not left and set(v) <= {"servers"} and s["files"].get(self.servers, {}).get("before") is None else json.dumps({**v, "servers": left}, indent=2) + "\n", same=lambda old: [x["name"] for x in json.loads(old)["servers"]] == [x["name"] for x in left])
             print("  took its servers out of", self.servers)
         for p in sorted(m["made"], key=len, reverse=True):
-            if os.path.isdir(p) and not os.path.islink(p): shutil.rmtree(p, ignore_errors=True)
+            if os.path.isdir(p) and not os.path.islink(p): self.left += filter(None, [erase(p)])
             elif os.path.lexists(p): os.unlink(p)
-        shutil.rmtree(self.at, ignore_errors=True); print("  erased", self.at); s["agents"].pop(self.agent, None); s["files"].pop(self.settings, None)
+        if why := erase(self.at): self.left.append(why)
+        else: print("  erased", self.at)
+        s["agents"].pop(self.agent, None); s["files"].pop(self.settings, None)
         if s["agents"]: self.keep(s)
         else:
             os.remove(self.memo); os.rmdir(os.path.dirname(self.memo))

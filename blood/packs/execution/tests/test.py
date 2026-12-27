@@ -361,6 +361,19 @@ def test_it_leaves_nothing_behind():
         assert open(o.h.agent + "/settings", "rb").read() == plain["agents/ada/settings"][0] + b"quiet 22:00-08:00\n" and [x["name"] for x in json.load(open(o.h.path + "/servers"))["servers"]] == ["yours"] and not os.path.exists(o.h.path + "/execution")
     finally: o.close()
 
+def test_what_a_program_still_writes_is_taken_away_too():
+    """One that was just ending wrote into the folder while it was erased, and that said "erased" and left it there."""
+    sys.path.insert(0, PACK); import install
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        at = d + "/work"; [os.makedirs(f"{at}/{n}") for n in range(300)]
+        writer = subprocess.Popen([sys.executable, "-c", f"import os, time\nend = time.time() + 1\nwhile time.time() < end:\n    for n in range(300):\n        try: os.makedirs(f'{at}/{{n}}', exist_ok=True); open(f'{at}/{{n}}/x', 'w').close()\n        except OSError: pass"])
+        try: time.sleep(0.2); said = install.erase(at); assert said == "", said; writer.wait(); assert install.erase(at) == "" and not os.path.exists(at)
+        finally: writer.kill(); writer.wait()
+        # What stays is told, and not called erased.
+        os.makedirs(at); real, refuse = install.shutil.rmtree, lambda path: (_ for _ in ()).throw(OSError(39, "Directory not empty"))
+        try: install.shutil.rmtree = refuse; said = install.erase(at); assert "work is still there: Directory not empty" in said, said
+        finally: install.shutil.rmtree = real
+
 if __name__ == "__main__":
     words = " ".join(sys.argv[1:]); tests = [(n, f) for n, f in list(globals().items()) if n.startswith("test_") and words.replace(" ", "_") in n]; bad = 0
     print("containers:", os.environ.get("EXECUTION_ENGINE") or "a STAND-IN", "| the other machine:", "a real sshd" if (l := standins.Lab(tempfile.mkdtemp())).real else "a STAND-IN"); l.close(); shutil.rmtree(l.root)

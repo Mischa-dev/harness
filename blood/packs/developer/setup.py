@@ -222,7 +222,7 @@ def remove():
         import coders; j = coders.Coders(pack.at + "/coders", Area(folder()), s.coders, s).jobs
         for x in j.all(): x.over() or j.stop(x)
     was, to = pack.mine().get("was"), folder(); unforge(); pack.remove()
-    if made and was: os.makedirs(to)
+    if made and was: os.makedirs(to, exist_ok=True)      # What couldn't be taken away is told at the end.
     print("\nNow: harness restart"); pack.failed()
 
 def one(what): return a.more[0] if a.more else stop(f"Name {what}: setup.py {a.what} {a.agent} …")
