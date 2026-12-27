@@ -63,6 +63,7 @@ reviews/doors.py
 reviews/beside.py
 reviews/daily.py
 reviews/signin.py
+reviews/clouds.py
 profiles/test.py
 container/test.py
 demo/demo.py --fast

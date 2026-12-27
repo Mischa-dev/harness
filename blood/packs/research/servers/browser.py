@@ -116,7 +116,7 @@ def plain_name(name):
 
 class Browser:
     def __init__(self, place):
-        self.place = os.path.realpath(place); self.set = Settings(self.place + "/settings"); self.chrome = self.gate = self.lock = None; self.used = time.monotonic(); self.reset()
+        self.place = os.path.realpath(place); self.set = Settings(self.place + "/settings"); self.chrome = self.gate = self.lock = None; self.used = time.monotonic(); self.went = ""; self.reset()
         for d in ("profile", "coming", "downloads", "out", "held"): os.makedirs(f"{self.place}/{d}", 0o700, exist_ok=True)
         self.journal, self.yes = Journal(self.place + "/sent", False), {}
         for f in os.scandir(self.place + "/held"):
@@ -208,7 +208,7 @@ class Browser:
             self.checked = now
             if self.chrome.memory() > self.set.memory:
                 if self.going: raise Gone()   # Not even we know then whether it went.
-                self.stop(False); raise No(f"the page wanted more memory than the {self.set.memory:.0f} MB that the owner allows, so the browser was closed. Nothing was sent")
+                self.stop(False); raise No(f"the page wanted more memory than the {self.set.memory:.0f} MB that the owner allows, so the browser was closed{"" if self.went else ". Nothing was sent"}")
 
     def until(self, done, seconds):
         end = time.monotonic() + seconds
@@ -341,9 +341,10 @@ class Browser:
     def title(self): return getattr(self, "titled", "")
 
     def release(self, mark):
-        """The only line in here that lets something out. Whether it went is found out, or it is said that nobody knows."""
-        h = self.held.pop(mark); site = h.site; self.drop(); self.acting = True; before = self.gate.unreached
-        self.journal.note(mark, "going"); self.yes.pop(mark, None); self.going = {"request": h.request, "status": None, "error": "", "others": []}; self.gate.begin(h.asked.method, h.asked.url)
+        """The only line in here that lets something out. Whether it went is found out, or it is said that nobody knows. What became of
+        it is kept in `went`, because the page that it leads to can break before anybody has heard it."""
+        h = self.held.pop(mark); site = h.site; self.drop(); self.acting = True
+        self.journal.note(mark, "going"); self.yes.pop(mark, None); self.going = {"request": h.request, "status": None, "error": "", "others": []}; self.gate.begin(h.asked.method, h.asked.url); once = self.gate.once
         try:
             try: self.ask("Fetch.continueRequest", requestId=h.request, interceptResponse=True)
             except No: self.journal.note(mark, "nothing"); return f"The page has given up on it meanwhile, so nothing was sent. Do the steps again, up to the click."
@@ -356,12 +357,10 @@ class Browser:
             if self.gate:
                 self.gate.end()
                 for p in others: self.judge(p)
-        if error == "unreached" or error in ("NameNotResolved", "AddressUnreachable", "ConnectionRefused", "InternetDisconnected") or error and self.gate.unreached > before: self.journal.note(mark, "nothing"); return f"{site} can't be reached, so nothing was sent."
-        if not status: self.journal.note(mark, "unknown"); return f"It was sent to {site}, and no answer came. {UNKNOWN}."
-        self.journal.note(mark, "answered", status); self.settle()
-        if status < 400: return f"It was sent to {site}, once, and the site took it (its answer is {status}). Look what the page says now."
-        if status < 500: return f"It was sent to {site}, and the site refused it (its answer is {status}). Look what the page says now."
-        return f"It was sent to {site}, and something went wrong there (its answer is {status}). {UNKNOWN}."
+        if error and self.gate.nothing(once): self.journal.note(mark, "nothing"); return f"{site} can't be reached, so nothing was sent."
+        if not status: self.journal.note(mark, "unknown"); self.went = f"It was sent to {site}, and no answer came. {UNKNOWN}."; return self.went
+        self.journal.note(mark, "answered", status); self.went = f"It was sent to {site}" + (f", once, and the site took it (its answer is {status})." if status < 400 else f", and the site refused it (its answer is {status})." if status < 500 else f", and something went wrong there (its answer is {status}). {UNKNOWN}.")
+        self.settle(); return self.went + (" Look what the page says now." if status < 500 else "")
 
     # In the page
 
@@ -633,6 +632,7 @@ class Browser:
         last = self.journal.last.get(mark)
         if not os.path.exists(f"{self.place}/held/{mark}") or not re.fullmatch(r"[0-9a-f]{12}", mark): raise No("nothing with that mark is waiting to be sent")
         if last and last["state"] == "unknown": return f"This was being sent when something broke. {UNKNOWN}."
+        if self.journal.before(mark): return "Nothing was sent now, because exactly this went out already, and the site answered. Look there whether it is what you want. Only if it has to be there once more, do the same steps again, and your owner is asked again."
         # They answered later than the page could wait. The yes is for these very words, so it holds for them, once.
         self.yes[mark] = time.time() + 3600
         return "Nothing was sent, because the page isn't waiting any more. Do the same steps again now, up to the click. If exactly the same comes out, it goes without another question."
@@ -673,16 +673,16 @@ class Browser:
         return f"A file that was downloaded. It was called {f.split('-', 1)[1]}.", base64.b64encode(open(path, "rb").read()).decode(), "application/octet-stream"
 
     def use(self, name, a):
-        self.used = time.monotonic()
+        self.used = time.monotonic(); self.went = ""
         try:
             self.set = Settings(self.place + "/settings")
             if name not in [t["name"] for t in TOOLS]: raise No("there is no such tool")
             got = getattr(self, name)(a)
             if isinstance(got, tuple): return {"content": [{"type": "text", "text": got[0]}, {"type": "resource", "resource": {"uri": "file:///it", "mimeType": got[2], "blob": got[1]}}], "isError": False}
             return mcp.text(got)
-        except No as e: return mcp.text(f"{e}.", name != "do")
-        except Slow: return mcp.text("The page doesn't answer. Nothing was sent. `go` opens it anew.", True)
-        except Gone: had = self.stop(False); return mcp.text(f"The browser broke down, perhaps because of this page. {'What was waiting is dropped. ' if had else ''}Nothing was sent. `go` starts it anew.", True)
+        except No as e: return mcp.text(f"{self.went} But then: {e}." if self.went else f"{e}.", name != "do")
+        except Slow: return mcp.text(f"{self.went or 'Nothing was sent.'} The page doesn't answer. `go` opens it anew.", True)
+        except Gone: had = self.stop(False); return mcp.text(f"The browser broke down, perhaps because of this page. {'What was waiting is dropped. ' if had else ''}{self.went or 'Nothing was sent.'} `go` starts it anew.", True)
         finally: self.used = time.monotonic()
 
 
