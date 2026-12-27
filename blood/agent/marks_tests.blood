@@ -156,6 +156,34 @@ test "sorted pieces become one another, so there are few of them, and what is fo
     }
 }
 
+test "sorted pieces with something missing in between don't become one, or that would never be found" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 9
+            let ends: Vec<u64> = [0]
+            for _ in 0..3 {
+                go_on("a", mut x, 70)?
+                let .Some(last) = harness.store.Shelf.last("a")? else { assert false; return }
+                sort_now(last)?
+                ends.push(marked("a")?)
+            }
+            let .Some(last) = harness.store.Shelf.last("a")? else { assert false; return }
+            let whole = std.bytes.Bytes.new()
+            let size = harness.store.Shelf.end_of_marks(last, 1_000_000, mut whole)?
+            assert size == ends[3] && pieces_of(last)? >= 3
+            let without = std.bytes.Bytes.new()
+            without.push_bytes(whole.view_range(0, ends[1]))
+            without.push_bytes(whole.view_range(ends[2], ends[3]))
+            harness.store.Shelf.add_marks(last, 0, without)?
+            let left = size - (ends[2] - ends[1])
+            assert merge_back(last, left)? == left && marked("a")? == left
+            assert differs("a", mut x, [])? == ""
+        }
+    }
+}
+
 test "damaged, missing and foreign marks cost time and nothing else" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         let store = harness.store.take_out("/s")?

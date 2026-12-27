@@ -165,7 +165,7 @@ priv fn is_here(authority_: str) -> bool {
 priv fn offer(name: str, v: std.json.Value) -> Offer fails { Wrong } {
     let what = "the model `${harness.line.one_line(name)}`"
     if !harness.parts.is_name(name) { fail wrong("$what: its name has small letters, digits, - and _") }
-    let _ = only(v, what, ["id", "context", "max_output", "input", "output", "cache_read", "cache_write", "pictures"])?
+    let _ = only(v, what, ["id", "context", "max_output", "input", "output", "cache_read", "cache_write", "over", "pictures"])?
     let o = Offer { name: name.clone(), id: text(v, "id", what, 200)? }
     if o.id == "" || o.id.contains(" ") { fail wrong("$what needs an `id`, which is what your program is told") }
     for k in ["context", "max_output"] { if v.get_view(k) is .Some(_) { let n = harness.own.number(v, k) ?? 0; if n < 1 || n > 10_000_000 { fail wrong("$what: `$k` is a number of tokens") }; o.lines.push((k.clone(), "$n")) } }
@@ -175,6 +175,12 @@ priv fn offer(name: str, v: std.json.Value) -> Offer fails { Wrong } {
         if good is .None { fail wrong("$what: `$k` is dollars for a million tokens, such as 3 or 0.25") }
         o.lines.push((k.clone(), n))
     } }
+    if v.get_view("over") is .Some(_) {
+        let all = std.text.join([std.json.encode(n) for n in harness.parts.items(v, "over")], " ")
+        let good: Option<harness.wire.Price> = try harness.home.longer(.{}, .{ file: "", line: 0, name: "over", value: all.clone() })
+        if good is .None { fail wrong("$what: `over` is a number of tokens, and how many times as much a request costs that reads more, such as [100000, 5]") }
+        o.lines.push(("over", all))
+    }
     if v.get_view("pictures") is .Some(x) { if x.as_bool() is .Some(yes) { o.lines.push(("pictures", if yes { "yes" } else { "no" })) } else { fail wrong("$what: `pictures` is true or false") } }
     o
 }

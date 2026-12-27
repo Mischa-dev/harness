@@ -570,7 +570,7 @@ ok
 | `key`, `header` or `path` | the name of the key for this host, and where the broker puts it: `Authorization: Bearer` if nothing else is said, or into the path, as Telegram wants it |
 | `headers` | more that go with each request, such as `["x-version: 2"]` |
 | `settings` | what the owner can set, each with a few words about it. A channel also has `to`, the agents that people reach |
-| `models` | only for a model: the names that agents use, each with `id`, and `context`, `max_output`, `input`, `output`, `cache_read`, `cache_write` and `pictures` as in [the settings](settings.md#a-model). At least one |
+| `models` | only for a model: the names that agents use, each with `id`, and `context`, `max_output`, `input`, `output`, `cache_read`, `cache_write`, `over` (such as `[100000, 5]`) and `pictures` as in [the settings](settings.md#a-model). At least one |
 
 A word that isn't in this list is refused. So are two blanks in a row, and signs that nobody sees: the owner reads these words. The folder can't have the name of something that is in the owner's `keys` already.
 

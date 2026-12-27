@@ -11,7 +11,7 @@ harness report --show      the same on the screen, and no file
 """
 
 /// Settings whose value is a number, a time, or one of the words below.
-const OPEN: str = " at_once context max_output input output cache_read cache_write cache pictures format limit_as daily_limit total_limit worker_limit turns_per_hour messages_per_hour steps quiet unasked_per_day gather wake_for look_every bring keep notes fold git send_files learns timeout "
+const OPEN: str = " at_once context max_output input output cache_read cache_write over cache pictures format limit_as daily_limit total_limit worker_limit turns_per_hour messages_per_hour steps quiet unasked_per_day gather wake_for look_every bring keep notes fold git send_files learns timeout "
 /// Settings that are only counted.
 const COUNTED: str = " broker beside bwrap programs model path id send owner zone also helper server part set files run reach protect unprotect secret forbid ask allow must should aside socket tcp token_file allow_uid ca_file route upstream key_header key_path key_file header person account agent port secret_file "
 const WORDS: str = " yes no all worth anthropic openai responses max_tokens max_completion_tokens 5m 1h "

@@ -400,7 +400,7 @@ def test_a_model_that_reasons_gets_its_reasoning_back():
         if n == 2: return call("look", path="two.txt")
         if n == 1: return say("both were read")
         return {"text": "Let me see.", "calls": [("look", {"path": "one.txt"}), ("look", {"path": "two.txt"})]}
-    h = Home(brain)
+    h = Home(brain, speaks="openai")
     try:
         for f in ("one", "two"): open(f"{h.agent}/files/{f}.txt", "w").write(f)
         h.edit("settings", lambda s: s.replace("format openai", "format responses").replace("/main/chat/completions", "/main/responses") + '  send reasoning {"effort": "high"}\n')
@@ -412,8 +412,33 @@ def test_a_model_that_reasons_gets_its_reasoning_back():
         assert len({a.body["prompt_cache_key"] for a in h.provider.asked}) == 1
     finally: h.close()
 
+def test_thoughts_that_no_longer_fit_are_left_out_and_the_agent_goes_on():
+    # Newer models of Anthropic refuse what they thought themselves when the system prompt, the tools or an earlier message changed since.
+    h = Home(lambda a: say("I heard " + newest(a).split("> ")[-1]), speaks="messages")
+    def thoughts(): return sum(p["type"] == "thinking" for m in h.provider.asked[-1].body["messages"] for p in m["content"])
+    def told(what): h.edit("agents/ada/agent.md", lambda t: t + what + "\n")
+    try:
+        c = h.start()
+        assert c.ask("one") == "I heard one" and c.ask("two") == "I heard two" and len(h.provider.asked) == 2 and thoughts() == 1
+        told("You like rain."); began = time.time()
+        assert c.ask("three") == "I heard three" and time.time() - began < 2
+        # Refused once and asked again at once without them, and nobody was troubled with that.
+        assert len(h.provider.asked) == 4 and thoughts() == 0 and "You like rain." in h.provider.asked[-1].system and not any("no_answer" in m for m in c.seen), c.seen
+        assert c.ask("four") == "I heard four" and len(h.provider.asked) == 5 and thoughts() == 1
+        told("You like snow."); assert c.ask("five") == "I heard five" and len(h.provider.asked) == 7
+        # From the second time on it goes without, or each change would cost a request more.
+        assert c.ask("six") == "I heard six" and thoughts() == 0
+        told("You like wind."); assert c.ask("seven") == "I heard seven" and len(h.provider.asked) == 9
+        # The same after a restart, which reads all of this again.
+        h.stop(); c = h.start(); assert c.ask("eight") == "I heard eight" and len(h.provider.asked) == 10 and thoughts() == 0
+        out = h.run("replay", "ada"); assert out.returncode == 0, out.stdout + out.stderr
+        # What was refused cost nothing.
+        assert len(h.provider.thoughts.broken) == 2, h.provider.thoughts.broken
+        h.provider.thoughts.broken.clear()
+    finally: h.close()
+
 def test_a_small_program_says_which_format_it_is_without():
-    h = Home(lambda a: say("hi"))
+    h = Home(lambda a: say("hi"), speaks="openai")
     try:
         small = lambda: subprocess.run([BIN + "/tiny", h.path, "ada"], input="hello\n", capture_output=True, text=True, timeout=20)
         h.edit("settings", lambda s: s.replace("format openai", "format responses"))
@@ -676,25 +701,28 @@ def test_a_reminder_waits_for_a_time_of_day():
 
 def test_words_that_are_said_again_after_a_kill_have_the_same_key():
     def brain(a): return say("to " + text([m for m in a.messages if m["role"] == "user"][-1]).split("question ")[-1].split()[0])
-    h = Home(brain)
+    h = Home(brain); everywhere = os.sched_getaffinity(0)
+    # It says something and then writes down that it did. A kill has to come in between, and a quick machine leaves little time for that. On one
+    # core, and with more right to it than the harness, whoever reads what was said comes first.
+    def start():
+        c = h.start(); os.sched_setaffinity(h.host.pid, {min(everywhere)}); os.setpriority(os.PRIO_PROCESS, h.host.pid, 19); c.send(new="ada"); return c
     try:
         said, keys = [], {}
-        c = h.start(); c.send(new="ada")
-        # Whether anything has to be said again is up to when the kill comes, and on some machines it takes longer until one hits.
+        c = start(); os.sched_setaffinity(0, {min(everywhere)})
         for i in range(400):
             if i >= 40 and len(said) > len({l["key"] for l in said}): break
             c.send(to="ada", say=f"question {i}", key=f"q{i}")
             while c.until("heard")["key"] != f"q{i}": pass
             # What it said before it was killed never passes for the answer to this.
             got = c.until("said")["said"]; assert got == f"to {i}", (i, got)
-            h.kill(); said += [l for l in c.seen if "said" in l]; c.close(); c = h.start(); c.send(new="ada")
+            h.kill(); said += c.rest(); c = start()
         c.send(to="ada", say="question last", key="last")
         while c.until("heard")["key"] != "last": pass
         c.until("resting"); said += [l for l in c.seen if "said" in l]
         # One key for each thing said, however often it came, and some came again.
         for l in said: assert keys.setdefault(l["key"], l["said"]) == l["said"], (keys[l["key"]], l)
         assert len(said) > len(keys) == len(set(keys.values())) and len(keys) >= 41, (len(said), len(keys))
-    finally: h.close()
+    finally: os.sched_setaffinity(0, everywhere); h.close()
 
 def test_a_message_that_comes_twice_is_asked_once():
     def brain(a): time.sleep(1); return say("Done.")

@@ -126,6 +126,8 @@ fn State.put_away(mut s: State, keep: u64) {
         }
         if t.answer != "" { s.messages.push(.{ role: .Agent, parts: [.Text(t.answer.clone())], at: t.at }) }
     }
+    // Nothing of what was thought is left.
+    s.parts.misfits = 0
     // The next turn starts with a message of its own.
     s.context = 0
     s.handoff = ""

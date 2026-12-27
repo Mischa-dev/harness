@@ -1213,3 +1213,42 @@ GitHub's machines are slower than ours and do things in another order. Of five f
 - **A pack that was taken away could leave a folder behind and not say so,** if one of its programs was still writing while it ended. `remove` tries for three seconds now, and then says what stayed.
 - **The broker let callers in with its last files,** and had none for the line to the provider. The caller heard that it "couldn't connect to the provider", which wasn't true: with room for 100 files, 80 calls at once always showed it. It lets in only as many as have room for both lines, and the others wait at the door.
   With the limit most systems give there is room for 500 calls, or as many as the program may ask for.
+
+## Looking for speed in the new compiler, and finding it in our own search (27 December 2026)
+
+The question was whether the five new versions of Blood make something much faster. The answer is no, not for programs that are built small: 8% fewer instructions a turn and a quarter off pasting, both of them with the update. What we read
+along the way was worth more. A turn of an agent with a long past did 30 times the work of an ordinary one, and most of that was ours.
+
+- **Every search read the life first.** To know where a life ends, it read back all records since the last kept state. Now it asks the store for the newest one alone.
+- **Scores were kept in a map.** For a word that is everywhere, that is one entry for each passage. Now it is one array for each piece, and what can't reach the best twelve any more is passed over.
+- **Pieces of 256 KB stayed apart for ever,** and every search looks into each. Now they become one another up to 2 MB, and each passage is copied a handful of times in its life.
+
+| | Before | After |
+| --- | --- | --- |
+| A turn after 3,000 messages, instructions | 46.8 million | 14.5 million |
+| A look among 100,000 messages, in a life whose state isn't kept | 9.4 ms | 0.8 ms |
+| The same among a million | 107 ms, 98 MB | 2.5 ms, 15 MB |
+| Only the search, a million messages, words that some have | 3.6 ms | 3.1 ms |
+| The same, a word that all of them have | 48.6 ms | 9.0 ms |
+| The same, 100,000 messages, words that some have | 0.73 ms | 0.87 ms |
+
+The last line is worse. Where all marks are made at once and nothing has to be read back, the arrays cost a seventh of a millisecond more than the map. The same answers come out, character for character, over random lives with random joins.
+Eleven new ways to break it were tried. One wasn't noticed: pieces with something missing in between became one, and what was missing would never have been found again. It has a test now.
+
+**One thing is Blood's own.** When it waits for the network it clears 8 KB one word at a time, some 10,000 instructions, eleven times in an ordinary turn. That is 8% of the turn. We left it, since it is in the standard library.
+
+## A model that refuses its own thoughts (27 December 2026)
+
+Anthropic's models since the summer seal what they think, and take it back only while the system prompt, the tools and every message before it are what they were. Our tests never had such a model. We taught it to the pretend one and played all 160 tests of `full/e2e.py` against it: 137 passed.
+
+- **In most of the others the agent was stuck for good.** A new skill, another line in `agent.md`, a right taken away or a channel used for the first time changes the start of the conversation. The provider refused, the harness asked the same again, and after four times it rested until the next day.
+- **Now the thoughts go and it asks again at once.** Only when the refusal is about them, and only once for each change. The second time in one conversation they stay out, or each further change would cost a request. That is in the state, so it holds after a kill too.
+- **All 161 pass now, with that model and without,** and so do 15 other suites, from the desk to the packs. CI plays both. The real service was never asked.
+
+**The same models charge five times as much for a request over 100,000 tokens.** A limit in dollars that doesn't know that counts too little. A model can have `over 100000 5` in its settings now. The proof that no call costs more than was set aside covers it, and 500 random price lists agree between proof and code.
+
+**Three more things came out of these runs.**
+
+- **What you typed on the page could vanish.** The form for a note was drawn anew whenever anything happened. A browser test failed for that in about one of ten runs. What is half written stays now, on both pages.
+- **A test had stopped testing.** It waits for a kill between saying something and writing down that it was said. The harness got too quick for that: 400 kills and not one hit. On one core with the test in front, 15 to 19 of 40 hit.
+- **Twelve breakages of the checks and one of the prices proved nothing.** The tool that breaks things on purpose compared with a tree that was broken too, or with one where a folder was missing. Both are put right.

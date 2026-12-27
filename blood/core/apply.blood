@@ -360,13 +360,15 @@ priv fn State.take_reply(mut s: State, reply: Reply) {
             })
         }
         s.messages.clear()
+        s.parts.misfits = 0
         s.context = 0
         s.turn = .None
         return
     }
     // Providers refuse an empty message.
     if reply.parts.len() > 0 {
-        s.messages.push(Message { role: .Agent, parts: reply.parts.clone(), at: s.at })
+        let kept = [p.clone() for p in reply.parts if s.parts.misfits < 2 || !(p is .Opaque(_))]
+        if kept.len() > 0 { s.messages.push(Message { role: .Agent, parts: kept, at: s.at }) }
     }
     for p in reply.parts {
         if p is .Call { id, name, arguments } {
@@ -571,6 +573,12 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
         s.budget.spend(if why is .Busy | .Rejected { 0 } else { s.budget.reserved })
         // Neither a busy provider nor someone breaking in is the turn going in circles.
         let job = s.thinking()
+        // It asks again at once, without what no longer fits. The next one may only then be about something else.
+        if job == 0 && why is .Rejected && is_about_thoughts(s.refusal.lower()) && s.forget_thoughts() {
+            s.refusal = ""
+            s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) }
+            return
+        }
         // Asking the same again would be refused again. The code of the job can do something else.
         if job != 0 && why is .Rejected {
             s.came(job, .Text { text: "The model's provider refused this request.", failed: true, outside: false })
@@ -590,6 +598,24 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
         // By the clock as it is now, since a clock that was put back would add all of that to the wait.
         s.retry_at = at + backoff(s.failures, retry_after_ms)
     }
+}
+
+/// How a provider says that it doesn't take back what its model thought. The newer ones tie each thought to all that was before it: the
+/// system prompt, the tools and every message. OpenAI's are sealed for one account.
+priv fn is_about_thoughts(said: str) -> bool {
+    said.contains("thinking") && (said.contains("signature") || said.contains("different conversation")) || said.contains("encrypted content") || said.contains("encrypted_content")
+}
+
+/// False if there are none. A thought without its words is no loss for a later turn, and in the middle of one the model thinks again.
+priv fn State.forget_thoughts(mut s: State) -> bool {
+    let had = false
+    for m in mut s.messages {
+        let all = m.parts.len()
+        m.parts.retain { p => !(p is .Opaque(_)) }
+        if m.parts.len() < all { had = true }
+    }
+    if had { s.parts.misfits = std.num.min<u64>(s.parts.misfits + 1, 2) }
+    had
 }
 
 /// How providers say that they were sent too much.

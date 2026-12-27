@@ -60,7 +60,9 @@ const axe = async page => {
     // The other views.
     await page.focus("#tab-talk"); await page.keyboard.press("ArrowRight"); await page.locator("#memory .entry", { hasText: "due on the 1st" }).waitFor();
     assert.match(await page.locator("#memory").innerText(), /water the plants/);
-    await page.getByLabel("Name").fill("color"); await page.getByLabel("Text", { exact: true }).fill("likes blue"); await page.getByRole("button", { name: "Save" }).click();
+    // What somebody has begun to write stays when the page is told something new, wherever they look meanwhile.
+    await page.getByLabel("Name").fill("color"); await page.getByLabel("Text", { exact: true }).fill("likes blue"); await page.evaluate(() => { document.activeElement.blur(); return wants("agent"); });
+    await page.waitForTimeout(300); assert.equal(await page.getByLabel("Name").inputValue() + await page.getByLabel("Text", { exact: true }).inputValue(), "colorlikes blue"); await page.getByRole("button", { name: "Save" }).click();
     await page.locator("#memory .entry", { hasText: "likes blue" }).waitFor(); await picture("page-memory");
     const forget = page.getByRole("button", { name: "Forget rent" }); await forget.click(); await forget.click();
     await page.locator("#memory .entry", { hasText: "due on the 1st" }).waitFor({ state: "detached" });

@@ -415,6 +415,16 @@ MUTANTS = [
     ("more than before counts as less", "defs/plan.blood", "millionths(a[0].value) <= millionths(b[0].value) && ", ""),
     ("another port of a named host is open", "reach/place.blood", "p.host == host && p.port == port", "p.host == host"),
     ("a sandbox with a network is taken for one without", "reach/cli/order.blood", " || o.options.contains(\"--share-net\")", ""),
+    ("thoughts that no longer fit are sent for ever", "core/apply.blood", "if job == 0 && why is .Rejected && is_about_thoughts(", "if false && is_about_thoughts("),
+    ("every refusal takes the thoughts away", "core/apply.blood", "why is .Rejected && is_about_thoughts(s.refusal.lower())", "why is .Rejected"),
+    ("a refusal without thoughts is asked again for ever", "core/apply.blood", "    if had { s.parts.misfits = std.num.min<u64>(s.parts.misfits + 1, 2) }\n    had\n", "    if had { s.parts.misfits = std.num.min<u64>(s.parts.misfits + 1, 2) }\n    true\n"),
+    ("each change costs a refused request", "core/apply.blood", "if s.parts.misfits < 2 || !(p is .Opaque(_))]", "]"),
+    ("thoughts stay out for good", "core/fold.blood", "    s.parts.misfits = 0\n", ""),
+    ("how often thoughts didn't fit is lost with the program", "core/state.blood", "        p.misfits = later / MISFIT & 3\n", ""),
+    ("a long request is billed like a short one", "wire/profile.blood", "if p.over == 0 || tokens <= p.over { return p }", "if p.over < 10_000_001 { return p }"),
+    ("what was cached doesn't make a request long", "wire/profile.blood", "p.price.at(u.input.saturating_add(u.cache_read).saturating_add(u.cache_write))", "p.price.at(u.input)"),
+    ("too little is set aside for a long request", "home/home.blood", "p.price.at(model.context + p.max_output)", "p.price"),
+    ("long requests can be said to cost less", "home/home.blood", "n >= 1_000_000 && n <= 1_000_000_000 {", "n <= 1_000_000_000 {"),
 ]
 
 
@@ -446,13 +456,20 @@ def tests_of(what, name):
 def is_real(what, name): return what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what)
 
 
+def copied(tmp):
+    root = pathlib.Path(tmp) / "blood"
+    # Everything, because the lock file has to match the packages.
+    shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", ".build", "bin", "target"))
+    # Some tests read what the Rust side recorded, from beside this folder.
+    (root.parent / "crates").symlink_to(HERE.parent / "crates")
+    return root
+
+
 def run(mutant):
     what, name, old, new = mutant
     tests = tests_of(what, name)
     with tempfile.TemporaryDirectory() as tmp:
-        root = pathlib.Path(tmp) / "blood"
-        # Everything, because the lock file has to match the packages.
-        shutil.copytree(HERE, root, ignore=shutil.ignore_patterns(".blood", ".build", "bin", "target"))
+        root = copied(tmp)
         path = root / (name if "/" in name else "core/" + name)
         text = path.read_text()
         if text.count(old) != 1:
@@ -501,7 +518,8 @@ def run_real(root, name, attack=None):
         (bin / program).unlink()
         made = subprocess.run(["make", "-s", f"bin/small/{program}", "OUT=bin/small"], cwd=root, capture_output=True, text=True)
         if not (bin / program).exists(): return "doesn't compile: " + (made.stdout + made.stderr)[-600:]
-    def play(*words, bin=bin): return subprocess.run([sys.executable, *words], cwd=root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
+    # The whole ones are tried in the whole tree, as what is broken may be a file and no program.
+    def play(*words, bin=bin): return subprocess.run([sys.executable, *words], cwd=HERE if bin == ours else root, env={**os.environ, "HARNESS_BIN": str(bin)}, capture_output=True, text=True, timeout=900)
     try:
         for t in tests:
             done = play(*t)
@@ -533,9 +551,10 @@ def main():
         clean = run(("nothing", name, line, line))
         if clean[1] != "NOT CAUGHT":
             sys.exit(f"The tests must pass before anything is broken. {clean[1]}")
-    # A test that fails anyway would seem to catch everything.
+    # A test that fails anyway would seem to catch everything, also one that only fails in a copy.
     for tests in sorted({tests_of(what, name) for what, name, _, _ in chosen if not is_real(what, name)}):
-        done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=HERE, capture_output=True, text=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=copied(tmp), capture_output=True, text=True)
         if done.returncode or "refused=0" not in done.stdout + done.stderr: sys.exit(f"The tests of {tests} must pass before anything is broken. {(done.stdout + done.stderr)[-600:]}")
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         results = list(pool.map(run, chosen))

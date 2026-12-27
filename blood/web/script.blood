@@ -422,7 +422,8 @@ function pauses(d) {
   b.onclick = () => tell({change: d.paused ? "resume" : "pause", of: me, key: d.key}); return b;
 }
 function memory(v) {
-  const box = $("memory"); if (box.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") return;
+  // Whoever is writing something keeps it, also when they look elsewhere for a moment.
+  const box = $("memory"); if (box.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) || [...box.querySelectorAll("form")].some(f => f.unsaved())) return;
   const notes = v.notes.map(n => {
     const e = make("div", {className: "entry"}, ...(n.text.startsWith(n.key) ? [] : [make("h3", {textContent: clean(n.key)})]), make("p", {textContent: clean(n.text)}));
     const change = make("button", {textContent: "Change"}), forget = forgets(n.key);
@@ -439,7 +440,11 @@ function memory(v) {
 function noteForm(key = "", text = "") {
   const f = make("form"), name = make("input", {value: key, required: true, readOnly: !!key, autocomplete: "off"}), words = make("textarea", {value: text, required: true});
   f.append(make("label", {}, "Name", name), make("label", {}, "Text", words), make("div", {className: "row"}, make("button", {className: "yes", textContent: "Save"})));
-  f.onsubmit = e => { e.preventDefault(); words.blur(); tell({change: "note", of: me, key: name.value, text: words.value}); };
+  const both = () => JSON.stringify([name.value, words.value]); let saved = both(); f.unsaved = () => both() !== saved;
+  f.onsubmit = async e => {
+    e.preventDefault(); document.activeElement.blur(); const was = saved; saved = both();
+    if (!await tell({change: "note", of: me, key: name.value, text: words.value})) saved = was;
+  };
   return f;
 }
 function partsOf(v) {

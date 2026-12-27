@@ -36,6 +36,7 @@ A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything
 | `max_output 8192` | 8192 | the longest answer. For a model that reasons, what it thinks counts too |
 | `input`, `output` | 0 | dollars for a million tokens. **Without them no limit in dollars holds** |
 | `cache_read`, `cache_write` | 0. With `responses`, the price of `input` | the same for what a provider keeps ready |
+| `over 100000 5` | | a request that reads more than this many tokens costs so many times as much, all of it. `over 200000 2 1.5` if the answer is only 1.5 times as dear. Some providers bill like that. Without this line the limits count too little for such a request. Look at the price list of your model |
 | `cache 1h` | | how long Anthropic keeps it ready |
 | `pictures yes` | `no` | whether it can see |
 | `send NAME JSON` | | a field of the provider's own, such as `send reasoning_effort "low"`. May be repeated |

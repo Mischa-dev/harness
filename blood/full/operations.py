@@ -35,11 +35,12 @@ def test_the_costs_add_up_to_what_the_store_says_and_the_provider_counted():
         assert h.run("reminders", "ada", "add", "rent", when, "pay the rent").returncode == 0
         once_there(lambda: any("pay the rent" in last_words(a) for a in h.provider.asked), 90); time.sleep(0.5)
         # Three that don't know of each other: what the bill says, what the store says, and what the provider counted.
+        n = len(h.provider.asked); h.provider.asked[:] = [a for a in h.provider.asked if not a.refused]
         told = totals(h); bill = rows(h.run("cost", "--json")); paid = [r for r in bill if "kind" in r]
         assert sum(told.values()) == sum(r["cost"] for r in paid) == price(h.provider.asked), (told, price(h.provider.asked), paid)
         for name, total in told.items():
             assert total == sum(r["cost"] for r in paid if r["agent"] == name) == next(r["total"] for r in bill if r.get("total_of") == name)
-        assert sum(r["calls"] for r in paid) == len(h.provider.asked)
+        assert sum(r["calls"] for r in paid) == n
         by = lambda **want: sum(r["cost"] for r in paid if all(r[k] == v for k, v in want.items()))
         readers = [a for a in h.provider.asked if not a.tools]; workers = [a for a in h.provider.asked if "You are a worker" in a.system]
         assert len(readers) == 2 and by(kind="reader", about="bank__read") == price(readers) and by(worker="1") == price(workers) > 0, paid

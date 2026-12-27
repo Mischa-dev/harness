@@ -243,6 +243,8 @@ jobs:
       - run: blood pkg fetch
       - run: make small OUT=bin/small && ls -l bin/small
       - run: python3 full/e2e.py
+      # The same with a model that refuses its own thoughts when anything before them was changed, as Anthropic's newer ones do.
+      - run: PRETEND_SPEAKS=messages python3 full/e2e.py
       - run: python3 agents/test.py
       - run: python3 full/desk.py
       - run: python3 examples/embedded/test.py

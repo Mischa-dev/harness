@@ -120,6 +120,29 @@ test "a model can speak Responses, and what it reads from its cache is never fre
     }
 }
 
+test "a model may cost more for a request that reads a lot" {
+    // That is set aside as soon as one call may read so much. (100,000 + 10,000) x $0.441 and 10,000 x $1 a million, or five times that.
+    for (more, reserve) in [("over 100000 5", 292_550u64), ("over 100000 5 2.5", 267_550), ("over 109999 5", 292_550), ("over 110000 5", 58_510), ("over 110000 1", 58_510)] {
+        provide { std.sys.MemFs } {
+            std.sys.Fs.make_dir_all("/h/agents/ada")?
+            std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  path /v1/messages\n  id one\n  context 100000\n  max_output 10000\n  $more\n  input 0.4\n  output 1\n  cache_write 0.441"))?
+            let home = Home.read("/h")?
+            assert (more.clone(), home.agent("ada", 1_766_000_000_000)?.rules.reserve) == (more.clone(), reserve)
+        }
+    }
+    provide { std.sys.MemFs } {
+        let p = model_with("over 100000 5 2.5\n  input 0.1\n  output 0.5\n  cache_read 0.01")?.profile.price
+        assert p.over == 100_000 && p.at(100_000).input == 100_000 && p.at(100_001) == harness.wire.Price { input: 500_000, output: 1_250_000, cache_read: 50_000 }
+    }
+    // Less than once would make a budget count too little.
+    for bad in ["over 100000", "over 5", "over 0 5", "over 100000 0.5", "over 100000 5 0.9", "over 100000 5 5 5", "over many 5", "over 100000 x"] {
+        let line = provide { std.sys.MemFs } {
+            try { let _ = model_with(bad)?; 0 } catch { harness.settings.Problem { line, .. } => line, _ => 99 }
+        }
+        assert (bad.clone(), line) == (bad.clone(), 4u64)
+    }
+}
+
 test "the clock of a zone, and when it changes next" {
     provide { std.sys.SystemFs } {
     for (name, at, offset, turns_at, by) in [("Europe/Amsterdam", "2026-01-05T12:00:00Z", 60i32, "2026-03-29T01:00:00Z", 60i32), ("Europe/Amsterdam", "2026-03-29T00:59:59Z", 60, "2026-03-29T01:00:00Z", 60),

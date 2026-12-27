@@ -41,15 +41,16 @@ async function draw(again) {
 // The new page in place of the old one, with the focus where it was. One that couldn't be drawn has nothing to show.
 function put(box, drawn) {
   const view = $("view"), was = view.contains(document.activeElement) ? document.activeElement.dataset.at : "", low = $("main").scrollTop;
-  view.replaceChildren(box); if (drawn) page.shown?.();
+  view.replaceChildren(box); for (const e of fields()) e.was = e.value; if (drawn) page.shown?.();
   if (was) { const e = [...box.querySelectorAll("[data-at]")].find(e => e.dataset.at === was); (e ?? $("title")).focus({preventScroll: true}); }
   $("main").scrollTop = low; able();
 }
-// Something changed. Whoever is writing isn't disturbed.
+// Something changed. Whoever is writing isn't disturbed, and what they wrote stays when they look elsewhere before it is sent.
+const fields = () => $("view").querySelectorAll("textarea, input:not([type=search])"), halfway = () => [...fields()].some(e => e.offsetParent && e.value !== (e.was ?? ""));
 let later = 0;
 function fresh() {
   clearTimeout(later);
-  later = setTimeout(() => { const e = document.activeElement; if ($("view").contains(e) && /^(TEXTAREA|INPUT|SELECT)$/.test(e.tagName) || $("ask").open) return fresh(); draw(true); }, 400);
+  later = setTimeout(() => { const e = document.activeElement; if ($("view").contains(e) && /^(TEXTAREA|INPUT|SELECT)$/.test(e.tagName) || halfway() || $("ask").open) return fresh(); draw(true); }, 400);
 }
 
 function title() { document.title = [page.title, at.agent, "Harness"].filter(Boolean).join(" \u2013 "); }

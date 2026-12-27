@@ -29,7 +29,7 @@ def test_pictures_reach_a_model_that_sees_and_stay_where_they_are():
         assert "[cat.png, a picture (image/png, " in said_now(h.provider.asked[-1]) and "[dog.png, a picture" in said_now(h.provider.asked[-1])
         # The start of the conversation stays the same to the byte, so what the provider has cached stays good.
         assert c.ask("and now?") == "I see 2."
-        (first, second) = [a.body["messages"] for a in h.provider.asked[-2:]]; assert second[:len(first)] == first
+        (first, second) = [a.messages for a in h.provider.asked[-2:]]; assert second[:len(first)] == first
         # The same picture is kept once, only for the owner, and only its name is in the log.
         os.remove(cat); assert c.ask("", files=[{"data": b64(png()), "name": "again.png"}]) == "I see 3."
         assert len(kept(h)) == 2 and all(os.stat(f"{h.agent}/kept/ada/{f}").st_mode & 0o777 == 0o600 for f in kept(h))

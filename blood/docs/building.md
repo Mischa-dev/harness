@@ -78,6 +78,8 @@ model main
 
 OpenAI is told to keep nothing. What the model thought comes back sealed, stays in the log, and goes along with the next request. If a model that doesn't reason is refused for that, add `send include []`. The request has a `prompt_cache_key` made from the instructions in it, and `send prompt_cache_key "..."` replaces that.
 
+**Anthropic's newer models tie what they thought to everything before it:** the instructions, the tools and each earlier message. If you change a setting or the agent's character in the middle of a conversation, they refuse those thoughts. She then asks again at once without them. That costs a moment and no money. After the second time in one conversation she leaves them out until the next one begins.
+
 `tiny` and what is built on it leave this format out to stay small. A program of your own gets it with `harness.wire.Responses.Known` in place of `harness.wire.Responses.LeftOut`.
 
 ## 3. Teach her

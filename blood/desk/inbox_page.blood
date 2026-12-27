@@ -72,7 +72,7 @@ function after(q, e = document.querySelector(`.question.done`)) {
   if (had) (next?.querySelector("h3") ?? $("title")).focus();
 }
 function judge(name, c) {
-  const why = make("textarea", {rows: 2}), form = make("div", {hidden: true}, field("What is wrong with it", why, `${name} hears this and tries again.`), row(button("Send this back", async () => { if (!why.value.trim()) { why.focus(); throw new Error("Say what is wrong, so that something can be done about it."); } await change("judge", name, {check: c.name, yes: false, why: why.value.trim()}); why.blur(); told("Sent back."); fresh(); }, {line: true, at: `${name} ${c.name} back`})));
+  const why = make("textarea", {rows: 2}), form = make("div", {hidden: true}, field("What is wrong with it", why, `${name} hears this and tries again.`), row(button("Send this back", async () => { if (!why.value.trim()) { why.focus(); throw new Error("Say what is wrong, so that something can be done about it."); } await change("judge", name, {check: c.name, yes: false, why: why.value.trim()}); why.value = ""; why.blur(); told("Sent back."); fresh(); }, {line: true, at: `${name} ${c.name} back`})));
   return make("article", {className: "entry"}, make("h3", {textContent: `${name}: ${clean(c.name)}`}), make("p", {textContent: clean(c.said || "Only you can say whether this holds.")}),
     row(button("It holds", async () => { await change("judge", name, {check: c.name, yes: true}); told("Written down."); fresh(); }, {kind: "yes", line: true, label: `${c.name} holds, for ${name}`}), button("It doesn't\u2026", () => { form.hidden = false; why.focus(); }, {line: true, label: `${c.name} doesn't hold, for ${name}`}), ...at.agent ? [] : [leads(to("work", name), "Its work")]), form);
 }

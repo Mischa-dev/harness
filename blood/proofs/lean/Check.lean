@@ -190,8 +190,8 @@ def judge (j : Json) : Got Verdict := do
   | "prices" =>
     let p ← list (·.getNat?) (← a 1); let context ← (← a 2).getNat?; let most ← (← a 3).getNat?
     let u ← list (·.getNat?) (← a 4); let cost ← (← a 5).getNat?; let reserve ← (← a 6).getNat?
-    let price : Budget.Price := ⟨p.getD 0 0, p.getD 1 0, p.getD 2 0, p.getD 3 0⟩
-    return same kind (cost > 0) (price.cost ⟨u.getD 0 0, u.getD 1 0, u.getD 2 0, u.getD 3 0⟩, price.reserved context most) (cost, reserve)
+    let price : Budget.Price := ⟨p.getD 0 0, p.getD 1 0, p.getD 2 0, p.getD 3 0, p.getD 4 0, p.getD 5 0, p.getD 6 0⟩
+    return same s!"prices, {if price.over = 0 then "one for all" else if context + most ≤ price.over then "never long" else "may be long"}" (cost > 0) (price.cost ⟨u.getD 0 0, u.getD 1 0, u.getD 2 0, u.getD 3 0⟩, price.reserved context most) (cost, reserve)
   | "calls" =>
     let s ← calls (← a 2); let e ← a 3; let t ← calls (← a 4)
     return same s!"calls {← (← field e 0).getStr?}" (s ≠ t) (Approval.apply (← (← a 1).getBool?) s (← callEvent e)) t

@@ -156,6 +156,12 @@ test "cost counts every kind of token and rounds up" {
     assert p.cost(u) == 3_000_000 + 1_500_000 + 600_000 + 3_000_000
     assert p.cost(harness.core.Usage { cache_read: 1 }) == 1
     assert p.cost(harness.core.Usage {}) == 0
+    // Some charge more for all of a request that reads a lot, whether it was cached or not.
+    let long = Profile { price: Price { input: 100_000, output: 500_000, cache_read: 10_000, cache_write: 125_000, over: 100_000, more_in: 5_000_000, more_out: 1_500_000 }, ..profile(.Anthropic) }
+    assert long.cost(harness.core.Usage { input: 20_000, output: 1_000, cache_read: 80_000 }) == 2_000 + 500 + 800
+    assert long.cost(harness.core.Usage { input: 20_001, output: 1_000, cache_read: 80_000 }) == 10_001 + 750 + 4_000
+    assert long.cost(harness.core.Usage { input: 1, output: 0, cache_read: 0, cache_write: 100_000 }) == 62_501
+    assert long.cost(harness.core.Usage { input: 1, output: 900_000 }) == 450_001
     // A total that doesn't fit is the largest one, not a crash.
     assert p.cost(harness.core.Usage { input: std.u64.MAX, output: std.u64.MAX }) > 18_000_000_000_000
 }

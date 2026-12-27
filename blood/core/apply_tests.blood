@@ -237,6 +237,46 @@ test "a provider that goes on refusing is asked no more until the owner writes, 
     assert s.refused == 0 && s.failures == 0
 }
 
+/// An answer with a thought in front, and how many of those are in what the model gets to see.
+fn thinks_and_says(text: str) -> Event { .Replied { reply: .{ parts: [.Opaque("{\"type\":\"thinking\"}"), .Text(text.clone())], usage: .{}, stop: .Done }, cost: 0 } }
+fn thoughts(s: State) -> u64 {
+    let n: u64 = 0
+    for m in s.messages { for p in m.parts { if p is .Opaque(_) { n += 1 } } }
+    n
+}
+
+test "thoughts that the provider doesn't take back are left out, and it is asked again at once" {
+    let misfit: Event = .Refused { said: "messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation." }
+    let s = after([asks("one", .Owner, ""), ask(), thinks_and_says("ONE"), asks("two", .Owner, ""), ask(), thinks_and_says("TWO"), asks("three", .Owner, ""), .Asked { reserve: 5, offset: 0 }])
+    assert thoughts(s) == 2
+    s.apply(.{ at: s.at, event: misfit.clone() })
+    let openai = after([asks("one", .Owner, ""), ask(), thinks_and_says("ONE"), asks("two", .Owner, ""), ask(), .Refused { said: "The encrypted content gAAA could not be verified." }])
+    assert thoughts(openai) == 0 && openai.refused == 0
+    // Nothing else is gone, nothing was spent, and it doesn't count as a failure.
+    assert thoughts(s) == 0 && all_text(s).contains("ONE") && all_text(s).contains("TWO")
+    assert s.failures == 0 && s.refused == 0 && s.refusal == "" && !s.asking && s.budget.reserved == 0 && s.budget.spent == 0
+    assert next(s, .{}, s.at) is .Ask
+    // It thinks again, and that is kept, since something may have been changed only once.
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: thinks_and_says("THREE") })
+    assert thoughts(s) == 1
+    // The second time it stays without until the conversation is put away.
+    for e in [asks("four", .Owner, ""), ask(), misfit.clone(), ask(), thinks_and_says("FOUR")] { s.apply(.{ at: s.at, event: e.clone() }) }
+    assert thoughts(s) == 0 && all_text(s).contains("FOUR")
+    let packed = there_and_back(s.parts.clone())
+    assert packed == .Some(s.parts.clone())
+    for e in [asks("five", .Owner, ""), .Gathered { fresh: true, keep: 0, notes: 100, text: "" }, ask(), thinks_and_says("FIVE")] { s.apply(.{ at: s.at, event: e.clone() }) }
+    assert thoughts(s) == 1
+    // With no thought to leave out the same words are a refusal like others, or it would ask for ever.
+    let s = after([asks("one", .Owner, ""), ask()])
+    s.apply(.{ at: s.at, event: misfit.clone() })
+    assert s.refused == 1 && next(s, .{}, s.at) is .Rest { .. } && next(s, .{}, s.retry_at) is .Ask
+    // And another refusal leaves the thoughts alone.
+    let s = after([asks("one", .Owner, ""), ask(), thinks_and_says("ONE"), asks("two", .Owner, "")])
+    refuse(mut s, 1)
+    assert thoughts(s) == 1 && s.refused == 1
+}
+
 test "a message that no model could take is shown by its start and end" {
     let words = "ONE ${"word ".repeat(60_000)}TWO"
     let s = after([heard("k", words, .Owner), .Asked { reserve: 0, offset: 0 }])

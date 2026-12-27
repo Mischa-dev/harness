@@ -203,7 +203,7 @@ fn model_command(root: str, args: Vec<str>) needs { Machine } fails { std.sys.Io
     match what {
         "" => for m in home.models {
             let p = m.profile.price
-            let cost = if p.output == 0 { "no price, so it counts towards no limit" } else { "${harness.line.dollars(p.input)} in, ${harness.line.dollars(p.output)} out for a million tokens" }
+            let cost = if p.output == 0 { "no price, so it counts towards no limit" } else { "${harness.line.dollars(p.input)} in, ${harness.line.dollars(p.output)} out for a million tokens${if p.over == 0 { "" } else { ", and ${harness.line.dollars(p.at(p.over + 1).input)} and ${harness.line.dollars(p.at(p.over + 1).output)} when it reads more than ${p.over}" }}" }
             say("${m.name}  ${m.profile.model}  $cost\n")
         }
         "offers" if args.len() == 1 => {

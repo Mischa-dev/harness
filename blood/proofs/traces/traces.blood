@@ -120,14 +120,20 @@ fn Dice.prices(mut d: Dice) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.
     let numbers: Vec<u64> = []
     for _ in 0..4 { numbers.push(match d.roll(4) { 0 => 0, 1 => d.roll(20) * 1_000_000, 2 => d.roll(20) * 50_000, _ => d.roll(20_000_000) }) }
     let (context, most) = (1_000 + d.roll(1_000_000), 1 + d.roll(100_000))
-    std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  path /v1/messages\n  id one\n  context $context\n  max_output $most\n  input ${dollars(numbers[0])}\n  output ${dollars(numbers[1])}\n  cache_read ${dollars(numbers[2])}\n  cache_write ${dollars(numbers[3])}\n"))?
+    // Around what one call may read, so that some are over it, some never and some exactly at it.
+    let over = match d.roll(5) { 0 | 1 => 0, 2 => context + most, 3 => 1 + d.roll(context + most), _ => 1 + d.roll(2_000_000) }
+    let (more_in, more_out) = (1_000_000 + d.roll(9_000_001), 1_000_000 + d.roll(9_000_001))
+    let long = if over == 0 { "" } else { "  over $over ${dollars(more_in)} ${dollars(more_out)}\n" }
+    std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  path /v1/messages\n  id one\n  context $context\n  max_output $most\n$long  input ${dollars(numbers[0])}\n  output ${dollars(numbers[1])}\n  cache_read ${dollars(numbers[2])}\n  cache_write ${dollars(numbers[3])}\n"))?
     let home = harness.home.Home.read("/h")?
     let .Some(m) = home.model("main") else { return }
     let p = m.profile.price
     let all = context + most
     let (cached, written): (u64, u64) = match d.roll(4) { 0 => (all, 0), 1 => (0, all), 2 => (0, 0), _ => { let a = d.roll(all + 1); (a, d.roll(all - a + 1)) } }
-    let u = harness.core.Usage { input: all - cached - written, output: if d.roll(2) == 0 { most } else { d.roll(most + 1) }, cache_read: cached, cache_write: written }
-    say("[\"prices\",[${p.input},${p.output},${p.cache_read},${p.cache_write}],$context,$most,[${u.input},${u.output},${u.cache_read},${u.cache_write}],${m.profile.cost(u)},${home.agent("ada", 0)?.rules.reserve}]")?
+    // Not every call reads all it may.
+    let less = if d.roll(2) == 0 { 0 } else { d.roll(all - cached - written + 1) }
+    let u = harness.core.Usage { input: all - cached - written - less, output: if d.roll(2) == 0 { most } else { d.roll(most + 1) }, cache_read: cached, cache_write: written }
+    say("[\"prices\",[${p.input},${p.output},${p.cache_read},${p.cache_write},${p.over},${p.more_in},${p.more_out}],$context,$most,[${u.input},${u.output},${u.cache_read},${u.cache_write}],${m.profile.cost(u)},${home.agent("ada", 0)?.rules.reserve}]")?
 }
 
 /// What a crash makes of this state. Both models are asked.

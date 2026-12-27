@@ -92,6 +92,7 @@ A running harness also uses these:
 - **A trap in the broker ends every call in progress.** It is started again, and the calls are made again.
 - **Each agent that waits for its model holds an open socket, and the broker holds two.** Both programs ask for as many open files as the system allows. With TLS each also takes some 50 KB in the broker. The broker takes 20,000 calls at once, and more wait at its door.
 - **It sometimes does things twice.** In 8 sealed lives of six simulated weeks, 14 of 160 promises were carried out twice, and 3 since the reasons that we found were fixed ([journal](journal.md#after-the-judgement-24-december-2026)). Exactly the same order is held back once. The same message in other words isn't.
+- **Thoughts are lost when something before them changes,** with Anthropic's newer models. They are then left out, and in the middle of a longer piece of work the model has to think that part again. This was only tried with a stand-in that follows the published rules, not with the real service.
 - **A provider may refuse a harmless request.** OpenAI did that 3 times in about 20,000. The harness asks again, up to four times, and then rests until the next day or until you write.
 - **A deletion is only as good as the agent.** If it says that something is gone and hasn't used `forget`, the words can come up again.
 - **`forget` takes words out of an agent's sight and not off the disk.** Only `harness remove` does that, for the whole agent.
@@ -111,7 +112,7 @@ A running harness also uses these:
 - An answer takes 2 to 3 ms and not less than one. It waits for the disk three times, one after the other, looks through the past, and wakes the agent twice. The disk of the machine that was measured says after 0.04 ms that something is safe. On one that needs 10 ms, an answer takes 33.
 - A burst of messages to 500 agents at once takes 323 ms. The first version, which had no store, took 168.
 - A request of a long life has 12.2 KB on average, and had 10.3 before notes and rules grew.
-- A search for a word that is in every message still goes through all of them: about 94 ms and 100 MB for a million messages, and under 1 ms for 10,000.
+- A search for a word that is in every message still goes through all of them: about 9 ms for a million messages, where one for other words takes 3.
 - **A turn gets slower as a life gets longer.** With a model that answers at once and without a disk, half of all turns take less than 1.7 ms after 1,100 turns and 4.7 after 9,900 with short answers, or 14 with long ones. Nearly all of it is the lookup, going through the lists of common words.
 - It goes by words. On questions that nobody had seen, the answer was in sight for about three in four. [The journal](journal.md) has the details.
 - In the first month of a life, sending the whole conversation shows more than looking things up. In the sealed judgement 38 of 42 answers were in sight, and 29 with the lookup of that time. With today's it is 93 of 103 on the three open sets, where everything would be 103. The setting `keep` gives that back, for about four times the bytes.

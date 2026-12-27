@@ -1,6 +1,6 @@
 namespace harness.core
 
-priv fn there_and_back(p: Parts) -> Option<Parts> {
+fn there_and_back(p: Parts) -> Option<Parts> {
     let packed = std.buf.new<u8>()
     bind.Pack.pack(p, mut packed)
     let r: Option<bind.Reader> = try bind.reader_with_limit(packed.view_of(), packed.len())
@@ -10,7 +10,7 @@ priv fn there_and_back(p: Parts) -> Option<Parts> {
 
 test "a state with and without acts comes back as it was" {
     let act = Act { call: 7, at: 5, mark: 9, what: "order cups", worked: true, past: true, asked: true }
-    for p in [Parts {}, .{ begun: 3, nudge: "go" }, .{ news: [Note { key: "k", text: "", at: 3 }] }, .{ acts: [act.clone()] }, .{ begun: 3, thinks: 2, acts: [act.clone(), act.clone()] }] {
+    for p in [Parts {}, .{ begun: 3, nudge: "go" }, .{ news: [Note { key: "k", text: "", at: 3 }] }, .{ acts: [act.clone()] }, .{ begun: 3, thinks: 2, acts: [act.clone(), act.clone()] }, .{ misfits: 1 }, .{ begun: 3, misfits: 2, outside: true, acts: [act.clone()] }] {
         assert there_and_back(p) == .Some(p.clone())
     }
 }

@@ -171,6 +171,7 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
         "output" => { m.profile.price.output = s.dollars()? }
         "cache_read" => { m.profile.price.cache_read = s.dollars()? }
         "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+        "over" => { m.profile.price = longer(m.profile.price, s)? }
         "pictures" => {
             if s.value != "yes" && s.value != "no" { fail s.wrong("`pictures` is yes if this model can see them, or no") }
             m.profile.sees = s.value == "yes"
@@ -178,6 +179,22 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
         "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
         _ => fail unknown(s)
     }
+}
+
+/// `over 100000 5`: whatever reads more tokens than that costs five times as much. `over 200000 2 1.5` if what it writes costs less more.
+pub fn longer(p: harness.wire.Price, s: harness.settings.Setting) -> harness.wire.Price fails { harness.settings.Problem } {
+    let problem = s.wrong("`over` needs a number of tokens, and how many times as much a request costs that reads more, such as `over 100000 5`")
+    let words = [w.clone() for w in s.value.split(" ") if w != ""]
+    if words.len() < 2 || words.len() > 3 { fail problem }
+    let tokens: Option<u64> = try words[0].parse_u64()
+    let more: Vec<u64> = []
+    for w in words[1..] {
+        let n: Option<u64> = try harness.settings.Setting { file: s.file.clone(), line: s.line, name: s.name.clone(), value: w.clone() }.dollars()
+        if n is .Some(n) && n >= 1_000_000 && n <= 1_000_000_000 { more.push(n) } else { fail problem }
+    }
+    let .Some(tokens) = tokens else { fail problem }
+    if tokens == 0 || tokens > 10_000_000 { fail problem }
+    harness.wire.Price { over: tokens, more_in: more[0], more_out: more[more.len() - 1], ..p }
 }
 
 /// What the harness writes into a request itself. A second one could undo what the walls count on.
@@ -263,11 +280,12 @@ pub fn Home.agent_again(h: Home, name: str, now: i64, move was: Apart) -> Agent 
         let .Some(model) = h.model(m) else { continue }
         // The dearest of them sets what one call may cost, and the smallest how long a conversation gets.
         let p = model.profile
-        let dearest = std.num.max<u64>(p.price.input, std.num.max<u64>(p.price.cache_read, p.price.cache_write))
-        let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output + 999_999) / 1_000_000
+        let price = p.price.at(model.context + p.max_output)
+        let dearest = price.dearest()
+        let most = ((model.context + p.max_output) * dearest + p.max_output * price.output + 999_999) / 1_000_000
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
         a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
-        a.rules.price_out = std.num.max<u64>(a.rules.price_out, p.price.output)
+        a.rules.price_out = std.num.max<u64>(a.rules.price_out, price.output)
         if !a.models.contains(m) { continue }
         a.rules.context = std.num.min<u64>(a.rules.context, model.context)
         // Its provider keeps a conversation ready for an hour, so it pays to stay with it that long.

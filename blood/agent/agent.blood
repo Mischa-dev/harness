@@ -13,8 +13,8 @@ priv enum Record {
 /// Change this whenever `State` or anything in it changes. States that were kept before are then
 /// ignored, and rebuilt from everything that happened. What is added so that states without it keep
 /// their bytes, like the files in [[harness.core.Parts]], doesn't change it, unless not knowing it does harm: 20 is for whether words from
-/// outside were heard.
-pub const SHAPE: u32 = 20
+/// outside were heard, and 21 because a program from before would take the bits of [[harness.core.Parts]]`.misfits` for jobs.
+pub const SHAPE: u32 = 21
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 
