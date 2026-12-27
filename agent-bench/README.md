@@ -29,6 +29,7 @@ Install them where you like, without their install scripts, and say in `places.j
 ```sh
 ./bench setups
 ./bench setups --try all     # two tasks with each, with a pretend model that is always right
+./bench setups --try codex --model gpt-6-luna    # the same under the name of the model you mean. Codex offers other tools to those it knows
 ./bench prepare hermes-pycache   # Hermes only: compiles its Python once. Without it each start takes twice as long
 ```
 

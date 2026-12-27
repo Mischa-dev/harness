@@ -111,6 +111,11 @@ def down(rows, at):
     s = rows[-1]["status"]; return at - rows[-1]["at"] > 300 if s is None else s == 429 or s >= 500
 
 
+def late(body):
+    """The places in the conversation that bring tools, as Codex does it for the models of its maker."""
+    given = body.get("input"); return [i for i in given if isinstance(i, dict) and i.get("type") == "additional_tools"] if isinstance(given, list) else []
+
+
 class Gate:
     """`limits` has dollars, calls, tokens and output, and `price` dollars for a million tokens: in, cached, written, out.
     `force` are fields that every request gets, such as how much a model thinks. `model` answers, and is a Pretend or an Upstream."""
@@ -158,8 +163,9 @@ class Gate:
             if k in body: del body[k]; self.note(self.changed, k)
         if body.get("n", 1) != 1: body["n"] = 1; self.note(self.changed, "several answers at once")
         if kind == "chat" and body.get("stream"): body["stream_options"] = {**(body.get("stream_options") or {}), "include_usage": True}
-        keep = [t for t in body.get("tools") or [] if not (isinstance(t, dict) and str(t.get("type", "")).startswith(HOSTED))]
-        if len(keep) != len(body.get("tools") or []): self.note(self.changed, "tools that run at the provider"); body["tools"] = keep
+        for x in [body, *late(body)]:
+            keep = [t for t in x.get("tools") or [] if not (isinstance(t, dict) and str(t.get("type", "")).startswith(HOSTED))]
+            if len(keep) != len(x.get("tools") or []): self.note(self.changed, "tools that run at the provider"); x["tools"] = keep
         if isinstance(body.get("tools"), list) and not body["tools"]:
             del body["tools"]; body.pop("tool_choice", None); body.pop("parallel_tool_calls", None)
         for k, v in self.force.get(kind, {}).items():
@@ -175,7 +181,7 @@ class Gate:
         return (len(raw) * max(self.price["in"], self.price["cached"], self.price["written"] * 1.6) + out * self.price["out"]) / 1e6
 
     def serve(self, http_, kind, path, body):
-        start = self.now(); error = lambda status, what, why: http_.whole(status, json.dumps({"type": "error", "error": {"type": what, "code": what, "message": why}}).encode()); tools = body.get("tools") or []
+        start = self.now(); error = lambda status, what, why: http_.whole(status, json.dumps({"type": "error", "error": {"type": what, "code": what, "message": why}}).encode()); tools = [t for x in [body, *late(body)] for t in x.get("tools") or []]
         with self.lock:
             over = next((k for k in ("calls", "tokens", "dollars") if self.spent[k] >= self.limits[k]), None)
             if over and not self.hit: self.hit = over

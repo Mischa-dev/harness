@@ -1,5 +1,7 @@
 """Counting and limits. Every request here goes through a real socket, to a provider that is a small server in this file."""
 import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
+from agentbench import pretend
+from agentbench.world import Use
 from agentbench.gate import Broke, Gate, Purse, Upstream, cost, down, usage_of
 
 PRICE = {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 10.0}; LIMITS = {"dollars": 1.0, "calls": 5, "tokens": 1_000_000, "minutes": 1, "output": 100, "window": 1000}
@@ -60,6 +62,12 @@ class Limits(unittest.TestCase):
         g = self.make([self.OK], key="secret-1"); self.assertEqual(ask(g, max_tokens=99999, n=4, service_tier="priority", tools=[{"type": "web_search"}])[0], 200); _, body, head = self.provider.asked[0]
         self.assertEqual((body["model"], body["n"], body["reasoning_effort"]), ("real", 1, "low")); self.assertEqual(max(body.get("max_completion_tokens", 0), body.get("max_tokens", 0)), 100); self.assertNotIn("service_tier", body); self.assertNotIn("tools", body)
         self.assertEqual(head["Authorization"], "Bearer secret-1"); self.assertNotIn("secret-1", json.dumps(self.gate.rows) + json.dumps(self.gate.changed))
+    def test_tools_that_come_in_the_conversation(self):
+        # Codex does that for the models of its maker. One of them runs a program in which the others are functions.
+        late = {"type": "additional_tools", "role": "developer", "tools": [{"type": "web_search"}, {"type": "namespace", "name": "functions", "tools": [{"type": "custom", "name": "exec", "description": "`await tools.exec_command(...)`"}]}]}
+        body = {"model": "real", "input": [late, {"role": "user", "content": "hello"}]}; tools = pretend.tools_of(body); use = Use("send", {"to": "it's"})
+        self.assertEqual(pretend.shell(tools)[:2], ("functions", "exec")); self.assertIn("tools.exec_command(", pretend.shell(tools)[2]("print(1)")); self.assertEqual(pretend.desk_call(tools, use, set())[:2], ("functions", "exec")); self.assertIn('mcp__desk__send"]({"to": "it\'s"})', pretend.desk_call(tools, use, set())[2])
+        self.make([self.OK]); self.assertIsNone(self.gate.level("responses", body)); self.assertEqual(self.gate.changed, {"tools that run at the provider": 1}); self.assertEqual([t["type"] for t in body["input"][0]["tools"]], ["namespace"])
     def test_calls_end(self):
         g = self.make([self.OK]); self.assertEqual([ask(g)[0] for _ in range(7)], [200] * 5 + [400] * 2); self.assertEqual((len(self.provider.asked), self.gate.hit), (5, "calls"))
     def test_dollars_end(self):

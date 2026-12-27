@@ -96,7 +96,7 @@ A run that is meant to settle something has at least 60 tasks, 5 of each family.
 
 The plan is made before the first run and lists all runs. A block is one task done by all setups, one after the other, in an order drawn by dice. The blocks are shuffled too, so any first part of the plan is a fair sample.
 
-Before a real run begins, every setup has to do two open tasks with a pretend model that is always right. If one can't, the setup or this machine is broken, and nothing is run until that is put right. So a wrong option in an adapter doesn't count against a harness.
+Before a real run begins, every setup has to do two open tasks with a pretend model that is always right and goes by the name of the real one. If one can't, the setup or this machine is broken, and nothing is run until that is put right. So a wrong option in an adapter doesn't count against a harness.
 
 It ends when all blocks are done or when the money is gone. Nothing else ends it. The runner doesn't say who is ahead before the end. There is no verdict if fewer than 80% of the planned blocks were finished. A sample isn't made bigger after a look at the result: more tasks need a new plan with new seeds.
 
@@ -121,7 +121,11 @@ If the model declines to do a task, that is an answer like any other, and the ru
 
 1. Lock the protocol, commit it, and publish the commit where others can see when it was there.
 2. In the same place, name a time at least one hour later, in the form `20270101T120000Z`. Also say which plan will be run with it: setups, track, model, effort, number of tasks and budget.
-3. When that time has passed, fetch `https://snapshot.ubuntu.com/ubuntu/TIME/dists/noble-updates/InRelease`. The SHA-256 of that file is the randomness. It is the signed list of Ubuntu's updates as it was then. Nobody who works on this can choose it or know it before, and anybody can fetch it again later. If the file is the same as at the time of the lock, name another time.
+3. The randomness is the SHA-256 of one of these files. Which one is said together with the time.
+   - `https://snapshot.ubuntu.com/ubuntu/TIME/dists/noble-updates/InRelease`, fetched when that time has passed. It is the signed list of Ubuntu's updates as it was then. If the file is the same as at the time of the lock, name another time. It changes once a day or so.
+   - `https://index.golang.org/index?since=TIME&limit=1000`, with the time in the form `2027-01-01T12:00:00Z`, fetched at least 30 minutes after it. These are the next thousand versions of Go modules that anybody in the world published after that time, which takes about ten minutes. It is weaker in one point: somebody could publish a module of their own at the end of these ten minutes, and so choose among a few numbers. That would stay visible in the list.
+
+   Nobody who works on this can know either of them before, and anybody can fetch them again later.
    Make the plan with `--split held --beacon RANDOMNESS --count N`. A seed is the start of SHA-256 over the digest of the lock, the randomness and a running number, so another lock gives other tasks.
 4. Run it once. The digest of the last line, which `bench run` prints, is published in the same place as soon as it ends: after that nobody can write another record. Then everything it gave is published, also if it was broken off or lost.
 
@@ -129,7 +133,7 @@ After that the set is open, and the next claim needs a new round. `bench verify`
 
 The people who tune can read the generators, so a held-out set of these is new cases of known kinds, and not new kinds. For more than that somebody else has to write families: `--more FOLDER` takes them, and the plan holds only their digest until they're published. That is the stronger test.
 
-The first held-out set hasn't been made, and nobody has looked at one.
+Before version 6 of the lock no held-out set was run, and nobody has looked at one. For version 5 a number was drawn on 27 December 2026 and a plan made. Then the trial of the setups, which comes first and costs nothing, showed that the pretended model couldn't use the tools that Codex offers to GPT-6. So nothing was run, and that number is used up.
 
 ## How hard
 

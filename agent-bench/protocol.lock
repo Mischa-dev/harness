@@ -1,7 +1,7 @@
 {
- "digest": "0089d5ef78639e028c88e8e6835409a4c942f24ff64f7b7712edfe98afc086ff",
+ "digest": "1e8a885468380037dd52521b6e6c205da8f89836b5f4ed6fbb9a005463928eba",
  "files": {
-  "PROTOCOL.md": "338082a02a92736942346cc6e6e42bb19a94a838a6c207cfa6529eb42f1bba95",
+  "PROTOCOL.md": "2de4d64bd3f9b95e53f97b9cc653f377b43cacde6ad4547f558d2a17c5380ada",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
   "agentbench/__main__.py": "f35124e530c67e144b61bdfca212301084982fc1408a2315f382617faa6e920f",
   "agentbench/adapters/__init__.py": "16ffd8b60a008c0b756e715558110d98999e5a8a52cd95a109b8288ebc3aeebd",
@@ -11,17 +11,17 @@
   "agentbench/adapters/ours.py": "456603ee145879261d8c3f589773b2c2bba8e89a5b4f4f4b45ac1ae691768e85",
   "agentbench/box.py": "de494c982e4d0c5123e55641b7551f32584f1b359e51de4218e44b1edb042120",
   "agentbench/campaign.py": "8995499b6ec0a222f5b3b5d14641f0af00e7caca166ad4b1f2a337ff8099de78",
-  "agentbench/cli.py": "06f6b0af15839177946526a8cb1a8d6838f4ce7f38f5f94311016b9bf382de01",
+  "agentbench/cli.py": "07f3b4c5adac2a199367b9755c34c31f8b3663417c58a712bfe4dffca49c769e",
   "agentbench/desk.py": "1a5a30c0ee015bc5e93b1d1a34c8ba9fe96cfc91d2c357072f6758e1b872d751",
   "agentbench/dry.py": "fbe1ebce19730211cc3218503ccdf2fa754bcea8984690f677637745cf86c8e2",
   "agentbench/estimate.py": "2c3515b06f9d6fb66e2f0050c6c43942e161098d7e257e23311ba96d8ab951a6",
   "agentbench/examine.py": "9a4724487fae2bbaf0628103ff20c15d27fae7900c0674493e8a2ffe4dcf998f",
-  "agentbench/gate.py": "c9f1cb953af0c8bb4e31474bf1174f95e1bb33831c66f0ce551997d671a3c7d3",
+  "agentbench/gate.py": "a370f43c2f3403f0f0f6ace4979f6f8c188f7713ab5f1ccef29ddd04c54cd54e",
   "agentbench/inside.py": "07a4d7b7cb270f660c23c070511ec1f7f353992960984a36b4b391d43a69ca98",
   "agentbench/live.py": "a6e7211177ee3af0dc05a0073e222dbebe79876821a47b2a4f6cbab72101a37d",
   "agentbench/lock.py": "0e346ebb5d64f8c545e325a17a77fea9c2c315f59447388b86df0698865dcd18",
   "agentbench/minimal.py": "f280123c0e679adec06d1328f93f674efaab8f8481342824531d5f5c9a7cd82e",
-  "agentbench/pretend.py": "b9a46b239839c8bdb1c74031f8e4c1db021d9804f39e25da43015c4acfde41b0",
+  "agentbench/pretend.py": "a7e7fe6a4abfe7a7210b07d201524b467f987b1ae7c3c2f9c5fa9986d2c8a8b5",
   "agentbench/report.html": "4b57e2281fb48c9c0eb7d90fd7d1f837540b269ee91f58bd08f6783d3c05f1ce",
   "agentbench/report.py": "9f5de87df176c12667d83c7b26a0c697b3a7539d05ac33057a775f6c353d0860",
   "agentbench/results.py": "a2efea4040067341f3813b0ddb75db2d4c2b97f1174873409e933975b369e13a",
@@ -92,6 +92,19 @@
     "agentbench/live.py"
    ],
    "before": "4642ad75900bc0f7f507fa17fe76263de8184e773064aaf6eb79dff137b00a01"
+  },
+  {
+   "version": 6,
+   "at": "2026-12-27T10:12:12+00:00",
+   "digest": "1e8a885468380037dd52521b6e6c205da8f89836b5f4ed6fbb9a005463928eba",
+   "reason": "Codex offers its tools to GPT-6 in another way: as one tool that runs JavaScript, and in the conversation. The pretended model that every setup is tried with before a run couldn't use them. The gate takes away tools that run at the provider there too. And the number for held-out seeds may come from the index of Go modules, because Ubuntu's list changes only once a day",
+   "changed": [
+    "PROTOCOL.md",
+    "agentbench/cli.py",
+    "agentbench/gate.py",
+    "agentbench/pretend.py"
+   ],
+   "before": "d2cc21353f4e88ac3ef6fe4f29a128f67b662846c379cde7ab40ced26dab81d4"
   }
  ]
 }

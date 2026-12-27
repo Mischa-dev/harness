@@ -59,3 +59,9 @@ The file was still the old one at 6:00, 7:00 and 8:00 UTC, fetched within a minu
 Its server says that the file is from 7:41, and we saw it for the first time at 8:54, under the address for 9:00. The address for 8:00 gives it now as well. So whichever hour is taken, the number is the same.
 
 No run of it was made before this was written.
+
+## It was never run
+
+The trial that comes before every paid run stopped it on 27 December at 10:00 UTC, before the first call. Every setup does two open tasks there with a pretended model that is always right, and Codex failed both. The mistake was ours. To GPT-6 models Codex offers its tools in another way than to others: as one tool that runs JavaScript, and in the conversation instead of the list for tools. The pretended model didn't know that way. The adapter had been tried under a made-up model name, so nobody saw it.
+
+Mending it changes the lock, and by the rules a new lock needs a new number. So this plan and its number are used up. Nothing was spent on it and no task of it was looked at. [The next one](../held-2/PLAN.md) takes its place.

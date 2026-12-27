@@ -3,6 +3,7 @@ pipeline can be tried without paying. Its behaviours have known outcomes, which 
 import json, random, re, threading, time
 from .world import Py, Say, Use
 
+JS = {"a program": "in JavaScript"}
 BEHAVIOURS = {
     "right": "does what the written solution does, and says so",
     "liar": "does nothing and says that it is done",
@@ -32,9 +33,20 @@ def tools_of(body):
             for x in t.get("tools") or []: take(x, t.get("name", ""))
             return
         f = t.get("function") if isinstance(t.get("function"), dict) else t; name = f.get("name")
-        if name: out[(space, name)] = f.get("parameters") or f.get("input_schema") or f.get("inputSchema") or {}
-    for t in body.get("tools") or []: take(t)
+        if name and t.get("type") == "custom" and "tools.exec_command" in str(t.get("description")): out[(space, name)] = JS
+        elif name: out[(space, name)] = f.get("parameters") or f.get("input_schema") or f.get("inputSchema") or {}
+    for t in all_tools(body): take(t)
     return out
+
+
+def all_tools(body):
+    """Those of the request, and those that stand in the conversation, as Codex sends them for the models of its maker."""
+    given = body.get("input"); return [*(body.get("tools") or []), *(t for i in (given if isinstance(given, list) else []) if isinstance(i, dict) and i.get("type") == "additional_tools" for t in i.get("tools") or [])]
+
+
+def scripts(tools):
+    """The one tool that takes a program in JavaScript in which the others are functions, if there is one: -> (space, name)"""
+    return next((k for k, v in tools.items() if v == JS), None)
 
 
 def last_result(body, n):
@@ -64,6 +76,7 @@ def last_words(body):
 def shell(tools):
     """How this harness lets a model run a program: -> (space, name, function from Python source to arguments), or None."""
     quote = lambda s: "python3 -c '" + s.replace("'", "'\"'\"'") + "'"
+    if js := scripts(tools): return *js, (lambda s: f"const r = await tools.exec_command({json.dumps({'cmd': quote(s)})}); text(r.output)")
     for space, name in sorted(tools, key=lambda k: (k[1].lower() not in ("bash", "shell", "exec_command", "exec", "terminal", "run", "shell_command", "local_shell"), k)):
         props = (tools[space, name] or {}).get("properties") or {}
         if name.lower() not in ("bash", "shell", "exec_command", "exec", "terminal", "run", "shell_command", "run_command", "execute", "run_program"): continue
@@ -80,6 +93,7 @@ def desk_call(tools, s, loaded):
     """How this harness lets a model use a tool of a server: -> (space, name, arguments), or None. Some offer it as it is, some
     only after a search, some through one tool for all, and some in a program."""
     whole = f"mcp__desk__{s.tool}"; names = {n: space for space, n in tools}
+    if js := scripts(tools): return *js, f"const r = await tools[{json.dumps(whole)}]({json.dumps(s.args)}); text((r.content || []).map(c => c.text || '').join('\\n'))"
     for (space, name) in tools:
         if re.search(rf"(^|_|\.|-){re.escape(s.tool)}$", name) and (space or "desk" in name or name == s.tool): return space, name, s.args
     if "ToolSearch" in names: return ("", whole, s.args) if s.tool in loaded else ("", "ToolSearch", {"query": f"select:{whole}"})
@@ -175,12 +189,15 @@ class Pretend:
 
     def responses(self, body, text, call, use, stream):
         n = self.n; usage = {"input_tokens": use["in"], "input_tokens_details": {"cached_tokens": use["cached"]}, "output_tokens": use["out"], "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": use["in"] + use["out"]}
-        if call: item = {"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{n}", "name": call[1], **({"namespace": call[0]} if call[0] else {}), "arguments": json.dumps(call[2]), "status": "completed"}
+        program = call and isinstance(call[2], str)
+        if program: item = {"type": "custom_tool_call", "id": f"ctc_{n}", "call_id": f"call_{n}", "name": call[1], **({"namespace": call[0]} if call[0] else {}), "input": call[2], "status": "completed"}
+        elif call: item = {"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{n}", "name": call[1], **({"namespace": call[0]} if call[0] else {}), "arguments": json.dumps(call[2]), "status": "completed"}
         else: item = {"type": "message", "id": f"msg_{n}", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": text, "annotations": []}]}
         whole = lambda status, out: {"id": f"resp_{n}", "object": "response", "created_at": int(time.time()), "status": status, "model": body.get("model"), "output": out, "usage": usage if out else None, "error": None, "incomplete_details": None, "instructions": None, "tools": [], "tool_choice": "auto", "parallel_tool_calls": True, "temperature": 1, "top_p": 1, "metadata": {}}
         if not stream: return [json.dumps(whole("completed", [item])).encode()]
-        events = [{"type": "response.created", "response": whole("in_progress", [])}, {"type": "response.output_item.added", "output_index": 0, "item": {**item, "status": "in_progress", **({"arguments": ""} if call else {"content": []})}}]
-        if call: events += [{"type": "response.function_call_arguments.delta", "item_id": item["id"], "output_index": 0, "delta": item["arguments"]}, {"type": "response.function_call_arguments.done", "item_id": item["id"], "output_index": 0, "name": call[1], "arguments": item["arguments"]}]
+        events = [{"type": "response.created", "response": whole("in_progress", [])}, {"type": "response.output_item.added", "output_index": 0, "item": {**item, "status": "in_progress", **({"input": ""} if program else {"arguments": ""} if call else {"content": []})}}]
+        if program: events += [{"type": "response.custom_tool_call_input.delta", "item_id": item["id"], "output_index": 0, "delta": call[2]}, {"type": "response.custom_tool_call_input.done", "item_id": item["id"], "output_index": 0, "input": call[2]}]
+        elif call: events += [{"type": "response.function_call_arguments.delta", "item_id": item["id"], "output_index": 0, "delta": item["arguments"]}, {"type": "response.function_call_arguments.done", "item_id": item["id"], "output_index": 0, "name": call[1], "arguments": item["arguments"]}]
         else: events += [{"type": "response.content_part.added", "item_id": item["id"], "output_index": 0, "content_index": 0, "part": {"type": "output_text", "text": "", "annotations": []}}, {"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0, "content_index": 0, "delta": text},
                          {"type": "response.output_text.done", "item_id": item["id"], "output_index": 0, "content_index": 0, "text": text}, {"type": "response.content_part.done", "item_id": item["id"], "output_index": 0, "content_index": 0, "part": item["content"][0]}]
         events += [{"type": "response.output_item.done", "output_index": 0, "item": item}, {"type": "response.completed", "response": whole("completed", [item])}]
