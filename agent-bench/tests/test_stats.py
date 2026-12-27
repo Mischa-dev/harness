@@ -1,7 +1,7 @@
 """The numbers against other ways to get them: worked out by hand, by full enumeration, and by drawing."""
 import itertools, math, random, unittest
 from fractions import Fraction
-from agentbench import campaign, stats
+from agentbench import campaign, results, stats
 
 
 def slow_flips(ds):
@@ -49,6 +49,11 @@ class Stats(unittest.TestCase):
         def say(n, ups, downs, m=1):
             a = {(str(i), 0): float(i < ups or i >= ups + downs) for i in range(n)}; b = {(str(i), 0): float(i >= ups) for i in range(n)}; c = stats.compare(a, b, fam, R, m); return stats.verdict(c, min(1, c["p"] * m), R)
         self.assertEqual(say(24, 10, 0), "better"); self.assertEqual(say(24, 0, 10), "worse"); self.assertEqual(say(24, 0, 0), "no difference was shown"); self.assertEqual(say(400, 3, 3), "the same, within the margin"); self.assertEqual(say(24, 5, 0), "no difference was shown")
+    def test_the_same_budget(self):
+        """The one that needs three times as much does all of it, and the other half. With the budget of the middle run nothing of the first counts."""
+        R = {**campaign.RULES(), "draws": 200}; run = lambda ok, n: {"success": ok, "dollars": n / 1e6, "tokens": n, "seconds": n / 100}
+        a = {(str(i), 0): run(True, 3000 + i) for i in range(10)}; b = {(str(i), 0): run(i < 5, 1000 + i) for i in range(10)}; got = [e for e in results.equal(a, b, "a", "b", R) if e["unit"] == "tokens"]
+        self.assertEqual([(e["rate a"], e["rate b"]) for e in got], [(0.0, .5), (1.0, .5)]); self.assertAlmostEqual(got[0]["most"], (1009 + 3000) / 2); self.assertEqual(results.equal({}, b, "a", "b", R), [])
     def test_no_false_alarms(self):
         """Two that are the same, many times, with seven comparisons in each: no more than one in twenty finds something."""
         R = {**campaign.RULES(), "draws": 200}; r = random.Random(2); alarms = 0; tries = 200

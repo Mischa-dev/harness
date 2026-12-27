@@ -85,6 +85,10 @@ forest("ablations", "What a feature is worth", "The same harness with it and wit
     box.replaceChildren(el("div", { className: "key" }, ...S.map(n => { const i = el("i"); i.style.background = colors[n]; return el("span", {}, i, n) })), g, behind(table(["Setup", ...B.map(b => show(b * lim))], S.map(n => [n, ...R.curves[n][unit].map(pc)])))) };
   s.append(el("div", { className: "filters" }, pick("Budget of", ["dollars", "calls", "tokens", "minutes"].map(u => [u, u]), v => { unit = v; draw() }, unit)), box); draw() }
 
+// Pairs with the same budget.
+if (R.equal.length) { const s = part("Side by side on the same budget", "Two setups on the same tasks, when each may use no more than a run of the two used in the middle, or twice that. Nothing is concluded from these: they aren't corrected for how many there are, and seconds depend on what else the machine did."), at = { dollars: usd, tokens: num, seconds: v => num(v) + " s" };
+  s.append(table(["", "Each may use", "First", "Second", "Difference", "95% range"], R.equal.map(e => [`${e.a} and ${e.b}`, at[e.unit](e.most) + (e.unit === "tokens" ? " tokens" : ""), pc(e["rate a"]), pc(e["rate b"]), `${(100 * e.difference).toFixed(0)} points`, `${(100 * e.interval[0]).toFixed(0)} to ${(100 * e.interval[1]).toFixed(0)}`]))) }
+
 // Families.
 { const s = part("By kind of task", "How many were done. Too few for a verdict on any single one."); s.append(table(["", ...S], Object.entries(R.families).sort().map(([f, o]) => [f, ...S.map(n => { const v = o[n]; const t = el("td", {}, v ? `${v[0]}/${v[1]}` : "–"); if (v) t.style.background = `rgb(var(--heat) / ${.32 * v[0] / v[1]})`; return t })]))) }
 

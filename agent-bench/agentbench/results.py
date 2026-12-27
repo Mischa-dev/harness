@@ -74,7 +74,20 @@ def number(plan, runs, more):
                 out[group].append({"a": a, "b": b, "measure": what, "more is better": up, "primary": what == "success", **c, "corrected p": ps[a, b], "of": len(those), "with voids as failures": None if not strict else (lambda w: w if up else {"better": "worse", "worse": "better"}.get(w, w))(stats.verdict(strict[a, b], sp[a, b], R)), "verdict": "not judged: too few blocks were finished" if not enough else "not judged: too many runs were broken off and begun again" if broken else f"not judged: {(often & {a, b}).pop()} was void too often" if len(often & {a, b}) == 1 else "not judged: both were void too often" if often & {a, b} else v, "other families": "holds" if v in ("better", "worse") and (c["family interval"][0] > 0 or c["family interval"][1] < 0) and c["family p"] < R["alpha"] else "not shown"})
         for what in AMOUNTS:
             for a, b in those: out[group].append({"a": a, "b": b, "amount": what, "ratio": stats.ratio({k: float(r[what]) for k, r in by[a].items()}, {k: float(r[what]) for k, r in by[b].items()}, draws=R["draws"], seed=R["dice"])})
-    out["losses"] = losses(out, focus, ctl); return out
+    out["equal"] = [e for a, b in pairs for e in equal(by[a], by[b], a, b, R)]; out["losses"] = losses(out, focus, ctl); return out
+
+
+def equal(xs, ys, a, b, R):
+    """Two setups on the same tasks, when both may use only so much: what is done counts only if it was done within what a run of these two
+    used in the middle, and within twice that. A run that would have been stopped there might have found a shorter way, and nobody knows."""
+    keys = xs.keys() & ys.keys(); out = []
+    for unit in ("dollars", "tokens", "seconds"):
+        if not keys: break
+        middle = statistics.median(side[k][unit] for side in (xs, ys) for k in keys)
+        for most in (middle, 2 * middle):
+            within = lambda side: {k: float(side[k]["success"] and side[k][unit] <= most) for k in keys}; p, q = within(xs), within(ys); ds = stats.differences(p, q)
+            out.append({"a": a, "b": b, "unit": unit, "most": most, "rate a": stats.mean(p.values()), "rate b": stats.mean(q.values()), "difference": stats.mean(ds.values()), "interval": stats.interval(ds, draws=R["draws"], seed=R["dice"])})
+    return out
 
 
 def losses(out, focus, ctl):
