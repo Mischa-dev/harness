@@ -55,7 +55,6 @@ A running harness also uses these:
 - **What `reach` lets through is held to a host, and not to what is said there.** The harness sees the name of a host and how much goes there. All else is encrypted from the program to the host, and we don't break that open. So it can't see:
   - what is sent. A registry that takes uploads is a way out for data, and so is a name that is asked for at one that looks it up elsewhere, as Go's proxy does
   - whether a program asks for another site after the greeting. Where many sites share one front, such as at a large CDN, a program can greet the one you named and ask for another. The front may refuse that. We can't tell
-  - that a host sends its visitors on inside its own network
   - which address a name leads to, if you go out through a proxy of your own
 - **A server in a box that you look at** is a page like any other, written by whoever wrote the program. It runs in your browser, which has your network, and it could tell somewhere else what it was given. Every program on this machine can open that port while the job runs.
 - **An answer for a channel that nobody opens waits for ever.** What an agent wants to tell somebody on a channel lies in `agents/NAME/out` until that channel's program fetches it. That is on purpose, so nothing is lost while a channel is down. After you take a channel away for good, delete what is left there.

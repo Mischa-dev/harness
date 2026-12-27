@@ -17,6 +17,8 @@ packs/developer/setup.py plan dev                     # a plan before it changes
 harness restart
 ```
 
+What a project needs from npm, PyPI, crates.io or Go, the agent can only fetch if you say so: `harness set dev run npm`, then `harness set dev reach npm`. Is `npm` in a folder such as `/opt/node22`, `programs /opt/node22` in `settings` lets it be seen. It then reaches [this registry and nothing else](../../docs/settings.md#where-its-programs-may-go). To look at a server that it starts, give it [a box with a port](../execution/README.md#a-network-for-a-box).
+
 Only the first two lines are needed. `harness new` also names the parts `developer`, `forge` and `plan-first`. Leave them to `setup.py`, which gives them to the agent with what they need.
 
 When it is done:
