@@ -227,7 +227,7 @@ const PAGE: u64 = 256
 /// Everything that happened to an agent from number `from` on, oldest first, each with its number.
 pub fn each_of(name: str, from: u32, each: (u32, harness.core.Entry) -> () fails E)
     needs { harness.store.Shelf } fails { std.sys.IoError, Unreadable, E } {
-    if harness.store.Shelf.find(name, false)? is .Some(k) { each_since(k.last, from, each)? }
+    if harness.store.Shelf.last(name)? is .Some(last) { each_since(last, from, each)? }
 }
 
 /// The same for whoever has its newest record already.

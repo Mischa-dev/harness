@@ -49,7 +49,7 @@ struct Hit {
     own: u32 = 0
     /// How many passages were looked through before it. Between two that are as good, the later one wins.
     seq: u32 = 0
-    /// Which of the sorted pieces it is in, from 1 on, and its row there, until that has been read.
+    /// Which of the sorted pieces it is in, from 1 on, and its row there.
     piece: u32 = 0
     row: u32 = 0
     /// How many words it has, and which part of `Search.shared` tells the ones it shares.
@@ -62,6 +62,10 @@ struct Hit {
     boost: f64
     score: f64 = 0.0
 }
+
+/// How good a passage is, and where it is: in a sorted piece, from 1 on, or in a list of hits.
+@derive(Copy)
+struct Rank { score: f64, seq: u32, piece: u32 = 0, at: u32 }
 
 /// The words of a passage in 128 bits, so two can be compared without reading either.
 @derive(Copy)
@@ -131,8 +135,8 @@ struct Search {
     all: u64 = 0
     words: u64 = 0
     seq: u32 = 0
-    /// Where the bodies of the sorted pieces begin.
-    pieces: Vec<u64> = []
+    /// What the sorted pieces say about the words of the question.
+    pieces: Vec<Sorted> = []
 }
 
 /// What a search looks through, and what it leaves out.
@@ -228,51 +232,65 @@ fn kind_of(who: str, text: str, low: str) -> u32 {
     if text.starts_with(harness.core.ODD) { ODD } else { 0 }
 }
 
-fn boost_of(kind: u32) -> f64 { if kind & RULE != 0 { 1.625 } else if kind & ODD != 0 { 1.5 } else if kind & OWNER != 0 { 1.3 } else { 1.0 } }
+/// How much more a passage counts when it is a rule, and nothing counts for more than that.
+const MOST_BOOST: f64 = 1.625
+
+fn boost_of(kind: u32) -> f64 { if kind & RULE != 0 { MOST_BOOST } else if kind & ODD != 0 { 1.5 } else if kind & OWNER != 0 { 1.3 } else { 1.0 } }
 
 /// Whether `a` comes before `b`, of two that have a score. No two are equal, so there is one order.
-priv fn better(a: Hit, b: Hit) -> bool {
+fn better(a: Rank, b: Rank) -> bool {
     if a.score != b.score { a.score > b.score } else { a.seq > b.seq }
 }
 
-/// Gives everything its score, and keeps the best. What has less than `least` of the best is left out.
-fn Search.weigh(mut s: Search, least: f64) {
+/// Gives everything that shares at least `fewest` words its score, and keeps the best. What has less than `least` of the best
+/// is left out.
+fn Search.weigh(mut s: Search, least: f64, fewest: u64 = 0) {
     let all = s.all.to_f64()
     let usual = s.words.to_f64() / std.num.max<f64>(all, 1.0)
-    let rare = [std.f64.ln(1.0 + (all - n.to_f64() + 0.5) / (n.to_f64() + 0.5)) for n in s.having]
-    let best: f64 = 0.0
-    for h in mut s.hits {
+    let worth = [s.q.weights[k] * std.f64.ln(1.0 + (all - s.having[k].to_f64() + 0.5) / (s.having[k].to_f64() + 0.5)) for k in 0..s.having.len()]
+    let told = [1.0 / (1.0 + n.to_f64()) for n in s.having]
+    let (hits, rules): (Vec<Rank>, Vec<Rank>) = ([], [])
+    // From the newest back, as newer ones win between equals and the rest is then passed over.
+    for i in 0..s.hits.len() {
+        let at = s.hits.len() - 1 - i
+        let h = s.hits[at]
+        if (h.to - h.from).to_u64() < fewest { continue }
         let sum: f64 = 0.0
-        for i in h.from.to_u64()..h.to.to_u64() {
-            let (k, times) = (s.shared[i].word.to_u64(), s.shared[i].times.to_f64())
-            sum += s.q.weights[k] * rare[k] * times * 2.2 / (times + 1.2 * (0.6 + 0.4 * h.words.to_f64() / usual))
-        }
-        h.score = sum * h.boost
-        best = std.num.max<f64>(best, h.score)
+        for i in h.from.to_u64()..h.to.to_u64() { sum += worth[s.shared[i].word.to_u64()] * share_of(s.shared[i].times, h.words, usual) }
+        keep(mut hits, .{ score: sum * h.boost, seq: h.seq, at: at.to_u32() })
     }
-    for h in mut s.rules {
+    for i in 0..s.rules.len() {
+        let at = s.rules.len() - 1 - i
+        let h = s.rules[at]
         let sum: f64 = 0.0
-        for i in h.from.to_u64()..h.to.to_u64() { sum += 1.0 / (1.0 + s.having[s.shared[i].word.to_u64()].to_f64()) }
-        h.score = sum
+        for i in h.from.to_u64()..h.to.to_u64() { sum += told[s.shared[i].word.to_u64()] }
+        keep(mut rules, .{ score: sum, seq: h.seq, at: at.to_u32() })
     }
+    if !s.pieces.is_empty() {
+        let each = shares(usual)
+        for i in 0..s.pieces.len() { let n = s.pieces.len() - i; s.pieces[n - 1].weigh(n.to_u32(), worth, told, each, fewest, mut hits, mut rules) }
+    }
+    harness.small.sort(mut hits, better)
+    harness.small.sort(mut rules, better)
     // Far less than the best isn't about the question, and only distracts.
-    s.hits = first_of(s.hits, best * least)
-    s.rules = first_of(s.rules, 0.0)
+    if !hits.is_empty() { let enough = hits[0].score * least; hits.retain { r => r.score >= enough } }
+    s.hits = [hit_of(s.hits, r) for r in hits]
+    s.rules = [hit_of(s.rules, r) for r in rules]
 }
 
-/// Those that anyone will look at, best first.
-priv fn first_of(hits: Vec<Hit>, least: f64) -> Vec<Hit> {
-    // Their scores and where they are, as moving whole hits around takes longer.
-    let out: Vec<(f64, u64)> = []
-    // From the newest back, as newer ones win between equals and the rest is then passed over.
-    for i in 0..hits.len() {
-        let at = hits.len() - 1 - i
-        let score = hits[at].score
-        if score < least || out.len() == MOST_LOOKED_AT && score < out[0].0 { continue }
-        harness.small.keep_best(mut out, MOST_LOOKED_AT, (score, at)) { a, b => if a.0 != b.0 { a.0 > b.0 } else { better(hits[a.1], hits[b.1]) } }
-    }
-    harness.small.sort(mut out) { a, b => if a.0 != b.0 { a.0 > b.0 } else { better(hits[a.1], hits[b.1]) } }
-    [hits[o.1] for o in out]
+/// What a word does for a passage of so many words that has it so many times.
+fn share_of(times: u32, words: u32, usual: f64) -> f64 { let t = times.to_f64(); t * 2.2 / (t + 1.2 * (0.6 + 0.4 * words.to_f64() / usual)) }
+
+/// Keeps it if it is one of the best so far.
+fn keep(mut best: Vec<Rank>, r: Rank) {
+    if best.len() == MOST_LOOKED_AT && r.score < best[0].score { return }
+    harness.small.keep_best(mut best, MOST_LOOKED_AT, r, better)
+}
+
+priv fn hit_of(hits: Vec<Hit>, r: Rank) -> Hit {
+    let h = if r.piece == 0 { hits[r.at.to_u64()] } else { .{ n: 0, part: 0, place: 0, seq: r.seq, piece: r.piece, row: r.at, words: 0, from: 0, to: 0, long: 0, print: Print {}, boost: 1.0 } }
+    h.score = r.score
+    h
 }
 
 /// Oldest first.
@@ -446,8 +464,8 @@ fn Search.find(mut s: Search, last: harness.store.Last, w: Where, least: f64)
             if (if w.notes { words_in(e.event) } else { said(e.event) }) is .Some((who, text)) { s.look(n, e.at, who, text) }
         }?
         for b in w.beside { s.look(0, b.0, b.1, b.2) }
-        if w.after > 0 || w.fewest > 0 { s.hits.retain { h => (h.piece > 0 || h.n > w.after) && (h.to - h.from).to_u64() >= w.fewest } }
-        s.weigh(least)
+        if w.after > 0 { s.hits.retain { h => h.n > w.after } }
+        s.weigh(least, w.fewest)
         if s.read_rows(last)? { return }
         // They are damaged, so they have to be made again.
         harness.store.Shelf.add_marks(last, 0, []) catch { _ => {} }
@@ -549,7 +567,7 @@ fn recall_from(name: str, struck: Vec<u32>, words: str, before: i64, most: u64, 
     needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let s = Search { q: .{} }
     s.q.add(words, 1.0)
-    let .Some(last) = last_of(name)? else { return [] }
+    let .Some(last) = harness.store.Shelf.last(name)? else { return [] }
     s.find(last, .{ hidden: struck.clone(), before, notes: true, marks }, 0.1)?
     [line(p, offset) for p in s.chosen(s.hits, most, "", .{ last: .Some(last.clone()), asked: true })?]
 }
@@ -699,11 +717,6 @@ pub fn said(e: harness.core.Event) -> Option<(str, str)> {
 /// The same with what the agent noted, also when the note has changed since.
 fn words_in(e: harness.core.Event) -> Option<(str, str)> {
     if e is .Noted { key, text } { .Some(("your note $key", text.clone())) } else { said(e) }
-}
-
-/// The newest record of `name`.
-priv fn last_of(name: str) -> Option<harness.store.Last> needs { harness.store.Shelf } fails { std.sys.IoError } {
-    if harness.store.Shelf.find(name, false)? is .Some(k) { .Some(k.last) } else { .None }
 }
 
 /// How what `recall` found starts. A later search passes over it, or it would find itself.

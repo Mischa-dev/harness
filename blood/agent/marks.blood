@@ -220,26 +220,55 @@ pub fn keep_up(last: harness.store.Last, was: u32, count: u32, much: u64, waitin
             size = add_piece(last, size, .{ long: 0, first, next: n, place, sum, tail }, body)?
             first = n
             body.clear()
-            if size - tail >= TAIL { size = sort_tail(last, size, tail)?; tail = size }
+            if size - tail >= TAIL { size = merge_back(last, sort_tail(last, size, tail)?)?; tail = size }
         }
         known = std.num.max<u32>(known, n)
     }
     if known > first { size = add_piece(last, size, .{ long: 0, first, next: known, place, sum, tail }, body)? }
-    if size - tail >= TAIL { let _ = sort_tail(last, size, tail)? }
+    if size - tail >= TAIL { let _ = merge_back(last, sort_tail(last, size, tail)?)? }
 }
 
 /// The last piece, and how long the file is.
 fn last_piece(last: harness.store.Last) -> Option<(Piece, u64)> needs { harness.store.Shelf } fails { std.sys.IoError } {
     let end = std.bytes.Bytes.new()
     let size = harness.store.Shelf.end_of_marks(last, END, mut end)?
-    if size < HEAD + END || end.len() < END { return .None }
+    if piece_ending(last, size, end)? is .Some(p) { .Some((p, size)) } else { .None }
+}
+
+/// The piece that ends at `to`, where the last bytes before that are `end`.
+priv fn piece_ending(last: harness.store.Last, to: u64, end: std.bytes.Bytes) -> Option<Piece> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    if to < HEAD + END || end.len() < END { return .None }
     let long = std.bytes.load_u32_le(end, 0).to_u64()
     let whole = HEAD + long - long % 4 + END
-    if whole > size { return .None }
+    if whole > to { return .None }
     let b = std.bytes.Bytes.new()
-    let _ = harness.store.Shelf.marks(last, [(size - whole, if long % 4 == 1 { HEAD } else { whole })], mut b)?
-    if piece_at(b, 0) is .Some(p) { if p.long == whole { return .Some((p, size)) } }
+    let _ = harness.store.Shelf.marks(last, [(to - whole, if long % 4 == 1 { HEAD } else { whole })], mut b)?
+    if piece_at(b, 0) is .Some(p) { if p.long == whole { return .Some(p) } }
     .None
+}
+
+/// The sorted piece that ends at `to`.
+priv fn sorted_before(last: harness.store.Last, to: u64) -> Option<Piece> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    if to < HEAD + END { return .None }
+    let end = std.bytes.Bytes.new()
+    let _ = harness.store.Shelf.marks(last, [(to - END, END)], mut end)?
+    if piece_ending(last, to, end)? is .Some(p) { if p.sorted { return .Some(p) } }
+    .None
+}
+
+/// Every search pays for each sorted piece, however little is in it. So the last ones become one while the one before isn't much
+/// longer: then there are only a few for each doubling of a life, and each passage is copied as often. Answers how long the file is.
+fn merge_back(last: harness.store.Last, size: u64) -> u64 needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let size = size
+    loop {
+        let .Some(b) = sorted_before(last, size)? else { return size }
+        let .Some(a) = sorted_before(last, size - b.long)? else { return size }
+        if a.next != b.first || a.long > b.long * 2 || a.long + b.long > MERGED { return size }
+        let from = size - b.long - a.long
+        let .Some(body) = merged(last, from + HEAD, from + a.long + HEAD)? else { return size }
+        b.first = a.first
+        size = add_piece(last, from, b, body)?
+    }
 }
 
 /// Sorts what isn't yet, however little it is.

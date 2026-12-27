@@ -7,9 +7,9 @@ pub struct Saved { pub name: str, pub life: Vec<harness.store.Past>, pub letters
 
 /// Reads one out of the store, also while the agent is alive.
 pub fn save_life(name: str) -> Option<Saved> needs { harness.store.Shelf } fails { std.sys.IoError } {
-    let .Some(k) = harness.store.Shelf.find(name, false)? else { return .None }
-    let out = Saved { name: name.clone(), life: [], letters: [l.1.clone() for l in harness.store.Shelf.letters(k.last.head.key, k.last.head.took)?] }
-    let places = harness.store.Shelf.places(k.last, 0)?
+    let .Some(last) = harness.store.Shelf.last(name)? else { return .None }
+    let out = Saved { name: name.clone(), life: [], letters: [l.1.clone() for l in harness.store.Shelf.letters(last.head.key, last.head.took)?] }
+    let places = harness.store.Shelf.places(last, 0)?
     let i: u64 = 0
     while i < places.len() {
         for p in harness.store.Shelf.read(places.view_of()[i..std.num.min<u64>(i + PAGE, places.len())])? { out.life.push(.{ before: p.before, body: p.body.clone() }) }

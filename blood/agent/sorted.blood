@@ -10,6 +10,8 @@ namespace harness.past
 
 /// How many bytes of marks may gather before they are sorted. Below that, going through them is as quick.
 const TAIL: u64 = 262_144
+/// Two sorted pieces become one up to this many bytes, as both have to be in memory for that.
+const MERGED: u64 = 2_097_152
 const BLOCK: u64 = 1_024
 /// How much of a block isn't its checksum.
 const ROOM: u64 = BLOCK - 4
@@ -120,6 +122,61 @@ fn sorted_body(bodies: Vec<std.bytes.Bytes>) -> Option<std.bytes.Bytes> {
     .Some(in_blocks(out))
 }
 
+/// A sorted piece that is read whole.
+struct Whole { counts: Vec<u64>, body: std.bytes.Bytes, rules_at: u64, index_at: u64, lists_at: u64 }
+
+priv fn whole_at(last: harness.store.Last, base: u64) -> Option<Whole> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let .Some(head) = read_checked(last, base, [(0, COUNTS)])? else { return .None }
+    let counts = [std.bytes.load_u32_le(head[0], i * 4).to_u64() for i in 0..COUNTS / 4]
+    let rules_at = COUNTS + counts[0] * ROW
+    let index_at = rules_at + counts[1] * 4
+    let lists_at = index_at + (counts[2] + 1) * 8
+    // The last word of the index says how long the lists are.
+    let .Some(end) = read_checked(last, base, [(lists_at - 4, 4)])? else { return .None }
+    let .Some(all) = read_checked(last, base, [(0, lists_at + std.bytes.load_u32_le(end[0], 0).to_u64() * 4)])? else { return .None }
+    .Some(.{ counts, body: all[0].clone(), rules_at, index_at, lists_at })
+}
+
+/// The list of the word that is number `i`, with its rows counted on from `rows`.
+priv fn Whole.list(w: Whole, i: u64, rows: u64, mut out: std.bytes.Bytes) {
+    let (from, to) = (std.bytes.load_u32_le(w.body, w.index_at + i * 8 + 4).to_u64(), std.bytes.load_u32_le(w.body, w.index_at + i * 8 + 12).to_u64())
+    if rows == 0 { out.push_bytes(w.body.view_range(w.lists_at + from * 4, w.lists_at + to * 4)); return }
+    for j in from..to { out.push_u32_le(std.bytes.load_u32_le(w.body, w.lists_at + j * 4) + (rows << 16).to_u32()) }
+}
+
+/// The body of one sorted piece from those of two, of which the second follows on the first. `.None` if there are too many passages
+/// or one is damaged.
+fn merged(last: harness.store.Last, one: u64, other: u64) -> Option<std.bytes.Bytes> needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let .Some(a) = whole_at(last, one)? else { return .None }
+    let .Some(b) = whole_at(last, other)? else { return .None }
+    let rows = a.counts[0]
+    if rows + b.counts[0] > MOST_ROWS { return .None }
+    let (index, lists) = (std.bytes.Bytes.new(), std.bytes.Bytes.with_capacity(a.body.len() - a.lists_at + b.body.len() - b.lists_at))
+    let (i, j, different): (u64, u64, u64) = (0, 0, 0)
+    while i < a.counts[2] || j < b.counts[2] {
+        // After its last word an index has the largest number there is, and so has a word that got it. The counts tell them apart.
+        let x = std.bytes.load_u32_le(a.body, a.index_at + i * 8)
+        let y = std.bytes.load_u32_le(b.body, b.index_at + j * 8)
+        let (left, right) = (i < a.counts[2] && (x <= y || j == b.counts[2]), j < b.counts[2] && (y <= x || i == a.counts[2]))
+        index.push_u32_le(if left { x } else { y })
+        index.push_u32_le((lists.len() / 4).to_u32())
+        different += 1
+        if left { a.list(i, 0, mut lists); i += 1 }
+        if right { b.list(j, rows, mut lists); j += 1 }
+    }
+    index.push_u32_le(0xffff_ffff)
+    index.push_u32_le((lists.len() / 4).to_u32())
+    let out = std.bytes.Bytes.with_capacity(a.body.len() + b.body.len())
+    for k in 0..COUNTS / 4 { out.push_u32_le((if k == 2 { different } else { a.counts[k] + b.counts[k] }).to_u32()) }
+    out.push_bytes(a.body.view_range(COUNTS, a.rules_at))
+    out.push_bytes(b.body.view_range(COUNTS, b.rules_at))
+    out.push_bytes(a.body.view_range(a.rules_at, a.index_at))
+    for r in 0..b.counts[1] { out.push_u32_le(std.bytes.load_u32_le(b.body, b.rules_at + r * 4) + rows.to_u32()) }
+    out.push_bytes(index)
+    out.push_bytes(lists)
+    .Some(in_blocks(out))
+}
+
 priv fn in_blocks(b: std.bytes.Bytes) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(blocks_of(b.len()) * BLOCK)
     let number: u64 = 0
@@ -134,24 +191,85 @@ priv fn in_blocks(b: std.bytes.Bytes) -> std.bytes.Bytes {
     out
 }
 
-/// A list with the word of the question in each of its places.
-priv fn keyed(list: std.bytes.Bytes, word: u64) -> Vec<u64> {
-    let out: Vec<u64> = Vec.with_capacity(list.len() / 4)
+/// What the lists of one sorted piece say about the words of a question. How good a passage is can only be told once all pieces
+/// have been looked through, so the lists are kept until then.
+struct Sorted {
+    /// Where its body begins, how many passages came before it, and how many it has.
+    base: u64
+    seq: u32
+    count: u64
+    /// The first row that may be found, and those that must not be, in order.
+    first: u64
+    gone: Vec<u64>
+    /// Which words of the question it has, and the list of each.
+    words: Vec<u64>
+    lists: Vec<std.bytes.Bytes>
+    /// The rows of the owner's rules, in order.
+    rules: std.bytes.Bytes
+}
+
+/// A list without the rows in `gone`, and without notes if they don't count.
+priv fn allowed(list: std.bytes.Bytes, gone: Vec<u64>, notes: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(list.len())
+    let g: u64 = 0
     for j in 0..list.len() / 4 {
-        let x = std.bytes.load_u32_le(list, j * 4).to_u64()
-        out.push(x >> 16 << 32 | word << 16 | x & 0xffff)
+        let x = std.bytes.load_u32_le(list, j * 4)
+        let row = (x >> 16).to_u64()
+        while g < gone.len() && gone[g] < row { g += 1 }
+        if g < gone.len() && gone[g] == row || x & NOTE != 0 && !notes { continue }
+        out.push_u32_le(x)
     }
     out
 }
 
-/// Two lists as one, in order.
-priv fn both(a: Vec<u64>, b: Vec<u64>) -> Vec<u64> {
-    let out: Vec<u64> = Vec.with_capacity(a.len() + b.len())
-    let (i, j): (u64, u64) = (0, 0)
-    while i < a.len() && j < b.len() { if a[i] <= b[j] { out.push(a[i]); i += 1 } else { out.push(b[j]); j += 1 } }
-    while i < a.len() { out.push(a[i]); i += 1 }
-    while j < b.len() { out.push(b[j]); j += 1 }
+/// How much one word does for a passage, for each number of times that it is there and of words that the passage has, as both are
+/// in a place of a list.
+fn shares(usual: f64) -> [f64; 4096] {
+    let out: [f64; 4096] = [0.0; 4096]
+    for i in 0..4096u64 { out[i] = share_of((i & 15).to_u32(), (i >> 4).to_u32(), usual) }
     out
+}
+
+/// Goes through the list of one word, and adds for each row what that is `worth`, and what it is `told` for a rule. In `kinds` it
+/// says what kind the row is, with 16 for each word that it shares. A long life has millions of these places, so this is by itself.
+@inline(never)
+@overflow(wrap)
+priv fn add_up(list: [u8], worth: f64, told: f64, shares: [f64; 4096], mut sums: Vec<f64>, mut ruled: Vec<f64>, mut kinds: Vec<u16>) {
+    let j: u64 = 0
+    while j + 4 <= list.len {
+        let x = std.bytes.load_u32_le(list, j)
+        j += 4
+        let row = (x >> 16).to_u64()
+        // What is damaged doesn't get here, and it wouldn't do any harm.
+        if row >= sums.len() || row >= kinds.len() || row >= ruled.len() { continue }
+        sums[row] += worth * shares[(x >> 4 & 4095).to_u64()]
+        kinds[row] = kinds[row] + 16 | (x & 15).to_u16()
+        if x & RULE != 0 { ruled[row] += told }
+    }
+}
+
+/// Adds the best of this piece, which is number `piece`, to the best so far. `worth` is what each word of the question counts,
+/// and `told` what it counts for a rule.
+fn Sorted.weigh(p: Sorted, piece: u32, worth: Vec<f64>, told: Vec<f64>, shares: [f64; 4096], fewest: u64, mut hits: Vec<Rank>, mut rules: Vec<Rank>) {
+    // Word by word, so each list is gone through once, and in the order of the question, so the sums are those of a passage that is
+    // looked through by itself.
+    let (sums, ruled): (Vec<f64>, Vec<f64>) = (Vec.filled(p.count, 0.0), Vec.filled(p.count, 0.0))
+    let kinds: Vec<u16> = Vec.filled(p.count, 0)
+    for i in 0..p.words.len() { add_up(p.lists[i].view_of(), worth[p.words[i]], told[p.words[i]], shares, mut sums, mut ruled, mut kinds) }
+    let row = p.count
+    while row > p.first {
+        row -= 1
+        let kind = kinds[row]
+        // Most don't come near the best, whatever they are.
+        if kind == 0 || hits.len() == MOST_LOOKED_AT && sums[row] * MOST_BOOST < hits[0].score || (kind >> 4).to_u64() < fewest { continue }
+        keep(mut hits, .{ score: sums[row] * boost_of((kind & 15).to_u32()), seq: p.seq + row.to_u32(), piece, at: row.to_u32() })
+    }
+    // Rules that share nothing with the question count too.
+    for i in 0..p.rules.len() / 4 {
+        let row = std.bytes.load_u32_le(p.rules, p.rules.len() - 4 - i * 4).to_u64()
+        if row < p.first || row >= p.count || p.gone.contains(row) { continue }
+        keep(mut rules, .{ score: ruled[row], seq: p.seq + row.to_u32(), piece, at: row.to_u32() })
+    }
 }
 
 /// Where in the numbers of `different` words this one should be, and how far off that may be. The numbers
@@ -194,7 +312,7 @@ fn Search.scan_sorted(mut s: Search, last: harness.store.Last, base: u64, p: Pie
         for i in 0..count {
             let n = std.bytes.load_u32_le(rows[0], i * ROW)
             if n <= w.after && w.after > 0 { first = i + 1 }
-            if !w.hidden.contains(n) { continue }
+            if w.hidden.is_empty() || !w.hidden.contains(n) { continue }
             let what = std.bytes.load_u32_le(rows[0], i * ROW + 4)
             gone.push(i)
             if what & NOTE == 0 || w.notes { s.all -= 1; s.words -= (what >> 24).to_u64() }
@@ -218,54 +336,11 @@ fn Search.scan_sorted(mut s: Search, last: harness.store.Last, base: u64, p: Pie
         if at is .Some((from, to)) { found.push(asked[i]); lists.push((lists_at + from * 4, (to - from) * 4)) }
     }
     let .Some(read) = read_checked(last, base, lists)? else { return false }
-    // As row, word of the question, and the rest, so in order they are passage by passage.
-    let sorted: Vec<Vec<u64>> = [keyed(read[i], found[i]) for i in 0..found.len()]
-    let next: u64 = 0
-    while next + 1 < sorted.len() { let one = both(sorted[next], sorted[next + 1]); sorted.push(one); next += 2 }
-    let of = if next < sorted.len() { sorted[next].clone() } else { [] }
-
-    let rules = index[asked.len()].clone()
-    let (rule, i): (u64, u64) = (0, 0)
-    s.pieces.push(base)
-    let piece = s.pieces.len().to_u32()
-    let hit = Hit { n: 0, part: 0, place: 0, seq: 0, piece, row: 0, words: 0, from: 0, to: 0, long: 0, print: Print {}, boost: 1.0 }
-    loop {
-        let row = if i < of.len() { of[i] >> 32 } else { count }
-        // Rules that share nothing with the question count too.
-        while rule < rules.len() / 4 && std.bytes.load_u32_le(rules, rule * 4).to_u64() < row {
-            let r = std.bytes.load_u32_le(rules, rule * 4).to_u64()
-            rule += 1
-            if r < first || gone.contains(r) { continue }
-            hit.seq = s.seq + r.to_u32()
-            hit.row = r.to_u32()
-            hit.from = s.shared.len().to_u32()
-            hit.to = hit.from
-            s.rules.push(hit)
-        }
-        if i >= of.len() { break }
-        let rest = of[i] & 0xffff
-        let kind = (rest & 15).to_u32()
-        let from = s.shared.len()
-        let out = kind & NOTE != 0 && !w.notes || !gone.is_empty() && gone.contains(row)
-        while i < of.len() && of[i] >> 32 == row {
-            if !out {
-                let k = of[i] >> 16 & 0xffff
-                s.having[k] += 1
-                s.shared.push(.{ word: k.to_u32(), times: (of[i] >> 4 & 15).to_u32() })
-            }
-            i += 1
-        }
-        if kind & RULE != 0 { rule += 1 }
-        if out || row < first { continue }
-        hit.seq = s.seq + row.to_u32()
-        hit.row = row.to_u32()
-        hit.words = (rest >> 8).to_u32()
-        hit.from = from.to_u32()
-        hit.to = s.shared.len().to_u32()
-        hit.boost = boost_of(kind)
-        s.hits.push(hit)
-        if kind & RULE != 0 { s.rules.push(hit) }
+    for i in 0..found.len() {
+        if !gone.is_empty() || !w.notes && counts[5] > 0 { read[i] = allowed(read[i], gone, w.notes) }
+        s.having[found[i]] += read[i].len() / 4
     }
+    s.pieces.push(.{ base, seq: s.seq, count, first, gone, words: found, lists: read, rules: index[asked.len()].clone() })
     s.seq += count.to_u32()
     true
 }
@@ -275,11 +350,11 @@ fn Search.read_rows(mut s: Search, last: harness.store.Last) -> bool needs { har
     rows_of(last, s.pieces, mut s.hits)? && rows_of(last, s.pieces, mut s.rules)?
 }
 
-priv fn rows_of(last: harness.store.Last, pieces: Vec<u64>, mut hits: Vec<Hit>) -> bool needs { harness.store.Shelf } fails { std.sys.IoError } {
+priv fn rows_of(last: harness.store.Last, pieces: Vec<Sorted>, mut hits: Vec<Hit>) -> bool needs { harness.store.Shelf } fails { std.sys.IoError } {
     for p in 0..pieces.len() {
         let mine = [i for i in 0..hits.len() if hits[i].piece.to_u64() == p + 1]
         if mine.is_empty() { continue }
-        let .Some(rows) = read_checked(last, pieces[p], [(COUNTS + hits[i].row.to_u64() * ROW, ROW) for i in mine])? else { return false }
+        let .Some(rows) = read_checked(last, pieces[p].base, [(COUNTS + hits[i].row.to_u64() * ROW, ROW) for i in mine])? else { return false }
         for k in 0..mine.len() {
             let what = std.bytes.load_u32_le(rows[k], 4)
             hits[mine[k]].n = std.bytes.load_u32_le(rows[k], 0)
