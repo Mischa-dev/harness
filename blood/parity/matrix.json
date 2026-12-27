@@ -4788,13 +4788,17 @@
     "status": "partial",
     "path": [
      "full/staff.blood",
-     "docs/building.md"
+     "docs/building.md",
+     "packs/developer/parts/project-rules.js"
     ],
-    "interface": "AGENTS.md in the folder it works in",
+    "interface": "AGENTS.md in the folder it works in; packs/developer/setup.py rules AGENT",
     "test": [
-     "full/e2e.py::test_workers_change_code_and_the_agent_commits_it"
+     "full/e2e.py::test_workers_change_code_and_the_agent_commits_it",
+     "packs/developer/tests/test_rules.py::test_a_rule_is_followed_before_the_first_change",
+     "packs/developer/tests/test_rules.py::test_each_change_waits_until_the_rules_for_it_were_seen",
+     "packs/developer/tests/test_rules.py::test_a_worker_sees_them_too"
     ],
-    "limits": "It is told that the file is there and to read it before it changes anything. The test sees that it is told, not that it reads. CLAUDE.md, rules in folders below and rules of your own for all projects aren't looked for."
+    "limits": "Alone it is told that an AGENTS.md is there and to read it before it changes anything. With the part from the developer pack nothing is changed before the rules were seen, also those of folders below and in CLAUDE.md, GEMINI.md, .cursorrules and the like. That was tried with a pretended model that goes by what it sees, never with a real one. Not `.cursor/rules/`, and no rules of your own for all projects."
    },
    "competitors": {
     "hermes": {

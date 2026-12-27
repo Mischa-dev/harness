@@ -95,7 +95,7 @@ With `learns yes` in her settings she can write a skill herself, when you ask fo
 
 Skills that were written for other agents come with [`harness skill add`](servers.md#a-skill-that-was-written-for-another-agent), which says first what they would lack here.
 
-An `AGENTS.md` in the folder she works in is read before she changes anything there, as with other agents.
+She is told of an `AGENTS.md` in the folder she works in, and to read it before she changes anything there. With [a part of the developer pack](../packs/developer/README.md#the-rules-of-your-project) nothing is changed before she has seen it, also one in a folder below or a `CLAUDE.md`.
 
 ## 4. Connect her
 

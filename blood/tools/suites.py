@@ -55,6 +55,7 @@ packs/developer/tests/test_server.py
 packs/developer/tests/test_forge.py
 packs/developer/tests/test_runners.py
 packs/developer/tests/test_coders.py
+packs/developer/tests/test_rules.py
 packs/teams/tests/test.py
 packs/teams/tests/controls.py
 reviews/desk.py

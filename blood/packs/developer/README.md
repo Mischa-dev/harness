@@ -14,10 +14,11 @@ packs/developer/setup.py worktree dev ~/code/shop     # a copy, on the branch de
 packs/developer/setup.py code dev                     # the language servers that you have
 packs/developer/setup.py check dev --tests "python3 -m unittest" --old-tests tests
 packs/developer/setup.py plan dev                     # a plan before it changes anything, when you want one
+packs/developer/setup.py rules dev                    # it sees the rules of your project before it changes a file they are about
 harness restart
 ```
 
-Only the first two lines are needed. `harness new` also names the parts `developer`, `forge` and `plan-first`. Leave them to `setup.py`, which gives them to the agent with what they need.
+Only the first two lines are needed. `harness new` also names the parts `developer`, `forge`, `plan-first` and `project-rules`. Leave them to `setup.py`, which gives them to the agent with what they need.
 
 When it is done:
 
@@ -58,6 +59,19 @@ The test runner knows unittest, pytest, `node --test`, jest, vitest, mocha, go, 
 Meanwhile it reads, looks at the history, asks the language server, sends workers to read, and writes to you. It can't run programs, not even your tests. If you have a tool of your own that only looks, name it: `harness part set plan-first also "dev__code, dev__checkpoint, dev__preview, shop__prices" dev`.
 
 It works for any agent: `harness part add packs/developer/parts/plan-first.js NAME`.
+
+## The rules of your project
+
+The harness tells an agent that there is an `AGENTS.md` in its work area. Whether it reads that is up to the model. With `setup.py rules` it isn't: the rules come with the first file that it looks at, and until then `write`, `edit` and `move` are refused there and say what to look at.
+
+- They are taken from the top of the work area down to the folder of the file, one from each folder. The last counts where two differ.
+- The first of these that a folder has: `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.github/copilot-instructions.md`. `harness part set project-rules names "AGENTS.md, RULES.md" dev` names others. A line `@AGENTS.md` in one brings in that file.
+- Rules that changed, or that were put away to save room, are shown again.
+- A worker sees them with the first file that it looks at. If it changes one without a look, it is only held back if the agent hasn't seen the rules either.
+
+Not seen: `.cursor/rules/`, rules of your own for all projects, and files that a program changes. Whether the model keeps to what it has read is up to the model. This was tried with a pretended one only.
+
+It works for any agent: `harness part add packs/developer/parts/project-rules.js NAME`.
 
 ## Its work only counts when your tests hold
 
