@@ -26,7 +26,8 @@ class Server:
         self.folder = folder; self.set = jobs.Settings(folder + "/places"); self.area = Area(self.set.work, self.set.settings); self.jobs = jobs.Jobs(folder + "/jobs", self.set); self.jobs.mend()
 
     def told(self, job, start=None, body=True):
-        out = [jobs.summary(job)]; size = job.said()
+        out = [jobs.summary(job)]; size = job.said(); port = job.spec.get("port")
+        if port and not job.over(): out.append(f"Until it ends, what listens on port {port} in there is at http://127.0.0.1:{port} on this machine, for your owner, and for a browser of yours that may go there.")
         if job.over():
             open(job.path("heard"), "w").close(); c = job.spec.get("change")
             if c: out.append("Files that are different there. `bring` takes them here:\n" + bundle.told(c))
@@ -47,7 +48,9 @@ class Server:
         if program not in p["run"] and "*" not in p["run"]: raise No(f"in `{p['name']}` you may only run {', '.join(p['run']) or 'nothing yet'}")
         dir = "/".join(parts_of(a.get("dir") or ""))
         if dir and (why := self.area.why_not(dir, changing=False)): raise No(f"`dir`: {why}")
-        return self.told(self.jobs.wait(self.jobs.start(p, [program, *args], self.area, dir, max(1, a["seconds"]) if a.get("seconds") else None), max(0, min(300, a.get("wait", 20)))))
+        port = a.get("port")
+        if port is not None and not (isinstance(port, int) and any(low <= port <= high for low, high in p["ports"])): raise No(f"in `{p['name']}` only {ports(p) or 'no port'} can be looked at from outside")
+        return self.told(self.jobs.wait(self.jobs.start(p, [program, *args], self.area, dir, max(1, a["seconds"]) if a.get("seconds") else None, port=port), max(0, min(300, a.get("wait", 20)))))
 
     def job(self, a):
         if a.get("number") is None: return mcp.text("\n".join(jobs.summary(j) + " " + shown(" ".join(j.spec["command"]), 80) for j in self.jobs.all()[-20:]) or "There are no jobs yet.")
@@ -67,9 +70,16 @@ class Server:
         except Unknown as e: return mcp.text(f"Nobody can say: {e}.", True)
 
 
+PORT = {"type": "integer", "description": "the port that your program will listen on, so that it can be looked at from outside"}
+
+def ports(p): return ", ".join(f"{low}" if low == high else f"{low}-{high}" for low, high in p["ports"])
+
 def tools(set_):
-    about = "; ".join(f"`{p['name']}` ({p['about'] or p['kind']}: {', '.join(p['run'][:8]) or 'nothing'})" for p in set_.places.values()) or "none yet"
-    return [{**t, "description": t["description"].format(about)} if t["name"] == "start" else t for t in TOOLS]
+    about = "; ".join(f"`{p['name']}` ({p['about'] or p['kind']}: {', '.join(p['run'][:8]) or 'nothing'}{'; https to ' + ', '.join(p['reach']) if p['reach'] else ''}{'; ports ' + ports(p) if p['ports'] else ''})" for p in set_.places.values()) or "none yet"
+    def start(t):
+        s = t["inputSchema"]; more = {"port": PORT} if any(p["ports"] for p in set_.places.values()) else {}
+        return {**t, "description": t["description"].format(about), "inputSchema": {**s, "properties": {**s["properties"], **more}}}
+    return [start(t) if t["name"] == "start" else t for t in TOOLS]
 
 def main(folder):
     try: s = Server(folder)

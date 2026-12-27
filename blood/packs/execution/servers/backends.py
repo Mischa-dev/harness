@@ -61,9 +61,15 @@ class Box(Place):
     def __init__(self, conf): super().__init__(conf); self.s = self.door = None
     def ready(self):
         if not box.here(): raise No("bubblewrap isn't installed (the package bubblewrap)")
-        r = subprocess.run(box.line(["true"]), capture_output=True, text=True)
+        r = subprocess.run(self.through() + box.line(["true"]), capture_output=True, text=True)
         if r.returncode: raise No("the sandbox doesn't start: " + r.stderr.strip()[:300])
         return "ready"
+    def through(self, port=None):
+        """What stands in front of the box if it isn't quite without a network."""
+        c = self.conf
+        if not c.get("reach") and not port: return []
+        if not os.path.exists(c["through"]): raise No(f"there is no {c['through']}, and nothing else lets a box reach something or be reached")
+        return [c["through"], "run", *[w for r in c["reach"] for w in ("--may", r)], *(["--port", str(port)] if port else []), *(["--log", c["reached"]] if c["reached"] else []), "--"]
     def put(self, job):
         wipe(job.path("work"))
         with open(job.path("in.tar"), "rb") as f: bundle.unpack(f, job.path("work"))
@@ -77,8 +83,9 @@ class Box(Place):
             import door
             self.door = door.Door(job.path("door"), s["door"]); mounts += ["--bind", job.path("door"), "/door", "--ro-bind", HERE + "/inside.py", "/inside.py"]; command = ["python3", "-I", "/inside.py", str(s["door"]["port"]), *command]
         line = box.line(command, job.path("work"), s["at"], see=self.conf["see"], env=self.conf["env"], memory=self.conf["memory"], processes=self.conf["processes"], folder=s["at"] + ("/" + s["dir"] if s["dir"] else ""), mounts=mounts)
+        line = self.through(s.get("port")) + line
         # Bubblewrap ends with the one who started it, and the kernel ends all that is in it then.
-        try: self.s = Stream(line, env={}, start_new_session=True)
+        try: self.s = Stream(line, env={k: os.environ[k] for k in ("HTTPS_PROXY", "NO_PROXY") if self.conf.get("reach") and os.environ.get(k)}, start_new_session=True)
         except OSError as e: raise No(f"the sandbox can't start: {e.strerror}") from None
         s["begun_by"] = os.getpid(); job.save()
     def look(self, job, wait):

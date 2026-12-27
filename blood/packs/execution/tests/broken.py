@@ -16,6 +16,8 @@ GUARDS = [      # what is taken out, where, what stands there, what is there ins
     ("a job ends when its time is over", S + "jobs.py", '("time" if late > s["seconds"] or late < 0 else "")', '""', C, "a box from start"),
     ("a job says only so much", S + "jobs.py", "if len(data) > left: s", "if False: s", C, "a box from start"),
     ("a box has no network", S + "box.py", '"--unshare-all",', '"--unshare-all", "--share-net",', C, "no way out"),
+    ("a job opens only a port that the owner named", S + "places.py", 'if port is not None and not (', "if False and not (", C, "a server in a box"),
+    ("whoever reached others is read by a reader first", "execution/setup.py", 'p["kind"] == "box" and not p["reach"] or', 'p["kind"] == "box" or', C, "whoever reaches others"),
     ("a container has no network of its own accord", S + "backends.py", '"--network", ', '"--net", ', C, "a container has only"),
     ("a job ends with the harness", S + "jobs.py", 'return "harness" if w and who(w[0]) != w else ""', 'return ""', C, "harness is gone"),
     ("hooks of a repository don't run", P + "safe.py", '"core.hooksPath=/dev/null", "core.fsmonitor=false",', "", R, "with hooks"),

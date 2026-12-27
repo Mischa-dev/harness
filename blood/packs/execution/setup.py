@@ -35,8 +35,8 @@ def save(top, all_):
     except No as e: put(pack.at + "/places", old); raise SystemExit(f"{e}")
     # What a program says that had no network is about the work and nothing else. Otherwise a reader goes first, as with a web page: also
     # over what `stop` and `bring` answer, because the program chose the names of its files.
-    apart = all(p["kind"] == "box" or p["kind"] == "container" and p["network"] == "none" for p in s.places.values())
-    pack.server("places", HERE + "/servers/places.py", MAY, trusted=("start", "job", "stop", "bring") if apart else (), seconds=360, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home, **{k: os.environ[k] for k in ("SSH_AUTH_SOCK", "DOCKER_HOST", "CONTAINER_HOST", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH") if os.environ.get(k)}})
+    apart = all(p["kind"] == "box" and not p["reach"] or p["kind"] == "container" and p["network"] == "none" for p in s.places.values())
+    pack.server("places", HERE + "/servers/places.py", MAY, trusted=("start", "job", "stop", "bring") if apart else (), seconds=360, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.expanduser("~"), "HARNESS_HOME": pack.home, **{k: os.environ[k] for k in ("SSH_AUTH_SOCK", "DOCKER_HOST", "CONTAINER_HOST", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH") if os.environ.get(k)}, **{k: os.environ.get(k) or os.environ[k.lower()] for k in ("HTTPS_PROXY", "NO_PROXY") if any(p["reach"] for p in s.places.values()) and (os.environ.get(k) or os.environ.get(k.lower()))}})
     return s
 
 def add():
