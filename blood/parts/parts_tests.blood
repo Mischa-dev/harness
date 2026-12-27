@@ -441,6 +441,31 @@ test "a loop of someone's own, that waits a day for a yes and goes on where it w
     }
 }
 
+test "a loop gets the conversation without the thoughts in it, and has no more read than there is money for" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
+        let s = harness.core.State {}
+        for e in [owner("1", "hi"), .Asked { reserve: 0, offset: 0 }, .Replied { reply: .{ parts: [.Opaque("SEALED"), .Text("hello")], usage: .{}, stop: .Done }, cost: 0 },
+            owner("2", "hm"), .Asked { reserve: 0, offset: 0 }, .Replied { reply: .{ parts: [.Opaque("SEALED")], usage: .{}, stop: .Done }, cost: 0 }] { s.apply(.{ at: 0, event: e.clone() }) }
+        let p = part("part({ needs: { model: true, look: true } }); loop((turn, host) => host.ask({ messages: [...host.look('messages'), turn.text + ' ' + 'x'.repeat(5000)] }).text)")?
+        s.apply(.{ at: 0, event: owner("3", "go") })
+        s.apply(.{ at: 0, event: .Drove { offset: 0 } })
+        let job = s.parts.jobs[0].clone()
+        // Up to 1,000 tokens are 10 millionths, and each one more than that costs one.
+        for (limit, asks) in [(20_000u64, true), (3_000, false)] {
+            let rules = harness.core.Rules { daily_limit: limit, reserve: 10, room: 1_000, far_in: 1_000_000, far_out: 1 }
+            let me = harness.policy.Caller { name: "ada", home: "/h", state: s.clone(), now: 0, rules, key: "", system: "" }
+            let store = harness.store.take_out("/s$limit")?
+            defer harness.store.put_away(move store)
+            let d = provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.PartsLab, harness.parts.Web.Noted } { provide { harness.agent.Moments.Parts([p.clone()], harness.policy.Policy.conservative("/work"), false) } { harness.agent.Moments.drive(job, me) } } }
+            assert d.ask.is_some() == asks && (asks || d.events.any({ e => e is .Settled { words, failed: true, .. } && words.contains("more than there is money") }))
+            if d.ask is .Some(r) {
+                assert r.messages.len() >= 2 && r.messages.all({ m => m.parts.len() > 0 && m.parts.all({ p => !(p is .Opaque(_)) }) }) && text_of(r.messages[1]) == "hello"
+                assert d.events.any({ e => e is .Thinks { reserve, .. } && reserve > 5_000 && reserve < 7_000 })
+            }
+        }
+    }
+}
+
 test "a model in someone's own loop never sees outside words, and code gets all of them" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, harness.parts.Programs.None, std.sys.Random.Live, std.tasks.PoolTasks } {
         Lab.arrive(owner("1", "any mail? then write"))

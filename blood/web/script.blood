@@ -112,7 +112,7 @@ function go(name) {
   if (name === me) return open("talk");
   me = name; history.replaceState(null, "", "#" + encodeURIComponent(name));
   asks.clear(); mine.clear(); busy = false; past = false; about = agents.find(a => a.name === me) ?? null; commands = [];
-  $("log").replaceChildren(); live = null; steps = null; questions(); trouble(""); list(); standing(); begin();
+  $("log").replaceChildren(); $("memory").replaceChildren(); live = null; steps = null; questions(); trouble(""); list(); standing(); begin();
 }
 
 // ---- The conversation ----

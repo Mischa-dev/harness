@@ -68,6 +68,8 @@ def played(play, before=lambda c: None, patience=170, **more):
             if what == "read": return json.dumps(open(h.path + "/" + more[0]).read())
             if what == "append": open(h.path + "/" + more[0], "a").write(" ".join(more[1:]) + "\n")
             if what == "seen": SEEN.set()
+            if what == "ask": c.send(to="ada", say="pay rent")
+            if what == "note": c.send(change="note", of="ada", key=more[0], text="text of " + more[0])
             if what == "asked": return str(len(h.provider.asked))
             if what == "kill": h.kill()
             if what == "stop": h.stop()

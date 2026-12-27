@@ -42,7 +42,7 @@ PAGES["agent memory"] = {
         button("Forget", async () => { if (await sure(`Forget ${brief(n.key, 40)}?`, forgets(me), "Forget it")) { await change("forget", me, {key: n.key}); told("Forgotten."); draw(true); } }, {line: true, label: `Forget ${n.key}`}))); return e;
     };
     const form = (key = "", text = "") => {
-      const name = make("input", {value: key, required: true, readOnly: !!key, autocomplete: "off", maxLength: 60}), words = make("textarea", {value: text, required: true, rows: 3, maxLength: 4000}), f = make("form", {}, field("Name", name), field("What it should know", words), row(make("button", {className: "yes", textContent: "Save"}), ...key ? [button("Leave it", () => show())] : []));
+      const name = make("input", {value: key, required: true, readOnly: !!key, autocomplete: "off", maxLength: 60, first: key}), words = make("textarea", {value: text, required: true, rows: 3, maxLength: 4000, first: text}), f = make("form", {}, field("Name", name), field("What it should know", words), row(make("button", {className: "yes", textContent: "Save"}), ...key ? [button("Leave it", () => show())] : []));
       f.onsubmit = async e => { e.preventDefault(); trouble(""); try { await change("note", me, {key: name.value.trim(), text: words.value}); document.activeElement.blur(); told("Noted."); draw(true); } catch (x) { trouble(x.message); } }; return f;
     };
     find.oninput = show; show();

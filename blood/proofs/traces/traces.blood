@@ -133,7 +133,9 @@ fn Dice.prices(mut d: Dice) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.
     // Not every call reads all it may.
     let less = if d.roll(2) == 0 { 0 } else { d.roll(all - cached - written + 1) }
     let u = harness.core.Usage { input: all - cached - written - less, output: if d.roll(2) == 0 { most } else { d.roll(most + 1) }, cache_read: cached, cache_write: written }
-    say("[\"prices\",[${p.input},${p.output},${p.cache_read},${p.cache_write},${p.over},${p.more_in},${p.more_out}],$context,$most,[${u.input},${u.output},${u.cache_read},${u.cache_write}],${m.profile.cost(u)},${home.agent("ada", 0)?.rules.reserve}]")?
+    // What this and longer requests have set aside, at both sides of what the settings allow.
+    let told = u.input + u.cache_read + u.cache_write + match d.roll(3) { 0 => 0, 1 => d.roll(3), _ => d.roll(3_000_000) }
+    say("[\"prices\",[${p.input},${p.output},${p.cache_read},${p.cache_write},${p.over},${p.more_in},${p.more_out}],$context,$most,[${u.input},${u.output},${u.cache_read},${u.cache_write}],${m.profile.cost(u)},${home.agent("ada", 0)?.rules.reserve},$told,${home.agent("ada", 0)?.rules.most_for(told)}]")?
 }
 
 /// What a crash makes of this state. Both models are asked.

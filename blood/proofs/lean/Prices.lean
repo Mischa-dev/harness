@@ -86,7 +86,8 @@ theorem aside_mono {p q : Price} (i : p.input ≤ q.input) (o : p.output ≤ q.o
   omega
 
 /-- **No call that the settings allow costs more than was set aside for it**, for all prices they allow, also where a request that
-reads a lot costs more. The reserve of an agent is the largest of its models', so it is at least this. -/
+reads a lot costs more. The reserve of an agent is the largest of its models', so it is at least this. A request can read more than that
+when a lot arrives at once: `most_for_covers` is about those. -/
 theorem reserve_covers (p : Price) (fits : p.Fits) (u : Usage) (context most : Nat) (words : u.input + u.cacheRead + u.cacheWrite ≤ context + most)
     (answer : u.output ≤ most) : p.cost u ≤ p.reserved context most := by
   have capped : cap (cap (u.input + u.cacheRead) + u.cacheWrite) ≤ context + most := by unfold cap; omega
@@ -102,6 +103,74 @@ theorem reserve_covers (p : Price) (fits : p.Fits) (u : Usage) (context most : N
         (raised_more fits.cacheRead fits.moreIn) (raised_more fits.cacheWrite fits.moreIn) context most)
     · simp only [Price.at, if_neg long, if_neg short]
       exact bill_covered _ u context most words answer
+
+/-- `Rules.most_for` in core/next.blood: what is set aside for a request that may read `told` tokens, where the agent's settings give
+`reserve` for up to `room`. The dearest prices for long requests are those for the longest there can be. -/
+def mostFor (reserve room farIn farOut told : Nat) : Nat :=
+  if room = 0 ∨ told ≤ room then reserve else max reserve (cap (told * farIn) / 1000000 + 1 + farOut)
+
+def longest : Nat := 2 ^ 64 - 1
+
+/-- What a model adds to `Rules.far_in` and `Rules.far_out` in home/home.blood. -/
+def Price.farIn (p : Price) : Nat := (p.at longest).dearest
+def Price.farOut (p : Price) (most : Nat) : Nat := cap (most * (p.at longest).output) / 1000000 + 1
+
+theorem bill_apart (p q : Price) (i : p.input ≤ q.input) (o : p.output ≤ q.output) (r : p.cacheRead ≤ q.cacheRead) (w : p.cacheWrite ≤ q.cacheWrite)
+    (u : Usage) (told most : Nat) (words : u.input + u.cacheRead + u.cacheWrite ≤ told) (answer : u.output ≤ most) :
+    p.bill u ≤ cap (told * q.dearest) / 1000000 + 1 + (cap (most * q.output) / 1000000 + 1) := by
+  have a := Nat.mul_le_mul_left u.input (show p.input ≤ q.dearest by unfold Price.dearest; omega)
+  have b := Nat.mul_le_mul_left u.cacheRead (show p.cacheRead ≤ q.dearest by unfold Price.dearest; omega)
+  have c := Nat.mul_le_mul_left u.cacheWrite (show p.cacheWrite ≤ q.dearest by unfold Price.dearest; omega)
+  have d := Nat.mul_le_mul answer o
+  have e := Nat.mul_le_mul_right q.dearest words
+  simp only [Nat.add_mul] at e
+  simp only [Price.bill, cap]
+  split <;> omega
+
+/-- **What is set aside for one request covers it, however much more it reads than the settings say of the model.** `told` is what the
+runtime counts, a token for each byte that the provider hasn't counted yet. `reserve`, `farIn` and `farOut` are the largest of all of the
+agent's models and `room` the smallest, so they are at least, or at most, those of the one that answers. -/
+theorem most_for_covers (p : Price) (fits : p.Fits) (known : p.over < longest) (u : Usage) (context most told reserve room farIn farOut : Nat)
+    (words : u.input + u.cacheRead + u.cacheWrite ≤ told) (answer : u.output ≤ most)
+    (some : 0 < room) (least : room ≤ context + most) (own : p.reserved context most ≤ reserve) (i : p.farIn ≤ farIn) (o : p.farOut most ≤ farOut) :
+    p.cost u ≤ mostFor reserve room farIn farOut told := by
+  unfold mostFor
+  by_cases near : room = 0 ∨ told ≤ room
+  · rw [if_pos near]
+    exact Nat.le_trans (reserve_covers p fits u context most (by omega) answer) own
+  · rw [if_neg near]
+    refine Nat.le_trans ?_ (Nat.le_max_right _ _)
+    have grow := Nat.mul_le_mul_left told i
+    have enough : ∀ q : Price, q.input ≤ (p.at longest).input → q.output ≤ (p.at longest).output → q.cacheRead ≤ (p.at longest).cacheRead →
+        q.cacheWrite ≤ (p.at longest).cacheWrite → q.bill u ≤ cap (told * farIn) / 1000000 + 1 + farOut := by
+      intro q a b c d
+      have h := bill_apart q (p.at longest) a b c d u told most words answer
+      have hi : cap (told * (p.at longest).dearest) ≤ cap (told * farIn) := by unfold Price.farIn at grow; unfold cap; omega
+      unfold Price.farOut at o
+      omega
+    unfold Price.cost
+    generalize cap (cap (u.input + u.cacheRead) + u.cacheWrite) = tokens
+    by_cases long : p.over = 0 ∨ tokens ≤ p.over
+    · have own : p.at tokens = p := by unfold Price.at; rw [if_pos long]
+      rw [own]
+      by_cases never : p.over = 0
+      · have same : p.at longest = p := by unfold Price.at; rw [if_pos (Or.inl never)]
+        exact enough p (by rw [same]; exact Nat.le_refl _) (by rw [same]; exact Nat.le_refl _) (by rw [same]; exact Nat.le_refl _) (by rw [same]; exact Nat.le_refl _)
+      · have far : ¬(p.over = 0 ∨ longest ≤ p.over) := by omega
+        apply enough <;> (unfold Price.at; rw [if_neg far])
+        · exact raised_more fits.input fits.moreIn
+        · exact raised_more fits.output fits.moreOut
+        · exact raised_more fits.cacheRead fits.moreIn
+        · exact raised_more fits.cacheWrite fits.moreIn
+    · have far : ¬(p.over = 0 ∨ longest ≤ p.over) := by omega
+      have same : p.at tokens = p.at longest := by unfold Price.at; rw [if_neg long, if_neg far]
+      rw [same]
+      exact enough _ (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
+
+/-- Fourteen files at once: what was set aside before for any request, and what this one cost. -/
+theorem many_files_at_once :
+    ({ input := 1000000, output := 2000000, cacheRead := 0, cacheWrite := 1250000, over := 21000, moreIn := 5000000, moreOut := 5000000 } : Price).cost ⟨37943, 20, 0, 0⟩ = 189915
+      ∧ ({ input := 1000000, output := 2000000, cacheRead := 0, cacheWrite := 1250000, over := 21000, moreIn := 5000000, moreOut := 5000000 } : Price).reserved 20000 1000 = 28250 := by decide +kernel
 
 /-- With one price for all, what is set aside for a model that asks five times as much for long requests is a fifth of what one costs. -/
 theorem long_and_dear :

@@ -10,6 +10,8 @@ pub struct Walk {
     pub helpers: Vec<Helper> = []
     /// What one model call set aside when somebody last asked.
     reserve: u64 = 0
+    /// What is set aside for a call that isn't very long, as readers are at the same time.
+    least: u64 = 0
     /// Turns that wait with their job, and what they began with.
     parked: Vec<(u64, str)> = []
 }
@@ -87,7 +89,7 @@ pub fn Walk.step(mut w: Walk, e: harness.core.Entry) -> Vec<Paid> {
     // Whose words they are is only known before the event.
     let readers: Vec<Helper> = if e.event is .Spent { cost, .. } && cost > 0 { w.readers_for(cost) } else { [] }
     let hired: Option<harness.core.Worker> = match e.event { .Returned { worker, .. } => w.s.workers.find({ x => x.n == worker }), _ => .None }
-    match e.event { .Asked { reserve, .. } | .Thinks { reserve, .. } => w.reserve = reserve, _ => {} }
+    match e.event { .Asked { reserve, .. } | .Thinks { reserve, .. } => { w.reserve = reserve; if w.least == 0 || reserve < w.least { w.least = reserve } }, _ => {} }
     if e.event is .Parked { job, .. } && w.s.turn is .Some(t) && t.job == job { w.parked.push((job, w.woke.clone())) }
 
     w.s.apply(e)
@@ -163,6 +165,7 @@ priv fn Walk.readers_for(w: Walk, cost: i64) -> Vec<Helper> {
     for c in w.s.aside { if c.phase is .Unread(_) { out.push(.{ kind: "reader", about: c.name.clone(), call: c.n, channel: channel_of(c.reply_to) }) } }
     if out.is_empty() { for a in w.s.inbox { if !a.read { return [.{ kind: "reader", about: a.from.clone(), channel: channel_of(if a.reply_to == "" { a.from } else { a.reply_to }) }] } } }
     if out.is_empty() { return [.{ kind: "sorter", about: "what was said around it" }] }
-    let many = if w.reserve > 0 && cost % w.reserve.to_i64() == 0 { std.num.clamp<u64>((cost / w.reserve.to_i64()).to_u64(), 1, out.len()) } else { 1 }
+    let each = if w.least > 0 && cost % w.least.to_i64() == 0 { w.least.to_i64() } else { w.reserve.to_i64() }
+    let many = if each > 0 && cost % each == 0 { std.num.clamp<u64>((cost / each).to_u64(), 1, out.len()) } else { 1 }
     out[..many].to_vec()
 }

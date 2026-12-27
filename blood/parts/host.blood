@@ -557,6 +557,8 @@ priv fn marked(all: Vec<str>, s: harness.core.State) -> str {
     if s.parts.outside && !all.is_empty() { "[{\"outside\":true,${list[2..]}" } else { list }
 }
 
+priv fn without_thoughts(m: harness.core.Message) -> harness.core.Message { .{ parts: [p.clone() for p in m.parts if !(p is .Opaque(_))], ..m.clone() } }
+
 priv fn earlier(all: Vec<harness.core.Message>, most: u64) -> Vec<harness.core.Message> {
     let out: Vec<harness.core.Message> = []
     let end = all.len()
@@ -587,7 +589,8 @@ priv fn Run.look(r: Run, what: str, most: u64, tools: str) -> std.json.Value fai
         "money" => json("{\"spent_today\":${s.budget.spent},\"left\":${s.money(r.me.rules, r.me.now)}}")
         "messages" => {
             let from = s.messages.len() - std.num.min<u64>(most, s.messages.len())
-            json(marked([message_json(m) for m in s.messages.view_of()[from..]], s))
+            // A thought belongs to the request it came from. A loop makes its own, and the provider would refuse that with somebody else's in it.
+            json(marked([message_json(without_thoughts(m)) for m in s.messages.view_of()[from..] if m.parts.any({ p => !(p is .Opaque(_)) })], s))
         }
         "earlier" => json(marked([message_json(m) for m in earlier(s.messages, most)], s))
         _ => fail wrong("`host.look` knows me, tools, models, notes, due, workers, money, messages and earlier")
@@ -885,8 +888,10 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
 priv fn Run.think(r: Run, op: std.json.Value, asked: u64, tools: Vec<harness.core.ToolSpec>, mut t: Trace) -> harness.script.ToolProblem {
     let .Some(job) = r.job else { return wrong("only a job can ask a model") }
     let request = r.request_of(op, tools) catch { e => { return e } }
+    let most = r.me.rules.most_for(request.weight())
+    if most > r.me.rules.reserve && !r.me.state.can_pay(.{ reserve: most, ..r.me.rules }, r.me.now, 1) { return wrong("that is more than there is money to have read") }
     t.ask = .Some(request)
-    wait(job, mut t, .Thinks { job: job.n, asked, reserve: r.me.rules.reserve, offset: r.me.rules.offset })
+    wait(job, mut t, .Thinks { job: job.n, asked, reserve: most, offset: r.me.rules.offset })
 }
 
 /// A call for the agent to make. A part that has seen outside words may still look, and nothing more.

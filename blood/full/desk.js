@@ -81,6 +81,8 @@ const plays = {
     await go("inbox"); const e = page.locator(".entry", { hasText: "bea: looks" }); await e.waitFor(); await picture("inbox-judge");
     await go("agent/bea/work"); await page.locator("table", { hasText: "for you to say" }).waitFor(); await page.getByRole("button", { name: "Is it still the same?" }).click(); await page.locator("section > pre").waitFor(); await picture("work-proof");
     await go("inbox"); await e.getByRole("button", { name: /doesn't hold/ }).click(); await e.getByRole("button", { name: "Send this back" }).click(); await page.locator("#trouble", { hasText: "Say what is wrong" }).waitFor();
+    // A question comes up beside words that are half written, and they go when they are no longer needed.
+    await e.locator("textarea").fill("half"); await page.evaluate(() => document.activeElement.blur()); await please("ask"); await page.locator(".question", { hasText: "ada wants" }).waitFor(); assert.equal(await e.locator("textarea").inputValue(), "half");
     await e.getByRole("button", { name: /^looks holds/ }).click(); await e.waitFor({ state: "detached" });
     await go("agent/bea/work"); await page.locator(".chip", { hasText: /^verified$/ }).waitFor();
   },
@@ -95,6 +97,8 @@ const plays = {
     await go("agent/ada/memory"); await page.getByLabel("Name").fill("color"); await page.getByLabel("What it should know").fill("likes blue"); await page.evaluate(() => { document.activeElement.blur(); fresh(); });
     await page.waitForTimeout(900); assert.equal(await page.getByLabel("Name").inputValue() + await page.getByLabel("What it should know").inputValue(), "colorlikes blue");
     await page.getByRole("button", { name: "Save" }).click(); await page.locator(".entry", { hasText: "likes blue" }).waitFor(); assert.equal(await page.getByLabel("Name").inputValue(), "");
+    // A note that was opened to be changed, and wasn't, holds nothing up.
+    await page.getByRole("button", { name: "Change rent" }).click(); await page.evaluate(() => { document.activeElement.blur(); }); await please("note later"); await page.locator(".entry", { hasText: "text of later" }).waitFor();
     // Forgetting says what stays, and no is the first thing under a finger.
     await go("agent/ada/memory"); await page.getByRole("button", { name: "Forget rent" }).click(); const d = page.locator("dialog[open]"); assert.match(await d.innerText(), /What was said stays in the log/); await picture("memory-forget");
     assert.equal(await page.evaluate(() => document.activeElement.id), "ask-no"); await page.keyboard.press("Enter"); await d.waitFor({ state: "detached" }); assert.equal(await page.locator(".entry", { hasText: "due on the 1st" }).count(), 1);

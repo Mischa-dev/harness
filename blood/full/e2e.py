@@ -486,6 +486,23 @@ def test_the_daily_limit_holds():
         n = len(h.provider.asked); assert n > 2, n; time.sleep(0.3); assert len(h.provider.asked) == n
     finally: h.close()
 
+def test_the_daily_limit_holds_when_a_lot_arrives_at_once():
+    """One answer looks at more than the model's context has room for, and what is that long costs five times as much."""
+    def brain(a):
+        if not a.tools: return say("They are about words.")
+        return call("say", text="Done.") if len(results(a)) > 20 else say("Done.") if results(a) else {"text": "", "calls": [("look", {"path": f"f{i}.txt"}) for i in range(14)]}
+    def cost(a): return a.size // 4 * (5 if a.size // 4 > 21_000 else 1) + 20 * (10 if a.size // 4 > 21_000 else 2)
+    for limit, whole in ((50_000, False), (5_000_000, True)):
+        h = Home(brain, f"daily_limit {limit / 1e6}\n")
+        try:
+            h.edit("settings", lambda s: re.sub(r"  context \d+\n|  max_output \d+\n", "", s).rstrip() + "\n  context 20000\n  max_output 1000\n  over 21000 5\n")
+            for i in range(14): open(f"{h.agent}/files/f{i}.txt", "w").write(f"some plain words here {i}\n" * 600)
+            c = h.start(); c.send(to="ada", say="go"); c.until("resting")
+            spent = sum(cost(a) for a in h.provider.asked); long = max(a.size // 4 for a in h.provider.asked)
+            assert spent <= limit and (long > 30_000) == whole and any(len(results(a)) == 14 for a in h.provider.asked), (spent, long, whole)
+            if not whole: assert all("bytes put away. Read them with more(call: " in r for r in results(h.provider.asked[-1])), results(h.provider.asked[-1])[0]
+        finally: h.close()
+
 def test_skills_can_be_sorted_have_files_and_be_written_by_itself():
     did = []
     def brain(a):

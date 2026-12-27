@@ -120,6 +120,7 @@ pub fn Agent.live(mut a: Agent, setup: Setup) -> Option<i64>
 pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     needs { Moments, Judge, Album, Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
     fails { std.sys.IoError, Unreadable } {
+    let rules = harness.core.Rules { base: setup.system.len() + weigh(setup.gate.specs(), []), ..setup.rules }
     for e in Moments.woke(a.state, now(), setup.rules) { a.note(e.clone()) }
     // Chance is worked out from this and not drawn, so that a job which starts again gets the same. One that runs already goes on with what it had.
     if setup.salt != "" && a.state.parts.jobs.is_empty() && a.state.kept_by("").is_empty() && Moments.any() { a.note(.Put { part: "", key: harness.core.CHANCE, text: setup.salt.clone(), outside: false }) }
@@ -128,7 +129,7 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     loop {
         let pressing = false
         // What it was saying when it was killed comes before anything new, or it would pass for the answer to that.
-        let mail = if a.state.is_speaking(setup.rules, now()) { [] } else { Door.take() }
+        let mail = if a.state.is_speaking(rules, now()) { [] } else { Door.take() }
         let letters: Vec<harness.core.Event> = []
         a.settle_first(mut letters)?
         for i in 0..mail.len() {
@@ -151,8 +152,8 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
         }
         // What the agent does with them mostly has to be saved too, and then one flush does for both.
-        if !heard.is_empty() && !(harness.core.next(a.state, setup.rules, now()) is .Ask | .Gather { .. }) { a.confirm(mut heard)? }
-        match harness.core.next(a.state, setup.rules, now()) {
+        if !heard.is_empty() && !(harness.core.next(a.state, rules, now()) is .Ask | .Gather { .. }) { a.confirm(mut heard)? }
+        match harness.core.next(a.state, rules, now()) {
             .Rest { .. } if a.state.asking => {
                 a.save()?
                 if Mind.unreached() {
@@ -178,10 +179,10 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
             }
             .Record(event) => {
                 if event is .Paused { why } { Door.show(.Paused { why: why.clone() }) }
-                if event is .Drove { .. } { a.add(setup) }
+                if event is .Drove { .. } { a.add(setup, rules.reserve) }
                 a.note(event.clone())
             }
-            .Ask => { a.add(setup); a.ask(setup, mut heard)? }
+            .Ask => { a.add(setup, a.state.next_costs(rules)); a.ask(setup, rules, mut heard)? }
             .Drive { job } => {
                 let d = a.drive(setup, job)
                 a.note_all(d.events)
@@ -242,9 +243,9 @@ priv fn Agent.confirm(mut a: Agent, mut heard: Vec<str>) needs { Door, harness.s
 
 priv fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
-priv fn Agent.ask(mut a: Agent, setup: Setup, mut heard: Vec<str>)
+priv fn Agent.ask(mut a: Agent, setup: Setup, rules: harness.core.Rules, mut heard: Vec<str>)
     needs { Moments, Album, Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
-    a.note(.Asked { reserve: setup.rules.reserve, offset: setup.rules.offset })
+    a.note(.Asked { reserve: a.state.next_costs(rules), offset: rules.offset })
     a.confirm(mut heard)?
     a.send(setup)?
 }
@@ -335,12 +336,12 @@ priv fn Agent.recall(mut a: Agent, setup: Setup) -> Option<str> needs { Moments,
 }
 
 /// If a turn is about to start, whatever parts want it to know.
-priv fn Agent.add(mut a: Agent, setup: Setup) needs { Moments, Door, std.sys.Clock } {
+priv fn Agent.add(mut a: Agent, setup: Setup, most: u64) needs { Moments, Door, std.sys.Clock } {
     if !Moments.any() || a.state.turn is .Some(_) { return }
     let me = a.as_caller(setup, "")
     // The answer is as good as asked for, so parts have to leave that much.
-    me.rules.daily_limit = me.rules.daily_limit.saturating_sub(setup.rules.reserve)
-    me.rules.total_limit = me.rules.total_limit.saturating_sub(setup.rules.reserve)
+    me.rules.daily_limit = me.rules.daily_limit.saturating_sub(most)
+    me.rules.total_limit = me.rules.total_limit.saturating_sub(most)
     let events = Moments.turn(me)
     a.state = std.mem.take(mut me.state)
     a.note_all(events)
@@ -442,6 +443,8 @@ priv fn Agent.read_several(mut a: Agent, setup: Setup) -> bool
     if texts.len() < 2 { return false }
     let requests: Vec<harness.core.Request> = []
     for t in texts { requests.push(for_helper(a.wish(t.0), t.1, a.state.files_of("", t.0).1)) }
+    // One that is as long as a whole conversation is read by itself.
+    if requests.any({ r => setup.rules.most_for(r.weight()) > setup.rules.reserve }) { return false }
     let most = setup.rules.reserve.to_i64()
     a.note(.Spent { cost: most * texts.len().to_i64(), offset: setup.rules.offset })
     a.save()?
@@ -452,7 +455,7 @@ priv fn Agent.read_several(mut a: Agent, setup: Setup) -> bool
     }
     let busy = false
     for i in 0..texts.len() {
-        let help = a.helped(setup, answers[i], busy)
+        let help = a.helped(setup, most, answers[i], busy)
         busy = busy || help is .Later
         if account_of(help, a.state.files_of("", texts[i].0).0) is .Some(account) { a.note(.Finished { call: texts[i].0, text: account, failed: false }) }
     }
@@ -518,11 +521,13 @@ priv enum Help {
 /// Asks a model with no tools. It sees the pictures among the files.
 priv fn Agent.ask_helper(mut a: Agent, setup: Setup, system: str, text: str, pictures: Vec<harness.core.Part>) -> Help
     needs { Album, Mind, Door, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError } {
-    let most = setup.rules.reserve.to_i64()
+    let rest = for_helper(system, "", pictures).weight()
+    let request = for_helper(system, a.state.affords(setup.rules, now(), text, rest), pictures)
+    let most = setup.rules.most_for(request.weight()).to_i64()
     a.note(.Spent { cost: most, offset: setup.rules.offset })
     a.save()?
-    let answer: Result<Thought, NoAnswer> = try Mind.ask(for_helper(system, text, pictures), true)
-    a.helped(setup, answer, false)
+    let answer: Result<Thought, NoAnswer> = try Mind.ask(request, true)
+    a.helped(setup, most, answer, false)
 }
 
 priv fn for_helper(system: str, text: str, pictures: Vec<harness.core.Part>) -> harness.core.Request needs { Album } {
@@ -537,8 +542,7 @@ priv fn for_helper(system: str, text: str, pictures: Vec<harness.core.Part>) -> 
 
 /// Pays for an answer, which had the most it could cost set aside. With `known` it has been noted already
 /// that the provider is busy.
-priv fn Agent.helped(mut a: Agent, setup: Setup, answer: Result<Thought, NoAnswer>, known: bool) -> Help needs { std.sys.Clock } {
-    let most = setup.rules.reserve.to_i64()
+priv fn Agent.helped(mut a: Agent, setup: Setup, most: i64, answer: Result<Thought, NoAnswer>, known: bool) -> Help needs { std.sys.Clock } {
     match answer {
         .Ok(t) => {
             a.note(.Spent { cost: t.cost.to_i64() - most, offset: setup.rules.offset })

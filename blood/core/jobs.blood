@@ -170,7 +170,7 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
         if ready == 0 { return .None }
     }
     if now < s.retry_at { return .Some(.Rest { until: .Some(s.retry_at) }) }
-    if broke(s, rules, now) is .Some(why) { return .Some(.Record(.Paused { why })) }
+    if broke(s, rules, now, rules.reserve) is .Some(why) { return .Some(.Record(.Paused { why })) }
     let given: u64 = 0
     let .Some(i) = s.place_of(ready) else { return .None }
     let job: view Job = s.parts.jobs[i]

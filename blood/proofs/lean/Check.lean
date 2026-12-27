@@ -189,9 +189,9 @@ def judge (j : Json) : Got Verdict := do
     return same s!"hiring, {if (dayOf now r.offset).sle s.day then "the same day" else "a new day"}" may (Budget.affords money_code s r now limit, bare hired) (may, ← money (← a 7))
   | "prices" =>
     let p ← list (·.getNat?) (← a 1); let context ← (← a 2).getNat?; let most ← (← a 3).getNat?
-    let u ← list (·.getNat?) (← a 4); let cost ← (← a 5).getNat?; let reserve ← (← a 6).getNat?
+    let u ← list (·.getNat?) (← a 4); let cost ← (← a 5).getNat?; let reserve ← (← a 6).getNat?; let told ← (← a 7).getNat?; let aside ← (← a 8).getNat?
     let price : Budget.Price := ⟨p.getD 0 0, p.getD 1 0, p.getD 2 0, p.getD 3 0, p.getD 4 0, p.getD 5 0, p.getD 6 0⟩
-    return same s!"prices, {if price.over = 0 then "one for all" else if context + most ≤ price.over then "never long" else "may be long"}" (cost > 0) (price.cost ⟨u.getD 0 0, u.getD 1 0, u.getD 2 0, u.getD 3 0⟩, price.reserved context most) (cost, reserve)
+    return same s!"prices, {if price.over = 0 then "one for all" else if context + most ≤ price.over then "never long" else "may be long"}{if told ≤ context + most then "" else ", more than allowed"}" (cost > 0) (price.cost ⟨u.getD 0 0, u.getD 1 0, u.getD 2 0, u.getD 3 0⟩, price.reserved context most, Budget.mostFor (price.reserved context most) (context + most) price.farIn (price.farOut most) told) (cost, reserve, aside)
   | "calls" =>
     let s ← calls (← a 2); let e ← a 3; let t ← calls (← a 4)
     return same s!"calls {← (← field e 0).getStr?}" (s ≠ t) (Approval.apply (← (← a 1).getBool?) s (← callEvent e)) t

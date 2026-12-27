@@ -444,6 +444,20 @@ test "a walled action waits for a yes, across a restart, and runs once" {
     }
 }
 
+test "a reader gets as much of a very long text as there is money for" {
+    // Up to 6,000 tokens are 10 millionths, and each one more than that costs one.
+    for (limit, whole) in [(50_000u64, true), (5_000, false)] {
+        provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+            Lab.arrive(.Heard { key: "2", from: "mail", text: "FIRST ${"word ".repeat(2_000)}LAST", trust: .Outside, urgent: true, reply_to: "" })
+            Lab.script(says("Many words."))
+            let s = live_with(.{ daily_limit: limit, reserve: 10, room: 6_000, far_in: 1_000_000, far_out: 1 })?.1
+            let read = text_of(Lab.asked()[0].messages[0])
+            assert read.contains("FIRST") && read.contains("LAST") == whole && read.contains("There wasn't the money to read the rest.") != whole && read.len() > 3_000
+            assert s.budget.spent <= limit
+        }
+    }
+}
+
 test "outside words reach the model only through a reader" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         Lab.arrive(owner("1", "what does the page say?"))

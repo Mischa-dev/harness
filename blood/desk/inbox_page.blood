@@ -62,7 +62,13 @@ PAGES.inbox = {
   },
   known() { const now = agents.flatMap(a => (a.questions ?? []).map(q => `${a.name} ${q.call}`)).join() + "|" + agents.filter(a => a.paused).map(a => a.name).join(); if (now !== this.was) { this.was = now; if ($("view").querySelector(".sheet")) this.quick(); } },
   // The questions change at once, wherever the focus is. The rest can wait.
-  quick() { const there = new Set(agents.flatMap(a => (a.questions ?? []).map(q => `${a.name} ${q.call}`))); for (const e of $("view").querySelectorAll(".question")) if (!there.has(e.dataset.key)) after(null, e); fresh(); },
+  quick() { const there = new Set(agents.flatMap(a => (a.questions ?? []).map(q => `${a.name} ${q.call}`))); for (const e of $("view").querySelectorAll(".question")) if (!there.has(e.dataset.key)) after(null, e); this.more(); fresh(); },
+  // Somebody else's question isn't kept waiting by words that are half written here.
+  more() {
+    const shown = new Set([...$("view").querySelectorAll(".question")].map(e => e.dataset.key)), sheet = $("view").querySelector(".sheet"); if (!halfway()) return;
+    const more = agents.filter(a => !a.wrong).flatMap(a => (a.questions ?? []).filter(q => !shown.has(`${a.name} ${q.call}`)).map(q => question(a.name, q, () => after(q)))); if (!more.length) return;
+    const last = [...sheet.querySelectorAll(".question")].pop(); if (last) last.after(...more); else sheet.prepend(section("Waiting for your yes", ...more));
+  },
   hear(v) { if ("proof" in v || "broke" in v) fresh(); },
 };
 // The next question gets the focus of the one that is answered.
@@ -74,6 +80,6 @@ function after(q, e = document.querySelector(`.question.done`)) {
 function judge(name, c) {
   const why = make("textarea", {rows: 2}), form = make("div", {hidden: true}, field("What is wrong with it", why, `${name} hears this and tries again.`), row(button("Send this back", async () => { if (!why.value.trim()) { why.focus(); throw new Error("Say what is wrong, so that something can be done about it."); } await change("judge", name, {check: c.name, yes: false, why: why.value.trim()}); why.value = ""; why.blur(); told("Sent back."); fresh(); }, {line: true, at: `${name} ${c.name} back`})));
   return make("article", {className: "entry"}, make("h3", {textContent: `${name}: ${clean(c.name)}`}), make("p", {textContent: clean(c.said || "Only you can say whether this holds.")}),
-    row(button("It holds", async () => { await change("judge", name, {check: c.name, yes: true}); told("Written down."); fresh(); }, {kind: "yes", line: true, label: `${c.name} holds, for ${name}`}), button("It doesn't\u2026", () => { form.hidden = false; why.focus(); }, {line: true, label: `${c.name} doesn't hold, for ${name}`}), ...at.agent ? [] : [leads(to("work", name), "Its work")]), form);
+    row(button("It holds", async () => { await change("judge", name, {check: c.name, yes: true}); why.value = ""; told("Written down."); fresh(); }, {kind: "yes", line: true, label: `${c.name} holds, for ${name}`}), button("It doesn't\u2026", () => { form.hidden = false; why.focus(); }, {line: true, label: `${c.name} doesn't hold, for ${name}`}), ...at.agent ? [] : [leads(to("work", name), "Its work")]), form);
 }
 "##

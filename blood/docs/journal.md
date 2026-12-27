@@ -1253,3 +1253,13 @@ Anthropic's models since the summer seal what they think, and take it back only 
 - **What you typed on the page could vanish.** The form for a note was drawn anew whenever anything happened. A browser test failed for that in about one of ten runs. What is half written stays now, on both pages.
 - **A test had stopped testing.** It waits for a kill between saying something and writing down that it was said. The harness got too quick for that: 400 kills and not one hit. On one core with the test in front, 15 to 19 of 40 hit.
 - **Twelve breakages of the checks and one of the prices proved nothing.** The tool that breaks things on purpose compared with a tree that was broken too, or with one where a folder was missing. Both are put right.
+
+**Somebody who hadn't written any of it read all of this afterwards,** and found eight things. Each has a test now that fails without its repair.
+
+- **One request could go past the daily limit.** What is set aside for a call covered a full conversation and one answer. Fourteen files looked at in one go are more than that: 38,000 tokens where 21,000 were expected. With a price that is five times as much for long requests, that call cost 19 cents on a limit of 5. Without such
+  a price it was a smaller step over the line, and it was always there. The proof was right about what it said, and its assumption was wrong. Now everything that is new counts before it goes out, a token for each byte. If the money doesn't cover it, the agent sees how each result begins and reads on where it needs to. If even that is too much, it waits and says why.
+- **A note for one agent could be stored for another,** if you switched on the page with a half-written form. That came with the repair above, which kept the form.
+- **The desk's Inbox and Memory pages stood still** in two cases where nothing was half written any more, and a new question didn't come up beside words that were. It does now.
+- **A reply that was only a thought left nothing behind,** once thoughts are no longer sent. So two messages in a row looked like one.
+- **A loop of someone's own was given the seals of the ordinary one,** and its provider would have refused each request. It gets the conversation without them.
+- **A second way in which Anthropic says it** wasn't known, and a comment promised fewer sorted pieces than there are: one for each 2 MB, and a few.

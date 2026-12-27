@@ -202,7 +202,7 @@ priv fn how_is(name: str, s: harness.core.State, mut out: Vec<Finding>) needs { 
     if s.at > now() + AHEAD { out.push(.{ check: "clock", level: .Wrong, who: name.clone(), what: "the last thing that happened to it is ${how_long(s.at - now())} in the future, so a clock was wrong then or is now" }) }
     if s.paused is .Some(why) {
         let money = why == harness.core.NO_MONEY
-        out.push(.{ check: "paused", level: .Warning, who: name.clone(), what: "${if money { "today's money is used up" } else { "it is paused" }}${if s.inbox.is_empty() { "" } else { ", and ${s.inbox.len()} messages wait" }}" })
+        out.push(.{ check: "paused", level: .Warning, who: name.clone(), what: "${if money { "today's money is used up" } else if why == harness.core.TOO_LONG { why } else { "it is paused" }}${if s.inbox.is_empty() { "" } else { ", and ${s.inbox.len()} messages wait" }}" })
         return
     }
     if s.refused > 0 { out.push(.{ check: "model", level: .Wrong, who: name.clone(), what: "the provider refuses what it asks. `harness log` says why" }) }

@@ -52,6 +52,14 @@ pub struct Request {
     pub pictures: Vec<Picture> = []
 }
 
+/// How many tokens it can have at most, and a little for its form. No token of what people write, or of code, is shorter than a byte.
+pub fn Request.weight(r: Request) -> u64 {
+    let n = FORM + r.system.len()
+    for t in r.tools { n += t.name.len() + t.description.len() + t.parameters.len() }
+    for m in r.messages { for p in m.parts { n += p.size() } }
+    n
+}
+
 /// A picture in base64, and what it is called in the messages.
 pub struct Picture { pub name: str, pub data: str }
 

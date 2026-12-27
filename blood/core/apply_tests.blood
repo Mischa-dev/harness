@@ -267,6 +267,13 @@ test "thoughts that the provider doesn't take back are left out, and it is asked
     assert packed == .Some(s.parts.clone())
     for e in [asks("five", .Owner, ""), .Gathered { fresh: true, keep: 0, notes: 100, text: "" }, ask(), thinks_and_says("FIVE")] { s.apply(.{ at: s.at, event: e.clone() }) }
     assert thoughts(s) == 1
+    // One that did nothing but think then leaves nothing, so what comes next would look like more of the same message.
+    let s = after([asks("one", .Owner, ""), ask(), thinks_and_says("ONE"), asks("two", .Owner, ""), ask(), misfit.clone(), ask(), thinks_and_says("TWO"), asks("three", .Owner, ""), ask(), misfit.clone(), ask(),
+        .Replied { reply: .{ parts: [.Opaque("{}")], usage: .{}, stop: .Done }, cost: 0 }, asks("four", .Owner, ""), ask()])
+    assert all_text(s).contains("(You let this pass without a word.)")
+    // The other way they say it.
+    let s = after([asks("one", .Owner, ""), ask(), thinks_and_says("ONE"), asks("two", .Owner, ""), ask(), .Refused { said: "messages.1.content.0: `thinking` blocks in the latest assistant message cannot be modified." }])
+    assert thoughts(s) == 0 && s.refused == 0
     // With no thought to leave out the same words are a refusal like others, or it would ask for ever.
     let s = after([asks("one", .Owner, ""), ask()])
     s.apply(.{ at: s.at, event: misfit.clone() })
@@ -429,6 +436,76 @@ test "a conversation is put away in whole turns, and the new one starts with the
     s.apply(.{ at: s.at, event: says("ok") })
     s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 200, notes: 100, text: "" } })
     assert !all_text(s).contains("hello") && !all_text(s).contains("likes it green")
+}
+
+// A call for up to 20,000 tokens costs up to 2,100, and for more than that five times as much a token.
+const DEAR: Rules = .{ daily_limit: 10_000, reserve: 2_100, price_in: 100_000, price_out: 500_000, room: 21_000, far_in: 500_000, far_out: 500, context: 20_000 }
+
+fn looks_up(sizes: [u64]) -> State {
+    let calls: Vec<Part> = [.Call { id: "c$i", name: "look", arguments: "{}" } for i in 0..sizes.len()]
+    let s = after([heard("k", "go", .Owner), ask(), .Replied { reply: .{ parts: calls, usage: .{ input: 5_000 }, stop: .Calls }, cost: 500 }])
+    for i in 0..sizes.len() { s.apply(.{ at: s.at, event: .Finished { call: i + 1, text: "é".repeat(sizes[i] / 2), failed: false } }) }
+    s
+}
+
+test "what came since the provider last counted is paid for too" {
+    let s = looks_up([4_000, 4_000])
+    assert s.next_costs(DEAR) == 2_100 && next(s, DEAR, s.at) is .Ask
+    // 5,000 it had read, 30,000 that are new, and the form.
+    let s = looks_up([15_000, 15_000])
+    assert s.next_costs(DEAR) == 35_500 / 2 + 501
+    // A day with enough pays for that, and one that knows no other price does as before.
+    assert next(s, .{ daily_limit: 50_000, ..DEAR }, s.at) is .Ask && next(s, .{ room: 0, ..DEAR }, s.at) is .Ask && s.next_costs(.{ room: 0, ..DEAR }) == 2_100
+    // This one doesn't. So it sees how each begins, and can read on.
+    assert next(s, DEAR, s.at) is .Record(.Shortened)
+    s.apply(.{ at: s.at, event: .Shortened })
+    assert next(s, DEAR, s.at) is .Ask && s.next_costs(DEAR) == 2_100 && s.size() < 1_000
+    assert s.messages[2].parts[1] is .Result { text, .. } && text.ends_with("more(call: 2, from: 200).]")
+    // Not even the usual one can be paid.
+    assert next(s, .{ daily_limit: 2_500, ..DEAR }, s.at) is .Record(.Paused { .. })
+}
+
+test "a long message that can't be paid for is read by its start and end" {
+    let long = "ONE ${"word ".repeat(8_000)}TWO"
+    let s = after([heard("k", long.clone(), .Owner)])
+    // It isn't a part of the conversation yet, and counts all the same.
+    assert s.next_costs(DEAR) > 20_000
+    assert next(s, DEAR, s.at) is .Record(.Shortened)
+    s.apply(.{ at: s.at, event: .Shortened })
+    assert there_and_back(s.parts.clone()) == .Some(s.parts.clone())
+    assert next(s, DEAR, s.at) is .Ask && s.next_costs(DEAR) == 2_100
+    s.apply(.{ at: s.at, event: ask() })
+    assert all_text(s).contains("ONE") && all_text(s).contains("TWO") && all_text(s).contains("Read them with more(call: ") && all_text(s).len() < 20_000
+    // Before the first answer nobody has counted who it is and what it can do.
+    let first = after([heard("k", "hi", .Owner)])
+    assert first.next_costs(DEAR) == 2_100 && first.next_costs(.{ base: 22_000, ..DEAR }) > 11_000
+    // A reader gets as much as there is money for.
+    assert first.affords(DEAR, first.at, "hi", 500) == "hi" && first.affords(.{ daily_limit: 50_000, ..DEAR }, first.at, long, 500) == long
+    let read = first.affords(DEAR, first.at, long, 500)
+    assert read.starts_with("ONE") && read.len() > 20_000 && DEAR.most_for(read.len() + 500) == 2_100
+    // The next one is shown whole, if there is the money.
+    for e in [says("ok"), heard("l", long.clone(), .Owner), ask()] { s.apply(.{ at: s.at, event: e.clone() }) }
+    assert all_text(s).len() > 40_000
+}
+
+test "one that can't be shorter waits for a day that pays for it" {
+    let s = after([heard("k", "go", .Owner), ask(), .Replied { reply: .{ parts: [.Text("ok")], usage: .{ input: 19_000 }, stop: .Done }, cost: 3_000 }, heard("l", "word ".repeat(3_000), .Owner)])
+    let costs = s.next_costs(DEAR)
+    assert costs > 17_000 && next(s, .{ daily_limit: costs + 2_000, ..DEAR }, s.at) is .Record(.Paused { .. })
+    s.apply(.{ at: s.at, event: .Paused { why: NO_MONEY } })
+    // It doesn't start and stop in turns, and is awake as soon as there is enough.
+    let short = Rules { daily_limit: costs + 2_000, ..DEAR }
+    assert next(s, short, s.at) is .Rest { until: .Some(t) } && next(s, short, t) is .Record(.Resumed)
+    s.apply(.{ at: s.at + DAY, event: .Resumed })
+    s.apply(.{ at: s.at + DAY, event: .Spent { cost: 0, offset: 0 } })
+    assert next(s, short, s.at) is .Ask
+    // No day is enough for this one, so only the owner can help.
+    assert next(s, DEAR, s.at) is .Record(.Paused { why }) && why == TOO_LONG
+    s.apply(.{ at: s.at, event: .Paused { why: TOO_LONG } })
+    assert next(s, DEAR, s.at) is .Rest { .. } && next(s, DEAR, s.at + 9 * DAY) is .Rest { .. } && next(s, short, s.at) is .Record(.Resumed)
+    // Or it is put away before the next turn begins.
+    let found = Rules { found: 1_000, ..DEAR }
+    assert next(s, found, s.at) is .Record(.Resumed)
 }
 
 test "older results in a long turn are put away, and the newest stay whole" {

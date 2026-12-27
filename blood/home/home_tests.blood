@@ -130,6 +130,15 @@ test "a model may cost more for a request that reads a lot" {
             assert (more.clone(), home.agent("ada", 1_766_000_000_000)?.rules.reserve) == (more.clone(), reserve)
         }
     }
+    // One may read more than it has, when a lot arrives at once. That is set aside for it alone.
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/agents/ada")?
+        std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  path /v1/messages\n  id one\n  context 100000\n  max_output 10000\n  over 110000 5\n  input 0.4\n  output 1\n  cache_write 0.441\nmodel small\n  path /v1/messages\n  id two\n  context 40000\n  max_output 4000\n  input 3"))?
+        std.sys.Fs.write("/h/agents/ada/settings", std.bytes.of_str("model main small"))?
+        let r = Home.read("/h")?.agent("ada", 1_766_000_000_000)?.rules
+        assert (r.reserve, r.room, r.far_in, r.far_out) == (132_000, 44_000, 3_000_000, 50_001)
+        assert r.most_for(44_000) == 132_000 && r.most_for(44_001) == 132_003 + 1 + 50_001
+    }
     provide { std.sys.MemFs } {
         let p = model_with("over 100000 5 2.5\n  input 0.1\n  output 0.5\n  cache_read 0.01")?.profile.price
         assert p.over == 100_000 && p.at(100_000).input == 100_000 && p.at(100_001) == harness.wire.Price { input: 500_000, output: 1_250_000, cache_read: 50_000 }

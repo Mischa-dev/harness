@@ -36,6 +36,13 @@ pub struct Rules {
     /// What a million tokens cost at most, in and out.
     pub price_in: u64 = 0
     pub price_out: u64 = 0
+    /// How many tokens a request may read for `reserve` to be enough. Beyond that a million cost up to `far_in`, and the answer up to
+    /// `far_out` millionths of a dollar as a whole. 0 if nobody knows.
+    pub room: u64 = 0
+    pub far_in: u64 = 0
+    pub far_out: u64 = 0
+    /// What goes out before the first message, in bytes: who it is, and its tools.
+    pub base: u64 = 0
     pub turns_per_hour: u64 = 30
     pub messages_per_hour: u64 = 30
     /// Model calls in one turn.
@@ -88,8 +95,8 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.asking { return .Rest { until: .None } }
     if s.paused is .Some(why) {
         // A new day brings a new budget. A provider that refused may take it by then, and it costs nothing to ask.
-        if why == NO_MONEY || s.refused >= MOST_REFUSED {
-            if if s.refused >= MOST_REFUSED { day_of(now, rules) > day_of(s.refused_at, rules) } else { broke(s, rules, now) is .None } { return .Record(.Resumed) }
+        if why == NO_MONEY || why == TOO_LONG || s.refused >= MOST_REFUSED {
+            if if s.refused >= MOST_REFUSED { day_of(now, rules) > day_of(s.refused_at, rules) } else { broke(s, rules, now, rules.reserve) is .None && !(s.may_be_long(rules) && next(State { paused: .None, ..s.clone() }, rules, now) is .Record(.Paused { .. })) } { return .Record(.Resumed) }
             return .Rest { until: .Some((day_of(now, rules) + 1) * DAY - rules.offset.to_i64() * 60_000) }
         }
         if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }
@@ -104,7 +111,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     if s.clock_is_off(rules) { return .Record(.Clocked { offset: rules.offset }) }
     let unread = unread_words(s)
     if unread is .Some(step) && now >= s.retry_at {
-        if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+        if broke(s, rules, now, rules.reserve) is .Some(why) { return .Record(.Paused { why }) }
         return step.clone()
     }
 
@@ -152,7 +159,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     }
     if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
 
-    if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+    if broke(s, rules, now, rules.reserve) is .Some(why) { return .Record(.Paused { why }) }
     if !turn_open && !s.owner_waits() && too_often(s, rules, now) is .Some(at) { return .Rest { until: .Some(at) } }
     let only_talk = rules.sift && news && !turn_open && !urgent && !(look != 0 && now >= look)
     if only_talk && s.inbox.all({ a => a.worth == .No || a.is_talk() && a.worth == .Unknown }) {
@@ -172,6 +179,7 @@ pub fn next(s: State, rules: Rules, now: i64) -> Step {
     } else if s.context >= rules.context {
         return .Record(.Closing)
     }
+    if s.too_dear(rules, now) is .Some(e) { return .Record(e.clone()) }
     .Ask
 }
 
@@ -222,6 +230,7 @@ priv fn unread_words(s: State) -> Option<Step> {
 }
 
 pub const NO_MONEY: str = "today's budget is used up"
+pub const TOO_LONG: str = "what it has to read next may cost more than the budget of a whole day"
 /// What stops an agent that sends one message after another.
 /// Refusals in a row, some 15 seconds, after which the owner has to put something right.
 const MOST_REFUSED: u64 = 4
@@ -229,14 +238,79 @@ const MOST_REFUSED: u64 = 4
 pub const TOO_MANY_MESSAGES: str = "it sent too many messages in the last hour"
 
 /// Whether there is money for `n` calls at the same time.
-pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s, Rules { reserve: rules.reserve * n, ..rules }, now) is .None }
+pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s, rules, now, rules.reserve * n) is .None }
 
 /// Why the next model call can't be paid for.
-priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
+priv fn broke(s: State, rules: Rules, now: i64, costs: u64) -> Option<str> {
     if s.refused >= MOST_REFUSED { return .Some("the model's provider refuses its requests${if s.refusal == "" { "" } else { ": ${s.refusal.strip_suffix(".") ?? s.refusal}" }}") }
     let spent = if s.budget.day >= day_of(now, rules) { s.budget.spent } else { 0 }
-    if s.budget.total.saturating_add(rules.reserve) > rules.total_limit { return .Some("its whole budget is used up") }
-    if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
+    if s.budget.total.saturating_add(costs) > rules.total_limit { return .Some("its whole budget is used up") }
+    if spent.saturating_add(costs) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
+}
+
+/// The most a call can cost whose request reads so many tokens.
+pub fn Rules.most_for(r: Rules, tokens: u64) -> u64 {
+    if r.room == 0 || tokens <= r.room { return r.reserve }
+    std.num.max<u64>(r.reserve, (tokens.saturating_mul(r.far_in) / 1_000_000 + 1).saturating_add(r.far_out))
+}
+
+/// The most the next question to the model can cost. Its answer to the last one said how much it had read by then. What came since,
+/// such as many files at once, can be more than a whole conversation.
+pub fn State.next_costs(s: State, rules: Rules) -> u64 { if s.may_be_long(rules) { rules.most_for(s.once_asked(rules).would_read(rules)) } else { rules.reserve } }
+
+/// How many tokens a question would read at most that has nothing more in it than this.
+priv fn State.would_read(s: State, rules: Rules) -> u64 { FORM + (if s.context == 0 { rules.base } else { s.context }).saturating_add(s.new_words()) }
+
+/// How it is right after the question. What arrived is only then a part of the conversation.
+priv fn State.once_asked(s: State, rules: Rules) -> State {
+    let after = s.clone()
+    after.ask(0, rules.offset)
+    after
+}
+
+/// False if the next question can't be longer than `room`, which is nearly always and is known at once. Each line gets a mark in front.
+priv fn State.may_be_long(s: State, rules: Rules) -> bool {
+    if rules.room == 0 { return false }
+    let n = s.would_read(rules)
+    for a in s.inbox { n += a.text.len() * 3 + 500 }
+    if s.turn is .None {
+        n += 8_000 + s.handoff.len() + s.parts.added.len() + if s.gathered is .Some(text) { text.len() } else { 0 }
+        let notes: u64 = 0
+        for x in s.notes { notes += x.key.len() + x.text.len() + 32 }
+        n += std.num.min<u64>(notes, s.notes_room * 2)
+    }
+    n > rules.room
+}
+
+/// What to do first if the next question is so long that what is left may not pay for it. It is shortened, or it waits for a new day, or for
+/// the owner to allow more.
+priv fn State.too_dear(s: State, rules: Rules, now: i64) -> Option<Event> {
+    if !s.may_be_long(rules) { return .None }
+    let after = s.once_asked(rules)
+    let costs = rules.most_for(after.would_read(rules))
+    if costs <= rules.reserve { return .None }
+    let .Some(why) = broke(s, rules, now, costs) else { return .None }
+    if after.is_long_news() { return .Some(.Shortened) }
+    .Some(.Paused { why: if costs > rules.daily_limit { TOO_LONG.clone() } else { why.clone() } })
+}
+
+/// As much of a text as there is money to have read, beside `rest` tokens.
+pub fn State.affords(s: State, rules: Rules, now: i64, text: str, rest: u64) -> str {
+    let costs = rules.most_for(rest + text.len())
+    if costs <= rules.reserve || broke(s, rules, now, costs) is .None { return text.clone() }
+    let fits = std.num.min<u64>(text.len(), rules.room - std.num.min<u64>(rules.room, rest + 100))
+    "${text[..text.floor_char_boundary(fits)]}\n[It goes on. There wasn't the money to read the rest.]"
+}
+
+/// What came since the provider last counted, in bytes.
+priv fn State.new_words(s: State) -> u64 {
+    let new: u64 = 0
+    for i in 0..s.messages.len() {
+        let m = s.messages[s.messages.len() - 1 - i]
+        if m.role == .Agent && s.context > 0 { break }
+        for p in m.parts { new += p.size() }
+    }
+    new
 }
 
 pub fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
@@ -298,12 +372,7 @@ const FORM: u64 = 500
 pub fn State.cost_so_far(s: State, rules: Rules, sent: u64, now: i64) -> u64 {
     if sent == 0 { return s.budget.reserved }
     let told = FORM + if s.parts.thinks != 0 { sent } else {
-        let new: u64 = 0
-        for i in 0..s.messages.len() {
-            let m = s.messages[s.messages.len() - 1 - i]
-            if m.role == .Agent && s.context > 0 { break }
-            for p in m.parts { new += p.size() }
-        }
+        let new = s.new_words()
         std.num.max<u64>(s.context + new, sent / 3 + new - new / 3)
     }
     let wrote = (std.num.max<i64>(now - s.budget.asked_at, 0).to_u64() / 1_000 + 1).saturating_mul(FASTEST)

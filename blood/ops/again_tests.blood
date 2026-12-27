@@ -33,6 +33,9 @@ test "decisions are the same with the same rules, and the first other one is fou
     let v = Tape { r: Again { rules: .{ daily_limit: 100, reserve: 1_000 } } }
     v.live()
     assert v.places.all({ p => p.is_same() })
+    let w = Tape { r: Again { rules: .{ daily_limit: 100, reserve: 10, room: 1, far_in: 1_000_000 } } }
+    w.live()
+    assert w.places.all({ p => p.is_same() })
     // The state is the same, as it is made of what was noted.
     for i in 0..t.places.len() { assert t.places[i].hash == u.places[i].hash }
 }

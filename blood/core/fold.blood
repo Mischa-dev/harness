@@ -51,15 +51,44 @@ fn State.trim(mut s: State) {
     for m in mut s.messages {
         i += 1
         if i > old { break }
-        let k: u64 = 0
-        for p in mut m.parts {
-            let n = if k < m.calls.len() { m.calls[k] } else { 0 }
-            if p is .Result { .. } { k += 1 }
-            if p is .Result { id, text, failed } && text.len() > LONG_RESULT {
-                let at = text.floor_char_boundary(RESULT_START)
-                p = .Result { id: id.clone(), failed, text: "${text[..at]}\n[... ${text.len() - at} bytes put away. Read them with more(call: $n, from: $at).]" }
-            }
+        m.put_away_results()
+    }
+}
+
+/// Leaves the start of each long result.
+priv fn Message.put_away_results(mut m: Message) {
+    let k: u64 = 0
+    for p in mut m.parts {
+        let n = if k < m.calls.len() { m.calls[k] } else { 0 }
+        if p is .Result { .. } { k += 1 }
+        if p is .Result { id, text, failed } && text.len() > LONG_RESULT {
+            let at = text.floor_char_boundary(RESULT_START)
+            p = .Result { id: id.clone(), failed, text: "${text[..at]}\n[... ${text.len() - at} bytes put away. Read them with more(call: $n, from: $at).]" }
         }
+    }
+}
+
+/// Where what came since the model last answered begins.
+priv fn State.news_from(s: State) -> u64 {
+    let i = s.messages.len()
+    while i > 0 && s.messages[i - 1].role != .Agent { i -= 1 }
+    i
+}
+
+/// Whether [[State.shorten_news]] would leave less.
+fn State.is_long_news(s: State) -> bool {
+    for i in s.news_from()..s.messages.len() {
+        for p in s.messages[i].parts { if match p { .Result { text, .. } => text.len() > LONG_RESULT, .Text(t) => t.len() > VIEW + 3_000 && in_view(t, 0).len() + 1_000 < t.len(), _ => false } { return true } }
+    }
+    false
+}
+
+/// There isn't the money to read all that came at once.
+fn State.shorten_news(mut s: State) {
+    s.parts.brief = true
+    for i in s.news_from()..s.messages.len() {
+        s.messages[i].put_away_results()
+        s.messages[i].parts = [if p is .Text(t) { .Text(in_view(t, 0)) } else { p.clone() } for p in s.messages[i].parts]
     }
 }
 

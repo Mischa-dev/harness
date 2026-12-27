@@ -211,10 +211,12 @@ priv fn read_first(job: harness.core.Job, words: str, failed: bool, move events:
         events.push(ended_with(job, if said.trim() == "" { "The reader had nothing to say about it." } else { said }, failed))
         return .{ events }
     } }
-    events.push(.Thinks { job: job.n, asked, reserve: me.rules.reserve, offset: me.rules.offset })
-    .{ events, ask: .Some(harness.core.Request {
-        system: harness.agent.READER.clone(), tools: [], stable: 0, max_output: 4_096, messages: [.{ role: .User, parts: [.Text(words.clone())] }],
-    }) }
+    let words = me.state.affords(me.rules, me.now, words, harness.agent.READER.len() + 500)
+    let ask = harness.core.Request {
+        system: harness.agent.READER.clone(), tools: [], stable: 0, max_output: 4_096, messages: [.{ role: .User, parts: [.Text(words)] }],
+    }
+    events.push(.Thinks { job: job.n, asked, reserve: me.rules.most_for(ask.weight()), offset: me.rules.offset })
+    .{ events, ask: .Some(move ask) }
 }
 
 /// Whoever gave a command hears how it went, also if it went wrong. For anything else that is up to the agent.

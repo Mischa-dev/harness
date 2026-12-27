@@ -66,6 +66,9 @@ const axe = async page => {
     await page.locator("#memory .entry", { hasText: "likes blue" }).waitFor(); await picture("page-memory");
     const forget = page.getByRole("button", { name: "Forget rent" }); await forget.click(); await forget.click();
     await page.locator("#memory .entry", { hasText: "due on the 1st" }).waitFor({ state: "detached" });
+    // What is half written for one agent isn't there for another.
+    await page.getByLabel("Name").fill("half"); await page.getByLabel("Text", { exact: true }).fill("meant for ada"); await page.evaluate(() => { document.activeElement.blur(); go("bea"); });
+    await page.locator("#memory .none", { hasText: "noted nothing" }).waitFor(); assert.equal(await page.getByLabel("Name").inputValue(), ""); await page.evaluate(() => go("ada")); await page.waitForTimeout(300);
     await page.click("#tab-usage"); await page.locator("#usage .total").waitFor(); assert.match(await page.locator("#usage").innerText(), /pretend[^]*In all/); await picture("page-usage");
     await page.click("#tab-parts"); await page.locator("#parts .none").waitFor();
     await page.click("#tab-search"); await page.fill("#words", "need rent"); await page.keyboard.press("Enter"); await page.locator("#found mark").first().waitFor(); await picture("page-search");

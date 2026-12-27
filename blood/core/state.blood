@@ -87,6 +87,8 @@ pub struct Parts {
     /// How often in this conversation the provider didn't take back what the model had thought, as something before it was changed. After
     /// the second time that isn't sent again, or each request would be refused once.
     pub misfits: u64 = 0
+    /// What waits in the inbox is only shown by its start and end, since there isn't the money to read it all.
+    pub brief: bool = false
 }
 
 /// Something done outside, such as an order. A note may still ask for it when it is long done.
@@ -115,19 +117,20 @@ const HAS_CLOCK: u64 = 1 << 61
 const HAS_OUTSIDE: u64 = 1 << 60
 /// And two bits for how often, up to 2.
 const MISFIT: u64 = 1 << 58
+const IS_BRIEF: u64 = 1 << 57
 
 priv fn Parts.has_clock(p: Parts) -> bool { p.clock is .Some(_) || !p.paused.is_empty() }
 priv fn Parts.has_later(p: Parts) -> bool { !p.acts.is_empty() || !p.news.is_empty() }
 
 impl bind.Pack for Parts {
     fn pack(x: Self, mut out: buf<u8>) {
-        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() && x.goal is .None && !x.has_clock() && !x.outside && x.misfits == 0 { out.push(0); return }
+        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() && x.goal is .None && !x.has_clock() && !x.outside && x.misfits == 0 && !x.brief { out.push(0); return }
         out.push(1)
         bind.Pack.pack(x.things, mut out)
         bind.Pack.pack(x.added, mut out)
         bind.Pack.pack(x.nudge, mut out)
         bind.Pack.pack(x.jobs, mut out)
-        bind.Pack.pack(x.begun | if x.has_later() { HAS_ACTS } else { 0 } | if x.goal is .Some(_) { HAS_GOAL } else { 0 } | if x.has_clock() { HAS_CLOCK } else { 0 } | if x.outside { HAS_OUTSIDE } else { 0 } | x.misfits * MISFIT, mut out)
+        bind.Pack.pack(x.begun | if x.has_later() { HAS_ACTS } else { 0 } | if x.goal is .Some(_) { HAS_GOAL } else { 0 } | if x.has_clock() { HAS_CLOCK } else { 0 } | if x.outside { HAS_OUTSIDE } else { 0 } | x.misfits * MISFIT | if x.brief { IS_BRIEF } else { 0 }, mut out)
         bind.Pack.pack(x.thinks, mut out)
         if x.has_later() { bind.Pack.pack(x.acts, mut out); bind.Pack.pack(x.news, mut out) }
         if x.goal is .Some(g) { bind.Pack.pack(g, mut out) }
@@ -142,9 +145,10 @@ impl bind.Pack for Parts {
             jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
         }
         let later = p.begun
-        p.begun = later & (MISFIT - 1)
+        p.begun = later & (IS_BRIEF - 1)
         p.misfits = later / MISFIT & 3
         p.outside = later & HAS_OUTSIDE != 0
+        p.brief = later & IS_BRIEF != 0
         if later & HAS_ACTS != 0 { p.acts = bind.Pack.unpack(bytes, mut r)?; p.news = bind.Pack.unpack(bytes, mut r)? }
         if later & HAS_GOAL != 0 { p.goal = .Some(bind.Pack.unpack(bytes, mut r)?) }
         if later & HAS_CLOCK != 0 { p.clock = bind.Pack.unpack(bytes, mut r)?; p.paused = bind.Pack.unpack(bytes, mut r)? }

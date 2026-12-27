@@ -257,7 +257,8 @@ priv fn sorted_before(last: harness.store.Last, to: u64) -> Option<Piece> needs 
 }
 
 /// Every search pays for each sorted piece, however little is in it. So the last ones become one while the one before isn't much
-/// longer: then there are only a few for each doubling of a life, and each passage is copied as often. Answers how long the file is.
+/// longer, up to `MERGED`: then there is one for each 2 MB and a few more, and each passage is copied a few times. Answers how long the
+/// file is.
 fn merge_back(last: harness.store.Last, size: u64) -> u64 needs { harness.store.Shelf } fails { std.sys.IoError } {
     let size = size
     loop {

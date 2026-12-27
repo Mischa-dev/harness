@@ -221,6 +221,9 @@ pub enum Event {
     Laid { due: Due }
     /// What comes next is from one of ours who had words from outside, so it may rest on those.
     Secondhand
+    /// Of what is new to the model, only the start of each long result and the start and end of each long message stay in sight. There isn't
+    /// the money to read it all.
+    Shortened
 }
 
 /// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.

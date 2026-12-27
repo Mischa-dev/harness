@@ -43,12 +43,16 @@ pub struct Again {
 pub fn Again.step(mut r: Again, n: u32, e: harness.core.Entry) -> Place {
     // These two were noted with the call, so there is no need to believe what the settings say now.
     match e.event {
-        .Asked { reserve, offset } | .Thinks { reserve, offset, .. } => { r.rules.reserve = reserve; r.rules.offset = offset }
+        .Asked { reserve, offset } | .Thinks { reserve, offset, .. } => {
+            // One for a very long request says nothing about the next.
+            if reserve < r.rules.reserve || r.s.next_costs(r.rules) == r.rules.reserve { r.rules.reserve = reserve }
+            r.rules.offset = offset
+        }
         .Spent { offset, .. } | .Clocked { offset } => r.rules.offset = offset
         .Drove { offset } => { r.rules.offset = offset; r.rules.driven = true }
         _ => {}
     }
-    let next = harness.core.next(r.s, r.rules, e.at)
+    let next = harness.core.next(r.s, if e.event is .Asked { reserve, .. } { harness.core.Rules { reserve, room: 0, ..r.rules } } else { r.rules }, e.at)
     let step = said(next)
     let was = decided(r.s, e.event, next, step)
     let packed = std.buf.new<u8>()
@@ -115,7 +119,7 @@ priv fn decided(s: harness.core.State, e: harness.core.Event, next: harness.core
         .Thinks { job, .. } | .Wished { job, .. } | .Learned { job, .. } | .Parked { job, .. } | .Took { job, .. } => "go on with job $job"
         // A part that is gone ends its jobs too, and nobody decided that here.
         .Settled { job, .. } => if step == "go on with job $job" { step.clone() } else { "" }
-        .Fired { .. } | .Closing | .GaveUp | .Trimmed | .Drove { .. } | .Woke { .. } | .Clocked { .. } => mine
+        .Fired { .. } | .Closing | .GaveUp | .Trimmed | .Shortened | .Drove { .. } | .Woke { .. } | .Clocked { .. } => mine
         .Started { call, .. } | .Held { call, .. } | .Acts { call, .. } | .Finished { call, .. } => {
             let begins = match phase_of(s, call) { .Some(.Waiting) | .Some(.Allowed { .. }) => true, _ => false }
             // Several that only read go at once, and end in any order.

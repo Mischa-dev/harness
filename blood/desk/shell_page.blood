@@ -46,7 +46,7 @@ function put(box, drawn) {
   $("main").scrollTop = low; able();
 }
 // Something changed. Whoever is writing isn't disturbed, and what they wrote stays when they look elsewhere before it is sent.
-const fields = () => $("view").querySelectorAll("textarea, input:not([type=search])"), halfway = () => [...fields()].some(e => e.offsetParent && e.value !== (e.was ?? ""));
+const fields = () => $("view").querySelectorAll("textarea, input:not([type=search])"), halfway = () => [...fields()].some(e => e.offsetParent && e.value !== (e.was ?? e.first ?? ""));
 let later = 0;
 function fresh() {
   clearTimeout(later);

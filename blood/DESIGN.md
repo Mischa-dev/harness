@@ -160,7 +160,7 @@ Everyone shares one folder, `store/`:
 
 - **A passage** is at most 420 bytes of what somebody said or a tool answered. Its mark holds the numbers of its words, its length, where its record is, and 128 bits that tell if two passages say nearly the same.
 - **A search** reads marks, scores each passage by how rare the words are that it shares with the question (BM25), and reads only the texts it will show.
-- **In long lives the marks are sorted by word,** in pieces made from 256 KB of them. Pieces that follow on each other become one, up to 2 MB, so there are only a few for each doubling of a life. A search then reads the lists of its own words. A million messages take about 3 ms, or some 9 if a word of the question is in every one of them.
+- **In long lives the marks are sorted by word,** in pieces made from 256 KB of them. Pieces that follow on each other become one, up to 2 MB, so there is one for each 2 MB and a few small ones. A search then reads the lists of its own words. A million messages take about 3 ms, or some 9 if a word of the question is in every one of them.
 - **It is exact.** Marks, sorted marks and a full read give the same answer, character for character. A test compares them over random lives with things wiped, and with marks that are damaged, missing or somebody else's. Every block has a checksum. Whatever is wrong is made again from the history.
 
 ## Decisions and why
