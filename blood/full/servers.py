@@ -169,6 +169,11 @@ def test_a_package_is_fetched_once_without_running_anything_of_it():
         out = add(h, "snake", "--", "uvx", "mcp-hall", says="yes\nall\nall\n"); assert out.returncode == 0 and "It is mcp-hall 0.9." in out.stdout, out; assert ":all:" in json.load(open(h.path + "/served/snake/code/told.json"))
         out = add(h, "gone", "--", "npx", "none-such", says="yes\nall\n"); assert out.returncode == 1 and "404 there is no none-such" in out.stderr and not os.path.exists(h.path + "/served/gone"), out
         out = add(h, "other", "--", "npx", "-p", "@some/hall", "wrong", says="yes\nall\n"); assert out.returncode == 1 and "It has mcp-hall" in out.stderr and not os.path.exists(h.path + "/served/other"), out
+        # A backup has what it wrote, and says how its program comes back.
+        open(h.path + "/served/hall/own/notes", "w").write("mine"); file = os.path.dirname(h.path) + "/all.tar"; out = h.run("backup", file); assert out.returncode == 0 and "The program of the server hall" in out.stdout and "The program of the server snake" in out.stdout, out
+        h.run("stop"); os.rename(h.path, h.path + "-old"); out = h.run("restore", file); assert out.returncode == 0 and open(h.path + "/served/hall/own/notes").read() == "mine" and not os.path.exists(h.path + "/served/hall/code") and "hall" in servers(h), out
+        for words in (("test", "hall"), ("remove", "hall")): out = h.run("server", *words, stdin="yes\n"); assert out.returncode == (words[0] == "test"), out
+        out = add(h, "hall", "--", "npx", "-y", "@some/hall@1.2.3", "--fast", says="yes\nall\nall\n"); assert out.returncode == 0, out
     finally: h.close()
 
 def test_the_key_of_an_address_stays_with_the_broker():

@@ -135,7 +135,7 @@ priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoE
             // Sockets and what is made anew at each start.
             if words.len() == 2 && words[0] == "beside" && name.starts_with(".") { return }
             // Tens of megabytes that npm or PyPI have as well. What the server keeps is in the folder next to it.
-            if words.len() == 3 && words[0] == "served" && name == "code" { b.left.push("The program of the server ${words[1]}, in $full. harness server remove ${words[1]} and harness server add get it again"); return }
+            if words.len() == 3 && words[0] == "served" && name == "code" { b.left.push("The program of the server ${words[1]}, in $full. After a restore: harness server remove ${words[1]}, and add it again. What it wrote is in own/ next to that, so copy it first"); return }
             // Somebody is just looking at that one.
             if words.len() == 2 && words[0] == "proof" && name != "before" && name != "evidence" { return }
             b.pack.add("home/$path", is.mode.to_u32() & 0o777, true, [])?

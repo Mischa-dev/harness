@@ -13,6 +13,8 @@ full/e2e.py
 full/desk.py
 full/beside.py
 full/signin.py
+full/servers.py
+full/skills.py
 agents/test.py
 proof/test.py
 checks/test.py

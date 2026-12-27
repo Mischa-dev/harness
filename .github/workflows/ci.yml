@@ -73,6 +73,9 @@ jobs:
       - run: python3 full/beside.py
       # Keys that come by a sign-in: who is believed, who can see one, and what is left when a renewal is killed. The service is pretended.
       - run: python3 full/signin.py
+      # A server and a skill of somebody else: exactly the tools that were agreed to, no key where the agent could see it, and what is missing here is said first.
+      - run: python3 full/servers.py
+      - run: python3 full/skills.py
       # And how a reviewer got past that: by what a stranger's server says, a full disk, a clock that is set, an older curl.
       - run: python3 reviews/signin.py
       - run: python3 tools/shelf.py --check
