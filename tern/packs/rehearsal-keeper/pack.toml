@@ -1,0 +1,17 @@
+name = "rehearsal-keeper"
+version = "1.0.0"
+description = "Keeps track of where rehearsals and classes happen, including one-off changes."
+
+[choices]
+context = "dated"
+loop = "standard"
+reminders = true
+skills = ["venue-check"]
+name = "Wren"
+
+[requests]
+# Asked for, never granted by opening the pack.
+access = ["messaging"]
+
+[requires]
+editions = ["tern-dated >=0.1"]

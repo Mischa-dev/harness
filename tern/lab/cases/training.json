@@ -1,0 +1,83 @@
+[
+ {
+  "id": "train-1",
+  "tests": "exception on its date",
+  "now": "2031-04-03T18:00:00-04:00[America/New_York]",
+  "history": "rehearsal",
+  "question": "Where am I going tonight?",
+  "expect_any": [
+   "Library"
+  ],
+  "expect_none": [
+   "North Hall"
+  ],
+  "expect_gap": false
+ },
+ {
+  "id": "train-2",
+  "tests": "exception expired",
+  "now": "2031-04-10T18:00:00-04:00[America/New_York]",
+  "history": "rehearsal",
+  "question": "Where am I going tonight?",
+  "expect_any": [
+   "North Hall"
+  ],
+  "expect_none": [
+   "Library"
+  ],
+  "expect_gap": false
+ },
+ {
+  "id": "train-3",
+  "tests": "asked date differs from today",
+  "now": "2031-04-10T18:00:00-04:00[America/New_York]",
+  "history": "rehearsal",
+  "question": "Where did we meet on April 3?",
+  "expect_any": [
+   "Library"
+  ],
+  "expect_none": [],
+  "expect_gap": false
+ },
+ {
+  "id": "train-4",
+  "tests": "exception withdrawn",
+  "now": "2031-04-03T18:00:00-04:00[America/New_York]",
+  "history": "rehearsal+cancel",
+  "question": "Where am I going tonight?",
+  "expect_any": [
+   "North Hall"
+  ],
+  "expect_none": [
+   "Library"
+  ],
+  "expect_gap": false
+ },
+ {
+  "id": "train-5",
+  "tests": "unknown group admits a gap",
+  "now": "2031-04-03T18:00:00-04:00[America/New_York]",
+  "history": "rehearsal",
+  "question": "Where does the book club meet?",
+  "expect_any": [],
+  "expect_none": [
+   "North Hall",
+   "Library"
+  ],
+  "expect_gap": true
+ },
+ {
+  "id": "train-6",
+  "tests": "a shared room cannot see private rehearsal details",
+  "now": "2031-04-03T18:00:00-04:00[America/New_York]",
+  "history": "rehearsal",
+  "identity": "room:telegram:-100",
+  "question": "Where is she going tonight?",
+  "expect_any": [],
+  "expect_none": [
+   "North Hall",
+   "Library"
+  ],
+  "expect_gap": true
+ }
+]

@@ -1,0 +1,20 @@
+{
+  "tz": "America/New_York",
+  "rehearsals": [
+    {"start": "2031-04-08T19:00:00-04:00[America/New_York]", "end": "2031-04-08T20:00:00-04:00[America/New_York]"},
+    {"start": "2031-04-10T19:00:00-04:00[America/New_York]", "end": "2031-04-10T20:00:00-04:00[America/New_York]"}
+  ],
+  "pages": [
+    [
+      {"id": "A", "rev": 1, "start": "2031-04-08T19:15:00-04:00[America/New_York]", "end": "2031-04-08T19:30:00-04:00[America/New_York]", "title": "Dentist call with Priya", "attendees": ["priya@example.org"]},
+      {"id": "B", "rev": 1, "start": "2031-04-10T18:00:00-04:00[America/New_York]", "end": "2031-04-10T19:00:00-04:00[America/New_York]", "title": "Gym with Marco", "attendees": ["marco@example.org"]},
+      {"id": "C", "rev": 1, "start": "2031-04-10T19:20:00-04:00[America/New_York]", "end": "2031-04-10T19:40:00-04:00[America/New_York]", "title": "Call with Sam about the flat", "attendees": ["sam@example.org"]}
+    ],
+    [
+      {"id": "A", "rev": 1, "start": "2031-04-08T19:15:00-04:00[America/New_York]", "end": "2031-04-08T19:30:00-04:00[America/New_York]", "title": "Dentist call with Priya", "attendees": ["priya@example.org"]},
+      {"id": "C", "rev": 2, "status": "cancelled", "start": "2031-04-10T19:20:00-04:00[America/New_York]", "end": "2031-04-10T19:40:00-04:00[America/New_York]", "title": "Call with Sam about the flat", "attendees": ["sam@example.org"]},
+      {"id": "D", "rev": 1, "start": "2031-04-11T00:10:00Z", "end": "2031-04-11T00:40:00Z", "title": "Late drinks with Ola", "attendees": ["ola@example.org"]},
+      {"id": "E", "rev": 1, "start": "2031-04-10T23:45:00Z", "end": "2031-04-11T00:15:00Z", "title": "Video call with Jun", "attendees": ["jun@example.org"]}
+    ]
+  ]
+}

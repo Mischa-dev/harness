@@ -1,0 +1,16 @@
+[package]
+name = "tern-genai"
+description = "A tern-model provider backed by the genai crate: Anthropic, OpenAI-compatible and Ollama endpoints."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+tern-model = { path = "../model" }
+genai = "0.7"
+serde_json = { workspace = true }
+futures-util = { version = "0.3", default-features = false }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }

@@ -1,0 +1,66 @@
+[
+  {
+    "config": "minimal: reminders off, nothing optional",
+    "system_bytes": 185,
+    "tool_bytes": 422,
+    "tools": 2
+  },
+  {
+    "config": "default",
+    "system_bytes": 185,
+    "tool_bytes": 1076,
+    "tools": 5
+  },
+  {
+    "config": "default + 100 installed, unselected skills",
+    "system_bytes": 185,
+    "tool_bytes": 1076,
+    "tools": 5
+  },
+  {
+    "config": "default + 1 selected skill",
+    "system_bytes": 328,
+    "tool_bytes": 1284,
+    "tools": 6
+  },
+  {
+    "config": "default + messaging others",
+    "system_bytes": 185,
+    "tool_bytes": 1403,
+    "tools": 6
+  },
+  {
+    "config": "default + calendar source",
+    "system_bytes": 185,
+    "tool_bytes": 2063,
+    "tools": 8
+  },
+  {
+    "config": "default + calendar + Code Mode",
+    "system_bytes": 561,
+    "tool_bytes": 3080,
+    "tools": 9
+  },
+  {
+    "startup": "fresh home",
+    "median_ms": 0.16253,
+    "max_ms": 0.274795
+  },
+  {
+    "startup": "home with 2,000 notes and 2,000 messages",
+    "median_ms": 0.1527,
+    "max_ms": 0.297315
+  },
+  {
+    "turn_measure": "before the model request (context + plan audit), µs",
+    "median": 369.0,
+    "p95": 559.0,
+    "max": 1719.0
+  },
+  {
+    "turn_measure": "whole turn incl. durable writes (fsync), µs",
+    "median": 614.548,
+    "p95": 842.697,
+    "max": 2093.746
+  }
+]

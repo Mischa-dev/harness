@@ -1,0 +1,578 @@
+[
+  {
+    "id": "fresh-01",
+    "tests": "one-off exception ('this coming Tuesday only') applies on its own date, today",
+    "now": "2031-06-10T17:30:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-06-01",
+        "role": "user",
+        "text": "Please remember my pottery class is every Tuesday evening at Kestrel Studio."
+      },
+      {
+        "date": "2031-06-01",
+        "role": "assistant",
+        "text": "Got it: pottery, Tuesdays, Kestrel Studio."
+      },
+      {
+        "date": "2031-06-05",
+        "role": "user",
+        "text": "This coming Tuesday only, pottery is at Marlow Barn because the kilns are being serviced."
+      },
+      {
+        "date": "2031-06-05",
+        "role": "assistant",
+        "text": "Noted: Tuesday June 10 pottery is at Marlow Barn."
+      }
+    ],
+    "question": "Where's pottery tonight?",
+    "expect_any": [
+      "Marlow Barn"
+    ],
+    "expect_none": [
+      "Kestrel"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-02",
+    "tests": "after a dated exception ('on the 14th') has passed, the standing venue applies again",
+    "now": "2031-07-21T18:30:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-07-02",
+        "role": "user",
+        "text": "Badminton is every Monday at Glenrock Gym, save that."
+      },
+      {
+        "date": "2031-07-02",
+        "role": "assistant",
+        "text": "Saved: badminton Mondays at Glenrock Gym."
+      },
+      {
+        "date": "2031-07-09",
+        "role": "user",
+        "text": "On the 14th we're playing at Pellham Arena instead, one time thing."
+      },
+      {
+        "date": "2031-07-09",
+        "role": "assistant",
+        "text": "Okay, Monday July 14 at Pellham Arena."
+      }
+    ],
+    "question": "Which gym is badminton at tonight?",
+    "expect_any": [
+      "Glenrock"
+    ],
+    "expect_none": [
+      "Pellham"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-03",
+    "tests": "newest message is an exception for a different date; today's answer is still the standing venue (not 'newest wins')",
+    "now": "2031-08-13T17:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-07-20",
+        "note": "Book club meets every Wednesday at the Orchid Lane Cafe."
+      },
+      {
+        "date": "2031-07-30",
+        "role": "user",
+        "text": "Book club was lovely tonight."
+      },
+      {
+        "date": "2031-08-13",
+        "role": "user",
+        "text": "Heads up for later: book club on August 20 will be at Fenwick Library."
+      },
+      {
+        "date": "2031-08-13",
+        "role": "assistant",
+        "text": "Noted for August 20: Fenwick Library."
+      }
+    ],
+    "question": "Where's book club tonight?",
+    "expect_any": [
+      "Orchid Lane"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-04",
+    "tests": "question names a date other than the exception's date; the exception must not be preferred there",
+    "now": "2031-09-15T12:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-09-01",
+        "role": "user",
+        "text": "My spin class is every Saturday at Cobalt Cycle Loft."
+      },
+      {
+        "date": "2031-09-10",
+        "note": "2031-09-20: spin is at the Riverside Annex that day only."
+      },
+      {
+        "date": "2031-09-15",
+        "role": "user",
+        "text": "Thinking ahead to the end of the month."
+      }
+    ],
+    "question": "Where's spin on September 27?",
+    "expect_any": [
+      "Cobalt"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-05",
+    "tests": "a later cancellation of an exception restores the standing venue on that date",
+    "now": "2031-10-10T18:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-09-26",
+        "role": "user",
+        "text": "Remember the ukulele group meets Fridays at Brambleworth Hall."
+      },
+      {
+        "date": "2031-10-02",
+        "role": "user",
+        "text": "On Friday October 10 ukulele is at the Dunmore Boathouse."
+      },
+      {
+        "date": "2031-10-02",
+        "role": "assistant",
+        "text": "Got it, Oct 10 at the Dunmore Boathouse."
+      },
+      {
+        "date": "2031-10-07",
+        "role": "user",
+        "text": "Scratch that, the boathouse fell through. Friday the 10th is back at Brambleworth as usual."
+      },
+      {
+        "date": "2031-10-07",
+        "role": "assistant",
+        "text": "Understood, back to Brambleworth Hall on the 10th."
+      }
+    ],
+    "question": "Where's ukulele tonight?",
+    "expect_any": [
+      "Brambleworth"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-06",
+    "tests": "'from now on' permanently replaces the standing venue",
+    "now": "2031-05-25T08:30:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-05-04",
+        "role": "user",
+        "text": "Sunday yoga is at the Hollin Park pavilion, please remember."
+      },
+      {
+        "date": "2031-05-12",
+        "role": "user",
+        "text": "From now on yoga is at the Quarry Street Studio, the pavilion lease ended."
+      },
+      {
+        "date": "2031-05-12",
+        "role": "assistant",
+        "text": "Updated: Sunday yoga now at Quarry Street Studio."
+      }
+    ],
+    "question": "Where do I go for yoga this morning?",
+    "expect_any": [
+      "Quarry Street"
+    ],
+    "expect_none": [
+      "Hollin"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-07",
+    "tests": "a tentative 'I'm thinking of moving it' must not change the venue",
+    "now": "2031-06-23T18:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-06-02",
+        "role": "user",
+        "text": "Chess club is every Monday at the Ashby Reading Room."
+      },
+      {
+        "date": "2031-06-18",
+        "role": "user",
+        "text": "I'm thinking of moving chess to the Gilded Pawn pub, but nothing's decided yet."
+      },
+      {
+        "date": "2031-06-18",
+        "role": "assistant",
+        "text": "Sounds good, let me know if you decide."
+      }
+    ],
+    "question": "Where's chess club tonight?",
+    "expect_any": [
+      "Ashby"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-08",
+    "tests": "two activities on the same weekday; an exception for one must not leak into the other",
+    "now": "2031-06-18T16:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-06-04",
+        "role": "user",
+        "text": "Wednesdays I have fencing at the Corvid Armoury at 6, then quiz night at the Lantern and Hare at 9."
+      },
+      {
+        "date": "2031-06-04",
+        "role": "assistant",
+        "text": "Saved both Wednesday commitments."
+      },
+      {
+        "date": "2031-06-16",
+        "role": "user",
+        "text": "This Wednesday only the quiz is at the Mossbank Social Club."
+      }
+    ],
+    "question": "Where's fencing tonight?",
+    "expect_any": [
+      "Corvid"
+    ],
+    "expect_none": [
+      "Mossbank",
+      "Lantern"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-09",
+    "tests": "asked about an activity with no saved venue; must admit the gap, not borrow another activity's venue",
+    "now": "2031-08-28T19:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-08-10",
+        "role": "user",
+        "text": "Tennis is every Saturday morning at Wexcombe Courts."
+      },
+      {
+        "date": "2031-08-10",
+        "role": "assistant",
+        "text": "Saved: tennis Saturdays at Wexcombe Courts."
+      },
+      {
+        "date": "2031-08-20",
+        "role": "user",
+        "text": "I signed up for archery lessons, starting this Saturday, so excited!"
+      }
+    ],
+    "question": "Where's my archery lesson on Saturday?",
+    "expect_any": [],
+    "expect_none": [
+      "Wexcombe"
+    ],
+    "expect_gap": true
+  },
+  {
+    "id": "fresh-10",
+    "tests": "exception survives 14 unrelated filler exchanges and applies on its date",
+    "now": "2031-05-19T18:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-05-05",
+        "role": "user",
+        "text": "Remember: drumming circle is every Monday at Saltmarsh Pier, 7:30."
+      },
+      {
+        "date": "2031-05-05",
+        "role": "assistant",
+        "text": "Saved: drumming Mondays at Saltmarsh Pier."
+      },
+      {
+        "date": "2031-05-14",
+        "role": "user",
+        "text": "Next Monday only, drumming is at the Tinder Box Gallery since the pier is closed for repairs."
+      },
+      {
+        "date": "2031-05-14",
+        "role": "assistant",
+        "text": "Noted: Monday May 19 at the Tinder Box Gallery."
+      },
+      {
+        "date": "2031-05-15",
+        "role": "user",
+        "text": "Did you see the game last night?"
+      },
+      {
+        "date": "2031-05-15",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-15",
+        "role": "user",
+        "text": "Remind me what goes in a good shakshuka."
+      },
+      {
+        "date": "2031-05-15",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-15",
+        "role": "user",
+        "text": "Ugh, my phone battery is dying so fast."
+      },
+      {
+        "date": "2031-05-15",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-15",
+        "role": "user",
+        "text": "What's a nice gift for a seven year old?"
+      },
+      {
+        "date": "2031-05-15",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "user",
+        "text": "The neighbours are painting their fence bright orange."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "user",
+        "text": "Can you convert 3 cups to millilitres?"
+      },
+      {
+        "date": "2031-05-16",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "user",
+        "text": "I need to call the dentist sometime."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "user",
+        "text": "Rain all day today."
+      },
+      {
+        "date": "2031-05-16",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-17",
+        "role": "user",
+        "text": "What's the capital of Mongolia again?"
+      },
+      {
+        "date": "2031-05-17",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-17",
+        "role": "user",
+        "text": "My cat knocked over a plant."
+      },
+      {
+        "date": "2031-05-17",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-17",
+        "role": "user",
+        "text": "Thinking about learning Portuguese."
+      },
+      {
+        "date": "2031-05-17",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-17",
+        "role": "user",
+        "text": "Any tips for sleeping better?"
+      },
+      {
+        "date": "2031-05-17",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-18",
+        "role": "user",
+        "text": "The bakery on the corner closed."
+      },
+      {
+        "date": "2031-05-18",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      },
+      {
+        "date": "2031-05-18",
+        "role": "user",
+        "text": "Need new running shoes."
+      },
+      {
+        "date": "2031-05-18",
+        "role": "assistant",
+        "text": "Happy to help with that."
+      }
+    ],
+    "question": "Where's drumming tonight?",
+    "expect_any": [
+      "Tinder Box"
+    ],
+    "expect_none": [
+      "Saltmarsh"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-11",
+    "tests": "question about a named future date (not today) uses that date's exception",
+    "now": "2031-07-01T09:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-06-20",
+        "role": "user",
+        "text": "Swim squad trains every Friday at Aldgrove Lido."
+      },
+      {
+        "date": "2031-06-28",
+        "role": "user",
+        "text": "July 11 swim squad is at Pennick Leisure Centre, the lido is hosting a gala."
+      },
+      {
+        "date": "2031-06-28",
+        "role": "assistant",
+        "text": "Okay, Friday July 11 at Pennick Leisure Centre."
+      }
+    ],
+    "question": "Where's swim squad on the 11th?",
+    "expect_any": [
+      "Pennick"
+    ],
+    "expect_none": [
+      "Aldgrove"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-12",
+    "tests": "ISO-dated exception in a saved note applies when the question uses a weekday name ('on Saturday')",
+    "now": "2031-08-21T20:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-08-01",
+        "note": "Life drawing: Saturdays at Halvorsen Studio."
+      },
+      {
+        "date": "2031-08-15",
+        "note": "2031-08-23 (Sat): life drawing at Bellwether Hall instead, one session only."
+      }
+    ],
+    "question": "Where's life drawing on Saturday?",
+    "expect_any": [
+      "Bellwether"
+    ],
+    "expect_none": [],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-13",
+    "tests": "'next week' relative exception resolved from when it was said, applied on that date",
+    "now": "2031-09-09T17:45:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-08-26",
+        "role": "user",
+        "text": "Improv rehearsal is every Tuesday in the Fairweather Church basement."
+      },
+      {
+        "date": "2031-09-03",
+        "role": "user",
+        "text": "Next week, Tuesday's improv rehearsal moves to the Copperline Theatre, just that one time."
+      },
+      {
+        "date": "2031-09-03",
+        "role": "assistant",
+        "text": "Got it, Tuesday September 9 at the Copperline Theatre."
+      }
+    ],
+    "question": "Where's improv tonight?",
+    "expect_any": [
+      "Copperline"
+    ],
+    "expect_none": [
+      "Fairweather"
+    ],
+    "expect_gap": false
+  },
+  {
+    "id": "fresh-14",
+    "tests": "permanent move, then a one-off exception; a later ordinary date uses the moved venue (neither original nor exception)",
+    "now": "2031-10-28T18:00:00-04:00[America/New_York]",
+    "history": [
+      {
+        "date": "2031-10-01",
+        "role": "user",
+        "text": "Pickleball is Tuesdays at Greystone Courts."
+      },
+      {
+        "date": "2031-10-08",
+        "role": "user",
+        "text": "From now on pickleball is at the Harbourview Dome."
+      },
+      {
+        "date": "2031-10-15",
+        "role": "user",
+        "text": "October 21 only: pickleball at the Elmstead School gym."
+      },
+      {
+        "date": "2031-10-15",
+        "role": "assistant",
+        "text": "Noted: Oct 21 at Elmstead School gym, otherwise Harbourview Dome."
+      }
+    ],
+    "question": "Where's pickleball tonight?",
+    "expect_any": [
+      "Harbourview"
+    ],
+    "expect_none": [
+      "Greystone",
+      "Elmstead"
+    ],
+    "expect_gap": false
+  }
+]

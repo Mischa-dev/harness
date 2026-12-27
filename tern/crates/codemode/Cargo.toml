@@ -1,0 +1,11 @@
+[package]
+name = "tern-codemode"
+description = "Optional Code Mode worker: runs one bounded JavaScript body in a fresh QuickJS-in-WebAssembly guest, routing every operation back to the host."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+modebox-core = { version = "0.2", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-std", "io-util", "sync"] }
+serde_json = { workspace = true }
