@@ -169,7 +169,7 @@ class Life:
         while True:
             try: self.line = Line(self.home + "/harness.sock"); break
             except OSError:
-                if self.host.poll() is not None or time.time() > end: raise (Broke if self.kills else NotReady)("it doesn't start: " + pathlib.Path(self.home, "harness.log").read_text()[-600:])
+                if self.host.poll() is not None or time.time() > end: raise (Broke if self.kills else NotReady)(f"it doesn't start ({self.host.poll()}): " + pathlib.Path(self.home, "harness.log").read_text()[-600:])
                 time.sleep(0.003)
         self.line.send(to=NAME)
 
@@ -182,7 +182,9 @@ class Life:
 
     def kill(self):
         """Without warning, as when the power fails."""
-        self.host.kill(); self.host.wait(); self.line.close(); self.kills += 1; self.events.append({"at": self.now(), "killed": True}); self.start()
+        self.host.kill(); self.host.wait(); self.line.close(); self.kills += 1
+        # A program that it was just starting shares its socket for a moment more. Whoever connects then is let in and hung up on, 8 times in 3,000.
+        pathlib.Path(self.home, "harness.sock").unlink(missing_ok=True); self.events.append({"at": self.now(), "killed": True}); self.start()
 
     def now(self): return round(time.time() - self.began, 3)
 

@@ -1186,3 +1186,13 @@ Two tests failed on GitHub's machines and never here. Both were right.
   rest. We saw it only because Python 3.12 writes such a mail by mistake when a name is long, and 3.13 doesn't. Now a line that breaks the rules is shown as it came, in IMAP and Gmail. Outlook reads the sender by itself and tells us one.
 - **A browser that starts slowly was used half set up.** When Chromium took more than 12 seconds for one of its first answers, the tool said that the page doesn't answer, and the next call took the browser for ready. What asks it to hold back
   everything that a page sends is one of these first calls. We didn't see that anything went out. Now it is set up completely or ended, and it has 45 seconds for each.
+
+## Three red runs, one of them a real fault (27 December 2026)
+
+GitHub's machines are slower than ours and do things in another order. Of three failures there, each seen once, none was let go as chance.
+
+- **The runner of the teams pack could die** when somebody wrote `/board` in the wrong moment. The letters come on one thread and the board is carried on another, and both used one line to the database. If both ask the same thing at once, one of them gets a row without
+  anything in it, and that ended the program: 4 of 250 times under load here. Each thread has its own line now, and 400 of 400 went well. A test shows it within three seconds, and fails without the change.
+- **Whoever connects right after a kill may be hung up on.** A program that the harness was just starting still shares its socket for a moment, takes the connection, and is gone: 8 of 3,000 times. Our runners of tests connected that fast. They wait for the new socket
+  now. A chat or a channel connects again by itself, as after any restart.
+- **A control of the execution pack looked for a line that was rewritten** when other changes were made to it. It stopped there, and didn't count as "not noticed" but as broken, which is how it should be. It looks for all its lines first now, and says so within a second.

@@ -136,16 +136,24 @@ class Home:
         path = f"{self.path}/{name}"; text = open(path).read(); open(path, "w").write(how(text))
     def run(self, *args, stdin=None):
         return subprocess.run([self.bin + "/harness", *args], env=self.env, input=stdin or "", capture_output=True, text=True, timeout=60)
+    def door(self):
+        try: s = os.stat(self.path + "/harness.sock"); return s.st_ino, s.st_ctime_ns
+        except FileNotFoundError: return None
     def start(self):
+        # One that was killed leaves its socket behind. A program that it was just starting shares that for a moment more, so whoever connects at
+        # once can be let in and hung up on. It happened 8 times in 3,000. The harness has to cope with the old socket, so it stays, and we wait for the new one.
+        old, self.killed = getattr(self, "killed", None), None
         self.host = subprocess.Popen([self.bin + "/harness", "start"], env=self.env, stderr=open(self.path + "/harness.log", "a"))
         end = time.time() + 20
         while time.time() < end:
-            try: return Client(self.path + "/harness.sock")
+            try:
+                if old and self.door() == old: raise ConnectionError("still the old one")
+                return Client(self.path + "/harness.sock")
             except OSError:
                 assert self.host.poll() is None, open(self.path + "/harness.log").read()
                 time.sleep(0.001)
         raise TimeoutError("the harness doesn't answer")
-    def kill(self): self.host.kill(); self.host.wait(); self.host = None
+    def kill(self): self.host.kill(); self.host.wait(); self.host = None; self.killed = self.door()
     def stop(self):
         if self.host: self.host.terminate(); self.host.wait()
         self.host = None

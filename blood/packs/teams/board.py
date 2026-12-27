@@ -3,7 +3,7 @@ can open. Every step is one transaction, so whoever is killed leaves it as it wa
 
 Nothing here talks to an agent. `runner.py` does, and brings back what it saw. What follows from that is `judge`, which only looks
 at what it is given."""
-import json, os, sqlite3, time
+import json, os, sqlite3, threading, time
 from crew import Crew, Wrong, digest
 
 TABLES = """
@@ -69,13 +69,20 @@ def quoted(text): return "\n".join("> " + l for l in text.splitlines())
 
 class Board:
     def __init__(self, path, clock=time.time):
-        self.clock, new = clock, not os.path.exists(path)
+        self.clock, self.path, self.own, new = clock, path, threading.local(), not os.path.exists(path)
         if new: os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
-        self.db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False); self.db.row_factory = sqlite3.Row
-        self.db.execute("pragma synchronous=full")
         if new or not self.db.execute("select 1 from sqlite_master where name='handed'").fetchone(): self.db.executescript(TABLES)
 
-    def close(self): self.db.close()
+    @property
+    def db(self):
+        """The line to the board, one for each thread. Two that ask the same thing on one line at once share the query as well, and then a
+        row comes back empty. That ended the whole runner, whenever `/board` came at the wrong moment."""
+        if not (db := getattr(self.own, "db", None)):
+            db = self.own.db = sqlite3.connect(self.path, timeout=30, isolation_level=None); db.row_factory = sqlite3.Row; db.execute("pragma synchronous=full")
+        return db
+
+    def close(self):
+        if db := self.own.__dict__.pop("db", None): db.close()
 
     def step(self):
         """One transaction that nobody else is in."""

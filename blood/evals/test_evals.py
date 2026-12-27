@@ -40,7 +40,8 @@ class Fair:
         ways = [(i, t, name, s) for i, t in enumerate(run.tasks_of(self.split)) for name, s in [*t.wrong.items(), ("does nothing", nothing)]]
         for (i, t, name, _), (r, trouble) in zip(ways, lived([(t, s) for _, t, _, s in ways])):
             # It has to fail because of how things stand at the end, not because it never got that far.
-            self.assertIsNone(trouble, self.named(i, t, name)); self.assertEqual(r["ended"], "rested", self.named(i, t, name)); self.assertFalse(r["ok"], self.named(i, t, name))
+            # Only the first words of why, since a log may name what is in a sealed task.
+            self.assertIsNone(trouble, self.named(i, t, name)); self.assertEqual(r["ended"], "rested", self.named(i, t, name) + ", " + "".join(r["problems"][:1]).split(":")[0]); self.assertFalse(r["ok"], self.named(i, t, name))
 
 
 class Dev(Fair, unittest.TestCase): split = "dev"

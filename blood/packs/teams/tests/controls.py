@@ -24,6 +24,7 @@ BREAKS = [
     ("one id for two things in the workspace", "workspace.py", 'f"status-{t.get(', 'f"said-1" or f"{t.get(', "a_task_that"),
     ("a claim that is lost isn't noticed", "workspace.py", "if r[\"state\"] == \"left\" or time.time() > r[\"claimed\"] + self.minutes * 60 / 2:", "if False:", "a_claim_that"),
     ("a stopped job lets others in at once", "board.py", 'or any(l["job"] == j["id"] for l in there)', "", "waits_until_it_has_stopped"),
+    ("two threads share a line to the board", "board.py", 'if not (db := getattr(self.own, "db", None)):\n            db = self.own.db = sqlite3.connect(self.path, timeout=30, isolation_level=None)', 'if not (db := vars(self).get("one")):\n            db = self.one = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)', "both_see_all"),
     ("letters to the board are left behind", "teams.py", "if mine or", "if False and", "to_the_byte"),
     ("the lines in the settings stay", "teams.py", "else ours(t))", "else t)", "somebody_changed"),
 ]

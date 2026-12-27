@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The board with the real harness, a real sandbox and a pretend model: test.py [WORDS]. HARNESS_BIN is the folder of the programs."""
-import json, os, re, signal, subprocess, sys, tempfile, time, traceback
+import json, os, re, signal, subprocess, sys, tempfile, threading, time, traceback
 HERE = os.path.dirname(os.path.abspath(__file__)); PACK = os.environ.get("TEAMS_PACK") or os.path.dirname(HERE); BLOOD = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 os.environ.setdefault("HARNESS_BIN", BLOOD + "/bin"); os.environ["HARNESS_SDK"] = BLOOD + "/sdk/python"; sys.dont_write_bytecode = True; sys.path[:0] = [BLOOD + "/full", PACK]
 from pretend import Client, call, say, text
@@ -223,6 +223,18 @@ def test_nobody_begins_in_its_files_before_the_one_that_was_stopped_waits_until_
     with tempfile.TemporaryDirectory() as d:
         b = boards.Board(d + "/board"); made = lambda s: {"by": "w", "say": s, "tries": 2, "within": 60}; b.add(made("one")); b.add(made("two")); files = lambda _: "/w"; j = b.begin(1); assert b.ready(4, files) == []; b.drop(1); assert b.ready(4, files) == [] and b.lives()[0]["name"] == "w:j1-1"
         b.ended("w:j1-1"); assert [x["id"] for x in b.ready(4, files)] == [2]; b.close()
+
+def test_two_that_look_at_the_board_at_once_both_see_all_of_it(o=None):
+    """The letters come on another thread than the one that carries the board."""
+    with tempfile.TemporaryDirectory() as d:
+        b = boards.Board(d + "/board"); wrong, end = [], time.time() + 3
+        for n in range(20): b.add({"by": "w", "say": f"job {n}", "tries": 2, "within": 60})
+        def look(k):
+            try:
+                while time.time() < end and not wrong: assert [b.job(n)["id"] for n in range(1, 21)] == list(range(1, 21)); k and b.notice("x")
+            except Exception as e: wrong.append(repr(e))
+            finally: b.close()
+        all_ = [threading.Thread(target=look, args=(k,)) for k in range(2)]; [t.start() for t in all_]; [t.join() for t in all_]; assert not wrong, wrong; b.close()
 
 # The yes
 
