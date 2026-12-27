@@ -65,7 +65,15 @@ def named(raw):
     m = re.search(rb'"id"\s*:\s*"((?:chatcmpl|resp|msg|gen)[^"]{0,80})"', raw[:20000]); n = re.search(rb'"model"\s*:\s*"([^"]{1,100})"', raw[:20000]); return tuple(x.group(1).decode("ascii", "replace") if x else None for x in (m, n))
 
 
-def cost(use, price): return (use["in"] * price["in"] + use["cached"] * price["cached"] + use["written"] * price["written"] + use["out"] * price["out"]) / 1e6
+def at(price, tokens):
+    """The prices of a request that reads so many tokens. Some providers charge more for all of it once it is long, also for what was kept."""
+    if not price.get("over") or tokens <= price["over"]: return price
+    return {**{k: price[k] * price["more_in"] for k in ("in", "cached", "written")}, "out": price["out"] * price["more_out"]}
+
+
+def cost(use, price):
+    # What is kept for an hour counts as more tokens here than it is, so such a request can count as long a little early. Never late.
+    price = at(price, use["in"] + use["cached"] + use["written"]); return (use["in"] * price["in"] + use["cached"] * price["cached"] + use["written"] * price["written"] + use["out"] * price["out"]) / 1e6
 
 
 class Upstream:
@@ -117,7 +125,8 @@ def late(body):
 
 
 class Gate:
-    """`limits` has dollars, calls, tokens and output, and `price` dollars for a million tokens: in, cached, written, out.
+    """`limits` has dollars, calls, tokens and output, and `price` dollars for a million tokens: in, cached, written, out,
+    and if long requests cost more, over how many tokens (over) and how many times as much (more_in, more_out).
     `force` are fields that every request gets, such as how much a model thinks. `model` answers, and is a Pretend or an Upstream."""
     def __init__(self, path, model, name, price, limits, force=None, purse=None, now=time.monotonic):
         self.model, self.name, self.price, self.limits, self.force, self.purse, self.now = model, name, price, limits, force or {}, purse, now
@@ -178,7 +187,7 @@ class Gate:
     def most(self, raw, body):
         """The most a call can cost. A token has at least one byte, and what is kept ready costs the dearest kind of input."""
         out = next(body[k] for k in ("max_completion_tokens", "max_tokens", "max_output_tokens") if k in body)
-        return (len(raw) * max(self.price["in"], self.price["cached"], self.price["written"] * 1.6) + out * self.price["out"]) / 1e6
+        p = at(self.price, len(raw)); return (len(raw) * max(p["in"], p["cached"], p["written"] * 1.6) + out * p["out"]) / 1e6
 
     def serve(self, http_, kind, path, body):
         start = self.now(); error = lambda status, what, why: http_.whole(status, json.dumps({"type": "error", "error": {"type": what, "code": what, "message": why}}).encode()); tools = [t for x in [body, *late(body)] for t in x.get("tools") or []]

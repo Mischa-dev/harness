@@ -2,6 +2,7 @@
 model did the written solution. How much longer a real model takes is a guess, and is called one."""
 import functools, json, pathlib
 from . import campaign, results, stats
+from .gate import at
 
 FILE = campaign.ROOT / "measured.json"
 # How a real model differs from the written solution. Guesses, to be put right by the first run of a pilot.
@@ -32,8 +33,10 @@ def material(family, level):
 
 def run_cost(m, family, price, how, cap, level):
     """Dollars for one run. A request grows evenly from the first to the last one, and four bytes are a token."""
-    g = GUESS[how]; n = max(1, round(m["calls"] * g["calls"])); step = (m["last"] - m["first"]) / max(1, m["calls"] - 1); tokens = sum(m["first"] + step * i for i in range(n)) / 4 + g["reads"] * material(family, level) / 4 * (n + 1) / 2
-    return min(cap, (tokens * (g["cached"] * price["cached"] + (1 - g["cached"]) * max(price["in"], price["written"])) + n * g["out"] * price["out"]) / 1e6)
+    g = GUESS[how]; n = max(1, round(m["calls"] * g["calls"])); step = (m["last"] - m["first"]) / max(1, m["calls"] - 1); read = g["reads"] * material(family, level) / 4; dollars = 0
+    for i in range(n):
+        tokens = (m["first"] + step * i) / 4 + read * (i + 1) / n; p = at(price, tokens); dollars += (tokens * (g["cached"] * p["cached"] + (1 - g["cached"]) * max(p["in"], p["written"])) + g["out"] * p["out"]) / 1e6
+    return min(cap, dollars)
 
 
 def block_cost(setups, price, how, fams, cap):

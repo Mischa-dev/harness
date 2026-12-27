@@ -14,6 +14,9 @@ def places(path):
 def model(o):
     price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))) if o.price else {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 5.0}
     if len(price) != 4: raise SystemExit("--price is four numbers, dollars for a million tokens: new, cached, written to the cache, output")
+    if getattr(o, "longer", None):
+        price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
+        if len(price) != 7 or price["over"] <= 0 or min(price["more_in"], price["more_out"]) < 1: raise SystemExit("--longer is three numbers: over how many tokens a request costs more, how many times as much for what it reads, and for what it writes. None is below 1")
     if o.pretend:
         who = {}
         for x in o.pretend.split(","): a, _, b = x.rpartition("="); who[a or "*"] = b
@@ -33,9 +36,9 @@ def main(argv=None):
     cmd("setups", "say which harnesses can be run here, and in which version", at, A("--try", dest="tried", help="SETUP,... or all: do two tasks with each, with a pretend model"), A("--track", default="native"), A("--model", default="pretend-1", help="the name that model goes by. Some harnesses offer other tools to models they know"))
     cmd("show", "show a task of the open set as an agent sees it", A("family"), A("seed", type=int))
     c = cmd("plan", "make a plan", name, A("--track", required=True), A("--setups", required=True), A("--split", default="dev", choices=["dev", "held"]), A("--count", type=int, help="tasks of each family"), A("--beacon", help="the public number that the held-out seeds follow from"), A("--families"), A("--more", help="a folder with families by somebody else"), A("--repeats", type=int), A("--note", default=""),
-            A("--pretend", help="BEHAVIOUR for all, or SETUP=BEHAVIOUR,... There are: " + "; ".join(BEHAVIOURS)), A("--address"), A("--model"), A("--kinds", default="chat", help="what the server speaks: chat,responses,messages"), A("--key", help="the name of the variable that holds the key"), A("--price"), A("--priced", help="where and when the prices are from"), A("--effort"), A("--format", help="the same format for all"), A("--output-as"))
+            A("--pretend", help="BEHAVIOUR for all, or SETUP=BEHAVIOUR,... There are: " + "; ".join(BEHAVIOURS)), A("--address"), A("--model"), A("--kinds", default="chat", help="what the server speaks: chat,responses,messages"), A("--key", help="the name of the variable that holds the key"), A("--price"), A("--longer", help="TOKENS,IN,OUT: a request that reads more tokens than this costs so many times as much"), A("--priced", help="where and when the prices are from"), A("--effort"), A("--format", help="the same format for all"), A("--output-as"))
     cmd("estimate", "say what a plan will cost, and what it can show", name)
-    cmd("budgets", "say what each budget buys", A("--setups", required=True), A("--price", required=True), A("--dollars", default="1,3,10,30,100"))
+    cmd("budgets", "say what each budget buys", A("--setups", required=True), A("--price", required=True), A("--longer"), A("--dollars", default="1,3,10,30,100"))
     cmd("measure", "measure with a pretend model how much each harness sends for each family, for the estimates", at, A("--setups", required=True), A("--jobs", type=int, default=2))
     cmd("run", "run a plan, or go on with it", name, at, A("--jobs", type=int, default=1), A("--pay", action="store_true"), A("--most", type=float, help="dollars, counted over all runs that use the same purse"), A("--purse", help="the file that says what was spent"), A("--blocks", type=int, help="only the first so many, to try it"), A("--more", help="the folder with families by somebody else"))
     cmd("report", "write results.json and report.html", name, A("--more", help="the folder with families by somebody else")); cmd("verify", "count and judge everything again from the raw record", name, A("--quick", action="store_true", help="without judging again"), A("--more", help="the folder with families by somebody else"))
@@ -65,7 +68,7 @@ def main(argv=None):
     if do == "plan":
         plan = campaign.make(o.name, o.track, o.setups.split(","), o.split, model(o), o.count, o.beacon, o.families.split(",") if o.families else None, o.more, o.repeats, o.note); print(f"{ROOT / 'results' / o.name / 'plan.json'}: {len(plan['blocks'])} blocks of {len(plan['setups'])} runs"); print(estimate.words(plan)); return 0
     if do == "estimate": print(estimate.words(json.loads((campaign.RESULTS / o.name / "plan.json").read_text()))); return 0
-    if do == "budgets": print(estimate.budgets(o.setups.split(","), model(argparse.Namespace(price=o.price, pretend="right", effort=None, format=None))["price"], [float(x) for x in o.dollars.split(",")])); return 0
+    if do == "budgets": print(estimate.budgets(o.setups.split(","), model(argparse.Namespace(price=o.price, longer=o.longer, pretend="right", effort=None, format=None))["price"], [float(x) for x in o.dollars.split(",")])); return 0
     if do == "measure": estimate.measure(o.setups.split(","), places(o.places), o.jobs); return 0
     if do == "run": campaign.go(o.name, places(o.places), o.jobs, o.purse, o.most, o.pay, blocks=o.blocks, more=o.more); return 0
     if do == "report":
