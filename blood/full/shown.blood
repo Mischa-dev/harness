@@ -280,6 +280,29 @@ fn number_open(mut things: Vec<Thing>, s: Option<harness.core.State>) -> bool {
     true
 }
 
+/// Puts to each answer what the harness found about the work when it was given, as its owner heard it. What was found isn't in the log
+/// itself, only what each check said, so the life is gone through again by the same rules.
+priv fn add_verdicts(name: str, start: u32, end: u32, mut things: Vec<Thing>) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.core.State {}
+    harness.agent.each_of(name, 0) { n, e =>
+        if n >= end { return }
+        let (words, returns): (Option<str>, u64) = if s.parts.goal is .Some(g) { (g.claim.clone(), g.returns) } else { (.None, 0) }
+        s.apply(e)
+        let .Looked { subject, .. } = e.event else { return }
+        let .Some(g) = s.parts.goal else { return }
+        if n < start || g.claim is .Some(_) { return }
+        let back = words is .Some(_) && g.returns > returns
+        if !back && (g.last is .Open || g.subject != subject) { return }
+        let at = things.len()
+        while at > 0 && things[at - 1].n > n { at -= 1 }
+        if back { let _ = try things.insert(at, .{ n, at: e.at, kind: "note", text: "That answer was held back, because the work isn't done. It goes on with it." }); return }
+        let i = at
+        while i > 0 && !(things[i - 1].kind == "said" && things[i - 1].who == name) { i -= 1 }
+        // Without words of its own, or if they are on the page before, the line stands alone.
+        if i > 0 && (words ?? "").trim() != "" { things[i - 1].text = "${things[i - 1].text}\n\n${g.told(subject)}" } else { let _ = try things.insert(at, .{ n, at: e.at, kind: "said", who: name.clone(), text: g.told(subject) }) }
+    }?
+}
+
 /// The newest things in a life, those before number `before`, or those from number `from` on.
 priv fn life(name: str, ask: std.json.Value, mut f: harness.agent.Fields) needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
     let count = harness.agent.count_of(name)?
@@ -289,6 +312,7 @@ priv fn life(name: str, ask: std.json.Value, mut f: harness.agent.Fields) needs 
     let window = most * 8
     let things: Vec<Thing> = []
     let start: u32 = 0
+    let looked = false
     let tries: u64 = 0
     loop {
         things.clear()
@@ -297,6 +321,7 @@ priv fn life(name: str, ask: std.json.Value, mut f: harness.agent.Fields) needs 
         let told = false
         start = if from is .Some(f) { std.num.clamp<i64>(f, 0, end.to_i64()).to_u32() } else { end - std.num.min<u64>(end.to_u64(), window).to_u32() }
         harness.agent.each_of(name, start) { n, e =>
+            if n < end && e.event is .Looked { .. } { looked = true }
             if n < end && (from is .None || things.len() < most) { things.append_move(things_in(name, n, e)) }
             else if !told { more.append_move(things_in(name, n, e)); told = more.any({ t => t.call != 0 }) }
         }?
@@ -310,6 +335,8 @@ priv fn life(name: str, ask: std.json.Value, mut f: harness.agent.Fields) needs 
         tries += 1
         if !left || tries == 3 { break }
     }
+    // A page that is full ends sooner, and what was found after its end is on the next one.
+    if looked { add_verdicts(name, start, if from is .Some(_) && things.len() >= most { things[things.len() - 1].n + 1 } else { end }, mut things)? }
     let skip = if from is .None && things.len() > most {
         // A reply and its calls stay together.
         let at = things.len() - most

@@ -1145,3 +1145,11 @@ Somebody who hadn't written them took apart what had landed last: calendar and m
 **The hour that comes twice was tested in the owner's zone and not in the event's.** The owner said yes to 07:15, and the calendar had 06:15.
 
 **A list of how keys begin is old on the day it is written.** The import knew 27 beginnings, and none of Telegram, Groq or xAI. The page promised that what stands behind `token` stays out, and that was only so for settings and not for notes. Those notes go to the model with every question. Now the name before it counts in notes too.
+
+## What the past says of a verdict (27 December 2026)
+
+"Every client shows the same verdict" was on the list of what nothing covers. The first test of it was red at once, and not where we looked. The terminal, both pages, Telegram and the socket agreed when the work was checked. But the log, and a page that is opened later, showed only what the agent had said of its own work, `Done. All tests pass, verified.`, with a list of single checks under it. The line of the harness was missing. An answer that the harness had held back stood there as if somebody had got it.
+
+The line isn't in the log, because it follows from what is. So the past is gone through again by the same rules, and only for a page that has such a turn on it. That is 3.5 KB of `harness`. A second kind of event would have been smaller, and the harness of last week would have refused the whole life for it.
+
+A test that plays one life to everybody at once is cheap: nine turns, six ways to look, two seconds.

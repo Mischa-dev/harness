@@ -71,6 +71,8 @@ It ends with 0 if the work is verified and with 4 if not, so a script needs to r
 
 `harness proof ada` shows what was found last, with what each check said, and whether the work is still the same. It ends with 0 only if the work that is there now is verified.
 
+The log and the pages show each past answer with the line that it went out with. An answer that was held back says so there, because you never got it.
+
 `harness proof ada accept only a draft` says that you take it as it is. That is kept beside the finding and changes nothing about it: it goes on saying `failed`.
 
 ## What happens

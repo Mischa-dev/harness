@@ -399,16 +399,18 @@ MUTANTS = [
     ("a name may lead to this very machine", "reach/cli/run.blood", "if !w.through && !w.place.private && at.any", "if false && at.any"),
     ("a program greets somebody else than it asked for", "reach/cli/run.blood", "if host != w.place.host {", "if false {"),
     ("a second greeting isn't looked at", "reach/cli/run.blood", ".Some(true) => { w.stage = .GreetsAgain;", ".Some(true) => { w.stage = .Open;"),
+    ("whoever comes later reads only what the agent says of its work", "full/shown.blood", "if looked { add_verdicts(", "if false { add_verdicts("),
+    ("an answer that nobody got stands in the past as if", "full/shown.blood", "if back { let _ = try things.insert(", "if false { let _ = try things.insert("),
     ("another port of a named host is open", "reach/place.blood", "p.host == host && p.port == port", "p.host == host"),
     ("a sandbox with a network is taken for one without", "reach/cli/order.blood", " || o.options.contains(\"--share-net\")", ""),
 ]
 
 
 # What only real programs show, and the program that these are in.
-REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part",
+REAL = {"shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part", "full/shown.blood": "harness",
         "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
 # The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
-TRIED = {"full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
+TRIED = {"full/shown.blood": "same verdict", "full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
 # What an attack in reviews/claims.py shows: its words, and the program that is broken.
 ATTACKS = {"files of a definition judge by a rule of the owner": ("dont judge by", "harness-prove"), "a check that comes with a question gets files of a definition": ("with a question", "harness-prove"),
            "a part of a definition judges by a rule of the owner": ("part of a definition", "harness-prove"), "what a rule names isn't in the name of the work": ("isnt part of the work", "harness-prove"),

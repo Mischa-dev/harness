@@ -782,7 +782,8 @@
     "full/staff.blood"
    ],
    "owner": "full/staff.blood",
-   "next": "The order of the two in the model"
+   "next": "The order of the two in the model",
+   "eased": "It was covered by nothing, and is tested now. What it says is what is tested: the calls that begin after a right is gone, and not what runs already."
   },
   {
    "id": "B-DAY",
@@ -2007,7 +2008,7 @@
    ],
    "owner": "core/fold.blood",
    "next": "Count what came since as B-CUT does, and put away before the provider refuses",
-   "eased": "Nothing was taken away. The limits say now which other claim is about a single long message."
+   "eased": "Nothing was taken away. What came since the last count can be a token a byte, as was measured, and the limits say so now. What of that is counted has a claim of its own: B-CUT."
   },
   {
    "id": "N-BYTES",
@@ -2078,18 +2079,25 @@
   {
    "id": "N-VERDICT",
    "subsystem": "protocols",
-   "method": "not covered",
-   "claim": "Every client shows the same verdict for the same work.",
-   "about": "-",
-   "checks": [],
-   "assumes": [],
-   "limits": "The event is one and the same for all, and only the terminal and the page were looked at by hand.",
-   "controls": [],
-   "sources": [
-    "agent/live.blood"
+   "method": "tests",
+   "claim": "Every client shows the same verdict for the same work, when it is found and to whoever comes later.",
+   "about": "the installed programs: `harness ask`, `chat`, `log` and `proof`, both pages, Telegram, and the socket that all others use",
+   "checks": [
+    "ci:python3 full/e2e.py"
    ],
-   "owner": "agent/live.blood",
-   "next": "One recorded life played to every client, and what each shows compared"
+   "assumes": [],
+   "limits": "Verified, failed and not to be checked, for one check, each asked for from three places. A package for another messenger gets the same words from the socket, and what that service makes of them isn't looked at. `harness log` of the time before this was tested showed the checks one by one and no verdict.",
+   "controls": [
+    "core:whoever comes later reads only what the agent says of its work",
+    "core:an answer that nobody got stands in the past as if"
+   ],
+   "sources": [
+    "agent/live.blood",
+    "full/shown.blood"
+   ],
+   "owner": "full/shown.blood",
+   "next": "The same for a verdict that waits for a person",
+   "eased": "It was covered by nothing, and is tested now. It asks for more than before: also what is shown later."
   },
   {
    "id": "T-IMPORT",
@@ -2138,7 +2146,8 @@
     "full/import.blood"
    ],
    "owner": "full/import.blood",
-   "next": ""
+   "next": "",
+   "eased": "It was covered by nothing, and is tested now, for each of the four programs that an import reads. The program that is broken for it is the importer itself."
   },
   {
    "id": "T-BACKUP",
@@ -2531,7 +2540,7 @@
   "agents/test.py": 122,
   "checks/test.py": 42,
   "evals/test_evals.py": 64,
-  "full/e2e.py": 562,
+  "full/e2e.py": 572,
   "proof/test.py": 70,
   "proofs/assure.py": 1,
   "proofs/test_assure.py": 63,

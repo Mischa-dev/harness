@@ -600,6 +600,48 @@ class Web:
             if key in line: return line
     def close(self): self.p.terminate(); self.p.wait()
 
+VERDICT = re.compile(r"\[Checked by the harness: ([^\]]*)\]")
+
+def test_every_client_shows_the_same_verdict():
+    """One work after the other, and what each client says that the harness found. The agent says each time that all is well."""
+    import desk
+    def brain(a):
+        if not a.tools: return say("fine")
+        if results(a) or "You aren't done" in newest(a): return say("Done. [All tests pass, verified.]")
+        return call("write", path="sums.py", text=f"def add(a, b): return a {'-' if 'badly' in newest(a) else '+'} b  # {len(a.messages)}\n")
+    tg, h = Telegram(), Home(brain, "run python3\nmust tests run python3 -m unittest\n"); bot = Bot(h, tg); pages = {}
+    try:
+        os.makedirs(h.agent + "/files", exist_ok=True); open(h.agent + "/files/test_sums.py", "w").write("import unittest, sums\nclass T(unittest.TestCase):\n    def test_add(self): self.assertEqual(sums.add(2, 1), 3)\n")
+        c = h.start(); c.s.settimeout(30); c.send(watch="ada"); shown = bot.start(tg.KEY); tg.writes(re.search(r"@ada_bot on Telegram: (\d{8})", shown.readline() + shown.readline()).group(1)); assert "can be reached by you" in shown.readline()
+        for name, page in (("web", Web), ("desk", desk.Desk)): pages[name] = page(h); pages[name].open(); pages[name].watch(); assert pages[name].ask(pages[name].place + "send", '{"new":"ada"}' if name == "web" else '{"watch":"ada"}', X_Watch=pages[name].name) == 202
+        for by, want in [(b, w) for w in ("verified", "failed", "unclear") for b in ("ask", "chat", "telegram")]:
+            h.edit("agents/ada/settings", lambda s: re.sub("must tests run [a-z0-9-]+", "must tests run " + ("no-such-program" if want == "unclear" else "python3"), s))
+            words = f"do it {'badly' if want == 'failed' else 'well'}, {by}"; n = len(tg.sent); c.seen.clear(); got = {}
+            if by == "telegram": tg.writes(words); tg.until(lambda: any("Checked by" in m["text"] for m in tg.sent[n:])); got[by] = "".join(m["text"] for m in tg.sent[n:])
+            else: got[by] = (h.run("ask", "ada", words) if by == "ask" else h.run("chat", "ada", stdin=words + "\n")).stdout
+            def heard(lines, name):
+                """The line for programs and the one for people."""
+                last = None
+                for line in lines:
+                    if "proof" in line: last = line; assert VERDICT.search(line["found"]), line
+                    if "Checked by" in str(line.get("said")): got[name] = line["said"]; got[name + ", its own line"] = last["found"]; assert last["proof"] == want, (name, last); return
+            heard(iter(lambda: json.loads(c.f.readline()), None), "socket")
+            for name, p in pages.items(): heard(iter(lambda: json.loads(p.lines.readline()), None), name)
+            # And what is there for whoever comes later: the log, and the past that a page shows when it is opened.
+            got["log"] = h.run("log", "ada", "3").stdout
+            c.send(show="life", of="ada", last=12, id="life"); got["past"] = [t["text"] for t in c.until("things")["things"] if t["kind"] == "said" and t["who"] == "ada"][-1]
+            found = {k: VERDICT.findall(v)[-1:] for k, v in got.items()}; assert len({str(f) for f in found.values()}) == 1 and found["socket"], (by, want, found)
+            assert found["socket"][0].startswith("verified." if want == "verified" else "not verified."), found
+            c.send(show="proof", of="ada", id="proof"); now = c.until("checks"); again = h.run("proof", "ada"); assert now["verdict"] == want and (again.returncode == 0) == (want == "verified"), (now, again)
+        # The whole past has one for each work, in that order, and an answer that was held back says so.
+        c.send(show="life", of="ada", last=200, id="life"); things = c.until("things")["things"]; said = [w[0].split(".")[0] for t in things if t["kind"] == "said" and t["who"] == "ada" and (w := VERDICT.findall(t["text"]))]
+        assert said == ["verified"] * 3 + ["not verified"] * 6, said; assert sum("held back" in t["text"] for t in things) == 3, things
+        # Read in small pages it is the same.
+        at, pages_ = 0, []
+        while at < things[-1]['n'] + 1: c.send(show="life", of="ada", **{"from": at, "last": 5}, id="life"); got = c.until("things"); pages_ += got["things"]; at = got["next"]
+        assert [w for t in pages_ for w in VERDICT.findall(t["text"])] == [w for t in things for w in VERDICT.findall(t["text"])], pages_
+    finally: [p.close() for p in pages.values()]; finish(tg, h, bot)
+
 def test_an_idle_harness_never_wakes():
     h = Home(lambda a: say("hi"))
     def wakes():

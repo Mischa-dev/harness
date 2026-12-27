@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 38 | Tried with examples, some of them random |
-| **not covered** | 8 | Nothing here holds this |
+| **tests** | 39 | Tried with examples, some of them random |
+| **not covered** | 7 | Nothing here holds this |
 
 ## What is assumed
 
@@ -175,7 +175,7 @@ Any bytes are read soundly, and every client is told the same.
 | **N-BYTES** | Any bytes from a provider, a server or a page end in a sound answer or a failure, however they are cut. | **tests**, wire/, mcp/, broker/ and page/ | Random bytes, some thousand of each. |
 | **N-ROUND** | What was said comes back to each provider as it was, and nothing of one provider goes to another. | **tests**, wire/ |  |
 | **N-KEYS** | A key goes only to the provider it is for, and never comes back in an answer. | **tests**, broker/ | A key that a provider says back in another form isn't noticed. Assumes machine. |
-| **N-VERDICT** | Every client shows the same verdict for the same work. | **not covered** | The event is one and the same for all, and only the terminal and the page were looked at by hand. *Next:* One recorded life played to every client, and what each shows compared. |
+| **N-VERDICT** | Every client shows the same verdict for the same work, when it is found and to whoever comes later. | **tests**, the installed programs: `harness ask`, `chat`, `log` and `proof`, both pages, Telegram, and the socket that all others use | Verified, failed and not to be checked, for one check, each asked for from three places. A package for another messenger gets the same words from the socket, and what that service makes of them isn't looked at. `harness log` of the time before this was tested showed the checks one by one and no verdict. *Next:* The same for a verdict that waits for a person. |
 
 ## Learning and migration
 
@@ -291,6 +291,7 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **N-BYTES** | test in `wire`: fuzz: a damaged answer gives a sound reply or a failure, however it is cut<br>test in `wire`: fuzz: a chunked body reads the same however it is cut<br>test in `wire`: where the bytes are cut never matters<br>test in `mcp`: any bytes are read as a message, a schema, arguments or a file without a trap<br>test in `broker`: whatever a provider sends, the caller gets one sound answer or none<br>test in `page`: nothing in a page breaks the reader | 0 |
 | **N-ROUND** | test in `wire`: a reply can be sent back in the format it came in<br>test in `wire`: what one provider keeps to itself never goes to another<br>test in `wire`: fuzz: every request becomes valid JSON that keeps its text | 0 |
 | **N-KEYS** | test in `broker`: a request goes out with the route's key, and without the caller's<br>test in `broker`: a key that a server says back is hidden, however the answer is cut | 0 |
+| **N-VERDICT** | `python3 full/e2e.py` | 2 |
 | **T-IMPORT** | test in `full`: what somebody changed here is never written over<br>test in `full`: a note that was changed is known by what it still says<br>test in `shelves`: whatever ends it in the middle, a skill is the old one or the new one<br>test in `moving`: what is surely a key is left out of a text<br>test in `moving`: what a program is started with has no keys either | 3 |
 | **T-RIGHTS** | test in `full`: a line that an import may write takes something away or is no line at all<br>`python3 full/e2e.py` | 2 |
 | **T-BACKUP** | test in `agent`: a life goes into a backup and out of it, and is the same to the last entry<br>test in `agent`: what came due since the backup doesn't come all at once<br>test in `full`: any byte that changed and any end that is missing is noticed<br>test in `full`: nothing gets out of the folder | 0 |
