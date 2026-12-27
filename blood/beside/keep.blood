@@ -204,8 +204,9 @@ priv fn Kept.open(mut k: Kept, mut e: Ear) needs { Machine } fails { Wrong, std.
     let p = k.place.clone()
     if "${p.door()}/harness.sock".len() > std.os.UNIX_PATH_MAX || p.socket().len() > std.os.UNIX_PATH_MAX { fail wrong("the path of this home is too long for its sockets, which may have ${std.os.UNIX_PATH_MAX} letters") }
     std.sys.Fs.make_dir_all("${p.root}/beside")?
+    // A new one, as what was started by one that was killed may still be there, and that has the old one.
+    std.sys.Fs.remove_tree(p.door())?
     for folder in ["${p.root}/beside/.run", p.run(), p.door(), p.data()] { if !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder, 0o700)? } }
-    for old in ["harness.sock", "broker.sock"] { std.sys.Fs.remove_tree("${p.door()}/$old")? }
     if k.manifest.kind == "channel" {
         std.sys.Fs.make_dir_all("${p.root}/channels/${p.name}")?
         let fd = std.sys.Unix.listen("${p.door()}/harness.sock", 16)?

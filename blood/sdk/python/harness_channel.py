@@ -239,15 +239,18 @@ class Channel:
 
     def _speak_inside(self):
         """There, what waits comes over the socket, in its order, and is given again until this says that it arrived."""
-        wait = 0
+        wait = gone = 0
         while True:
             try:
                 with Line(self._socket) as l:
-                    l.send({"listen": True})
+                    gone = 0; l.send({"listen": True})
                     while True:
                         for v in l.lines(3600):
                             if "id" in v: self._take(l, v)
             except (OSError, ValueError) as e: self.warn(f"the harness: {e}")
+            # It is there for as long as whoever started this. Without it, this is left over from a kill, and another does its work.
+            gone = 0 if os.path.exists(self._socket) else gone + 1
+            if gone > 3: raise SystemExit("Whoever started this channel is gone.")
             wait = min(max(wait * 2, 0.2), 30); time.sleep(wait)
 
     def _take(self, l, v):

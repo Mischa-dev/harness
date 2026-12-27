@@ -289,6 +289,18 @@ def test_channels_one_that_comes_while_the_last_one_goes(y):
     assert not lost, f"never started when it came after {lost} seconds"
 
 @yard
+def test_channels_left_over_from_a_kill_get_nothing_any_more(y):
+    # The sandbox asks to be ended with whoever started it a moment after it began. Killed before that, it stays, and it would talk to the service beside the new one.
+    y.h.start(); y.until("quiet", "runs"); keeper, = y.pids("harness-beside run"); pid = next(int(x) for x in subprocess.run(["pgrep", "-P", str(keeper)], capture_output=True, text=True).stdout.split() if "--die-with-parent" in open(f"/proc/{x}/cmdline").read())
+    args = open(f"/proc/{pid}/cmdline").read().split("\0")[:-1]; args.remove("--die-with-parent"); twin = subprocess.Popen(args, cwd=f"/proc/{pid}/cwd", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); args = args[:args.index("--") + 1]
+    knock = "import socket, sys\nfor l in sys.stdin:\n    s = socket.socket(socket.AF_UNIX)\n    try: s.connect('/run/harness/harness.sock'); print('open', flush=True)\n    except OSError as e: print('shut', flush=True)\n    s.close()\n"
+    left = subprocess.Popen(args + ["python3", "-c", knock], cwd=f"/proc/{pid}/cwd", stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        ask = lambda: (left.stdin.write("\n"), left.stdin.flush(), left.stdout.readline())[2]; assert ask() == "open\n"
+        y.kill("child"); y.kill("run"); time.sleep(0.5); y.until("quiet", "runs", 30); C._eventually(lambda: y.ends() == [1, 1]); assert ask() == "shut\n"; twin.wait(20)
+    finally: twin.kill(); left.stdin.close(); left.wait(10)
+
+@yard
 def test_channels_killed_again_and_again_leave_nothing_open(y):
     y.h.start(); y.until("quiet", "runs"); time.sleep(1.5); held = lambda: sorted(os.readlink(f"/proc/{y.h.host.pid}/fd/{f}").split(":")[0] for f in os.listdir(f"/proc/{y.h.host.pid}/fd")); watched = lambda: sum(l.startswith("inotify wd") for f in os.listdir(f"/proc/{y.h.host.pid}/fdinfo") for l in open(f"/proc/{y.h.host.pid}/fdinfo/{f}")); kids = lambda pid: [int(k) for k in subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()]; below = lambda pid: sum(1 + below(k) for k in kids(pid)); programs = lambda: below(y.h.host.pid); before = held(), watched(), programs(); assert before[2] > 3, before
     for i in range(12):

@@ -1155,3 +1155,5 @@ The line isn't in the log, because it follows from what is. So the past is gone 
 A test that plays one life to everybody at once is cheap: nine turns, six ways to look, two seconds.
 
 A script part could say `part({ api: "2" })`, and it ran as one of version 1, since only a number was looked at. A program part was refused for the same. Now both are.
+
+Two channels of a test were still running three hours after it. They were left from `test_nothing_is_lost_when_any_of_it_is_killed_at_any_moment`: `bwrap --die-with-parent` asks to be ended with its parent only after it began, and if the parent is killed before, nobody ends it. On a real machine the next start would have put a second one beside it, with the same door, so both would have fetched the same messages with the same key. The door is a new folder at each start now, and the one that is left over has the old, which is empty.
