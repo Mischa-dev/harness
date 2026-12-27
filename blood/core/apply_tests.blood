@@ -487,6 +487,20 @@ test "a note from the owner is looked for from then on" {
     assert s.gone && s.notes.len() == 1
 }
 
+test "what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were" {
+    let rules = harness.core.Rules { reserve: 390_000, price_in: 1_000_000 }
+    let calls: Event = .Replied { reply: .{ parts: [.Call { id: "a", name: "look", arguments: "{}" }], usage: .{ input: 9_000 }, stop: .Calls }, cost: 0 }
+    let s = after([asks("owner", .Owner, ""), ask(), calls])
+    // The provider counted 9,000 up to here. A list of 9,000 bytes can be 4,500 tokens or more, and never 9,001.
+    let more: Vec<Event> = [.Started { call: 1, messages: 0 }, .Finished { call: 1, text: "f8 0c 91 ".repeat(1_000), failed: false }, .Asked { reserve: 390_000, offset: 0 }]
+    for e in more { s.apply(.{ at: s.at, event: e.clone() }) }
+    let cost = s.cost_so_far(rules, 20_000 + s.size(), s.budget.asked_at)
+    assert cost > 9_000 + 9_000 && cost < 9_000 + 9_000 + 1_000
+    // Nobody counted anything yet.
+    let first = after([asks("owner", .Owner, ""), .Asked { reserve: 390_000, offset: 0 }])
+    assert first.cost_so_far(rules, 9_000 + first.size(), first.budget.asked_at) > 3_000 + first.size()
+}
+
 test "a call that is stopped costs what it can have cost by then, and not the most it could have" {
     let rules = harness.core.Rules { reserve: 390_000, price_in: 1_000_000, price_out: 5_000_000 }
     let s = after([asks("owner", .Owner, ""), .Asked { reserve: 390_000, offset: 0 }])

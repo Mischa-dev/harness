@@ -84,10 +84,10 @@ class Purse:
         self.spent = json.loads(self.path.read_text()) if self.path.exists() else {"dollars": 0.0, "calls": 0, "input": 0, "cached": 0, "output": 0, "models": [], "unknown": 0}
 
     def hold(self, body):
-        """Sets aside the most this call can cost, or answers None. A token has at least one byte, but on average four, so two is on the safe side."""
+        """Sets aside the most this call can cost, or answers None. A token has at least one byte, and in lists of numbers and keys hardly more: evals/tokens.py."""
         asked = json.loads(body); most = asked.get("max_completion_tokens") or asked.get("max_tokens") or asked.get("max_output_tokens") or 0
         if not most: raise ValueError("a call without a limit on its output")
-        held = (len(body) / 2 * max([self.price[0]] + self.price[3:]) + most * self.price[2]) / 1e6
+        held = (len(body) * max([self.price[0]] + self.price[3:]) + most * self.price[2]) / 1e6
         with self.lock:
             if self.spent["dollars"] + self.held + held > self.most: return None
             self.held += held; return held

@@ -60,5 +60,5 @@ fn set_command(root: str, given: Vec<str>) needs { std.sys.Fs, std.sys.Clock, st
     try { let _ = harness.home.Home.read(root)?.agent(name, now())? } catch {
         harness.settings.Problem { what: why, .. } => { harness.line.put(file, before)?; fail oops("$why. Nothing was changed.") }
     }
-    say(if away { "It is gone, from $name's next turn on.\n" } else { "$what $value, from $name's next turn on.\n" })
+    say(if away { "It is gone, from $name's next step on.\n" } else { "$what $value, from $name's next step on.\n" })
 }

@@ -11,8 +11,8 @@ A model isn't the program, and a number of steps isn't all of them. So each line
 | **all states** | 2 | The program itself, in every state that there is within the numbers named |
 | **searched** | 4 | The program itself, in every order of events up to a number of steps. What needs more steps would be missed |
 | **traces** | 0 | Compared over many lives, which is a test and not a proof |
-| **tests** | 35 | Tried with examples, some of them random |
-| **not covered** | 10 | Nothing here holds this |
+| **tests** | 37 | Tried with examples, some of them random |
+| **not covered** | 9 | Nothing here holds this |
 
 ## What is assumed
 
@@ -20,7 +20,7 @@ Nothing here is checked. If one of these isn't so, what rests on it says nothing
 
 | | | Rests on it |
 |---|---|---|
-| **prices** | The provider bills by the prices in the settings and takes no more tokens than it was allowed. A price for cached tokens that is left out counts as 0 there. A provider that was busy or refused took nothing. | W-MONEY, B-DAY, B-TOTAL, B-PRICES |
+| **prices** | The provider bills by the prices in the settings and takes no more tokens than it was allowed. A price for cached tokens that is left out counts as 0 there. A provider that was busy or refused took nothing. | W-MONEY, B-DAY, B-TOTAL, B-CUT, B-PRICES |
 | **times** | Times are from 1970 on and before the year 146 million, and no event is dated before the moment it was decided at. | S-CLOCK, W-MONEY, B-DAY, B-TOTAL |
 | **limit** | The daily limit is below 2^64 - 1 millionths of a dollar, and what a worker may cost, and what is set aside for helpers together, below 2^63. | W-MONEY, B-DAY, B-TOTAL |
 | **saved** | `agent/live.blood` saves what it is about to do before it does it, and the disk keeps what it was given. R-LIVE tries that. | S-ORDERS, W-MONEY, W-ONCE, W-WORK, A-YES, A-ONE, A-ASK, A-TWO, B-DAY, B-TOTAL, R-ONCE, V-VERIFIED, V-FAILED, V-SEARCH |
@@ -80,7 +80,7 @@ A yes is for one call and its words, and nobody passes on more than they have.
 | **A-WALLS** | Walled actions need a yes, protected files can't be written, and a yes opens no other wall. | **tests**, walls/, and the types: only `Gate.clear` can make the `Cleared` that a tool wants | Compared with the Rust walls on 250,000 random effects, by hand and not on every change. Assumes machine. *Next:* An exhaustive table of effects and rules against a specification in Lean. |
 | **A-AREA** | No work area can have in it what decides about an agent, wherever a link leads and whenever it comes. | **tests**, walls/, home/ and hands/ | Small homes, each arrangement of them. |
 | **A-LESS** | Nobody passes on more than they have: a worker can change only what it was given, a part uses only what it was granted, and a worker's own wishes don't widen what is run. | **tests**, hands/, parts/ and prover/ | Assumes machine. *Next:* Grants as sets, and a proof that each hand over makes them smaller. |
-| **A-REVOKE** | A right that is taken away while a call is on its way isn't used any more. | **not covered** | A change of the settings counts from the next time the agent wakes. What was begun before goes on. *Next:* Say which of the two comes first when they come together, and test it. |
+| **A-REVOKE** | A right that is taken away in the middle of a turn isn't used by any call that begins after that, also if one answer asked for several. | **tests**, agent/, and the installed programs: a turn with three calls, of which the first still runs | A program or a part that runs already goes on with what it was given. The files are looked at by the time they were written and their length, and between that look and the call there are some microseconds. The list of all servers, `servers`, is read when the harness starts. *Next:* The order of the two in the model. |
 
 ## Cost tracking
 
@@ -91,6 +91,7 @@ Limits hold, sums don't overflow, and rounding is never in the agent's favor.
 | **B-DAY** | What an allowance really pays for, and what the program thinks it has spent and set aside, stay within the largest daily limit there was. | **proven**, the model | It says nothing about what a provider bills beside that. The clock may jump, and the owner may travel. Assumes prices, times, limit, saved, alone. |
 | **B-ALLOWANCE** | From any moment to a later one there are no more new allowances than new days and yeses of the owner to go on, whatever things cost, whatever the limits are and whatever the clock shows. | **proven**, the model | New days are days of the agent's own calendar, which only goes forward. A clock that is ahead brings its day early, and only once. |
 | **B-TOTAL** | What an agent costs in all of its life, with its workers, stays within `total_limit`. | **proven**, the model | As long as `total_limit` itself stays the same or grows. Assumes prices, times, limit, saved, alone. |
+| **B-CUT** | A model call that was cut off, of which no provider says what it cost, counts with at least what went out and what can have been written by then, or with all that was set aside. | **tests**, core/, and evals/tokens.py for what a token is | Instructions and notes are taken for what people write, with three bytes a token or more. By the count of GPT-6 Luna prose has 3.6 to 7.9 in seven languages, a list of files 2.1 and base64 1.5. A picture counts as 6,000. No model is taken to write more than 1,000 tokens a second. Assumes prices. *Next:* The count of other providers. |
 | **B-PRICES** | What is set aside for a call covers any call that the settings allow, whatever part of it was cached. | **proven**, the arithmetic of wire/profile.blood and home/home.blood, written again in Lean | Whole numbers without an end. In 64 bits it would need more than 10^19 millionths. Assumes prices. *Next:* The same of the compiled code. `cost` has no loop, but `Home.agent` does. |
 | **C-CHANGED** | The compiled code does what the model does: `changed`, which adds and takes off without going round, for all inputs. It never traps. | **the compiled code**, the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang` | What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs. Assumes blood, small. |
 | **C-SPEND** | The compiled code does what the model does: `Budget.spend`, for all inputs. It never traps. | **the compiled code**, the LLVM code that Blood makes of `harness` for x86-64, before `tools/small-clang` | What `tools/small-clang`, LLVM and the linker make of it isn't looked at here, nor `harness` for ARM64 and the other programs. Assumes blood, small. |
@@ -163,7 +164,7 @@ Looking up finds what reading everything finds, wiped is gone, and nobody sees a
 | **M-OUTSIDE** | The model with tools never sees outside words that no reader has read. | **searched**, the real `apply` and `next`. 407,356 states, 8 steps | 8 steps, and for parts and servers only tests. *Next:* Mark every text with where it comes from, and prove that the marks are never lost. |
 | **M-KNOWN** | Once words from outside were in a conversation, that stays known: when it is made short, when words are struck, and when it is saved and read again. | **tests**, core/ | One life of each kind. *Next:* In the search: once it is known, no event takes it back. |
 | **M-LONG** | One message that is longer than a model takes stops nobody: its start and end are shown, and so are those of all long messages when a provider says that it was sent too much. | **tests**, core/ | The words of three providers for that, and otherwise the last two of four refusals. |
-| **M-ROOM** | What is sent to the model fits what it can read, by the provider's own count, and the instructions are always in it. | **not covered** | Lengths are estimated from bytes. No provider's way of counting was compared. A single message that is too long, and a provider that says so, are M-LONG. *Next:* Compare the estimate with counts that providers returned. |
+| **M-ROOM** | What is sent to the model fits what it can read, by the provider's own count, and the instructions are always in it. | **not covered** | Whether a conversation is put away goes by the provider's own count of the last request. What came since isn't in it, and that can be as many tokens as it has bytes. If it was too much, the provider says so, and M-LONG is about what follows. *Next:* Count what came since as B-CUT does, and put away before the provider refuses. |
 
 ## Protocols and clients
 
@@ -248,9 +249,11 @@ Each was shown by a proof that failed or a search, and has a test now that would
 | **A-WALLS** | test in `walls`: walled actions need approval<br>test in `walls`: a yes opens an approval and no other wall<br>test in `walls`: links cannot launder a protected or outside path<br>test in `walls`: a standing yes counts for what the owner said it for, and for nothing else<br>test in `hands`: every tool stops at the walls | 0 |
 | **A-AREA** | test in `walls`: no work area can have in it what decides about an agent<br>test in `walls`: in every small home, no work area that is allowed has anything in it but work | 3 |
 | **A-LESS** | test in `hands`: a worker can change only what it was given<br>test in `parts`: a part uses the agent's tools only as far as it was granted, and never past the walls<br>`python3 proof/test.py` | 1 |
+| **A-REVOKE** | test in `agent`: nothing more is run by rules that have changed, and nothing is lost by that<br>`python3 full/e2e.py` | 1 |
 | **B-DAY** | theorem `Harness.Budget.kept`<br>traces of `money`<br>traces of `money restarts`<br>traces of `room`<br>traces of `hiring`<br>theorem `Harness.Budget.good_day`<br>theorem `Harness.Budget.no_more`<br>theorem `Harness.Budget.no_worker`<br>theorem `Harness.Budget.next_day`<br>theorem `Harness.Budget.goes_on`<br>theorem `Harness.Budget.crash_in_a_call` | 11 |
 | **B-ALLOWANCE** | theorem `Harness.Budget.one_a_day`<br>traces of `money`<br>test in `proofs/traces`: a journey to the west, back into yesterday, gives nobody more to spend | 2 |
 | **B-TOTAL** | theorem `Harness.Budget.kept_total`<br>traces of `money`<br>traces of `hiring`<br>theorem `Harness.Budget.hire_past_total_mended` | 1 |
+| **B-CUT** | test in `core`: what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were<br>test in `core`: a call that is stopped costs what it can have cost by then, and not the most it could have | 1 |
 | **B-PRICES** | theorem `Harness.Budget.reserve_covers`<br>traces of `prices` | 0 |
 | **C-CHANGED** | theorem `Harness.Compiled.changed_is`<br>`check.py --code` | 0 |
 | **C-SPEND** | theorem `Harness.Compiled.spend_is`<br>`check.py --code` | 0 |

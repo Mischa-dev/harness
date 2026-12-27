@@ -162,7 +162,7 @@ fn apply(root: str, p: harness.defs.Plan) needs { Hands } fails { harness.settin
     tell(p.agent, new)
 }
 
-/// Whoever is awake goes on with what they began, and has the new one from the next turn on.
+/// Whoever is awake goes on with what they began, and has the new one from the next call of a tool on. Otherwise a right that is gone could still be used for the rest of a turn.
 fn tell(agent: str, new: bool) needs { Hands } {
     let me = beside("harness-part") catch { _ => return }
     let c = std.sys.command(me)

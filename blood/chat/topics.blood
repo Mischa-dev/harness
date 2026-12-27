@@ -180,7 +180,7 @@ Where things are
   agents/NAME/files         the folder it works in
   store/                    everything that happened
 
-Changes to these files count from the next turn on. `harness check` finds mistakes in them.
+Changes to these files count from the next step on, also in the middle of a turn. `harness check` finds mistakes in them.
 """
 
 const SERVER: str = """

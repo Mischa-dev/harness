@@ -48,7 +48,7 @@ While you write, the harness's own reader looks at the text and says which line 
 
 The file is replaced in one step. What was there before is kept in `.desk/before/` in the home, the last 40 of each file. If the home is a git repository, its commits are listed too, and each can be compared and put back. Putting back is a change like any other: you see it, and save it. The page never commits anything.
 
-A change counts from the agent's next turn on. A few settings need a new start of the harness, and [settings.md](settings.md) says which.
+A change counts from the agent's next step on, also in the middle of a turn. A few settings need a new start of the harness, and [settings.md](settings.md) says which.
 
 ## Who may use it
 

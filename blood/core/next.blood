@@ -293,9 +293,19 @@ const FORM: u64 = 500
 
 /// What the running model call can have cost by now, when it was sent so many bytes, or 0 if nobody knows.
 /// Whoever hangs up is only told how long an answer was when it ended by itself.
+/// What people write has three bytes a token and more. Lists, code of numbers and keys have two or one, and none has less,
+/// so what came since the provider last counted has as many tokens as bytes: evals/tokens.py has what one counted.
 pub fn State.cost_so_far(s: State, rules: Rules, sent: u64, now: i64) -> u64 {
     if sent == 0 { return s.budget.reserved }
-    let told = std.num.max<u64>(if s.parts.thinks == 0 { s.context } else { 0 }, sent / 3 + FORM)
+    let told = FORM + if s.parts.thinks != 0 { sent } else {
+        let new: u64 = 0
+        for i in 0..s.messages.len() {
+            let m = s.messages[s.messages.len() - 1 - i]
+            if m.role == .Agent && s.context > 0 { break }
+            for p in m.parts { new += p.size() }
+        }
+        std.num.max<u64>(s.context + new, sent / 3 + new - new / 3)
+    }
     let wrote = (std.num.max<i64>(now - s.budget.asked_at, 0).to_u64() / 1_000 + 1).saturating_mul(FASTEST)
     std.num.min<u64>(told.saturating_mul(rules.price_in).saturating_add(wrote.saturating_mul(rules.price_out)) / 1_000_000 + 1, s.budget.reserved)
 }

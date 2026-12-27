@@ -128,6 +128,8 @@ With `--setting "fold 12000"` on top, a storm keeps its trouble and nothing is p
 
 ### Work that comes again
 
+`tokens.py` asks a provider how many tokens 18 kinds of text have, from Hindi to base64, for less than a cent. [The journal](../docs/journal.md) has the answers.
+
 `again.py` has 8 open kinds of work, such as invoices, time sheets and phone numbers. Each comes six times, in a conversation of its own, with three house rules that nobody mentions before the owner has seen a mistake.
 In the fourth round one rule is turned around for that time only. The share that counts is of rules kept at the first try after the first round. `test_again.py` works out all right answers a second time.
 

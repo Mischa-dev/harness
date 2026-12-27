@@ -274,6 +274,21 @@ def test_the_broker_comes_back_when_it_is_killed():
         h.kill(); time.sleep(0.2); assert broker() == [], "the broker outlived the harness"
     finally: h.close()
 
+def test_a_right_that_is_taken_away_counts_from_the_next_call_on():
+    """An answer can have several calls, and the first may take minutes. What the owner takes away then isn't used by the second."""
+    def brain(a):
+        if "go" in a.last: return {"calls": [("run", {"program": "sleep", "args": ["1.5"]}), ("run", {"program": "echo", "args": ["second"]}), ("write", {"path": "x.txt", "text": "hi"})]}
+        return say(" / ".join(text(m).strip().replace("\n", " ") for m in a.messages if m["role"] == "tool"))
+    for how in ("command", "by hand"):
+        h = Home(brain, "run echo\nrun sleep\n")
+        try:
+            c = h.start(); c.send(to="ada", say="go"); c.until("calling", "run"); time.sleep(0.5)
+            if how == "command": assert h.run("set", "ada", "run", "-", "echo").returncode == 0
+            else: h.edit("agents/ada/settings", lambda s: s.replace("run echo\n", ""))
+            said = c.until("said")["said"]; first, second, third = said.split(" / ")
+            assert "[exit 0]" in first and "second" not in second and "Not run" in second and third == "Made x.txt.", (how, said)
+        finally: h.close()
+
 def test_a_mistake_in_the_settings_names_its_line():
     h = Home(lambda a: say("fine"))
     try:

@@ -2,7 +2,7 @@
 
 A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything in it is text you can edit. One setting is one line: a name, a space, a value. A line that starts with `#` is a comment, and nothing after a value is.
 
-`harness set quiet 22:00-08:00` changes one of an agent without opening the file, `harness set quiet -` takes it away, and `harness set` shows them. `harness check` finds mistakes and names the line. A change counts from the next turn on, but where it says otherwise here.
+`harness set quiet 22:00-08:00` changes one of an agent without opening the file, `harness set quiet -` takes it away, and `harness set` shows them. `harness check` finds mistakes and names the line. A change counts from the next step on: before each call of a tool the harness looks whether a settings file was written, and if so it reads all of it again. So a right that you take away in the middle of a turn isn't used by the call after it. What runs already goes on until it is done, or until you send `/stop`. All this holds but where it says otherwise here.
 
 - [`settings`](#settings): the models, for everyone
 - [`agents/NAME/settings`](#agentsnamesettings): what one agent may do

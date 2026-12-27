@@ -113,6 +113,26 @@ layer harness.mcp.Servers.Only(names: Vec<str>): harness.mcp.Servers needs { har
     fn hide(server: str, text: str) -> str { harness.mcp.Servers.hide(server, text) }
 }
 
+/// An owner who takes a right away means the call after this one too, and one answer can have many calls.
+layer harness.agent.Door.Settled(root: str, boss: str, began: str): harness.agent.Door needs { harness.agent.Door, std.sys.Fs } {
+    fn take() -> Vec<harness.core.Event> { harness.agent.Door.take() }
+    fn letters() -> bool { harness.agent.Door.letters() }
+    fn urgent() -> bool { harness.agent.Door.urgent() }
+    fn stopped() -> bool { harness.agent.Door.stopped() }
+    fn show(what: harness.agent.Shown) { harness.agent.Door.show(what) }
+    fn changed() -> bool { marks_of(root, boss) != began }
+}
+
+/// When what decides about an agent was last written, and how long it is.
+priv fn marks_of(root: str, boss: str) -> str needs { std.sys.Fs } {
+    let out = ""
+    for file in ["$root/settings", "$root/agents/${harness.core.kind_of(boss)}/settings", "$root/agents/${harness.core.kind_of(boss)}/from"] {
+        let s = std.sys.Fs.stat(file) catch { _ => { out.push("-"); continue } }
+        out.push("${s.changed.ns}:${s.len} ")
+    }
+    out
+}
+
 pub fn address_of(home: harness.home.Home) -> harness.net.Address {
     let port: Option<u64> = try home.broker.parse_u64()
     if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
@@ -121,7 +141,7 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
 layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
     fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
-        try { live(root, known, seen, apart_of, name, mut a)? } catch {
+        try { loop { let until = live(root, known, seen, apart_of, name, mut a)?; if until != .Some(harness.agent.AGAIN) { return until } } } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
             Oops { what } => fail harness.host.Unfit { why: what }
             _ => ?
@@ -158,6 +178,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
         e => fail e
     }
     let boss = harness.core.boss_of(name)
+    let began = marks_of(root, boss)
     let was: Option<harness.home.Apart> = apart_of.with_mutex { mut all => if all.find_index({ w => w.who == boss }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
     let was = was ?? harness.home.Apart {}
     let stamp = was.stamp
@@ -224,7 +245,7 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
         harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
         harness.agent.Mind.Http(address_of(home), models, helper.clone()),
     } {
-        provide { harness.agent.Judge.Beside(root.clone(), name.clone(), if apart { walls.root.clone() } else { "" }) } {
+        provide { harness.agent.Judge.Beside(root.clone(), name.clone(), if apart { walls.root.clone() } else { "" }), harness.agent.Door.Settled(root.clone(), boss.clone(), began) } {
         provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
             provide { harness.policy.Toolbox.All(kit, seen), harness.parts.Web.Of(root.clone()) } {
                 // A worker gets what parts forbid, and not what they add. One way through all of this is also one

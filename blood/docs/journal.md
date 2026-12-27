@@ -1115,3 +1115,21 @@ We had said beforehand that it needs ten points to be worth it, so it isn't in t
 
 **"Every third Wednesday" was a promise that nobody kept.** The model wrote `0 7 15-21 * 3`, the harness took it, and the owner was told what they wanted to hear. But cron takes either of two days, so it would have rung on ten days a month. All our tests of cron passed, since they asked if a line comes
 when it says. Nobody had asked if it says what was meant. Such a line is refused now, a time that is left out is named, and the owner sees what was really set. From 88% it went to 94% on sentences that nobody had tuned on. We had wanted 95, so the table still says "partial".
+
+## A right that is taken away, and a token that was no word (27 December 2026)
+
+Ten claims in [the list of guarantees](guarantees.md) said "not covered". We took two of them and simply tried what happens.
+
+**A right that was taken away was used for the rest of the turn.** One answer of a model can ask for several things. While the first one ran, we took away what the second needed, with `harness set`. It ran all the same, since the settings were read when a turn began. Now the harness looks before each call whether they were written, which takes three looks at a file, and goes on by what they say.
+
+**Three bytes a token is right for letters to a landlord, and wrong for a list of files.** Nobody says what a model call cost that was cut off, so we work it out from what was sent. For $0.006 GPT-6 Luna counted 18 kinds of text for us:
+
+| | bytes a token |
+| --- | --- |
+| Hindi, Arabic, German | 7.9, 5.8, 4.5 |
+| code, Japanese, English, Chinese | 4.0, 3.9, 3.9, 3.6 |
+| digits, JSON, faces, a list of files | 3.0, 2.4, 2.1, 2.1 |
+| checksums, ids, base64 | 1.8, 1.6, 1.5 |
+| letters of Ur | 1.0 |
+
+So what tools bring was counted with a third or half less than it can have cost, and the list said that we never round in the agent's favor. What came since the last count has as many tokens as bytes now. That is too much for most of it, and never too little.

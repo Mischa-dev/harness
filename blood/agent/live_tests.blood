@@ -5,6 +5,7 @@ namespace harness.agent.tests
 service Lab {
     /// The next thing the model says. With none left it says "ok".
     fn script(reply: harness.core.Reply)
+    fn change()
     fn arrive(e: harness.core.Event)
     fn asked() -> Vec<harness.core.Request>
     fn sent() -> Vec<str>
@@ -18,6 +19,7 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
     let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
     let requests: Shared<Mutex<Vec<harness.core.Request>>> = Shared.new_mutex<Vec<harness.core.Request>>([])
     let out: Shared<Mutex<Vec<str>>> = Shared.new_mutex<Vec<str>>([])
+    let changes: Shared<Mutex<Vec<bool>>> = Shared.new_mutex<Vec<bool>>([])
 
     fn script(reply: harness.core.Reply) { replies.with_mutex { mut r => r.push(reply.clone()) } }
     fn arrive(e: harness.core.Event) { mail.with_mutex { mut m => m.push(e.clone()) } }
@@ -34,6 +36,8 @@ layer Lab.Memory: Lab, harness.agent.Mind, harness.agent.Door, harness.own.Outle
     fn letters() -> bool { true }
     fn urgent() -> bool { mail.with_mutex { mut m => m.len() > 0 } }
     fn stopped() -> bool { false }
+    fn change() { changes.with_mutex { mut c => c.push(true) } }
+    fn changed() -> bool { changes.with_mutex { mut c => !c.is_empty() } }
     fn show(_what: harness.agent.Shown) {}
 
     fn deliver(_key: str, to: str, text: str, _back: str) fails { harness.policy.ToolFailed } { out.with_mutex { mut o => o.push("$to: $text") } }
@@ -125,6 +129,21 @@ test "a message gets an answer, once" {
         Lab.arrive(owner("1", "hello"))
         let _ = live()?
         assert Lab.sent() == ["owner: hello back"]
+        assert Lab.asked().len() == 1
+    }
+}
+
+test "nothing more is run by rules that have changed, and nothing is lost by that" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        Lab.arrive(owner("1", "Fetch it"))
+        Lab.script(calls("fetch", "{\"say\":\"hello\"}"))
+        Lab.change()
+        let first = live()?
+        assert first.0 == .Some(harness.agent.AGAIN)
+        assert first.1.calls.len() == 1 && first.1.calls[0].phase is .Waiting | .Allowed { .. }
+        // Looked up again, it is still to be done, and is judged by what counts now.
+        let second = live()?
+        assert second.0 == .Some(harness.agent.AGAIN) && second.1.calls.len() == 1
         assert Lab.asked().len() == 1
     }
 }
