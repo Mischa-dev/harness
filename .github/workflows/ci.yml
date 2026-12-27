@@ -192,6 +192,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bubblewrap poppler-utils ffmpeg strace
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # One test counts with strace what a program does that it didn't start itself.
+          sudo sysctl -w kernel.yama.ptrace_scope=0
       - run: tools/get-blood.sh && echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - run: make

@@ -253,7 +253,10 @@ s = conn(); s.sendall(b"x" * 1000)
 rest()
 ''')
         # On a machine where it can be fast enough the calm one gets its turn by luck. So it is counted too how many are let in at one go.
-        p.until("bad", "runs"); at = p.there + "/go"; look = subprocess.Popen(["strace", "-p", str(p.pids("harness-beside run")[0]), "-e", "trace=accept4,epoll_wait,epoll_pwait,epoll_pwait2", "-o", at], stderr=subprocess.DEVNULL) if shutil.which("strace") else None
+        try: may = os.getuid() == 0 or open("/proc/sys/kernel/yama/ptrace_scope").read().strip() == "0"
+        except OSError: may = True
+        p.until("bad", "runs"); at = p.there + "/go"; look = subprocess.Popen(["strace", "-p", str(p.pids("harness-beside run")[0]), "-e", "trace=accept4,epoll_wait,epoll_pwait,epoll_pwait2", "-o", at], stderr=subprocess.DEVNULL) if shutil.which("strace") and may else None
+        if not look: print("      not counted how many: this machine has no strace, or doesn't let it look at others")
         try: assert _done(p, "calm")["worst"] < 3, _told(p, "calm")
         finally:
             if look: look.terminate(); look.wait()
