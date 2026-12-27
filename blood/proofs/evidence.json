@@ -3,31 +3,32 @@
  "blood": "0.0.19",
  "lean": "4.25.0",
  "files": {
-  "agent/agent.blood": "6c242463280aa52d",
-  "agent/agent_tests.blood": "d7530f327ea54e5d",
+  "agent/agent.blood": "debe6c92fb1eac6a",
+  "agent/agent_tests.blood": "368f5c6ed89a70cc",
   "agent/album.blood": "85dc59979d26f753",
   "agent/copy.blood": "498a0ca935f6580c",
   "agent/crash_tests.blood": "10a24093b9a1a12c",
-  "agent/live.blood": "635c7a5720c957ec",
-  "agent/live_tests.blood": "b849aecfa94e8932",
+  "agent/live.blood": "536f9925f574156e",
+  "agent/live_tests.blood": "3eabb1743e736a02",
   "agent/marks.blood": "ad2a04b3e39ff057",
   "agent/marks_tests.blood": "46827a20ef87447e",
   "agent/moments.blood": "32a1e3c48c8aaf65",
   "agent/old.blood": "d398569199ce1e25",
-  "agent/own.blood": "21bfa4a69ee9a890",
+  "agent/own.blood": "7731065badbba9b2",
   "agent/package.blood": "eb0cca86e2f58cc2",
   "agent/past.blood": "de3de4c5b1abd69b",
   "agent/past_tests.blood": "6d7f5adc190a6cd7",
-  "agent/revive.blood": "34e79d4692e3af40",
+  "agent/revive.blood": "c8d5e4b271583871",
   "agent/revive_tests.blood": "5523560bf3b35f48",
   "agent/sorted.blood": "ce41b38b0b0c38bc",
   "agent/spoken.blood": "d2ea956c1cfc1e6a",
+  "code/code.blood": "6240c78815b9c96b",
   "core/acts.blood": "ae50757119bbce2e",
   "core/acts_tests.blood": "b88887725c194542",
   "core/apply.blood": "8cf5398b496f4c98",
-  "core/apply_tests.blood": "96008915dd3b8a4a",
-  "core/cron.blood": "bed583a0117726ee",
-  "core/cron_tests.blood": "65a56eafe15e2b5e",
+  "core/apply_tests.blood": "8de31500ad98ff58",
+  "core/cron.blood": "cd2c38475fcef1b9",
+  "core/cron_tests.blood": "928c9e23e4be983e",
   "core/event.blood": "4d30f106c87ade25",
   "core/files.blood": "507950c45f5ed0da",
   "core/files_tests.blood": "2749575068779d3f",
@@ -37,7 +38,7 @@
   "core/message.blood": "108cf74ecfedb216",
   "core/model_tests.blood": "c5d70218e15e8d49",
   "core/name.blood": "c65e509d6713f1a4",
-  "core/next.blood": "b4a53a9591c1be23",
+  "core/next.blood": "69a90cd8dbd84646",
   "core/odd.blood": "0645c3508e6adbd4",
   "core/odd_tests.blood": "6020e97dc9f90d57",
   "core/package.blood": "1fdf870984c651b7",
@@ -46,85 +47,87 @@
   "core/proof_tests.blood": "1c8101236b8344d0",
   "core/state.blood": "6e7ef67ccda1f41f",
   "core/words.blood": "5f44da422f3b1517",
-  "defs/defs_tests.blood": "742d67154dc15ec6",
+  "defs/any_tests.blood": "1a5fe9d70f6d4fb5",
+  "defs/defs_tests.blood": "3ffd571d83a8aa0c",
   "defs/gather.blood": "a0732363f831a2ad",
-  "defs/head.blood": "7e0bb8de0e0c78a7",
+  "defs/head.blood": "36ed2ffdcb575213",
   "defs/id.blood": "27c3bb19e1e1e3ae",
   "defs/json.blood": "555c6cbf3df4fb67",
   "defs/lock.blood": "3af8441330e34409",
-  "defs/package.blood": "c3bfbbe266183c09",
-  "defs/plan.blood": "1da50a031a382990",
+  "defs/package.blood": "f1c58e6a6705f950",
+  "defs/plan.blood": "e6c52af315f238fd",
   "defs/says.blood": "0622dd2db85ef65e",
-  "defs/schema.blood": "4ddf19b5de795330",
+  "defs/schema.blood": "21170a4da60b0bfe",
   "defs/source.blood": "2514790943419a4c",
   "defs/tar.blood": "4fee31ac6e7b3c3f",
   "defs/tree.blood": "317816ecdc54af20",
-  "full/archive.blood": "6ee26692b5ccdf85",
+  "full/archive.blood": "93215f770e91823c",
   "full/archive_tests.blood": "c80016096ae84cb0",
   "full/back.blood": "7ff23d79f4aee301",
-  "full/backup.blood": "19410e1f4a70b4b1",
+  "full/backup.blood": "a4499486857c8af0",
   "full/changed.blood": "63b3b99f77319e18",
   "full/cost.blood": "8144bb5dd82d1209",
   "full/crew.blood": "a07275ad21ed6d5b",
   "full/give.blood": "ca975a5ac5573863",
-  "full/health.blood": "5bd8ee3d9458ad12",
+  "full/health.blood": "392803d821422bc9",
   "full/health_tests.blood": "c1c9bf55fb5ea4c0",
-  "full/import.blood": "7b501730b3f8c00e",
-  "full/import_tests.blood": "3bc3d21387dca263",
-  "full/judge.blood": "07c58c77bfdaad69",
-  "full/keep.blood": "a580328dd87aac6e",
+  "full/import.blood": "a1848375c1a6394d",
+  "full/import_tests.blood": "fa72e1961dde8b7f",
+  "full/judge.blood": "90a41c587802e32e",
+  "full/keep.blood": "9efc37fc266f9ad4",
   "full/land_tests.blood": "6c3d940bb700cd76",
-  "full/main.blood": "ad3b3103a993e6b9",
+  "full/main.blood": "d0150f26249cafcd",
   "full/move.blood": "86a77ee5c2f688d9",
   "full/needs_script.blood": "216bc09728719c7d",
   "full/needs_tests.blood": "d34cda25506a4f9c",
   "full/one.blood": "05b2f9ab4f3e2bdf",
-  "full/package.blood": "84cb0a19e3db5280",
+  "full/package.blood": "46947be170a84497",
   "full/part.blood": "a9e23f1b47ca0db4",
   "full/parts.blood": "9715744a3b75247e",
   "full/reminders.blood": "e06f7633890333b8",
   "full/reminders_tests.blood": "01b3c34c6399a8b6",
   "full/replay.blood": "60cae3b7fcff1b52",
-  "full/report.blood": "0bd71e453b4440a4",
+  "full/report.blood": "35e11d5b74ed5f6f",
   "full/report_tests.blood": "768bada5db30f09a",
-  "full/run.blood": "2096091014de6309",
+  "full/run.blood": "c1bcc476357b1cd8",
   "full/says.blood": "7aafcc2c94139d18",
   "full/seen.blood": "a73f221380808c98",
-  "full/server.blood": "bb1a9979e12c00b7",
-  "full/server_script.blood": "4b95b69f46481bf6",
-  "full/server_tests.blood": "25e0015636b845c6",
-  "full/service.blood": "37445ab77f00ca4c",
+  "full/server.blood": "55e2d86c22ffc7bc",
+  "full/server_script.blood": "e0b64137e60f84e5",
+  "full/server_tests.blood": "2875b5b0a84d8a9a",
+  "full/service.blood": "4abc0d25f7d1ce65",
   "full/service_tests.blood": "d3d866a3834963f3",
-  "full/setup.blood": "64c0ebe3482c07a7",
+  "full/setup.blood": "f6c62ffb05a22f26",
   "full/show.blood": "05d1e47e040ff0f5",
-  "full/shown.blood": "12612a5e81d7c202",
+  "full/shown.blood": "e02d326871274bcb",
   "full/shown_tests.blood": "a5b38bff9fbe7b0e",
-  "full/sign.blood": "2de69e83295dbce6",
-  "full/staff.blood": "b6cbbf3a6ac1e12d",
+  "full/sign.blood": "b1946ac6ca60938d",
+  "full/staff.blood": "33e8f118d9ebf9fc",
   "full/trace.blood": "e102fd3db13517fd",
+  "full/update.blood": "8901c9518499747a",
   "hands/area.blood": "3ad0a0e6d939b34b",
   "hands/area_tests.blood": "204170d60921d5a8",
-  "hands/attached.blood": "641677a41f572669",
+  "hands/attached.blood": "15fcff6b808eb878",
   "hands/attached_tests.blood": "4fe7a2467e22ff31",
   "hands/back.blood": "8b2058c6467987b4",
   "hands/change.blood": "6640caf97a49575c",
   "hands/change_tests.blood": "367b55aacff352e0",
-  "hands/command.blood": "94f833e323c01a1e",
+  "hands/command.blood": "a638239edffa623f",
   "hands/command_tests.blood": "768ca57f53fbf127",
-  "hands/copies.blood": "793d3bc3c87fb2fe",
+  "hands/copies.blood": "73bba28d852c521a",
   "hands/files.blood": "f54f97678092ce24",
   "hands/find_tests.blood": "cf2ccbfaac1fff53",
-  "hands/git.blood": "51a2eda99272bab1",
+  "hands/git.blood": "6d0b6ee657433665",
   "hands/git_tests.blood": "16ad2c4dc936470a",
-  "hands/hands.blood": "887c1f568e4b5199",
+  "hands/hands.blood": "2e58fcd658a6ddef",
   "hands/lab_tests.blood": "e7aae7c25d8594c0",
   "hands/look.blood": "8b68fdb8dc199150",
   "hands/look_tests.blood": "0ffdf09b46d4df69",
   "hands/open_tests.blood": "77244ed94f335a1a",
   "hands/package.blood": "2dafe764c52bdb34",
-  "hands/proof.blood": "1be1b76d59065cb8",
+  "hands/proof.blood": "4fb5063443117385",
   "hands/proof_tests.blood": "c4024d0a1a852f9d",
-  "home/home.blood": "23d31c20885e5697",
+  "home/home.blood": "b33c4bcd538de0d2",
   "index/build.blood": "3b8671ece3b219c3",
   "index/index.blood": "3d1fddc3fb0ddc5c",
   "index/index_tests.blood": "01bdd5f356448d92",
@@ -143,24 +146,24 @@
   "moving/look_tests.blood": "3cc5770623d29799",
   "moving/package.blood": "221eeff8ed34e7a6",
   "moving/readers_tests.blood": "f1a79d2bfd660012",
-  "moving/secret.blood": "fb6b770a47f30108",
-  "moving/secret_tests.blood": "61e5df8e0d7120cb",
+  "moving/secret.blood": "a19261f990f163f8",
+  "moving/secret_tests.blood": "1c9a0e97cc8cd89a",
   "moving/source.blood": "e6c920e7baad492c",
   "moving/sqlite.blood": "8f7904a151841ce2",
   "moving/tables.blood": "d666cdec9ae0450e",
   "moving/toml.blood": "5f2c06986edf5090",
   "moving/yaml.blood": "1853dcbc0f101af9",
-  "parts/clashes.blood": "a0b766d074ebb0cc",
+  "parts/clashes.blood": "d0c096d42d765c95",
   "parts/consent.blood": "30fc3800fefdf0f9",
   "parts/folder.blood": "6a21eee24e72c799",
   "parts/host.blood": "109a14702b724adb",
   "parts/moments.blood": "77cc4432ab1aa3bd",
   "parts/package.blood": "b88eaac690862be2",
-  "parts/part.blood": "9b4b977a475703dd",
-  "parts/parts_tests.blood": "f1376177e4628bc7",
+  "parts/part.blood": "2fd877771687dea2",
+  "parts/parts_tests.blood": "1ed61ec7abaffed4",
   "parts/prelude.blood": "5a3c95ab22c5d8fb",
   "parts/program.blood": "6929e05b8f3043eb",
-  "parts/program_tests.blood": "5bfd4d10b71f6d10",
+  "parts/program_tests.blood": "f0ec3585c2dd41ae",
   "parts/review_tests.blood": "b5eea6ff397f4d2d",
   "parts/sandbox.blood": "1b59a20c0d51bc97",
   "parts/talk.blood": "949f3ed854b3eb42",
@@ -211,7 +214,7 @@
   "store/agenda.blood": "2401e2903096341e",
   "store/alone.blood": "be1e40824e5bb323",
   "store/faults_tests.blood": "de05fed5983967fb",
-  "store/frame.blood": "9580dac4ad4d8026",
+  "store/frame.blood": "8b4d00db44847554",
   "store/lives.blood": "2b5a1d47d87de8d9",
   "store/lives_tests.blood": "f0b6aa704184a1d9",
   "store/marks.blood": "18ac70f4123aef82",
@@ -219,10 +222,10 @@
   "store/shelf.blood": "10924d5c9b527414",
   "store/shelf_tests.blood": "10d6d416a697a691",
   "store/states.blood": "2f6482034ae286dc",
-  "store/store.blood": "03aa9b9899d459c8",
-  "store/store_tests.blood": "6810e37de8cd3e65",
+  "store/store.blood": "474a494e71745614",
+  "store/store_tests.blood": "79de7d71e166296c",
   "store/table.blood": "260b0603b0decd96",
-  "tools/mutants.py": "15fe87c47fb88c45",
+  "tools/mutants.py": "78b30221e6f179c9",
   "walls/gate.blood": "aa08fcf296243cb5",
   "walls/gate_tests.blood": "500f9eb749d1f110",
   "walls/package.blood": "f6f321cbc71e49ac",
@@ -900,18 +903,27 @@
   {
    "id": "A-REVOKE",
    "subsystem": "permissions",
-   "method": "not covered",
-   "claim": "A right that is taken away while a call is on its way isn't used any more.",
-   "about": "-",
-   "checks": [],
-   "assumes": [],
-   "limits": "A change of the settings counts from the next time the agent wakes. What was begun before goes on.",
-   "controls": [],
-   "sources": [
-    "full/changed.blood"
+   "method": "tests",
+   "claim": "A right that is taken away in the middle of a turn isn't used by any call that begins after that, also if one answer asked for several.",
+   "about": "agent/, and the installed programs: a turn with three calls, of which the first still runs, a program of the agent's own in Code Mode, settings behind a link, and files that are rewritten while it works",
+   "checks": [
+    "test:agent:nothing more is run by rules that have changed, and nothing is lost by that",
+    "ci:python3 full/e2e.py",
+    "ci:python3 reviews/reach.py"
    ],
-   "owner": "full/changed.blood",
-   "next": "Say which of the two comes first when they come together, and test it"
+   "assumes": [],
+   "limits": "A program in the sandbox or a part that runs already goes on with what it was given, also with a host of `reach`. While somebody saves the settings they are waited for, until nothing was written for a tenth of a second and for no longer than a second. Whoever leaves a file half written for longer has it read like that. The files are looked at by the time they were written and their length, and between that look and the call there are some microseconds. The list of all servers, `servers`, is read when the harness starts.",
+   "controls": [
+    "core:what was taken away is used until the turn ends"
+   ],
+   "sources": [
+    "agent/live.blood",
+    "code/code.blood",
+    "full/staff.blood"
+   ],
+   "owner": "full/staff.blood",
+   "next": "The order of the two in the model",
+   "eased": "It was covered by nothing, and is tested now. What it says is what is tested: the calls that begin after a right is gone, and not what runs already."
   },
   {
    "id": "B-DAY",
@@ -1042,6 +1054,29 @@
     "Harness.Budget.kept_total": "30ba8ea2cd2b09e4",
     "Harness.Budget.hire_past_total_mended": "5bb8d4fb135fefb7"
    }
+  },
+  {
+   "id": "B-CUT",
+   "subsystem": "money",
+   "method": "tests",
+   "claim": "A model call that was cut off, of which no provider says what it cost, counts with at least what went out and what can have been written by then, or with all that was set aside.",
+   "about": "core/, and evals/tokens.py for what a token is",
+   "checks": [
+    "test:core:what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were",
+    "test:core:a call that is stopped costs what it can have cost by then, and not the most it could have"
+   ],
+   "assumes": [
+    "prices"
+   ],
+   "limits": "Instructions and notes are taken for what people write, with three bytes a token or more. By the count of GPT-6 Luna prose has 3.6 to 7.9 in seven languages, a list of files 2.1 and base64 1.5. A picture counts as 6,000. No model is taken to write more than 1,000 tokens a second.",
+   "controls": [
+    "core:a list that nobody counted costs as little as words"
+   ],
+   "sources": [
+    "core/next.blood"
+   ],
+   "owner": "core/next.blood",
+   "next": "The count of other providers"
   },
   {
    "id": "B-PRICES",
@@ -1847,20 +1882,27 @@
   {
    "id": "G-ALL",
    "subsystem": "git",
-   "method": "not covered",
-   "claim": "Whatever definition of an agent it is, putting it together gives the same everywhere, and two people who change it at once both hear of it.",
-   "about": "-",
-   "checks": [],
+   "method": "tests",
+   "claim": "Whatever a definition says, and whatever its next version says, without a yes the agent may do nothing that it couldn't before, nothing stops holding it back, and a second look changes nothing. With a yes to some of it there is that more and no other. The order of its files changes nothing.",
+   "about": "defs/plan.blood and defs/gather.blood, over 900 updates of 150 agents with lines drawn from all kinds that a definition can have. What an agent may do is read from the file alone, by code of the test",
+   "checks": [
+    "test:defs:whatever comes in whatever order, nothing is allowed that wasn't said yes to",
+    "test:defs:whatever definition it is, the order of its files changes nothing"
+   ],
    "assumes": [],
-   "limits": "What was tried is in G-SAME, G-RIGHTS and G-WHOLE. That is for the definitions in the tests.",
-   "controls": [],
+   "limits": "Drawn and not all, always the same ones. Up to what every agent has anyway a definition may raise a limit that it had set lower itself, and that is told and not asked. Two who change it at once are in G-RIGHTS, as a plan that is old does nothing.",
+   "controls": [
+    "core:more than before counts as less",
+    "core:no limit is less than any",
+    "core:a part that can do harm is set anew without a word"
+   ],
    "sources": [
     "defs/gather.blood",
     "defs/plan.blood"
    ],
-   "owner": "home/home.blood",
-   "next": "`gather` and `plan` are pure functions, so an order on what may be done can be proven like money",
-   "eased": "What is tried of it has claims of its own now: G-SAME, G-RIGHTS and G-WHOLE."
+   "owner": "defs/plan.blood",
+   "next": "Rights as sets with an order, in Lean",
+   "eased": "It was covered by nothing, and is tested now. It says what is tried: that nothing is allowed without a yes. That two who change it at once both hear of it is said in G-RIGHTS."
   },
   {
    "id": "K-ALONE",
@@ -1934,19 +1976,26 @@
   {
    "id": "K-VERSIONS",
    "subsystem": "packages",
-   "method": "not covered",
-   "claim": "Parts that were made for another version of the interface end in an answer or a clear no.",
-   "about": "-",
-   "checks": [],
+   "method": "tests",
+   "claim": "A part that says it was made for another version of the interface doesn't run, and the answer says which version it wants and which one is here. What this version doesn't have is named.",
+   "about": "parts/, for a script and for a program. Shelves refuse the same by what their index says: K-CHOICE",
+   "checks": [
+    "test:parts:a part for another version is refused with words that say so, however it says it",
+    "test:parts:what part.json may say"
+   ],
    "assumes": [],
-   "limits": "Which packages go together is K-CHOICE.",
-   "controls": [],
+   "limits": "There is one version so far, so no older part was ever carried over. A script that names no version is taken for one of this version. What a program for another version says after it started isn't looked at, as it isn't started.",
+   "controls": [
+    "core:a script for another version runs if it doesn't say it as a number",
+    "core:a program for another version runs"
+   ],
    "sources": [
-    "parts/part.blood"
+    "parts/part.blood",
+    "parts/folder.blood"
    ],
    "owner": "parts/part.blood",
-   "next": "A table of versions and what each may expect",
-   "eased": "Which packages go together, also in a circle, has a claim of its own now: K-CHOICE."
+   "next": "With a second version: every part of the first in the corpus, run on both",
+   "eased": "It was covered by nothing, and is tested now. It doesn't promise an answer from a part of another version any more, because such a part never runs."
   },
   {
    "id": "M-SAME",
@@ -2106,14 +2155,14 @@
    "about": "-",
    "checks": [],
    "assumes": [],
-   "limits": "Lengths are estimated from bytes. No provider's way of counting was compared. A single message that is too long, and a provider that says so, are M-LONG.",
+   "limits": "Whether a conversation is put away goes by the provider's own count of the last request. What came since isn't in it, and that can be as many tokens as it has bytes. If it was too much, the provider says so, and M-LONG is about what follows.",
    "controls": [],
    "sources": [
     "core/fold.blood"
    ],
    "owner": "core/fold.blood",
-   "next": "Compare the estimate with counts that providers returned",
-   "eased": "Nothing was taken away. The limits say now which other claim is about a single long message."
+   "next": "Count what came since as B-CUT does, and put away before the provider refuses",
+   "eased": "Nothing was taken away. What came since the last count can be a token a byte, as was measured, and the limits say so now. What of that is counted has a claim of its own: B-CUT."
   },
   {
    "id": "N-BYTES",
@@ -2182,20 +2231,47 @@
    "next": ""
   },
   {
-   "id": "N-VERDICT",
+   "id": "N-NOW",
    "subsystem": "protocols",
-   "method": "not covered",
-   "claim": "Every client shows the same verdict for the same work.",
-   "about": "-",
-   "checks": [],
-   "assumes": [],
-   "limits": "The event is one and the same for all, and only the terminal and the page were looked at by hand.",
+   "method": "tests",
+   "claim": "Whoever calls the broker after its settings were changed is served by the new ones, however busy it is.",
+   "about": "the program `broker`, with six others who knock all the time",
+   "checks": [
+    "ci:sudo python3 broker/e2e.py bin/broker"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "600 changes in each run, no search through all orders. Who is in the middle of a call goes on with what was true when it began. With a mistake in the new settings the old ones stay, and it says so. A change that leaves the file's time and number as they were isn't seen.",
    "controls": [],
    "sources": [
-    "agent/live.blood"
+    "broker/broker.blood"
    ],
-   "owner": "agent/live.blood",
-   "next": "One recorded life played to every client, and what each shows compared"
+   "owner": "broker/broker.blood",
+   "next": ""
+  },
+  {
+   "id": "N-VERDICT",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "Every client shows the same verdict for the same work, when it is found and to whoever comes later.",
+   "about": "the installed programs: `harness ask`, `chat`, `log` and `proof`, both pages, Telegram, and the socket that all others use",
+   "checks": [
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [],
+   "limits": "Verified, failed and not to be checked, for one check, each asked for from three places. A package for another messenger gets the same words from the socket, and what that service makes of them isn't looked at. `harness log` of the time before this was tested showed the checks one by one and no verdict.",
+   "controls": [
+    "core:whoever comes later reads only what the agent says of its work",
+    "core:an answer that nobody got stands in the past as if"
+   ],
+   "sources": [
+    "agent/live.blood",
+    "full/shown.blood"
+   ],
+   "owner": "full/shown.blood",
+   "next": "The same for a verdict that waits for a person",
+   "eased": "It was covered by nothing, and is tested now. It asks for more than before: also what is shown later."
   },
   {
    "id": "T-IMPORT",
@@ -2227,19 +2303,25 @@
   {
    "id": "T-RIGHTS",
    "subsystem": "learning",
-   "method": "not covered",
-   "claim": "An import, or a skill that an agent wrote for itself, gives nobody more rights than before.",
-   "about": "-",
-   "checks": [],
-   "assumes": [],
-   "limits": "What an import does to files that are there already is T-IMPORT, and what it takes for a key. That no kind of import gives a right isn't held here.",
-   "controls": [],
-   "sources": [
-    "full/move.blood"
+   "method": "tests",
+   "claim": "An import gives nobody more rights than before, whatever the folder says, and a skill never does.",
+   "about": "full/, with a folder of each of the four programs, also with lines of ours behind every text in it",
+   "checks": [
+    "test:full:a line that an import may write takes something away or is no line at all",
+    "ci:python3 full/e2e.py"
    ],
-   "owner": "full/move.blood",
-   "next": "An import of every kind of file with rights in it, and the settings before and after compared",
-   "eased": "Nothing was taken away. What an import does to files that are there has a claim of its own now, and what isn't held is named."
+   "assumes": [],
+   "limits": "Skills, notes and routines are words that the agent follows, and with the rights it has it can do what they say. What is brought from a shelf or with a package is asked for by itself.",
+   "controls": [
+    "core:an import writes whatever line it was given",
+    "core:a line of an import can be two"
+   ],
+   "sources": [
+    "full/import.blood"
+   ],
+   "owner": "full/import.blood",
+   "next": "",
+   "eased": "It was covered by nothing, and is tested now, for each of the four programs that an import reads. The program that is broken for it is the importer itself."
   },
   {
    "id": "T-BACKUP",
@@ -2307,19 +2389,25 @@
   {
    "id": "U-ALL",
    "subsystem": "apps",
-   "method": "not covered",
-   "claim": "Whatever is pressed in whatever order, nothing is sent twice, old views say that they are old, and everybody can use it.",
-   "about": "-",
-   "checks": [],
+   "method": "tests",
+   "claim": "Whatever is pressed in whatever order in two windows, nothing is said or paid twice, nothing is paid that wasn't allowed, and both show the same questions. Both pages keep the rules of axe-core.",
+   "about": "the installed program: `harness desk` and `harness web` in Chromium",
+   "checks": [
+    "ci:python3 full/desk.py",
+    "ci:python3 full/e2e.py"
+   ],
    "assumes": [],
-   "limits": "No model of the screens, and no checks for people who don't see or don't use a mouse.",
+   "limits": "Random presses, keys, reloads and ways back, 250 for each number to begin from: one number in CI, 18 by hand. No search through all orders, and only `harness desk` is played with like that. The test plays two apps that are broken on purpose, and notices both. axe-core knows rules, and nobody who doesn't see has used the pages. That an old view says so is tested for the ways that we thought of.",
    "controls": [],
    "sources": [
-    "front/ask.blood"
+    "desk/shell_page.blood",
+    "desk/inbox_page.blood",
+    "desk/talk_page.blood",
+    "web/script.blood"
    ],
-   "owner": "web/ask.blood",
-   "next": "The page's state as a pure function, every order of clicks and events up to a bound",
-   "eased": "The file is in front/ now, and the program with it."
+   "owner": "desk/shell_page.blood",
+   "next": "Somebody who uses a screen reader",
+   "eased": "It was covered by nothing, and is tested now. What it says is what is tested."
   },
   {
    "id": "Q-SUMS",
@@ -2362,18 +2450,22 @@
   {
    "id": "Q-NUMBERS",
    "subsystem": "reports",
-   "method": "not covered",
-   "claim": "Every number in the documents can be traced to a run.",
-   "about": "-",
-   "checks": [],
+   "method": "tests",
+   "claim": "Every measured number on the front page, and every sum in the budget proposal's first two tables, is what a recorded run says. The front page has no number that isn't accounted for.",
+   "about": "README.md and docs/budget-proposal.md, against docs/gate.json, speed.json, scale-1000000.json and context-dev.json",
+   "checks": [
+    "ci:python3 tools/figures.py",
+    "ci:python3 tools/figures.py --try"
+   ],
    "assumes": [],
-   "limits": "Not looked at here. Many of them are older than the raw records that are kept.",
+   "limits": "The other documents aren't looked at, and many of their numbers are older than the records that are kept. That a record is from the program of today is not said here: each has its commit in it.",
    "controls": [],
    "sources": [
-    "tools/report.py"
+    "tools/figures.py"
    ],
-   "owner": "tools/report.py",
-   "next": "A list of the numbers with the file that each comes from, and a check that they agree"
+   "owner": "tools/figures.py",
+   "next": "docs/size.md and docs/experiments.md",
+   "eased": "It was covered by nothing, and is tested now for two documents. It doesn't speak of the others any more."
   },
   {
    "id": "Q-SELF",
@@ -2520,12 +2612,12 @@
   "agent:an agent from before there was a store moves in with all of its life": "3 b3c25367",
   "agent:however its life is read, it is the same life": "4 836b79d1",
   "agent:marks find what reading everything finds": "10 ed414cae",
-  "agent:the bytes of every kind of event never change": "10 95adbc82",
+  "agent:the bytes of every kind of event never change": "10 18dd3119",
   "agent:the same when they are sorted": "11 71f0802e",
   "agent:what came due since the backup doesn't come all at once": "4 643c6b06",
   "agent:what the owner wants wiped never comes up again, and a note about it goes too": "3 c391727a",
   "agent:what was done in an earlier conversation isn't done again without a second look": "13 2e384337",
-  "agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": "8 6b301efa",
+  "agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": "8 9daf7c4f",
   "agent:whoever is gone leaves no marks, and the next one of that name finds nothing of theirs": "12 a75c7b23",
   "agent:wiped words go from reminders, from what waits, and from what a helper sees": "4 b1c7c143",
   "broker:a key that a server says back is hidden, however the answer is cut": "3 03376eb8",
@@ -2626,9 +2718,9 @@
   "shelves:whatever ends it in the middle, a skill is the old one or the new one": "2 9b21228e",
   "shelves:whoever can't have it hears who wanted what": "6 be78db92",
   "store:a crash at any byte of a write loses that write and nothing else": "7 1aa1bd61",
-  "store:a history that is shorter than the table says is refused": "5 088d5674",
+  "store:a history that is shorter than the table says is refused": "5 a0bdbb2f",
   "store:a state is only read as the one of whoever it is of": "6 512f2238",
-  "store:damage before the end is refused, never skipped": "5 8fad0530",
+  "store:damage before the end is refused, never skipped": "5 5f754a66",
   "store:someone who is removed leaves nothing behind, even after a crash halfway": "8 9831a102",
   "store:what a crash left of a write is gone before the next write": "7 d1adebaf",
   "walls:a standing yes counts for what the owner said it for, and for nothing else": "11 c15046cf",
@@ -2642,16 +2734,28 @@
   "wire:fuzz: a damaged answer gives a sound reply or a failure, however it is cut": "8 62b79802",
   "wire:fuzz: every request becomes valid JSON that keeps its text": "8 d9c9f74e",
   "wire:what one provider keeps to itself never goes to another": "3 c48336a8",
-  "wire:where the bytes are cut never matters": "4 8e9c6d5c"
+  "wire:where the bytes are cut never matters": "4 8e9c6d5c",
+  "agent:nothing more is run by rules that have changed, and nothing is lost by that": "8 508a03c0",
+  "core:what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were": "3 a36839ea",
+  "core:a call that is stopped costs what it can have cost by then, and not the most it could have": "5 9d1e0aa4",
+  "full:a line that an import may write takes something away or is no line at all": "7 115ed427",
+  "parts:a part for another version is refused with words that say so, however it says it": "8 b5107217",
+  "parts:what part.json may say": "6 86a1a395",
+  "defs:whatever comes in whatever order, nothing is allowed that wasn't said yes to": "5 5fd95965",
+  "defs:whatever definition it is, the order of its files changes nothing": "8 131659c7"
  },
  "programs": {
   "agents/test.py": 122,
+  "broker/e2e.py": 215,
   "checks/test.py": 42,
   "evals/test_evals.py": 64,
-  "full/e2e.py": 552,
+  "full/desk.py": 55,
+  "full/e2e.py": 577,
   "proof/test.py": 70,
   "proofs/assure.py": 1,
   "proofs/test_assure.py": 63,
-  "reviews/claims.py": 62
+  "reviews/claims.py": 62,
+  "reviews/reach.py": 22,
+  "tools/figures.py": 3
  }
 }
