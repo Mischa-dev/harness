@@ -23,7 +23,8 @@ def phase():
     rows = json.loads((HERE / "parity/matrix.json").read_text())["rows"]
     return {"made": time.strftime("%Y-%m-%d"), "commit": git("rev-parse", "--short", "HEAD"), "fixed": "fbd3f19", "since": "42abb6d", "counted": gate["commit"], "gate": [{k: r[k] for k in ("name", "fixed", "since", "now", "allowed")} for r in gate["exact"]],
             "parity": [{"area": r["area"], "outcome": r["outcome"], "status": r["ours"]["status"], "limits": r["ours"]["limits"]} for r in rows], "ledger": {"subsystems": ledger["subsystems"], "found": ledger["found"], "claims": [{k: c[k] for k in ("subsystem", "method", "claim", "limits")} for c in ledger["claims"]]},
-            "pilot": json.loads((HERE.parent / "agent-bench/published/pilot/results.json").read_text())["results"]["setups"]}
+            "runs": [{"name": n, "count": r["counts"]["counted"], "ended": r["counts"]["ended"], "setups": r["setups"], "losses": r["losses"], "found": [{k: c[k] for k in ("a", "b", "difference", "corrected interval", "verdict")} for c in r["comparisons"] if c.get("primary")]}
+                     for n in ("held-1", "pilot") if (f := HERE.parent / f"agent-bench/published/{n}/results.json").exists() for r in [json.loads(f.read_text())["results"]]]}
 
 def put(data, script, out, title=None):
     page = (HERE / "tools/report/page.html").read_text()
