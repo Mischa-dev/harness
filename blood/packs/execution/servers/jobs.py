@@ -28,7 +28,7 @@ class Settings:
                 if name == "place":
                     who, kind = value.split()
                     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", who) or kind not in backends.KINDS or who in self.places: raise ValueError
-                    now = self.places[who] = {"name": who, "kind": kind, "run": [], "env": {}, "see": [], "ssh": [], "aside": None, "network": "none", "box": True, "engine": "docker", "image": "", "host": "", "route": "", "about": "", "outlives": False, "broker": os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(path))), "broker.sock"), **{k: v[2] for k, v in self.NUMBERS.items()}}
+                    now = self.places[who] = {"name": who, "kind": kind, "run": [], "env": {}, "see": [], "ssh": [], "aside": None, "network": "none", "box": True, "engine": "docker", "image": "", "host": "", "route": "", "about": "", "reach": [], "ports": [], "outlives": False, "broker": os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(path))), "broker.sock"), **{k: v[2] for k, v in self.NUMBERS.items()}}
                 elif now is None:
                     if name == "tell": self.tell = {"yes": True, "no": False}[value]
                     elif name in ("work", "settings", "harness", "agent"): setattr(self, name, value)
@@ -39,6 +39,10 @@ class Settings:
                     now[name] = v
                 elif name == "env": k, _, v = value.partition("="); assert re.fullmatch(r"[A-Za-z_]\w*", k); now["env"][k] = v
                 elif name in ("run", "see"): now[name].append(value)
+                elif name == "reach" and now["kind"] == "box": now["reach"].append(value)
+                elif name == "port" and now["kind"] == "box":
+                    low, _, high = value.partition("-"); now["ports"].append([int(low), int(high or low)])
+                    if not 1024 <= now["ports"][-1][0] <= now["ports"][-1][1] <= 65535: raise ValueError
                 elif name == "ssh": now["ssh"] += value.split()
                 elif name == "aside": now["aside"] = (now["aside"] or []) + value.split()
                 elif name in ("box", "outlives"): now[name] = {"yes": True, "no": False}[value]
@@ -47,6 +51,9 @@ class Settings:
             except (ValueError, KeyError, AssertionError): raise No(f"line {n} of {path} makes no sense: {shown(l.strip())}") from None
         for p in self.places.values():
             p["aside"] = [".git", *p["aside"]] if p["aside"] is not None else bundle.ASIDE
+            # The program that lets a box get to some hosts, and people to some of its ports. The harness has it beside itself.
+            p["through"] = os.path.join(os.path.dirname(os.path.realpath(shutil.which(self.harness) or self.harness)), "harness-reach") if p["reach"] or p["ports"] else ""
+            p["reached"] = os.path.join(os.path.dirname(self.settings), "reached") if self.settings else ""
             for need in {"container": ["image"], "ssh": ["host"], "cloud": ["route"]}.get(p["kind"], []):
                 if not p[need]: raise No(f"the place `{p['name']}` needs a line `{need}`")
             if p["image"].startswith("-") or p["network"].startswith("-"): raise No(f"the place `{p['name']}` has a line that begins with a dash")

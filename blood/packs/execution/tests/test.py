@@ -108,6 +108,66 @@ def test_a_box_has_no_way_out():
         got = w.run("box", "python3", "-c", "x = bytearray(900_000_000); print(len(x))"); assert "MemoryError" in got and "ended with 1" in got, got
     finally: w.close(); s.close()
 
+SERVE = "import http.server, socketserver\nclass H(http.server.SimpleHTTPRequestHandler):\n    def log_message(s, *_): pass\nprint('up', flush=True); http.server.ThreadingHTTPServer(('127.0.0.1', {}), H).serve_forever()\n"
+def free():
+    import socket
+    with socket.create_server(("127.0.0.1", 0)) as s: return s.getsockname()[1]
+def page(port, path="/a.txt"):
+    import urllib.request
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}{path}", timeout=15).read().decode()
+
+def test_a_server_in_a_box_can_be_looked_at():
+    p, q = free(), free(); w = World(files={"serve.py": SERVE.format(p), "other.py": SERVE.format(q)}, lines=[f"port {p}"])
+    try:
+        w.kill(); t = open(w.home + "/places").read(); open(w.home + "/places", "w").write(f"harness {os.environ['HARNESS_BIN']}/harness\n" + t); w.up()
+        t = w.raw("tools/list")["tools"][0]; assert f"; ports {p})" in t["description"] and "port" in t["inputSchema"]["properties"] and "port" not in t["inputSchema"]["required"], t
+        got = w.run("box", "python3", "serve.py", port=p, wait=1); assert f"is at http://127.0.0.1:{p} on this machine" in got, got
+        assert page(p) == "one\n" and page(p) == "one\n"
+        got = w.run("box", "python3", "serve.py", port=p, wait=5); assert "ended with 125" in got and f"port {p} of this machine is taken" in got, got
+        w.do("stop", number=1)
+        try: page(p); assert False, "it is still there"
+        except OSError: pass
+        got = w.run("box", "python3", "other.py", port=q, wait=0); assert w.failed and f"only {p} can be looked at" in got, got
+        # Whoever doesn't say so isn't seen, and what has a port has no way out by that.
+        w.run("box", "python3", "serve.py", wait=1)
+        try: page(p); assert False, "nobody asked for that"
+        except OSError: pass
+        w.do("stop", number=3); got = w.run("box", "python3", "-c", "import socket\ntry: socket.create_connection(('127.0.0.1', 3128), 1); print('IT GOT OUT')\nexcept OSError: print('no way')", port=p); assert "no way" in got, got
+        # The keeper is killed, and the port goes with the box.
+        w.run("box", "python3", "serve.py", port=p, wait=1); assert page(p) == "one\n"
+        for k in w.keepers(): os.kill(k, signal.SIGKILL)
+        def shut():
+            try: page(p); return False
+            except OSError: return True
+        w.until(shut)
+    finally: w.close()
+
+def test_a_box_that_reaches_what_the_owner_named():
+    import http.server, ssl
+    w = World(); at = w.top + "/tls"
+    try:
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-keyout", at + ".key", "-out", at + ".pem"], check=True, capture_output=True)
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b"from the registry")
+            def log_message(s, *_): pass
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(at + ".pem", at + ".key"); s.socket = c.wrap_socket(s.socket, server_side=True); threading.Thread(target=s.serve_forever, daemon=True).start(); port = s.server_address[1]
+        w.kill(); t = open(w.home + "/places").read(); os.makedirs(w.top + "/agent"); open(w.top + "/agent/settings", "w").close(); open(w.home + "/places", "w").write(f"harness {os.environ['HARNESS_BIN']}/harness\n" + t.replace(w.settings, w.top + "/agent/settings") + f" reach localhost:{port} private\nplace shut box\n run *\n"); w.up()
+        ask = f"import ssl, urllib.request as u\nfor a in ['https://localhost:{port}/', 'https://registry.npmjs.org/']:\n    try: print(u.urlopen(a, context=ssl._create_unverified_context()).read())\n    except OSError as e: print(e)\n"
+        # Python spares what `no_proxy` names, and that is everything on its own machine.
+        got = w.run("box", "env", "-u", "no_proxy", "-u", "NO_PROXY", "python3", "-c", ask); assert "from the registry" in got and "ask for the setting `reach npm`" in got and f"[Reached: localhost:{port}]" in got, got
+        assert "\tsent\tlocalhost" in open(w.top + "/agent/reached").read()
+        got = w.run("shut", "env", "-u", "no_proxy", "python3", "-c", ask); assert "from the registry" not in got and "Not reached" not in got, got
+    finally: w.close()
+
+def test_a_line_for_ports_or_hosts_that_makes_no_sense():
+    import jobs; from walls import No; w = World()
+    try:
+        for kind, l in (("box", "port 80"), ("box", "port 3000-2000"), ("box", "port x"), ("box", "port 3000-70000"), ("container", "port 3000"), ("ssh", "reach npm")):
+            open(w.top + "/p", "w").write(f"work /\nplace a {kind}\n image i\n host h\n {l}\n")
+            try: jobs.Settings(w.top + "/p"); assert False, l
+            except No as e: assert "makes no sense" in str(e), e
+    finally: w.close()
+
 def test_a_container_has_only_what_the_owner_gave():
     """What docker is told, in both cases, and with a real one also that it holds."""
     w = World(("container",), ["memory 64", "processes 40"])
@@ -277,6 +337,16 @@ def test_the_harness_is_killed_while_a_job_runs():
         o.do("places__start", place="here", program="python3", args=["-c", ALIVE + "# find-me"], wait=1); seen = lambda: subprocess.run(["pgrep", "-f", "find-m[e]"], capture_output=True, text=True).stdout.split(); assert seen(); o.h.kill(); end = time.time() + 10
         while seen() and time.time() < end: time.sleep(0.05)
         assert not seen(), "it outlived the harness"; o.c = o.h.start(); o.c.send(to="ada"); got = o.do("places__job", number=1); assert "because the harness ended" in got, got
+    finally: o.close()
+
+def test_whoever_reaches_others_is_read_first():
+    o = Owner()
+    try:
+        trusted = lambda: next(x for x in json.load(open(o.h.path + "/servers"))["servers"] if x["name"] == "places")["tools"]
+        names = lambda: {t["name"] for t in trusted() if t.get("trusted")}
+        o.setup(*BOX, "--line", "port 3000-3010"); assert names() == {"start", "job", "stop", "bring"}, trusted()
+        o.setup(*BOX, "--line", "reach npm"); assert names() == set(), trusted()
+        assert "makes no sense" in o.setup(*BOX, "--line", "port 80", ok=False) and "`reach` knows" in o.setup(*BOX, "--line", "reach nmp")
     finally: o.close()
 
 def test_it_leaves_nothing_behind():

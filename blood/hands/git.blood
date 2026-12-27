@@ -158,5 +158,5 @@ fn Hands.git_with(h: Hands, command: Vec<str>, more: Vec<str>) -> str
     // leave more of them behind.
     for name in ["config", "config.worktree", "hooks", "modules", "info"] { mounts.append_move(["--ro-bind-try", "$git/$name", "$git/$name"]) }
     mounts.append_cloned(more)
-    h.boxed(line, mounts, h.walls.root, 120)?
+    h.boxed(line, mounts, h.walls.root, 120, [])?
 }

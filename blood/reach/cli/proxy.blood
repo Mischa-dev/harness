@@ -1,0 +1,32 @@
+/// The proxy that this machine goes out through, if its owner has one. `HTTPS_PROXY` names it, as for most programs.
+namespace harness.reach_cli
+
+struct Proxy {
+    host: str
+    port: u64
+    /// The header with its password, if it wants one. Nobody in the sandbox sees that.
+    key: str
+    /// Hosts that are reached without it.
+    not_for: Vec<str>
+}
+
+priv fn owner_said(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? std.sys.Env.var(name.lower()) ?? "" }
+
+fn Proxy.of_owner() -> Option<Proxy> needs { std.sys.Env } fails { Refused } {
+    let said = owner_said("HTTPS_PROXY")
+    if said == "" { return .None }
+    let wrong = Refused { why: "HTTPS_PROXY has to look like http://proxy.example.com:3128" }
+    let u = std.url.parse(if said.contains("://") { said } else { "http://$said" }) catch { _ => fail wrong }
+    if u.scheme != "http" || u.host == "" { fail wrong }
+    let word = ""
+    let _ = try std.url.decode_segment(u.userinfo, mut word)
+    let key = if word == "" { "" } else { "Proxy-Authorization: Basic ${std.enc.base64_str(std.bytes.of_str(word), .Standard)}\r\n" }
+    .Some(Proxy { host: u.host.clone(), port: if u.port is .Some(p) { p.to_u64() } else { 80 }, key, not_for: [n.trim().lower() for n in owner_said("NO_PROXY").split(",") if n.trim() != ""] })
+}
+
+fn Proxy.spares(p: Proxy, host: str) -> bool {
+    p.not_for.any({ n =>
+        let name = if n.starts_with("*.") { n[2..].clone() } else if n.starts_with(".") { n[1..].clone() } else { n.clone() }
+        n == "*" || host == name || host.ends_with(".$name")
+    })
+}

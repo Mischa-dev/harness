@@ -386,6 +386,19 @@ MUTANTS = [
     ("going back sets a part as it was without a word", "defs/plan.blood", "if judging_part || old_parts(then).any({ p => p.name == name[5..] && p.says.is_strong() }) {", "if false {"),
     ("whoever asked waits for ever", "chat/commands.blood", "if !is_true(a, \"busy\") && items(v, \"waiting\")", "if false && items(v, \"waiting\")"),
     ("a backup of one leaves out what its checks go by", "full/one.blood", " || s.name == \"came\" && s.value.starts_with(\"checks \") {", " {"),
+    ("a public name leads into a private network", "reach/place.blood", "if inside { return private }", "if inside { return true }"),
+    ("a machine's own keys can be reached inside a network", "reach/place.blood", "a == 169 && b == 254 || ", ""),
+    ("an address in numbers is a name", "reach/place.blood", "!(last[..1] >= \"0\" && last[..1] <= \"9\")", "true"),
+    ("a greeting may hide for whom it is", "reach/hello.blood", "if kind == 0xfe0d || kind == 0xffce {", "if false {"),
+    ("a greeting may have two names", "reach/hello.blood", "if found.is_some() || end", "if end"),
+    ("what follows a greeting in its record isn't seen", "reach/hello.blood", "if to != b.len() { fail Odd { why: ODD } }", ""),
+    ("what goes out without TLS is let through", "reach/ask.blood", "if words[0] != \"CONNECT\" {", "if false {"),
+    ("nobody looks at where a name leads", "reach/cli/run.blood", "if !w.through && at.any({ a => !harness.reach.may_be_at", "if false && at.any({ a => !harness.reach.may_be_at"),
+    ("a name may lead to this very machine", "reach/cli/run.blood", "if !w.through && !w.place.private && at.any", "if false && at.any"),
+    ("a program greets somebody else than it asked for", "reach/cli/run.blood", "if host != w.place.host {", "if false {"),
+    ("a second greeting isn't looked at", "reach/cli/run.blood", ".Some(true) => { w.stage = .GreetsAgain;", ".Some(true) => { w.stage = .Open;"),
+    ("another port of a named host is open", "reach/place.blood", "p.host == host && p.port == port", "p.host == host"),
+    ("a sandbox with a network is taken for one without", "reach/cli/order.blood", " || o.options.contains(\"--share-net\")", ""),
 ]
 
 
@@ -422,7 +435,7 @@ def run(mutant):
         if text.count(old) != 1:
             return what, f"can't apply: {text.count(old)} matches"
         path.write_text(text.replace(old, new))
-        if what in ATTACKS or name.startswith(("prover/", "checks/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
+        if what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or REAL.get(name) and not (name == "full/part.blood" and "breaks off" in what):
             return what, run_real(root, name, ATTACKS.get(what))
         try:
             done = subprocess.run(["blood", "test", *tests.split(), "--release", "--timeout=300"], cwd=root, capture_output=True, text=True, timeout=900, preexec_fn=bounded)
@@ -457,7 +470,8 @@ def run_real(root, name, attack=None):
         if p.is_file(): shutil.copy2(p, bin / p.name)
     tests = [["checks/test.py"]]
     program = REAL.get(name)
-    if attack: tests = [["reviews/claims.py", attack[0]]]; program = attack[1]
+    if name.startswith("reach/cli/"): tests, program = [["reach/test.py"]], "harness-reach"
+    elif attack: tests = [["reviews/claims.py", attack[0]]]; program = attack[1]
     elif name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
     elif program: tests = [["full/e2e.py", TRIED[name]]] if name in TRIED else [["full/shelves.py"], ["reviews/shelf.py"]]
     if program:
@@ -470,6 +484,8 @@ def run_real(root, name, attack=None):
             done = play(*t)
             if not done.returncode: continue
             failed = [l[4:].strip() for l in done.stdout.splitlines() if l.startswith("FAIL")]
+            # These are Python's own, which say it in their way, and are made to be right on a busy machine.
+            if name.startswith("reach/cli/") and (l := next((l for l in done.stderr.splitlines() if l.startswith(("FAIL: ", "ERROR: "))), "")): return f"caught: {l}"
             if not failed: return "NO ANSWER, only this: " + (done.stdout + done.stderr)[-600:]
             # They wait for seconds, so on a busy machine one may fail for nothing. It has noticed something if it fails alone, too.
             for name in failed:

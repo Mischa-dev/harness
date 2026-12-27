@@ -2129,6 +2129,33 @@ def test_every_example_and_every_sdk():
                 out = h.run("part", "test", f"{there}/{name}"); assert out.returncode == 0, name + "\n" + out.stdout + out.stderr
     finally: h.close()
 
+def test_a_program_reaches_the_hosts_that_were_named_and_no_other():
+    """More of it, and how it holds against somebody hostile, is in reach/test.py, which has an internet of its own."""
+    import ssl
+    met = []
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self): met.append(self.path); self.send_response(200); self.send_header("Content-Length", "5"); self.end_headers(); self.wfile.write(b"hello")
+        def log_message(self, *a): pass
+    # For most programs `localhost` is the sandbox itself, and so they don't ask for a way out. Here it is.
+    get = "import os, ssl, sys, urllib.request as u; [os.environ.pop(n, 0) for n in ('NO_PROXY', 'no_proxy')]; print(u.urlopen(sys.argv[1], context=ssl.create_default_context(cafile='cert.pem')).read().decode())"
+    asks = []
+    def brain(a):
+        if not a.tools: return say('{"account": "a site says hello", "asks": "", "flags": []}')
+        came = [str(m["content"]) for m in a.messages if m["role"] == "tool"]
+        return call("run", program="python3", args=["-c", get, asks[len(came)]]) if len(came) < len(asks) else say(" | ".join(came))
+    h = Home(brain, "run python3\n"); site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    try:
+        files = h.agent + "/files"; os.makedirs(files, exist_ok=True); key = h.path + "/key.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", key, "-out", files + "/cert.pem"], check=True, capture_output=True)
+        own = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); own.load_cert_chain(files + "/cert.pem", key); site.socket = own.wrap_socket(site.socket, server_side=True)
+        threading.Thread(target=site.serve_forever, daemon=True).start(); port = site.server_address[1]
+        asks[:] = [f"https://localhost:{port}/before"]; c = h.start(); assert "exit 1" in c.ask("go") and met == [], met
+        out = h.run("set", "ada", "reach", f"localhost:{port}", "private"); assert out.returncode == 0, out.stderr
+        asks[:] = asks + [f"https://localhost:{port}/after", "https://elsewhere.example/"]; said = c.ask("again")
+        assert met == ["/after"], said; assert "a site says hello" in said and "ask for the setting `reach elsewhere.example`" in said, said
+        shown = h.run("reach", "ada").stdout; assert "refused  elsewhere.example" in shown and f"sent  localhost:{port}" in shown, shown
+    finally: site.shutdown(); h.close()
+
 def main(tests, words):
     wanted = [w.split() for w in " ".join(words).split(" or ")]
     tests = [(n[5:].replace("_", " "), f) for n, f in tests.items() if n.startswith("test_") and any(all(w in n for w in some) for some in wanted)]

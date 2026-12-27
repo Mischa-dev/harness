@@ -1,6 +1,6 @@
 about    An assistant for your days: reminders, goals, answers that should have come, quiet nights, your phone
 with     minimal
-program  web telegram harness-sign
+program  web telegram harness-sign harness-reach
 take     packs/execution packs/assistant packs/learning packs/research packs/office packs/voice checks/research sdk/python docs/channels.md docs/signin.md docs/parts.md
 
 do       packs/assistant/setup.py add {agent}

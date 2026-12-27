@@ -55,7 +55,7 @@ A line in a definition does one of three things. A line that isn't known is a mi
 
 | | |
 | --- | --- |
-| `run PROGRAM`, `git yes`, `send_files yes`, `learns yes`, `unprotect PATH`, `wake_for all`, `look_every MINUTES` | as in the settings |
+| `run PROGRAM`, `reach HOST` (never with `private`), `git yes`, `send_files yes`, `learns yes`, `unprotect PATH`, `wake_for all`, `look_every MINUTES` | as in the settings |
 | `aside NAMES` | asks, because it takes files out of the sight of your own checks |
 | `server NAME` | one of the MCP servers in your home. The definition can't bring one |
 | `every NAME WHEN WORDS` | wakes it by the clock. WHEN is `08:00`, `weekdays 08:00`, `monday 08:00`, or a number of minutes |

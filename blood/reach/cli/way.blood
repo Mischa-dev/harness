@@ -1,0 +1,131 @@
+/// One connection: from a program in the sandbox to a host, or from this machine to a port in there. `near` is whoever began it.
+namespace harness.reach_cli
+
+enum Stage {
+    /// It hasn't said yet where it wants to go.
+    Asks
+    /// Its host is being looked up.
+    Looks
+    Dials
+    /// The owner's own proxy was told where to go, and hasn't answered.
+    Begs
+    /// It may begin. What it says first is held until it is seen for whom that is.
+    Greets
+    /// The host has the greeting. What the program says now waits for the first answer, which may ask for another greeting.
+    Listens
+    GreetsAgain
+    Open
+    /// It was refused, and gets to read why.
+    Ends
+    /// Nobody listens on that port in there yet.
+    Waits
+}
+
+struct Way {
+    name: u64
+    near: i32
+    far: i32 = -1
+    /// The place in the pool of sockets that lead into the sandbox, or -1.
+    slot: i64 = -1
+    stage: Stage = .Asks
+    /// When it has taken too long.
+    until: u64
+    place: harness.reach.Place
+    /// Memory of a name that is being looked up.
+    look: u64 = 0
+    at: Vec<std.sys.SocketAddr> = []
+    tried: u64 = 0
+    through: bool = false
+    /// What `near` said and nobody has looked at, what may go to `far`, and what goes to `near`.
+    held: std.bytes.Bytes
+    go: std.bytes.Bytes
+    back: std.bytes.Bytes
+    /// The beginning of what `far` said.
+    first: std.bytes.Bytes
+    near_done: bool = false
+    far_done: bool = false
+    near_told: bool = false
+    far_told: bool = false
+    broken: bool = false
+    near_seen: u32 = 0
+    far_seen: u32 = 0
+}
+
+/// How much waits in each direction before no more is read.
+const ROOM: u64 = 65_536
+const PIECE: u64 = 16_384
+const SECOND: u64 = 1_000_000_000
+/// How long a program may take to say where it goes, or to greet. And how long to reach a host, and how long an open way may be silent.
+const TO_ASK: u64 = 15 * SECOND
+const TO_REACH: u64 = 30 * SECOND
+const SILENT: u64 = 600 * SECOND
+
+fn Way.new(name: u64, near: i32, now: u64) -> Way {
+    Way { name, near, until: now + TO_ASK, place: .{ host: "" }, held: std.bytes.Bytes.new(), go: std.bytes.Bytes.new(), back: std.bytes.Bytes.new(), first: std.bytes.Bytes.new() }
+}
+
+/// What it waits for on each side.
+fn Way.wants(w: Way) -> (u32, u32) {
+    let room = w.held.len() + w.go.len() < ROOM
+    let hears = match w.stage { .Asks | .Greets | .Listens | .GreetsAgain | .Open => !w.near_done && room, _ => false }
+    let near = (if hears { READS } else { 0u32 }) | (if w.back.is_empty() { 0u32 } else { WRITES })
+    let answers = match w.stage { .Begs | .Listens | .Open => !w.far_done && w.back.len() < ROOM, _ => false }
+    let far = if w.stage is .Dials { WRITES } else { (if answers { READS } else { 0u32 }) | (if w.go.is_empty() { 0u32 } else { WRITES }) }
+    (near, far)
+}
+
+/// Reads once. False if nothing more will come.
+priv fn hear(fd: i32, mut into: std.bytes.Bytes, mut broken: bool) -> u64 needs { std.os.Libc } {
+    let piece = std.bytes.Bytes.new()
+    piece.resize(PIECE, 0)
+    let n = std.os.Libc.read(fd, mut piece.slice_mut(0, PIECE)) catch { std.os.Errno { code } => { if code != std.os.EAGAIN && code != std.os.EINTR { broken = true }; return std.u64.MAX } }
+    into.push_bytes(piece.view_range(0, n.to_u64()))
+    n.to_u64()
+}
+
+/// Writes what it can.
+priv fn say(fd: i32, mut from: std.bytes.Bytes, mut broken: bool) needs { std.os.Libc } {
+    let at: u64 = 0
+    while at < from.len() {
+        let n = std.os.Libc.write(fd, from.view_range(at, from.len())) catch { std.os.Errno { code } => { if code != std.os.EAGAIN && code != std.os.EINTR { broken = true }; break } }
+        at += n.to_u64()
+    }
+    from.consume(at)
+}
+
+/// Moves what can be moved, and answers how much came from the program and how much from the host.
+fn Way.carry(mut w: Way) -> (u64, u64) needs { std.os.Libc } {
+    let (near, far) = w.wants()
+    let (sent, got): (u64, u64) = (0, 0)
+    if near & READS != 0 {
+        let n = if w.stage is .Open { hear(w.near, mut w.go, mut w.broken) } else { hear(w.near, mut w.held, mut w.broken) }
+        if n == 0 { w.near_done = true } else if n != std.u64.MAX { sent = n }
+    }
+    if far & READS != 0 {
+        let from = w.back.len()
+        let n = if w.stage is .Begs { hear(w.far, mut w.first, mut w.broken) } else { hear(w.far, mut w.back, mut w.broken) }
+        if n == 0 { w.far_done = true } else if n != std.u64.MAX && !(w.stage is .Begs) {
+            got = n
+            if w.stage is .Listens { w.first.push_bytes(w.back.view_range(from, w.back.len())) }
+        }
+    }
+    if !w.go.is_empty() && w.far >= 0 && !(w.stage is .Dials) { say(w.far, mut w.go, mut w.broken) }
+    if !w.back.is_empty() { say(w.near, mut w.back, mut w.broken) }
+    (sent, got)
+}
+
+/// Passes on that one side has said all, and answers whether the way is over.
+fn Way.is_over(mut w: Way) -> bool needs { std.os.Libc } {
+    if w.broken { return true }
+    match w.stage {
+        .Ends => w.back.is_empty()
+        .Open => {
+            if w.near_done && w.go.is_empty() && !w.far_told { w.far_told = true; let _ = try std.os.Libc.shutdown(w.far, 1) }
+            if w.far_done && w.back.is_empty() && !w.near_told { w.near_told = true; let _ = try std.os.Libc.shutdown(w.near, 1) }
+            w.near_told && w.far_told
+        }
+        .Listens => w.far_done && w.back.is_empty()
+        .Waits | .Dials | .Looks | .Begs => false
+        _ => w.near_done
+    }
+}

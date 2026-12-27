@@ -1,0 +1,48 @@
+/// The first words of a program that wants to go out: `CONNECT host:port`, as to any proxy. Whoever wrote them may be hostile.
+namespace harness.reach
+
+/// The longest head that is read.
+pub const MOST_HEAD: u64 = 8_192
+
+pub enum Ask {
+    /// It isn't all here yet.
+    More
+    /// It wants to go there. What comes after `end` it already says to the other side.
+    To { host: str, port: u64, end: u64 }
+    /// It can't be let through, and why. The first is what it wanted, as far as that is one plain name, and the second is for whoever sent it.
+    No { host: str, why: str }
+}
+
+pub fn ask_in(bytes: [u8]) -> Ask {
+    if bytes.len() > 0 && bytes[0] == 22 { return .No { host: "", why: "this is a proxy, and it was spoken to as if it were the server" } }
+    let end: Option<u64> = .None
+    for i in 0..std.num.min<u64>(bytes.len(), MOST_HEAD) {
+        if i >= 3 && bytes[i] == '\n' && bytes[i - 1] == '\r' && bytes[i - 2] == '\n' && bytes[i - 3] == '\r' { end = .Some(i + 1); break }
+    }
+    let .Some(end) = end else { return if bytes.len() >= MOST_HEAD { .No { host: "", why: "its request has no end" } } else { .More } }
+    let line = first_line(bytes)
+    let words = line.split(" ")
+    if words.len() != 3 || !words[2].starts_with("HTTP/1.") { return .No { host: "", why: "this isn't a request that a proxy understands" } }
+    if words[0] != "CONNECT" {
+        // `GET http://host/path`, which would go out for everyone to read and to change.
+        let rest = if words[1].starts_with("http://") { words[1][7..].lower() } else { "" }
+        let stop = rest.len()
+        for mark in ["/", ":", "?"] { stop = std.num.min<u64>(stop, rest.find(mark) ?? rest.len()) }
+        let host = rest[..stop].clone()
+        return .No { host: if is_name(host) && !rest.contains("@") { host } else { "" }, why: "only https:// goes out, and never http://" }
+    }
+    let to = words[1].lower()
+    let colon = to.find(":") ?? to.len()
+    let host = to[..colon].clone()
+    if !is_name(host) { return .No { host: if to.len() <= 60 && std.bytes.of_str(to).all({ b => b >= '0' && b <= ':' || b >= 'a' && b <= 'f' || b == '.' || b == '[' || b == ']' }) { to } else { "" }, why: "only a host with a name can be reached, and no address in numbers" } }
+    let port: Option<u64> = if colon < to.len() && !to[colon + 1..].starts_with("+") { try to[colon + 1..].parse_u64() } else { .None }
+    let .Some(port) = port else { return .No { host, why: "it doesn't say which port" } }
+    .To { host, port, end }
+}
+
+/// With anything but plain characters in it, it is no line.
+priv fn first_line(bytes: [u8]) -> str {
+    let n = bytes.find_byte(0, bytes.len(), '\r')
+    if !bytes[..n].all({ b => b >= ' ' && b < 127 }) { return "" }
+    std.text.from_utf8_lossy(bytes[..n])
+}

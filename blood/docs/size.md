@@ -47,7 +47,7 @@ Sixth raise, for `tiny` and the library, after the final judgement ([journal](jo
 - **Seven repairs to what an agent is told about its own past, 7 KB.** On open tasks with labels to print, 1 of 4 lives ended well before and 6 of 8 since. On the way the search for rule words, which was 13% of
   a turn, was made to look at first letters only. So a turn is cheaper than before all of these raises: 256,520 instructions, and 260,725 in the baseline.
 
-What runs only while someone uses it is a program of its own: `chat` 803 KB, `web` 336, `harness-part` 1,623, `harness-keep` 1,456, `harness-shelf` 827, `harness-beside` 692, `harness-prove` 625, `harness-agent` 863, `harness-sign` 643, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
+What runs only while someone uses it is a program of its own: `chat` 803 KB, `web` 336, `harness-part` 1,623, `harness-keep` 1,456, `harness-shelf` 827, `harness-beside` 692, `harness-prove` 625, `harness-agent` 863, `harness-sign` 643, `harness-reach` 431, `telegram` 452, `webhook` 466. Everything an installation can have is over its budget of 6.55 MB: [the proposal](budget-proposal.md) says by how much and why. `harness-desk`, 743 KB, is not in that sum: nobody has to install it.
 
 What the raises did not cost, from `tools/gate.py --exact`:
 

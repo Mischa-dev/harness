@@ -185,7 +185,7 @@ The first line that isn't empty or a comment is `format 1`. A value isn't in quo
 
 An unknown name is an error with its line: `agent.md:7: this harness knows no `runn`. It may be a mistake, or for a newer one`. There is no way to say "ignore this", because an old program that passes over a new kind of `forbid` would be the worst case. A new name in the same format is fine, since old programs stop there. A name that changes its meaning needs `format 2`. A program reads all formats up to its own.
 
-As JSON: [agent.schema.json](../agent.schema.json), 39 names, checked against 3 good and 10 bad examples. `harness agent show --json` writes that form and `harness agent init --json` reads it. It is for programs. The head is what lies in Git, and comments in it don't go through JSON.
+As JSON: [agent.schema.json](../agent.schema.json), 43 names, checked against 3 good and 10 bad examples. `harness agent show --json` writes that form and `harness agent init --json` reads it. It is for programs. The head is what lies in Git, and comments in it don't go through JSON.
 
 ### Sources
 

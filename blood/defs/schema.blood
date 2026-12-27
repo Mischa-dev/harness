@@ -35,6 +35,7 @@ pub const SCHEMA: str = r##"{
     "messages_per_hour": {"$ref": "#/$defs/count", "description": "Asks for a yes above 30"},
     "unasked_per_day": {"$ref": "#/$defs/count", "description": "Asks for a yes above 5"},
     "run": {"type": "array", "items": {"type": "string", "pattern": "^\\S+$"}, "uniqueItems": true, "description": "Asks for a yes, like all that follow"},
+    "reach": {"$ref": "#/$defs/lines", "description": "Hosts that its programs may reach over https: npm, pypi, crates, go, debian, ubuntu, or the exact name of one"},
     "git": {"$ref": "#/$defs/yes"}, "send_files": {"$ref": "#/$defs/yes"}, "learns": {"$ref": "#/$defs/yes"},
     "unprotect": {"$ref": "#/$defs/lines"},
     "server": {"$ref": "#/$defs/lines"},

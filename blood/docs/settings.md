@@ -65,6 +65,7 @@ An empty file is fine.
 | --- | --- | --- |
 | `files /full/path` | `files` beside this file | the folder it works in. This home can't be in there, and nothing that a link in the home leads to. Then the agent doesn't begin, because it could give itself rights |
 | `run git` | | a program it may start, in a sandbox without a network. `run *` is all but shells |
+| `reach npm` | | where these programs may go over https, and nowhere else: [below](#where-its-programs-may-go) |
 | `git yes` | `no` | whether it can look at the history of its folder, commit, change branches and merge them, and give workers copies of their own |
 | `send_files yes` | `no` | whether it can hand over files. An agent that a channel reaches always can |
 | `learns yes` | `no` | whether it may write skills of its own, each with your yes |
@@ -76,6 +77,32 @@ An empty file is fine.
 | `allow TOOL` | | a yes for good. `allow TOOL {"to":"lee"}` is for exactly this, and `allow TOOL with {"to":"lee"}` whatever else is in it |
 
 All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines disagree, no wins.
+
+#### Where its programs may go
+
+Without a line `reach`, a program that an agent runs has no network. With one, it gets to exactly the hosts you name, over https. One host a line:
+
+| Line | |
+| --- | --- |
+| `reach npm` | registry.npmjs.org |
+| `reach pypi` | pypi.org, files.pythonhosted.org |
+| `reach crates` | index.crates.io, static.crates.io |
+| `reach go` | proxy.golang.org, sum.golang.org |
+| `reach debian` | deb.debian.org, security.debian.org. The program has to ask for `https://` there, and most lists of sources say `http://` |
+| `reach ubuntu` | archive.ubuntu.com, security.ubuntu.com, ports.ubuntu.com. The same |
+| `reach downloads.example.com` | this host and no other. `downloads.example.com:8443` is another port of it |
+| `reach npm.example.lan private` | one inside your own network, or on this machine. Without `private`, a name that leads there is refused. Programs take `localhost` for the sandbox itself, so give this machine another name |
+
+`harness reach NAME` shows what an agent's programs may reach, what they did reach, how much went there and came back, and what they were refused. It is kept in `agents/NAME/reached`, the newest 256 KB of it. The agent reads why something was refused, and which line would let it through.
+
+There is no `*.example.com`. Whoever may ask for any name below one can put what they know into the name itself, and below many of them anyone can have a page. So write a line for each host.
+
+- **It is for what `run` starts,** also in workers. `git`, what checks the work, and parts have no network by it.
+- **What came back while a host was reached goes to a reader first,** like a web page. What a program wrote into a file doesn't: the agent reads a file of its own as it is.
+- **A host that takes uploads is a way out.** Anyone can publish at npm and PyPI, and npm takes that at the same host. Whoever has an account there can carry off what the agent knows. `reach` keeps an agent from the rest of the world, and not from that one host. [What it can't see](limits.md#weak-spots).
+- **Through a proxy of yours** if `HTTPS_PROXY` is set where the harness starts. `NO_PROXY` counts too. It then finds the address, so whether a name leads into your network is up to it.
+- Not every program goes by `HTTPS_PROXY`, which is how it is told of the way out. `npm`, `pip`, `cargo`, `go`, `curl` and Python do. One that doesn't finds no network.
+- It needs the program `harness-reach` beside `harness`. The profile `minimal` leaves it out.
 
 ### What has to hold when it is done
 

@@ -112,7 +112,7 @@ priv fn Hands.pdf_text(h: Hands, path: str) -> str
     line.append_move(["--ro-bind", path.clone(), "/tmp/in.pdf", "--remount-ro", "/", "--chdir", "/tmp", "--"])
     line.append_move(limits())
     line.append_move([program, "-q", "-layout", "-nopgbrk", "/tmp/in.pdf", "-"])
-    let run = h.start(line, 60, PDF_TEXT)?
+    let run = h.start(line, 60, PDF_TEXT, [])?
     if run.ending != "exit 0" { fail problem("the PDF can't be read: it is damaged or locked (${run.ending})") }
     let text = std.text.from_utf8_lossy(run.out)
     if text.trim() == "" { "[The PDF has no text in it. It may be scanned pages.]" } else { text }

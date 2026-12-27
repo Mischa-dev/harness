@@ -1,0 +1,3 @@
+/// Which addresses programs in the sandbox may reach, and how it is seen what one of them really asks for. Nothing in here can reach a disk, a
+/// clock or a network: `reach/cli` does that, with what this says.
+Package { name: "reach", version: "0.1.0", caps: [] }

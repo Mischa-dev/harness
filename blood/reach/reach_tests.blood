@@ -1,0 +1,143 @@
+/// What a hostile program could try with words alone.
+namespace harness.reach
+
+fn wrong(value: str) -> str { let _ = places(value) catch { Wrong { why } => { return why } }; "" }
+fn hosts(value: str) -> str { std.text.join([("${p.host}:${p.port}${if p.private { "!" } else { "" }}") for p in places(value) ?? []], " ") }
+
+test "a line names a list or one exact host" {
+    assert hosts("npm") == "registry.npmjs.org:443" && hosts("pypi") == "pypi.org:443 files.pythonhosted.org:443"
+    assert hosts("Downloads.Example.com") == "downloads.example.com:443" && hosts("a.example:8443") == "a.example:8443"
+    assert hosts("localhost:4873 private") == "localhost:4873!" && hosts("npm.corp.example private") == "npm.corp.example:443!"
+    // An own host may be called like a list, and then it says that it is one's own.
+    assert hosts("npm private") == "npm:443!"
+    for bad in ["", "npm pypi", "a.example b.example", "a.example public", "*.example.com", "*", "https://a.example", "a.example/x", "10.0.0.1", "127.1", "2130706433", "0x7f000001", "[::1]", "::1", "a.example:", "a.example:0",
+        "a.example:65536", "a.example:-1", "a.example:44x", ".example.com", "a..example", "a.example.", "-a.example", "a_b.example", "ä.example", "nmp", "localhost", "a.example\t"] { assert wrong(bad) != "" }
+    assert wrong("nmp").contains("npm, pypi, crates, go, debian, ubuntu") && wrong("*.example.com").contains("exact")
+}
+
+test "every host in the lists is a plain name, over https" {
+    for l in LISTS { for p in places(l.split(" ")[0])? { assert is_name(p.host) && p.host.contains(".") && p.port == 443 && !p.private } }
+}
+
+test "whoever is refused hears which line it takes" {
+    assert line_for("files.pythonhosted.org", 443) == "pypi" && line_for("a.example", 443) == "a.example" && line_for("pypi.org", 8_443) == "pypi.org:8443" && line_for("npm", 443) == "npm"
+}
+
+test "only this host and this port are found" {
+    let all = places("a.example")?
+    all.push(Place { host: "b.example", port: 8_443, private: true })
+    assert find(all, "a.example", 443) is .Some(p) && !p.private
+    assert find(all, "b.example", 8_443) is .Some(p) && p.private
+    for (h, n) in [("a.example", 80u64), ("a.example", 8_443), ("b.example", 443), ("x.a.example", 443), ("a.example.x", 443), ("example", 443), ("", 443)] { assert find(all, h, n) is .None }
+}
+
+fn to(text: str) -> str { match ask_in(std.bytes.of_str(text)) { .More => "more", .To { host, port, end } => "$host $port $end", .No { host, why } => "no $host: $why" } }
+
+test "what asks to go out is a plain CONNECT or nothing" {
+    let good = "CONNECT Registry.npmjs.org:443 HTTP/1.1\r\nHost: evil.example:443\r\n\r\n"
+    assert to(good) == "registry.npmjs.org 443 ${good.len()}" && to("${good}more") == to(good)
+    for n in 0..good.len() { assert to(good[..n].clone()) == "more" }
+    assert to("GET http://deb.example.org/a/b HTTP/1.1\r\n\r\n") == "no deb.example.org: only https:// goes out, and never http://"
+    assert to("GET http://sam:key@deb.example.org/ HTTP/1.1\r\n\r\n").starts_with("no : only")
+    assert to("CONNECT 10.0.0.1:443 HTTP/1.1\r\n\r\n").starts_with("no 10.0.0.1:443: only a host with a name")
+    for bad in ["CONNECT 10.0.0.1:443 HTTP/1.1", "CONNECT a.example:+443 HTTP/1.1", "CONNECT [::1]:443 HTTP/1.1", "CONNECT 2130706433:443 HTTP/1.1", "CONNECT a.example HTTP/1.1", "CONNECT a.example:x HTTP/1.1", "CONNECT a.example:443", "CONNECT  a.example:443 HTTP/1.1",
+        "CONNECT a.example.:443 HTTP/1.1", "CONNECT a@b.example:443 HTTP/1.1", "CONNECT a.example\0:443 HTTP/1.1", "CONNECT a.example:443:80 HTTP/1.1", "CONNECT a.example:443 HTTP/2", "", "\n", "CONNECT\ta.example:443 HTTP/1.1", "CONNECT a.example:-443 HTTP/1.1", "CONNECT ä.example:443 HTTP/1.1"] { assert to("$bad\r\n\r\n").starts_with("no ") }
+    let long = "CONNECT a.example:443 HTTP/1.1\r\nx: "
+    while long.len() < MOST_HEAD { long.push("y") }
+    assert to(long).starts_with("no : its request has no end") && to("$long\r\n\r\n").starts_with("no ")
+    assert ask_in(b"\x16\x03\x01") is .No { .. }
+}
+
+/// A real greeting of Python's ssl for registry.npmjs.org.
+const REAL: str = "16030100bb010000b7030337d99257389d6a9eca035c9b6d6bf61e4a0943c8edd355019519a8e836cb959000001cc02cc030c02bc02fcca9cca8c024c028c023c027009f009e006b006701000072ff0100010000000017001500001272656769737472792e6e706d6a732e6f7267000b000403000102000a000c000a001d0017001e00180019002300000016000000170000000d002a0028040305030603080708080809080a080b080408050806040105010601030303010302040205020602"
+
+fn real() -> Vec<u8> { std.enc.hex_decode_vec(REAL) ?? [] }
+fn seen(b: [u8]) -> str { match hello_in(b, false) { .More => "more", .For { host, end } => "$host $end", .No(why) => "no: $why" } }
+
+fn n2(n: u64) -> Vec<u8> { [(n / 256).to_u8(), (n % 256).to_u8()] }
+fn sized(body: Vec<u8>) -> Vec<u8> { let out = n2(body.len()); out.append_cloned(body); out }
+fn ext(kind: u64, body: Vec<u8>) -> Vec<u8> { let out = n2(kind); out.append_move(sized(body)); out }
+fn named(kind: u8, host: str) -> Vec<u8> { let one: Vec<u8> = [kind]; one.append_move(sized(std.bytes.of_str(host))); one }
+/// A greeting with these extensions, as a handshake message.
+fn greeting(extensions: Vec<u8>) -> Vec<u8> {
+    let b: Vec<u8> = [3, 3]
+    for i in 0..32u64 { b.push(i.to_u8()) }
+    for x in b"\x00\x00\x02\x13\x01\x01\x00" { b.push(x) }
+    b.append_move(sized(extensions))
+    let out: Vec<u8> = [1, 0]
+    out.append_move(sized(b))
+    out
+}
+fn record(body: [u8]) -> Vec<u8> { let out: Vec<u8> = [22, 3, 1]; out.append_move(sized(body.to_vec())); out }
+fn sni(host: str) -> Vec<u8> { ext(0, sized(named(0, host))) }
+
+test "the host in a real greeting is found, whole or in pieces" {
+    let b = real()
+    assert seen(b) == "registry.npmjs.org ${b.len()}"
+    for n in 0..b.len() { assert seen(b[..n]) == "more" }
+    // The same in records of one byte each, as a program may send it that hopes nobody puts them together.
+    let cut: Vec<u8> = []
+    for x in b[5..] { for y in [22u8, 3, 1, 0, 1, x] { cut.push(y) } }
+    assert seen(cut) == "registry.npmjs.org ${cut.len()}"
+    b.push(0)
+    assert seen(b) == "registry.npmjs.org ${b.len() - 1}"
+}
+
+test "a greeting that two readers could read in two ways is none" {
+    assert seen(record(greeting(sni("A.Example")))) == "a.example ${record(greeting(sni("a.example"))).len()}"
+    let twice = sni("a.example"); twice.append_move(sni("evil.example"))
+    let list = named(0, "a.example"); list.append_move(named(0, "evil.example"))
+    let hidden = sni("a.example"); hidden.append_move(ext(0xfe0d, [0, 0, 1]))
+    let old = sni("a.example"); old.append_move(ext(0xffce, [0]))
+    let more = greeting(sni("a.example")); more.append_move(greeting(sni("evil.example")))
+    let late = record(greeting(sni("a.example"))[..20]); late.append_move([23, 3, 3, 0, 1, 0])
+    for bad in [greeting(twice), greeting(ext(0, sized(list))), greeting(ext(0, sized(named(1, "a.example")))), greeting(ext(0, [])), greeting(ext(0, [0, 0])), greeting(sni("")), greeting(sni("a.example\0")), greeting(sni("a example")),
+        greeting(hidden), greeting(old), greeting([]), greeting([0]), more, [2, 0, 0, 0]] { assert seen(record(bad)).starts_with("no: ") }
+    assert seen(late).starts_with("no: ") && seen(record([])).starts_with("no: ") && seen(b"GET / HTTP/1.1\r\n").starts_with("no: it doesn't speak TLS") && seen(b"SSH-2.0-x").starts_with("no: ")
+    assert seen(b"\x80\x2e\x01\x03\x01").starts_with("no: ") && seen(b"\x16\x03\x01\xff\xff").starts_with("no: ") && seen(b"\x16\x02").starts_with("no: ")
+    assert seen(record(greeting(hidden))).contains("hides")
+}
+
+test "no bytes at all make it fall over" {
+    let b = real()
+    let seed: u64 = 88_172_645_463_325_252
+    for _ in 0..1_000u64 {
+        let c = b.clone()
+        for _ in 0..3u64 {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+            c[(seed >> 33) % c.len()] = (seed >> 20 & 255).to_u8()
+        }
+        match hello_in(c, seed >> 40 & 1 == 0) { .For { host, .. } => { assert !host.is_empty() }, _ => {} }
+        let _ = ask_in(c)
+        let _ = asks_again(c)
+    }
+}
+
+test "a second greeting is looked at as well" {
+    let first: Vec<u8> = [22, 3, 3, 0, 90, 2, 0, 0, 86, 3, 3]
+    let plain = first.clone()
+    first.append_cloned(AGAIN.to_vec())
+    for i in 0..32u64 { plain.push(i.to_u8()) }
+    assert asks_again(first) == .Some(true) && asks_again(plain) == .Some(false) && asks_again(first[..42]) is .None && asks_again([]) is .None && asks_again([23, 3, 3]) == .Some(false)
+    let warned: Vec<u8> = [21, 3, 3, 0, 2, 1, 112]
+    assert asks_again(warned[..3]) is .None && asks_again(warned) is .None && asks_again([21, 3, 3, 255, 255, 1, 1]) == .Some(false)
+    warned.append_cloned(first)
+    assert asks_again(warned) == .Some(true)
+    let second: Vec<u8> = [20, 3, 3, 0, 1, 1, 23, 3, 3, 0, 2, 7, 7]
+    let before = second.len()
+    second.append_move(record(greeting(sni("evil.example"))))
+    assert hello_in(second, true) is .For { host, end } && host == "evil.example" && end == second.len()
+    assert hello_in(second, false) is .No(_) && hello_in(second[..before], true) is .More
+}
+
+test "an address inside a network needs the owner's word, and some are never reached" {
+    for o in [[10u8, 0, 0, 1], [127, 0, 0, 1], [127, 9, 9, 9], [172, 16, 0, 1], [172, 31, 255, 255], [192, 168, 1, 1], [100, 64, 0, 1]] { assert !may_be_at(o, false) && may_be_at(o, true) }
+    for o in [[169u8, 254, 169, 254], [0, 0, 0, 0], [224, 0, 0, 1], [255, 255, 255, 255], [198, 18, 0, 1], [192, 0, 0, 1]] { assert !may_be_at(o, false) && !may_be_at(o, true) }
+    for o in [[104u8, 16, 10, 34], [172, 32, 0, 1], [172, 15, 0, 1], [100, 63, 0, 1], [100, 128, 0, 1], [192, 167, 1, 1]] { assert may_be_at(o, false) && may_be_at(o, true) }
+    for a in ["::1", "fd00::1", "fc00::5"] { assert !may_be_at(six(a), false) && may_be_at(six(a), true) }
+    for a in ["::", "fe80::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001::1", "2001:db8::1", "::7f00:1"] { assert !may_be_at(six(a), false) && !may_be_at(six(a), true) }
+    assert may_be_at(six("2606:4700::6810:a22"), false)
+    assert !may_be_at([], true) && !may_be_at([1, 2, 3], true)
+}
+
+fn six(text: str) -> Vec<u8> { match std.sys.IpAddr.parse(text) ?? std.sys.IpAddr.V4(std.sys.Ipv4Addr.from_octets([0, 0, 0, 0])) { .V6(v) => v.octets().to_vec(), .V4(v) => v.octets().to_vec() } }

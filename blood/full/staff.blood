@@ -9,6 +9,8 @@ pub struct Kit {
     pub hands: harness.hands.Hands
     /// Programs it may start. `*` is any.
     pub programs: Vec<str>
+    /// Where these may go.
+    pub goes: str = ""
     pub servers: Vec<str>
     pub skills: bool
     /// It may write skills.
@@ -36,7 +38,9 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
             if s.name != "run" { all.push(s.clone()) }
             else if !kit.programs.is_empty() {
                 let which = if kit.programs.contains("*") { "" } else { ": ${std.text.join(kit.programs, ", ")}" }
-                all.push(harness.core.ToolSpec { description: harness.small.swap(s.description, "work area.", "work area$which."), ..s.clone() })
+                let about = harness.small.swap(s.description, "work area.", "work area$which.")
+                if kit.goes != "" { about = harness.small.swap(about, "no network.", "no network but https to ${kit.goes}.") }
+                all.push(harness.core.ToolSpec { description: about, ..s.clone() })
             }
         }
         if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
@@ -229,8 +233,9 @@ priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Sha
     // Workers share the work area, so one agent decides what goes into its history.
     if me.git && job is .None { hands.git_as = me.name.clone(); hands.copies = "${harness.host.home_of(root, name)}/copies" }
     hands.kept = kept.clone()
+    if !me.reach.is_empty() { hands.may_reach(harness.line.beside("harness-reach") ?? "harness-reach", "${harness.host.home_of(root, name)}/reached", me.reach) }
     let kit = Kit {
-        root: root.clone(), gives: me.send_files || std.sys.Fs.exists("${harness.host.home_of(root, name)}/out")?, walls: walls.clone(), hands, programs: me.programs.clone(),
+        root: root.clone(), gives: me.send_files || std.sys.Fs.exists("${harness.host.home_of(root, name)}/out")?, walls: walls.clone(), hands, programs: me.programs.clone(), goes: std.text.join(me.reach, ", "),
         servers: me.servers.clone(), skills: !skills.is_empty(), learns: me.learns,
         worker_limit: me.worker_limit, worker: job is .Some(_), apart, proves: rules.proves, came,
     }
