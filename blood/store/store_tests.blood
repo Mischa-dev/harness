@@ -127,6 +127,18 @@ test "damage before the end is refused, never skipped" {
     }
 }
 
+test "a damaged store that was refused is still as it was, to the byte" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s => for n in ["a", "b", "c"] { let _ = s.born(n, 0)?; s.save()? } }?
+        let bad: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        bad[90] ^= 0xff
+        std.sys.Fs.write("$F/1.log", bad)?
+        assert refused(F) == ("damaged", "damaged")
+        let after: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        assert after == bad
+    }
+}
+
 test "letters wait outside a life, and wake whoever they are for" {
     provide { std.sys.MemFs, std.sys.Random.Live } {
         using(F) { mut s =>
@@ -532,5 +544,54 @@ test "what a crash left of a write is gone before the next write" {
             assert life(s, "a")? == ["a", "one", "two"]
         }?
         using(F) { mut s => assert life(s, "a")? == ["a", "one", "two"] }?
+    }
+}
+
+/// The files of a store that say something about anybody.
+fn all_of(folder: str) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } { [std.sys.Fs.read("$folder/$n")? for n in ["1.log", "table", "format"]] }
+
+/// How opening it ends, and how looking at it does.
+fn refused(folder: str) -> (str, str) needs { std.sys.Fs, std.sys.Random } {
+    let one = try { using(folder) { _ => }?; "opened" } catch { std.sys.IoError { path, .. } => path.clone(), Corrupt { .. } => "damaged", Busy {} => "busy" }
+    let two = try { let s = Store.look(folder)?; s.close(); "seen" } catch { std.sys.IoError { path, .. } => path.clone(), Corrupt { .. } => "damaged" }
+    (one, two)
+}
+
+test "a store that a newer version wrote is refused, and stays as it is to the byte" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s => let _ = s.born("a", 0)?; add(mut s, "a", "one", 0)?; s.save()? }?
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("$F/format")?) == "$FORMAT\n"
+        std.sys.Fs.write("$F/format", std.bytes.of_str("${FORMAT + 1}\n"))?
+        let before = all_of(F)?
+        let (one, two) = refused(F)
+        assert one == two && one.contains("newer version") && one.contains("format ${FORMAT + 1}")
+        assert all_of(F)? == before
+        // One from before there was such a number is of the first kind, and gets it when somebody writes there, not before.
+        std.sys.Fs.remove("$F/format")?
+        { let s = Store.look(F)?; s.close() }
+        assert !std.sys.Fs.exists("$F/format")?
+        using(F) { mut s => assert life(s, "a")? == ["a", "one"] }?
+        assert std.sys.Fs.exists("$F/format")?
+    }
+}
+
+test "something whole that this version doesn't know isn't taken for the rest of a crash" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        using(F) { mut s =>
+            let _ = s.born("a", 0)?
+            s.save()?
+            // As a newer version may write it: a kind of record that isn't there yet, in a frame that is right in every other way.
+            let at = s.frame.len()
+            add(mut s, "a", "new", 0)?
+            s.frame.set(at + 48, 9)
+            s.save()?
+        }?
+        // Even if nobody wrote down that it is newer.
+        let before: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        let (one, two) = refused(F)
+        assert one == "damaged"
+        assert two == "damaged"
+        let after: Vec<u8> = std.sys.Fs.read("$F/1.log")?
+        assert after == before
     }
 }

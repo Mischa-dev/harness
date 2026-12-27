@@ -42,6 +42,7 @@ harness doctor                the same, and see if everything works
 harness up                    run in the background. Talking does that by itself
 harness service install       start it with the machine, and again when it breaks. status, remove
 harness restart               stop it and run it again, for what it reads only at the start: `servers`, channels
+harness update ARCHIVE        newer programs in place of these. If they don't work, or with `harness update back`, these are back
 harness start                 run in this terminal
 harness stop                  stop it. Nothing is lost: everyone goes on from where they were
 harness line JSON             one line of the protocol, and its answer. docs/clients.md
@@ -77,7 +78,7 @@ pub fn main() -> u8 {
             if command == "hook" { become("webhook", args.clone())? }
             if command == "--version" || command == "-V" || command == "version" { say("harness $VERSION\n"); return 0 }
             if command == "page" { become("harness-part", args.clone())? }
-            if command == "restore" || command == "import" { become("harness-keep", args.clone())? }
+            if command == "restore" || command == "import" || command == "update" { become("harness-keep", args.clone())? }
             // Neither does whoever writes a definition, and these programs ask for a home where they need one.
             if command == "agent" || command == "sign" { become("harness-$command", args[1..].to_vec())? }
             let made = std.sys.Fs.exists("$root/settings")?

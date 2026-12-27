@@ -73,6 +73,8 @@ def needs(p, files):
     """For the script that installs it, which has no Python."""
     found = {tuple(map(int, m.split(b"."))) for path, (b, _) in files.items() if b[:4] == b"\x7fELF" for m in re.findall(rb"\0GLIBC_(2\.\d+)(?=[\0.])", b)}
     lines = [f"glibc {'.'.join(map(str, max(found)))}"] if found else []
+    # Whether the programs of before can still read what these write.
+    lines += ["store " + re.search(r"(?m)^pub const FORMAT: u32 = (\d+)$", open(ROOT + "/store/store.blood").read())[1]]
     more = [["python3.11", "python3", "the packs"]] if p.steps else []
     return "\n".join(lines + [f"wants {' '.join(w)}" for w in p.wants + more]) + "\n"
 

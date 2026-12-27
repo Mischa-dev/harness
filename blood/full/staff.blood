@@ -144,7 +144,7 @@ pub fn address_of(home: harness.home.Home) -> harness.net.Address {
 
 layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>): harness.host.Staff
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
-    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
+    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError, harness.agent.Unreadable } {
         try { loop { let until = live(root, known, seen, apart_of, name, mut a)?; if until != .Some(harness.agent.AGAIN) { return until } } } catch {
             harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
             Oops { what } => fail harness.host.Unfit { why: what }
@@ -173,7 +173,7 @@ fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, apart_of: Shared<Mutex<Vec<harness.home.Apart>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
     needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
-    fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
+    fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, harness.agent.Unreadable, Oops } {
     Broker.up()?
     Broker.beside(true)
     let home = harness.home.Home.read(root)?

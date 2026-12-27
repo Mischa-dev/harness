@@ -66,7 +66,9 @@ reviews/daily.py
 reviews/signin.py
 reviews/clouds.py
 profiles/test.py
+profiles/test_update.py
 container/test.py
+container/machine.py
 demo/demo.py --fast
 demo/git.py
 demo/server.py

@@ -25,7 +25,7 @@ pub fn revive(saved: Saved, made: i64, now: i64) -> Option<Vec<str>> needs { har
     let life = [harness.store.Past { before: p.before, body: p.body.clone() } for p in saved.life]
     for p in life { each_entry(p.body.view_of()) { e => s.apply(e); count += 1 }? }
     let letters: Vec<harness.core.Event> = []
-    for l in saved.letters { letters.append_move(unpack_events(l.view_of())) }
+    for l in saved.letters { letters.append_move(unpack_events(l.view_of())?) }
     let (events, open) = cut_off(s, letters, harness.core.boss_of(saved.name) != saved.name, made, now)
     let body = std.bytes.Bytes.new()
     for e in events { pack(.{ at: now, event: e.clone() }, mut body) }

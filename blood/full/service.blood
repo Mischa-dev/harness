@@ -28,6 +28,8 @@ fn restart(root: str) needs { Plain } fails { std.sys.IoError, Oops } {
     // One that systemd looks after would otherwise go on without it.
     let there = units_there(root)
     if there.len() > 0 {
+        // Whoever came by `su` or `cron` doesn't reach it, and then nobody would start what was stopped.
+        if !has_systemd() { fail oops("systemd looks after this one, and can't be reached from here. Sign in as yourself, or set XDG_RUNTIME_DIR. Nothing was changed.") }
         if is_running { stop(root)? }
         systemd(["restart", there[0].name.clone()])?
         wait_for(root)?

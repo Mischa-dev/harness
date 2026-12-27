@@ -128,6 +128,19 @@ What was tried to get it back: one path through the layers instead of three (−
 
 A review of it on the same day added 64 bytes to `harness`, for a clock that is set back, and 3,440 to `harness-sign`, which is 647,160 now. Measured one after the other in the same folder.
 
+**Updates, not accepted yet.** As they are shipped, before and after each in a folder of its own:
+
+| File | Before | After | |
+| --- | --- | --- | --- |
+| `harness` | 2,444,864 | 2,447,040 | +2,176: a store says which format it is of, a record or a letter that isn't known is refused, and a line of help |
+| `harness-keep` | 1,461,872 | 1,470,784 | +8,912: the same, `update`, and two folders that change places. It was over its budget before, and that wasn't changed |
+| `harness-part` | 1,628,840 | 1,628,232 | -608 |
+| `chat` | 804,824 | 805,360 | +536 |
+| `tiny` | 856,184 | 864,648 | +8,464, the format and what is refused. Still inside its budget |
+| the library | 986,552 | 994,696 | +8,144, the same |
+
+The rest of `harness update` is `profiles/install.sh`, 23 KB of text that comes with each archive.
+
 ## What was won back, 26 December 2026
 
 Verified completion had put all sizes over their budgets again. No budget was raised this time. Blood writes short things out in full wherever they happen, and `tools/small-clang` now makes calls of them, before LLVM compiles the code. Nothing in the harness itself was changed for it. All in bytes, each step on top of the one before, built in the same folder. The library after each step was built whole, the others were linked again from what was kept:

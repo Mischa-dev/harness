@@ -100,10 +100,10 @@ class Runner(unittest.TestCase):
 
     def test_the_limit_holds(self):
         web, raw = Web(), self.tmp / "b.jsonl"; env = os.environ.get("OPENAI_API_KEY"); os.environ["OPENAI_API_KEY"] = "sk-real-one"
-        # A call may cost up to about 0.012 here, and costs 0.00057, so the limit comes long before all are done.
-        try: out, err, _ = told("--web", "dear", "--address", web.address, "--price", "1,0.1,2", "--most", "0.018", "--raw", raw, "--jobs", 1)
+        # A call may cost up to about 0.017 here, and costs 0.00057, so the limit comes long before all are done.
+        try: out, err, _ = told("--web", "dear", "--address", web.address, "--price", "1,0.1,2", "--most", "0.024", "--raw", raw, "--jobs", 1)
         finally: os.environ.pop("OPENAI_API_KEY") if env is None else os.environ.__setitem__("OPENAI_API_KEY", env)
-        spent = json.loads(raw.with_suffix(".spent.json").read_text()); self.assertLessEqual(spent["dollars"], 0.018); self.assertEqual(spent["calls"], web.calls); self.assertGreater(web.calls, 5); self.assertIn("the limit of $0.018 is reached", err)
+        spent = json.loads(raw.with_suffix(".spent.json").read_text()); self.assertLessEqual(spent["dollars"], 0.024); self.assertEqual(spent["calls"], web.calls); self.assertGreater(web.calls, 5); self.assertIn("the limit of $0.024 is reached", err)
         # Many at once can't get past it together either.
         crowd = Web(); told("--web", "dear", "--address", crowd.address, "--price", "1,0.1,2", "--most", "0.03", "--raw", self.tmp / "e.jsonl", "--jobs", 8); self.assertLessEqual(json.loads((self.tmp / "e.spent.json").read_text())["dollars"], 0.03)
         head, rows = run.read(raw); self.assertLess(len(rows), 24); self.assertTrue(all(q["status"] == 200 for r in rows for q in r["requests"]), "a life that ran into the limit was counted")
