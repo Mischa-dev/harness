@@ -1,0 +1,110 @@
+/// The first words of TLS, which are still readable. They say for whom the rest is, and that has to be the host that was asked for: one address
+/// often serves thousands of hosts, and the name in here picks one.
+///
+/// What comes after them is sealed. A program can still name another host in there, as in `Host:`, and only the other side can refuse that.
+namespace harness.reach
+
+/// The longest greeting that is read.
+pub const MOST_HELLO: u64 = 32_768
+
+pub enum Hello {
+    /// It isn't all here yet.
+    More
+    /// It is for this host, and takes this many bytes.
+    For { host: str, end: u64 }
+    /// It can't be let through, and why.
+    No(str)
+}
+
+const NOT_TLS: str = "it doesn't speak TLS"
+const ODD: str = "its TLS greeting makes no sense"
+
+/// Reads the greeting at the start of `bytes`. With `again` it is the second one, before which a program may say that it changes its keys, or
+/// say more that was meant for after the first.
+pub fn hello_in(bytes: [u8], again: bool) -> Hello {
+    let all = std.bytes.Bytes.new()
+    let at: u64 = 0
+    loop {
+        // A record: what it is, a version, and how long.
+        if bytes.len() == at { return .More }
+        let kind = bytes[at]
+        if kind != 22 && !(again && all.is_empty() && (kind == 20 || kind == 23)) { return .No(if all.is_empty() { NOT_TLS } else { ODD }) }
+        if bytes.len() < at + 5 { return if bytes.len() > at + 1 && bytes[at + 1] != 3 { .No(NOT_TLS) } else { .More } }
+        let long = two(bytes, at + 3)
+        if bytes[at + 1] != 3 { return .No(NOT_TLS) }
+        if long == 0 || long > 16_640 || at + 5 + long > MOST_HELLO { return .No(ODD) }
+        if bytes.len() < at + 5 + long { return .More }
+        if kind == 22 { all.push_bytes(bytes[at + 5..at + 5 + long]) }
+        at += 5 + long
+        if all.len() < 4 { continue }
+        let b = all.view_of()
+        // Kind 1 is a greeting. Its length is three bytes.
+        if b[0] != 1 || b[1] != 0 { return .No(ODD) }
+        let size = two(b, 2) + 4
+        if b.len() < size { continue }
+        // More in the same record would be something that nobody looked at.
+        if b.len() > size { return .No(ODD) }
+        let host = name_in(b[4..]) catch { Odd { why } => { return .No(why) } }
+        return .For { host, end: at }
+    }
+}
+
+priv struct Odd { why: str }
+
+/// What was read of it, and never past its end.
+priv struct Reader { at: u64 }
+
+priv fn Reader.take(mut r: Reader, b: [u8], n: u64) -> u64 fails { Odd } {
+    if n > b.len() - r.at { fail Odd { why: ODD } }
+    let from = r.at
+    r.at += n
+    from
+}
+/// A piece that begins with its own length, in `n` bytes. Answers where it starts and ends.
+priv fn Reader.piece(mut r: Reader, b: [u8], n: u64) -> (u64, u64) fails { Odd } {
+    let at = r.take(b, n)?
+    let long = if n == 1 { b[at].to_u64() } else { two(b, at) }
+    let from = r.take(b, long)?
+    (from, from + long)
+}
+
+priv fn two(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
+
+/// The host in a greeting, without its first four bytes. There has to be exactly one, or two readers could see two different ones.
+priv fn name_in(b: [u8]) -> str fails { Odd } {
+    let r = Reader { at: 0 }
+    // A version and 32 random bytes, the session, the ciphers and the ways to compress.
+    let _ = r.take(b, 34)?
+    let _ = r.piece(b, 1)?
+    let _ = r.piece(b, 2)?
+    let _ = r.piece(b, 1)?
+    if r.at == b.len() { fail Odd { why: NAMELESS } }
+    let (from, to) = r.piece(b, 2)?
+    if to != b.len() { fail Odd { why: ODD } }
+    let e = Reader { at: from }
+    let found: Option<str> = .None
+    while e.at < to {
+        let kind = two(b, e.take(b, 2)?)
+        let (start, end) = e.piece(b, 2)?
+        // With these it can hide for whom it really is.
+        if kind == 0xfe0d || kind == 0xffce { fail Odd { why: "its TLS greeting hides for whom it is" } }
+        if kind != 0 { continue }
+        // A list of names, each with a kind of its own, and 0 is a host.
+        if found.is_some() || end - start < 6 || two(b, start) != end - start - 2 || b[start + 2] != 0 || two(b, start + 3) != end - start - 5 { fail Odd { why: ODD } }
+        let raw = b[start + 5..end]
+        if !raw.all({ c => c > ' ' && c < 127 }) { fail Odd { why: ODD } }
+        found = .Some(std.text.from_utf8_lossy(raw).lower())
+    }
+    found ?? fail Odd { why: NAMELESS }
+}
+const NAMELESS: str = "its TLS greeting doesn't say for whom it is"
+
+/// Whether the other side's first answer asks for another greeting, or `.None` if that can't be told yet. A second one could name another host.
+pub fn asks_again(answer: [u8]) -> Option<bool> {
+    if answer.len() > 0 && answer[0] != 22 || answer.len() > 5 && answer[5] != 2 { return .Some(false) }
+    if answer.len() < 43 { return .None }
+    .Some(answer[11..43].eq(AGAIN))
+}
+
+/// What stands in place of 32 random bytes then (RFC 8446, 4.1.3).
+const AGAIN: [u8; 32] = [0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91, 0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c]

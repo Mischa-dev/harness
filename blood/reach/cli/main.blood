@@ -1,0 +1,23 @@
+/// `harness-reach`: programs in the sandbox get to exactly the hosts that their owner named, over HTTPS, and people get to exactly the ports that the
+/// owner allowed. The sandbox has no network at all. Its first program makes a listening socket in there and hands it out to this one, which stays
+/// outside. What connects to it in there is talking to this program, and to nobody else.
+///
+/// `harness` starts it in place of bubblewrap where the settings have a line `reach`. `harness reach` shows what came of it.
+namespace harness.reach_cli
+
+bundle Machine = { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.EpollSys, std.Unsafe, Calls }
+
+/// It ended because of something here, and not because of the program.
+const NOTHING_RAN: u8 = 125
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.os.EpollSys, std.Unsafe } { provide { Calls } {
+        let args = std.os.args()
+        match if args.is_empty() { "" } else { args[0].clone() } {
+            "in" => inside(args[1..])
+            "run" => run(args[1..]) catch { Refused { why } => { std.sys.Stdio.eprintln("nothing was run: $why"); NOTHING_RAN } }
+            "show" => show(args[1..])
+            _ => { std.sys.Stdio.eprintln("harness reach [AGENT]   which hosts its programs may reach, and which ones they did reach or were refused"); 2 }
+        }
+    } }
+}

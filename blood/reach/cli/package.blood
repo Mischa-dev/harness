@@ -1,0 +1,10 @@
+/// The program `harness-reach`: the way out of a sandbox for programs whose owner named where they may go, and the way in to a port that the owner
+/// allowed. It runs only as long as such a program does.
+Package {
+    name: "reach_cli"
+    version: "0.1.0"
+    entry: "harness.reach_cli.main"
+    deps: [Dep { name: "reach" }]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
+    ffi: Ffi { symbols: ["getaddrinfo_a", "gai_error", "freeaddrinfo", "calloc", "free", "strdup", "sendmsg", "recvmsg", "connect", "getsockname", "prctl", "syscall", "getrlimit", "setrlimit"] }
+}
