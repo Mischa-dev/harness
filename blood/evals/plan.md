@@ -157,3 +157,6 @@ answer, so whoever reads it can see it. In two it says the right thing and has p
 **Then the harness learned one thing that isn't about any of those sentences** (27 December 2026, 01:20 UTC): its answer names the next two times as well, so whoever set every two weeks for every six can see it, and the terminal and the page show
 that line to the owner whatever the agent says. Does it help the agent too? `--split when-fresh2` has 30 more by the same author, who was told nothing of what came of the first. Two sides: the harness before this and with it, three times each,
 $0.10 at most for each. Done with 95 of 100, for the one with it. A difference counts if its range doesn't hold zero, and with 30 sentences and nine misses to begin with it most likely will hold it. This is the last run of this kind.
+
+**What came of it: 85 of 90 with it, 94% (90 to 99), and 86 of 90 before it. Not done, by one life, and it doesn't help the agent** (-1.1 points, -6.7 to 5.6). $0.032. It stays, as it is for the owner. One of the five misses was the harness's: `cron` without
+a line was taken for once. That is refused now, and a morning that is left out is named for what comes daily too. Neither was measured again. Of five misses the owner is told in two, and sees the other three in the line of the harness.

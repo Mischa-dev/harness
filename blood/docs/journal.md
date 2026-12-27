@@ -1103,3 +1103,15 @@ Asked [before the first call](../evals/plan.md), answered once. The same sealed 
 sets have now been judged on for the third time, and the plan said beforehand that a lead here is worth little.
 
 **It costs a little more and not a little less.** We had expected the same cost within a tenth. In the 24 tasks it is 11% more for a life, with a range from 4% less to 33% more: 0.4 calls more for each. It isn't known which change does that.
+
+## Told once, and a time in words (27 December 2026)
+
+Two questions that had stood open for a week, since all tests used a pretend model. [What was asked](../evals/plan.md), before each first call. $1.5 together, half of it for a run that doesn't count.
+
+**It keeps nine of ten things that it was told once.** Eight kinds of work, six times each, with house rules that the owner names only after a mistake: 10% right at the first try before that, and 89% after it. The learning pack makes that 94%, for one and a half times the money.
+We had said beforehand that it needs ten points to be worth it, so it isn't in the profile `personal` any more. That was our own pack, in our own profile, and it had been there for two days on nothing but a good feeling.
+
+**The first run measured our grammar.** "As one object: the name, and one phone number" can be a list. A third of the lives came out at zero, and the owner in the script went on naming rules that had been kept. What gave it away was nine zeros in nine lives, on one kind of work: no agent is that bad at phone numbers.
+
+**"Every third Wednesday" was a promise that nobody kept.** The model wrote `0 7 15-21 * 3`, the harness took it, and the owner was told what they wanted to hear. But cron takes either of two days, so it would have rung on ten days a month. All our tests of cron passed, since they asked if a line comes
+when it says. Nobody had asked if it says what was meant. Such a line is refused now, a time that is left out is named, and the owner sees what was really set. From 88% it went to 94% on sentences that nobody had tuned on. We had wanted 95, so the table still says "partial".

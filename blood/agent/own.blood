@@ -241,8 +241,8 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
     let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${next_two(due, me)}${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
     // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
     if repeat is .Cron(_) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
-    let week: i64 = 604_800_000
-    let first = match repeat { .Cron(_) => repeat.first(me.now, me.now, me.rules.offset), .Weekly => at - (at - me.now - 1) / week * week, _ => at }
+    let day: i64 = 86_400_000
+    let first = match repeat { .Cron(_) => repeat.first(me.now, me.now, me.rules.offset), .Weekly => at - (at - me.now - 1) / (7 * day) * 7 * day, .Daily => at - (at - me.now - 1) / day * day, _ => at }
     if first < at { text.push(" That leaves out ${harness.core.clock_text(first + me.rules.offset.to_i64() * 60_000)}. If it counts too, set this again from then.") }
     // Setting everything again, a model may bring back what the owner has changed since.
     for d in me.state.due { if d.key == due.key && d.text != due.text { text.push(" Until now it said: ${harness.core.brief(d.text)}. If that was newer, set that again.") } }
@@ -265,7 +265,7 @@ priv fn next_two(d: harness.core.Due, me: harness.policy.Caller) -> str {
 }
 
 /// Models name what they write, as in "cron 0 12 L * *".
-priv fn bare(repeat: str) -> str { let s = harness.small.swap(repeat.trim(), "cron:", "cron"); (if s.starts_with("cron") { s[4..] } else { s[..] }).trim().clone() }
+priv fn bare(repeat: str) -> str { let s = harness.small.swap(repeat.trim(), "cron:", "cron"); let rest = (if s.starts_with("cron") { s[4..] } else { s[..] }).trim().clone(); if rest == "" { s.clone() } else { rest } }
 
 /// The rest of a long result, from its place in the log.
 priv fn more(call: i64, from: i64, me: harness.policy.Caller) -> str needs { harness.store.Shelf } fails { harness.policy.ToolFailed } {
