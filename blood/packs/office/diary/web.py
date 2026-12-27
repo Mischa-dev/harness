@@ -71,3 +71,9 @@ def differs(old, new, home):
     for l, m in zip(x.all("ATTENDEE"), y.all("ATTENDEE")):
         if l.more.get("PARTSTAT") != m.more.get("PARTSTAT"): out["answer"] = m.more["PARTSTAT"]
     return out
+
+def settled(left, sent):
+    """Whether nothing is left to change. Notes that nobody sent don't count: a list of events doesn't have them, so they weren't known."""
+    new, answer = left
+    if not ical.read(sent).boxes[0].one("DESCRIPTION"): new = {k: v for k, v in new.items() if k not in ("description", "body")}
+    return not new and not answer

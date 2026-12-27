@@ -56,7 +56,7 @@ def known(e):
     SEEN[e["id"]] = e
     # One that can't be understood is one that can't be read, and main.py counts those.
     try: text = web.calendar(as_event(e))
-    except (ical.Odd, AttributeError, LookupError, TypeError, ValueError): text = ""
+    except (ical.Odd, ArithmeticError, AttributeError, LookupError, TypeError, ValueError): text = ""
     return e["id"], e.get("etag") or "", text
 
 def as_event(e):
@@ -134,4 +134,4 @@ def times(host, there, since, until):
 
 def takes(new): """Google takes every rule of iCalendar."""
 
-def settled(there, sent): return patch(there, sent) == ({}, None)
+def settled(there, sent): return web.settled(patch(there, sent), sent)

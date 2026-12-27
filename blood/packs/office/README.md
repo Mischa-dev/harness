@@ -71,6 +71,8 @@ The password for mail is in `office/NAME/password` in the harness's home, and th
 
 A yes is for exactly those words. With one letter changed, you are asked again.
 
+The name in a question about an event is what the agent calls it, since the real title may be a stranger's. If there is a word in it that isn't in the title, the question says to be careful. The time is always the calendar's own.
+
 - `set mailroom only example.com,example.org` in the agent's settings: no mail to anyone else, whatever you or it says.
 - **Don't write `allow post__send`, and don't answer "always".** That is a standing yes, and then nobody asks you any more. The harness lets you do it.
 
@@ -91,6 +93,8 @@ Documents in the work area are different. **What you put there reaches the agent
 | The same with Gmail or Outlook | Each mail is a draft first, and then that draft is sent. At Gmail a draft that is still there wasn't sent, so it is taken away and you are told that nothing went out. Outlook sends a while after it said yes, so there a draft proves nothing, and it says that nobody knows. The draft stays then |
 | One of several addresses is refused | Nobody gets it. Gmail and Outlook may take the mail and write to you later that an address was wrong |
 | The same mail is asked for twice | "exactly this went out already on …". `again` sends it once more, and the question says so |
+| An event is added that was added before, and was moved since | It isn't there twice, and it says that it is at another time now. `again` puts it there too |
+| It may have gone out before, and now the line is down or the sign-in is over | "Nobody knows", as before, and why it can't look now. Never "nothing was sent" |
 | Somebody changed the event since the agent looked, or while you were thinking | Nothing is changed, and it has to look again. The server compares the version too, so there is no moment in between. Of Outlook that is only [believed](#what-is-known-of-google-and-outlook-and-what-is-only-believed) |
 | The last answer after sending is cut short | It counts as lost, so it looks for the mail and never sends it again by itself |
 | One mail or event is so odd that it can't be read | The others are shown, and it says that there is one. An event that repeats more than 2,000 times in what you look at counts as such a one |
@@ -113,6 +117,7 @@ What was sent is noted in `office/NAME/mail.sent`: a number that stands for the 
 - **Whether guests get an invitation is up to the calendar server** (RFC 6638). The question says that it most likely sends one. Radicale and Xandikos, for two, send none. Google sends one if there are guests, because we say so each time, and none otherwise. Outlook always does.
 - **Google and Outlook:** if one of many was changed or taken out on its own, all of them can't be moved at once, because nobody says what becomes of that one. You move them there yourself. Changing the title of all leaves such a one as it is, and the question says how many there are.
 - **Outlook** knows six kinds of repeats. Something each month from the 29th on, on the fifth Tuesday, or on two dates of a month is refused before you are asked. One of many can't be moved past its neighbour. New notes for an online meeting are refused, since the way into it is in the old ones. An invitation that you decline leaves the calendar.
+- **An hour that comes twice** when the clocks go back can't be written on some clocks. One event is then put there in UTC. All of a series can't be moved to such an hour.
 - **`free`** looks from 7:00 to 22:00 on your clock, at this one calendar. What you declined or marked as free isn't in the way. It doesn't know when others have time.
 - **Spreadsheets:** 64 functions are worked out here. A formula with any other, or with one that changes by itself such as `TODAY`, loses its old value, and the agent is told. Your spreadsheet program fills it in when it opens the file. Rows can't be put in between. A new formula that gives many cells, such as `FILTER`, shows only one of them in Excel. No `.xls`, `.ods` or files with a password.
 - **Documents:** pages aren't known here, so a table of contents may be out of date, and it says so. No pictures, no accepting of changes, no `.doc`, no PowerPoint. PDFs can only be read, and only if they have text.
