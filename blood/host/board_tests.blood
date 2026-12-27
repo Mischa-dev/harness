@@ -25,7 +25,7 @@ fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.She
 
 /// Someone who asked a model that turned out to be down.
 fn down(root: str, mut a: harness.agent.Agent) -> u64
-    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError, harness.agent.Unreadable } {
     let _ = Office.leave("a", said("1", "first question"))
     let w = Office.work(1, 4)
     let desk = w.wake[w.wake.len() - 1]
@@ -75,7 +75,7 @@ fn with_host(what: str)
 }
 
 /// Someone writes right after a question was sent, while the watching thread is looking at what was sent before.
-fn cut(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+fn cut(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError, harness.agent.Unreadable } {
     let _ = Office.leave("a", said("1", "first question"))
     let w = Office.work(1, 4)
     let desk = w.wake[w.wake.len() - 1]

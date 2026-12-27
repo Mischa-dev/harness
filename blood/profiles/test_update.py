@@ -132,6 +132,14 @@ def test_a_newer_kind_of_store_gets_a_backup_first_and_the_way_back_is_that():
         [(_, exe)] = w.runs(); assert exe == str(w.to / "bin/harness") and "marzipan" in w.run("log", "ada").stdout and "Buy bread" in w.run("reminders", "ada").stdout and "again" in w.ask("again"), out
         aside = [p for p in w.me.iterdir() if (p / "store/format").exists() and (p / "store/format").read_text() == "2\n"]; assert len(aside) == 1, list(w.me.iterdir())
 
+def test_the_way_back_by_hand_from_a_newer_kind_of_store_is_as_the_page_says():
+    with World() as w:
+        w.live(); out = w.install(w.version("0.1.9", needs=lambda text: re.sub(r"(?m)^store \d+$", "store 2", text))); assert out.returncode == 0 and (w.home / "before-0.1.9.tar").exists() and "with the keys" in out.stdout, out
+        w.ask("Later"); (w.home / "store/format").write_text("2\n"); out = w.run("update", "back"); assert out.returncode == 1 and "docs/install.md" in out.stderr and w.number() == "0.1.9", out
+        page = (ROOT / "docs/install.md").read_text(); part = page[page.index("### And back"):]; lines = re.search(r"```sh\n(.*?)```", part, re.S)[1].replace("VERSION", "0.1.9")
+        out = sh("bash", "-ec", lines, cwd=w.me, env={**w.env, "PATH": f"{w.to}/bin:{w.env['PATH']}"}); assert out.returncode == 0 and w.number() == "0.1.0", out; w.run("up"); log = w.run("log", "ada", "100000").stdout; assert "marzipan" in log and "Later" not in log and "Later" in w.ask("Later") and "Buy bread" in w.run("reminders", "ada").stdout, log
+        assert (w.me / "newer-home/store/format").read_text() == "2\n"
+
 def test_what_is_yours_comes_along_both_ways():
     with World() as w:
         (w.to / "docs/limits.md").write_text("mine"); (w.to / "notes").mkdir(); (w.to / "notes/a b").write_text("also mine"); (w.to / "bin/more").symlink_to("harness")

@@ -44,6 +44,7 @@ From this repository, `make demo` is a tour with a pretend model, without a key 
 | what you had in Hermes, OpenClaw, Codex or Claude Code | `harness import ~/.hermes --preview`, then without `--preview` |
 | to try something out | `harness copy ada try`: another agent that knows and remembers the same |
 | it there after the machine was off | [`harness service install`](docs/building.md#8-have-it-there-every-day) |
+| newer programs, and the last ones back if they are worse | [`harness update ARCHIVE`](docs/install.md#update) |
 | to be safe when the disk breaks | `harness backup FILE`, and [`harness restore FILE`](docs/moving.md#a-backup) |
 | to teach it something new | `harness part new NAME`, and the [guide to parts](docs/parts.md) |
 | an agent from a folder or from Git | `harness agent install SOURCE`, and [how to write one](docs/agents.md) |
