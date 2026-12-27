@@ -1,14 +1,54 @@
 {
  "broker_bytes": {
-  "up_to": 1.007,
-  "why": "1,144 bytes (0.63%): REPORT for calendars, a socket that has its name only once it can be called, a route for each packed channel or model that says what is left out of its settings, and the parts of a sign-in that only it may know. 6 KB for one replacement of text were won back. Looking at the settings after somebody came in and not before took 32 bytes away. Still inside its budget."
+  "up_to": 1.0625,
+  "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. That is most of the 11 KB. 1,144 bytes of it are older: REPORT for calendars, a socket that has its name only once it can be called, a route for each packed channel or model, and the parts of a sign-in. PAST its budget."
  },
  "library_bytes": {
-  "up_to": 1.0035,
-  "why": "2,768 bytes (0.28%): the verdict about finished work, plans that go by the owner's clock, and a damaged store that is refused before anything is written to it. The C library has all of the core. 7.5 KB below its budget."
+  "up_to": 1.0135,
+  "why": "12.8 KB: the check of what a request costs before it goes out, a price for long requests, the sorted end of the search index, the verdict about finished work, plans by the owner's clock, and a damaged store that is refused before anything is written. PAST its budget by 0.3%."
  },
  "first_request_bytes": {
   "up_to": 1.0025,
   "why": "16 bytes: a reminder can be moved, and says for when it was set. Longer words that were tried first cost 251 more and helped nobody: 270 of 282 against 266 with a real model. 1 byte below its budget."
+ },
+ "harness_part_bytes": {
+  "up_to": 1.016,
+  "why": "26 KB, for the same as in the library and what a part of an agent from Git has to say. PAST its budget by 0.2%."
+ },
+ "tiny_bytes": {
+  "up_to": 1.106,
+  "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. PAST its budget."
+ },
+ "tiny_start_instructions": {
+  "up_to": 1.023,
+  "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. It is set up at the start. PAST its budget."
+ },
+ "web_bytes": {
+  "up_to": 1.075,
+  "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. PAST its budget."
+ },
+ "telegram_bytes": {
+  "up_to": 1.0115,
+  "why": "5 KB (1.0%), from the newer compiler. Inside its budget."
+ },
+ "webhook_bytes": {
+  "up_to": 1.0185,
+  "why": "8.7 KB (1.7%), from the newer compiler. 1.4 KB below its budget."
+ },
+ "installed_bytes": {
+  "up_to": 1.9,
+  "why": "Fourteen programs in place of seven. PAST its budget."
+ },
+ "rest_own_kb": {
+  "up_to": 1.2,
+  "why": "About 70 KB came with keeping an agent's settings while its model thinks, which made a turn a tenth cheaper. The rest is chance: the same program of phase one had 960 to 1,160 KB in nine runs, and this one 1,116 to 1,156. Below the fixed baseline."
+ },
+ "peak_rss_kb": {
+  "up_to": 1.075,
+  "why": "The programs are bigger, and all of their code is in memory at the busiest moment. Inside its budget here, past it on GitHub's machines."
+ },
+ "kept_bytes_for_a_byte_said": {
+  "up_to": 1.03,
+  "why": "0.5 bytes for each byte said: the index is merged more often, so that a search in a long life costs a third. Inside its budget."
  }
 }

@@ -1,37 +1,37 @@
 {
- "when": "2026-12-25",
+ "when": "2026-12-27",
  "machine": {
   "cores": 4,
-  "kernel": "6.18.44-fc-v5705",
+  "kernel": "6.18.44-fc-v5796",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
  },
- "compiler": "blood 0.0.19 (#5e13f0cd, store vintage #c0ae8ad1)",
- "commit": "dd40f2b",
+ "compiler": "blood 0.0.24 (store vintage #e480e909)",
+ "commit": "d749237",
  "at_the_start": "3e3c400",
  "disk": "ext4   rw,relatime,discard,nobarrier,no_prefetch_block_bitmaps,resv_strict,resuid=65534,resgid=65534",
  "load_before_each": [
-  0.01,
-  0.0,
+  0.66,
+  0.31,
+  0.5,
+  0.39,
   0.18,
+  0.16,
   0.24,
-  0.18,
-  0.24,
-  0.44,
-  1.11,
-  0.78,
-  0.43
+  0.23,
+  0.11,
+  0.13
  ],
  "percent_taken_by_other_machines": [
+  0.6,
+  0.2,
+  0.2,
   0.3,
+  0.2,
+  0.2,
   0.1,
-  0.1,
-  0.3,
-  0.7,
-  0.4,
-  0.3,
-  1.6,
-  2.5,
-  0.6
+  0.5,
+  0.5,
+  0.3
  ],
  "bytes": {
   "at the start": {
@@ -42,287 +42,287 @@
    "page": 443432
   },
   "now": {
-   "tiny": 873480,
-   "harness": 2454776,
-   "broker": 180576
+   "tiny": 963800,
+   "harness": 2440520,
+   "broker": 191656
   }
  },
  "numbers": {
   "at the start": {
    "loop_turn_p50_us": {
-    "median": 458,
-    "from": 414,
-    "to": 813,
+    "median": 422,
+    "from": 379,
+    "to": 488,
     "rounds": [
-     414,
-     425,
-     458,
-     787,
-     813
+     403,
+     422,
+     488,
+     379,
+     457
     ]
    },
    "loop_turn_p95_us": {
-    "median": 655,
-    "from": 599,
-    "to": 5129,
+    "median": 795,
+    "from": 677,
+    "to": 967,
     "rounds": [
-     603,
-     599,
-     655,
-     5129,
-     4940
+     795,
+     763,
+     967,
+     677,
+     879
     ]
    },
    "loop_turn_p99_us": {
-    "median": 4954,
-    "from": 778,
-    "to": 7168,
+    "median": 1793,
+    "from": 1354,
+    "to": 3486,
     "rounds": [
-     1008,
-     778,
-     4954,
-     7168,
-     6127
+     2482,
+     1557,
+     3486,
+     1354,
+     1793
     ]
    },
    "loop_turn_without_a_disk_p50_us": {
-    "median": 8,
-    "from": 7,
-    "to": 11,
+    "median": 12,
+    "from": 12,
+    "to": 13,
     "rounds": [
-     8,
-     8,
-     7,
-     11,
-     8
+     12,
+     13,
+     12,
+     12,
+     12
     ]
    },
    "loop_turn_without_a_disk_p99_us": {
-    "median": 66,
-    "from": 62,
-    "to": 362,
+    "median": 79,
+    "from": 78,
+    "to": 84,
     "rounds": [
-     65,
-     101,
-     62,
-     362,
-     66
+     79,
+     82,
+     78,
+     78,
+     84
     ]
    },
    "loop_turn_later_p50_us": {
-    "median": 435,
-    "from": 386,
-    "to": 707,
+    "median": 417,
+    "from": 347,
+    "to": 449,
     "rounds": [
-     435,
-     425,
-     386,
-     636,
-     707
+     347,
+     377,
+     449,
+     430,
+     417
     ]
    },
    "loop_turn_later_p95_us": {
     "median": 641,
-    "from": 603,
-    "to": 4682,
+    "from": 559,
+    "to": 745,
     "rounds": [
      641,
-     610,
-     603,
-     4682,
-     4397
+     559,
+     731,
+     745,
+     619
     ]
    },
    "loop_turn_later_p99_us": {
-    "median": 834,
-    "from": 717,
-    "to": 7588,
+    "median": 1233,
+    "from": 753,
+    "to": 1494,
     "rounds": [
-     834,
-     717,
-     821,
-     7588,
-     6712
+     1494,
+     753,
+     1233,
+     1250,
+     967
     ]
    },
    "loop_turn_later_without_a_disk_p50_us": {
-    "median": 9,
-    "from": 8,
-    "to": 9,
+    "median": 13,
+    "from": 11,
+    "to": 14,
     "rounds": [
-     9,
-     9,
-     8,
-     9,
-     9
+     11,
+     14,
+     14,
+     13,
+     13
     ]
    },
    "loop_turn_later_without_a_disk_p99_us": {
-    "median": 30,
-    "from": 26,
-    "to": 42,
+    "median": 45,
+    "from": 39,
+    "to": 51,
     "rounds": [
-     27,
-     30,
-     26,
-     42,
-     40
+     47,
+     51,
+     39,
+     44,
+     45
     ]
    },
    "new_agent_p50_us": {
-    "median": 340,
-    "from": 198,
-    "to": 861,
+    "median": 234,
+    "from": 162,
+    "to": 364,
     "rounds": [
-     198,
-     340,
-     265,
-     363,
-     861
+     162,
+     234,
+     364,
+     202,
+     276
     ]
    },
    "new_agent_p95_us": {
-    "median": 620,
-    "from": 335,
-    "to": 1864,
+    "median": 413,
+    "from": 300,
+    "to": 706,
     "rounds": [
-     335,
-     539,
-     620,
-     1756,
-     1864
+     300,
+     391,
+     622,
+     413,
+     706
     ]
    },
    "new_agent_p99_us": {
-    "median": 1017,
-    "from": 456,
-    "to": 2524,
+    "median": 707,
+    "from": 419,
+    "to": 1364,
     "rounds": [
-     456,
-     998,
-     1017,
-     2524,
-     2348
+     419,
+     553,
+     707,
+     715,
+     1364
     ]
    },
    "new_agent_without_a_disk_p50_us": {
-    "median": 25,
-    "from": 24,
-    "to": 27,
+    "median": 34,
+    "from": 25,
+    "to": 41,
     "rounds": [
      25,
-     24,
+     40,
+     41,
      25,
-     27,
-     26
+     34
     ]
    },
    "new_agent_without_a_disk_p99_us": {
-    "median": 54,
-    "from": 43,
-    "to": 104,
+    "median": 79,
+    "from": 47,
+    "to": 83,
     "rounds": [
-     45,
-     54,
-     43,
-     104,
-     91
+     60,
+     81,
+     83,
+     47,
+     79
     ]
    },
    "open_1100_turns_p50_us": {
-    "median": 3728,
-    "from": 3692,
-    "to": 4233,
+    "median": 3673,
+    "from": 3590,
+    "to": 6278,
     "rounds": [
-     3692,
-     3728,
-     3704,
-     4233,
-     4075
+     3673,
+     3590,
+     3618,
+     6278,
+     3687
     ]
    },
    "open_1100_turns_p95_us": {
-    "median": 3852,
-    "from": 3767,
-    "to": 5640,
+    "median": 5200,
+    "from": 3713,
+    "to": 6695,
     "rounds": [
-     3767,
-     3808,
-     3852,
-     5640,
-     5124
+     6642,
+     3713,
+     3860,
+     6695,
+     5200
     ]
    },
    "open_1100_turns_p99_us": {
-    "median": 4129,
-    "from": 4076,
-    "to": 6388,
+    "median": 6445,
+    "from": 4017,
+    "to": 7133,
     "rounds": [
-     4076,
-     4090,
-     4129,
-     5944,
-     6388
+     6692,
+     4017,
+     4329,
+     7133,
+     6445
     ]
    },
    "open_1100_turns_without_a_disk_p50_us": {
-    "median": 3760,
-    "from": 3720,
-    "to": 4256,
+    "median": 3688,
+    "from": 3653,
+    "to": 6581,
     "rounds": [
-     3736,
-     3760,
-     3720,
-     4256,
-     4147
+     3975,
+     3653,
+     6581,
+     3688,
+     3675
     ]
    },
    "open_1100_turns_without_a_disk_p99_us": {
-    "median": 4614,
-    "from": 4078,
-    "to": 5234,
+    "median": 7013,
+    "from": 4609,
+    "to": 7278,
     "rounds": [
-     4333,
-     4614,
-     4078,
-     5234,
-     4952
+     7013,
+     7067,
+     7278,
+     6507,
+     4609
     ]
    },
    "start_ms": {
-    "median": 1.8,
-    "from": 1.8,
-    "to": 3.1,
+    "median": 2.2,
+    "from": 1.7,
+    "to": 2.4,
     "rounds": [
+     2.4,
+     2.3,
+     1.7,
      1.8,
-     1.8,
-     1.8,
-     2.7,
-     3.1
+     2.2
     ]
    },
    "start_to_answer_ms": {
-    "median": 8.5,
-    "from": 7.3,
-    "to": 11.6,
+    "median": 7.1,
+    "from": 6.9,
+    "to": 356.7,
     "rounds": [
-     10.1,
-     7.3,
-     7.4,
-     8.5,
-     11.6
+     356.7,
+     7.1,
+     6.9,
+     6.9,
+     7.3
     ]
    },
    "burst_of_500_ms": {
-    "median": 168.2,
-    "from": 123.0,
-    "to": 243.5,
+    "median": 152.5,
+    "from": 146.0,
+    "to": 158.7,
     "rounds": [
-     123.0,
-     133.1,
-     168.2,
-     224.2,
-     243.5
+     158.7,
+     155.8,
+     152.5,
+     149.1,
+     146.0
     ]
    },
    "idle_cpu_ms_in_10s": {
@@ -338,653 +338,653 @@
     ]
    },
    "answer_p50_ms": {
-    "median": 1.91,
-    "from": 0.81,
-    "to": 2.64,
+    "median": 1.09,
+    "from": 1.07,
+    "to": 1.17,
     "rounds": [
-     0.81,
-     1.22,
-     2.03,
-     1.91,
-     2.64
+     1.07,
+     1.08,
+     1.09,
+     1.14,
+     1.17
     ]
    },
    "answer_p95_ms": {
-    "median": 4.6,
-    "from": 1.35,
-    "to": 5.62,
+    "median": 1.8,
+    "from": 1.67,
+    "to": 2.05,
     "rounds": [
-     1.35,
-     2.03,
-     4.6,
-     5.28,
-     5.62
+     1.67,
+     1.8,
+     1.69,
+     2.05,
+     2.01
     ]
    },
    "answer_p99_ms": {
-    "median": 6.72,
-    "from": 1.75,
-    "to": 7.28,
+    "median": 2.23,
+    "from": 2.12,
+    "to": 3.11,
     "rounds": [
-     1.75,
-     2.57,
-     7.28,
-     6.72,
-     7.06
+     2.18,
+     2.23,
+     2.12,
+     2.93,
+     3.11
     ]
    },
    "idle_kb, one agent, own, harness": {
-    "median": 808,
-    "from": 768,
-    "to": 812,
+    "median": 768,
+    "from": 740,
+    "to": 768,
     "rounds": [
-     812,
-     788,
-     808,
      768,
-     812
+     740,
+     768,
+     764,
+     768
     ]
    },
    "idle_kb, one agent, own, with broker": {
-    "median": 1000,
-    "from": 960,
-    "to": 1004,
+    "median": 948,
+    "from": 924,
+    "to": 952,
     "rounds": [
-     1000,
-     976,
-     1000,
-     960,
-     1004
+     948,
+     924,
+     948,
+     944,
+     952
     ]
    },
    "idle_kb, one agent, with shared code, harness": {
-    "median": 2857,
-    "from": 2820,
-    "to": 2899,
+    "median": 2864,
+    "from": 2792,
+    "to": 2887,
     "rounds": [
-     2820,
-     2866,
-     2857,
-     2830,
-     2899
+     2792,
+     2864,
+     2887,
+     2858,
+     2884
     ]
    },
    "idle_kb, one agent, with shared code, with broker": {
-    "median": 3327,
-    "from": 3286,
-    "to": 3369,
+    "median": 3357,
+    "from": 3280,
+    "to": 3377,
     "rounds": [
-     3286,
-     3332,
-     3327,
-     3300,
-     3369
+     3280,
+     3357,
+     3376,
+     3347,
+     3377
     ]
    },
    "idle_kb, one agent, own, after a burst": {
-    "median": 1580,
-    "from": 1436,
-    "to": 1628,
+    "median": 1492,
+    "from": 1428,
+    "to": 1560,
     "rounds": [
-     1628,
-     1436,
-     1492,
-     1600,
-     1580
+     1560,
+     1488,
+     1548,
+     1428,
+     1492
     ]
    },
    "idle_kb, 1000 agents, own, harness": {
-    "median": 1532,
-    "from": 1508,
-    "to": 1552,
+    "median": 1444,
+    "from": 1440,
+    "to": 1468,
     "rounds": [
-     1508,
-     1528,
-     1548,
-     1552,
-     1532
+     1444,
+     1440,
+     1468,
+     1452,
+     1440
     ]
    },
    "idle_kb, 1000 agents, own, with broker": {
-    "median": 1720,
-    "from": 1688,
-    "to": 1744,
+    "median": 1628,
+    "from": 1620,
+    "to": 1648,
     "rounds": [
-     1688,
-     1720,
-     1740,
-     1744,
-     1712
+     1628,
+     1620,
+     1648,
+     1636,
+     1620
     ]
    },
    "idle_kb, 1000 agents, with shared code, harness": {
-    "median": 3600,
-    "from": 3555,
-    "to": 3632,
+    "median": 3568,
+    "from": 3550,
+    "to": 3587,
     "rounds": [
-     3555,
-     3609,
-     3592,
-     3632,
-     3600
+     3567,
+     3582,
+     3587,
+     3568,
+     3550
     ]
    },
    "idle_kb, 1000 agents, with shared code, with broker": {
-    "median": 4062,
-    "from": 4013,
-    "to": 4102,
+    "median": 4061,
+    "from": 4039,
+    "to": 4076,
     "rounds": [
-     4013,
-     4079,
-     4062,
-     4102,
-     4058
+     4060,
+     4071,
+     4076,
+     4061,
+     4039
     ]
    },
    "idle_kb, 1000 agents, own, after a burst": {
-    "median": 6712,
-    "from": 6612,
-    "to": 7180,
+    "median": 6604,
+    "from": 6364,
+    "to": 6784,
     "rounds": [
-     6612,
-     6712,
-     7180,
-     6712,
-     6904
+     6364,
+     6784,
+     6604,
+     6500,
+     6664
     ]
    },
    "bytes_for_each_more_agent": {
-    "median": 759,
-    "from": 713,
-    "to": 804,
+    "median": 705,
+    "from": 689,
+    "to": 718,
     "rounds": [
-     713,
-     759,
-     759,
-     804,
-     738
+     693,
+     718,
+     718,
+     705,
+     689
     ]
    }
   },
   "now": {
    "search_10000_messages_p50_us": {
-    "median": 334,
-    "from": 332,
-    "to": 373,
+    "median": 371,
+    "from": 366,
+    "to": 372,
     "rounds": [
-     332,
-     333,
-     334,
-     351,
-     373
+     371,
+     370,
+     372,
+     372,
+     366
     ]
    },
    "search_10000_messages_p99_us": {
-    "median": 467,
-    "from": 414,
-    "to": 1046,
+    "median": 483,
+    "from": 462,
+    "to": 512,
     "rounds": [
-     414,
-     419,
-     467,
-     1046,
-     537
+     479,
+     483,
+     512,
+     462,
+     488
     ]
    },
    "search_10000_messages_common_words_p50_us": {
-    "median": 444,
-    "from": 436,
-    "to": 486,
+    "median": 314,
+    "from": 306,
+    "to": 332,
     "rounds": [
-     436,
-     436,
-     444,
-     474,
-     486
+     314,
+     332,
+     315,
+     306,
+     308
     ]
    },
    "search_10000_messages_common_words_p99_us": {
-    "median": 597,
-    "from": 508,
-    "to": 2725,
+    "median": 466,
+    "from": 382,
+    "to": 503,
     "rounds": [
-     508,
-     564,
-     597,
-     879,
-     2725
+     382,
+     463,
+     489,
+     466,
+     503
     ]
    },
    "search_100000_messages_p50_us": {
-    "median": 882,
-    "from": 842,
-    "to": 895,
+    "median": 937,
+    "from": 920,
+    "to": 964,
     "rounds": [
-     842,
-     851,
-     894,
-     895,
-     882
+     964,
+     937,
+     960,
+     920,
+     935
     ]
    },
    "search_100000_messages_p99_us": {
-    "median": 1244,
-    "from": 979,
-    "to": 1608,
+    "median": 1130,
+    "from": 1107,
+    "to": 1579,
     "rounds": [
-     979,
-     1257,
-     1244,
-     1608,
-     1114
+     1579,
+     1128,
+     1151,
+     1130,
+     1107
     ]
    },
    "search_100000_messages_common_words_p50_us": {
-    "median": 3767,
-    "from": 3540,
-    "to": 3807,
+    "median": 1449,
+    "from": 1413,
+    "to": 1477,
     "rounds": [
-     3540,
-     3570,
-     3807,
-     3767,
-     3779
+     1437,
+     1471,
+     1477,
+     1413,
+     1449
     ]
    },
    "search_100000_messages_common_words_p99_us": {
-    "median": 7034,
-    "from": 6614,
-    "to": 7623,
+    "median": 1934,
+    "from": 1527,
+    "to": 2017,
     "rounds": [
-     6621,
-     6614,
-     7034,
-     7623,
-     7285
+     1936,
+     1934,
+     2017,
+     1527,
+     1831
     ]
    },
    "search_1000000_messages_p50_us": {
-    "median": 4445,
-    "from": 3997,
-    "to": 4523,
+    "median": 2903,
+    "from": 2867,
+    "to": 2924,
     "rounds": [
-     4149,
-     3997,
-     4523,
-     4445,
-     4505
+     2867,
+     2915,
+     2898,
+     2903,
+     2924
     ]
    },
    "search_1000000_messages_p99_us": {
-    "median": 6177,
-    "from": 4846,
-    "to": 6732,
+    "median": 3224,
+    "from": 3056,
+    "to": 6619,
     "rounds": [
-     4846,
-     5562,
-     6732,
-     6177,
-     6276
+     3056,
+     4089,
+     3224,
+     3109,
+     6619
     ]
    },
    "search_1000000_messages_common_words_p50_us": {
-    "median": 75885,
-    "from": 68323,
-    "to": 80138,
+    "median": 9834,
+    "from": 9701,
+    "to": 9962,
     "rounds": [
-     69011,
-     68323,
-     75885,
-     80057,
-     80138
+     9701,
+     9858,
+     9834,
+     9774,
+     9962
     ]
    },
    "search_1000000_messages_common_words_p99_us": {
-    "median": 88603,
-    "from": 76403,
-    "to": 106601,
+    "median": 13093,
+    "from": 10600,
+    "to": 14528,
     "rounds": [
-     76403,
-     82386,
-     88603,
-     105155,
-     106601
+     14528,
+     13093,
+     14376,
+     11742,
+     10600
     ]
    },
    "loop_turn_p50_us": {
-    "median": 313,
-    "from": 272,
-    "to": 627,
+    "median": 264,
+    "from": 244,
+    "to": 295,
     "rounds": [
-     272,
-     301,
-     313,
-     368,
-     627
+     291,
+     254,
+     295,
+     244,
+     264
     ]
    },
    "loop_turn_p95_us": {
-    "median": 813,
-    "from": 463,
-    "to": 5608,
+    "median": 462,
+    "from": 407,
+    "to": 1047,
     "rounds": [
-     586,
-     463,
-     813,
-     2670,
-     5608
+     669,
+     453,
+     1047,
+     407,
+     462
     ]
    },
    "loop_turn_p99_us": {
-    "median": 1685,
-    "from": 640,
-    "to": 7416,
+    "median": 1531,
+    "from": 961,
+    "to": 2403,
     "rounds": [
-     1199,
-     640,
-     1685,
-     3524,
-     7416
+     1004,
+     1531,
+     2403,
+     1576,
+     961
     ]
    },
    "loop_turn_without_a_disk_p50_us": {
-    "median": 22,
+    "median": 25,
     "from": 22,
-    "to": 35,
+    "to": 33,
     "rounds": [
+     33,
+     25,
      22,
-     22,
-     22,
-     35,
-     26
+     23,
+     31
     ]
    },
    "loop_turn_without_a_disk_p99_us": {
-    "median": 230,
-    "from": 201,
-    "to": 318,
+    "median": 203,
+    "from": 184,
+    "to": 276,
     "rounds": [
-     201,
-     230,
-     212,
-     318,
-     233
+     276,
+     199,
+     184,
+     203,
+     247
     ]
    },
    "loop_turn_later_p50_us": {
-    "median": 639,
-    "from": 607,
-    "to": 1208,
+    "median": 605,
+    "from": 569,
+    "to": 682,
     "rounds": [
-     639,
-     628,
-     607,
-     1208,
-     732
+     605,
+     601,
+     682,
+     569,
+     652
     ]
    },
    "loop_turn_later_p95_us": {
-    "median": 1087,
-    "from": 911,
-    "to": 3448,
+    "median": 913,
+    "from": 876,
+    "to": 1135,
     "rounds": [
-     933,
-     911,
-     1087,
-     3448,
-     2570
+     913,
+     876,
+     1135,
+     889,
+     1103
     ]
    },
    "loop_turn_later_p99_us": {
-    "median": 1730,
-    "from": 1105,
-    "to": 4916,
+    "median": 1351,
+    "from": 1171,
+    "to": 1738,
     "rounds": [
-     1105,
-     1143,
-     1730,
-     4916,
-     4359
+     1171,
+     1351,
+     1626,
+     1206,
+     1738
     ]
    },
    "loop_turn_later_without_a_disk_p50_us": {
-    "median": 323,
-    "from": 312,
-    "to": 365,
+    "median": 306,
+    "from": 294,
+    "to": 405,
     "rounds": [
-     314,
-     312,
-     323,
-     365,
-     341
+     308,
+     306,
+     295,
+     294,
+     405
     ]
    },
    "loop_turn_later_without_a_disk_p99_us": {
-    "median": 623,
-    "from": 552,
-    "to": 949,
+    "median": 584,
+    "from": 550,
+    "to": 717,
     "rounds": [
-     573,
-     552,
-     623,
-     949,
-     710
+     663,
+     584,
+     563,
+     550,
+     717
     ]
    },
    "new_agent_p50_us": {
-    "median": 35,
-    "from": 30,
-    "to": 44,
+    "median": 44,
+    "from": 29,
+    "to": 47,
     "rounds": [
-     44,
      43,
-     30,
-     35,
-     35
+     44,
+     46,
+     29,
+     47
     ]
    },
    "new_agent_p95_us": {
-    "median": 102,
-    "from": 96,
-    "to": 227,
+    "median": 101,
+    "from": 63,
+    "to": 114,
     "rounds": [
-     98,
-     102,
-     96,
-     227,
-     137
+     81,
+     101,
+     111,
+     63,
+     114
     ]
    },
    "new_agent_p99_us": {
-    "median": 167,
-    "from": 145,
-    "to": 566,
+    "median": 164,
+    "from": 97,
+    "to": 195,
     "rounds": [
-     145,
-     163,
-     167,
-     566,
-     313
+     135,
+     189,
+     164,
+     97,
+     195
     ]
    },
    "new_agent_without_a_disk_p50_us": {
     "median": 2,
     "from": 2,
-    "to": 2,
+    "to": 3,
     "rounds": [
      2,
      2,
      2,
      2,
-     2
+     3
     ]
    },
    "new_agent_without_a_disk_p99_us": {
-    "median": 4,
+    "median": 5,
     "from": 4,
-    "to": 6,
+    "to": 7,
     "rounds": [
      4,
-     4,
-     6,
      5,
-     4
+     6,
+     4,
+     7
     ]
    },
    "open_1100_turns_p50_us": {
-    "median": 155,
-    "from": 150,
-    "to": 159,
+    "median": 174,
+    "from": 169,
+    "to": 181,
     "rounds": [
-     150,
-     151,
-     155,
-     159,
-     156
+     181,
+     175,
+     174,
+     174,
+     169
     ]
    },
    "open_1100_turns_p95_us": {
-    "median": 194,
-    "from": 172,
-    "to": 198,
+    "median": 202,
+    "from": 197,
+    "to": 251,
     "rounds": [
-     172,
-     179,
-     195,
-     198,
-     194
+     251,
+     197,
+     202,
+     201,
+     227
     ]
    },
    "open_1100_turns_p99_us": {
-    "median": 237,
-    "from": 191,
-    "to": 365,
+    "median": 256,
+    "from": 212,
+    "to": 2222,
     "rounds": [
-     191,
-     223,
-     237,
-     324,
-     365
+     276,
+     212,
+     256,
+     235,
+     2222
     ]
    },
    "open_1100_turns_without_a_disk_p50_us": {
-    "median": 159,
-    "from": 151,
-    "to": 163,
+    "median": 174,
+    "from": 170,
+    "to": 217,
     "rounds": [
-     151,
-     151,
-     162,
-     159,
-     163
+     174,
+     172,
+     170,
+     174,
+     217
     ]
    },
    "open_1100_turns_without_a_disk_p99_us": {
-    "median": 351,
-    "from": 181,
-    "to": 371,
+    "median": 242,
+    "from": 210,
+    "to": 280,
     "rounds": [
-     190,
-     181,
-     371,
-     351,
-     360
+     242,
+     226,
+     243,
+     210,
+     280
     ]
    },
    "first_turn_after_pause_p50_us": {
-    "median": 674,
-    "from": 596,
-    "to": 742,
+    "median": 715,
+    "from": 661,
+    "to": 906,
     "rounds": [
-     674,
-     657,
-     596,
-     741,
-     742
+     715,
+     683,
+     755,
+     661,
+     906
     ]
    },
    "first_turn_after_pause_p95_us": {
-    "median": 898,
-    "from": 770,
-    "to": 2252,
+    "median": 997,
+    "from": 846,
+    "to": 2202,
     "rounds": [
-     898,
-     853,
-     770,
-     1345,
-     2252
+     923,
+     846,
+     1286,
+     997,
+     2202
     ]
    },
    "first_turn_after_pause_p99_us": {
-    "median": 1219,
-    "from": 841,
-    "to": 3950,
+    "median": 1701,
+    "from": 1350,
+    "to": 3218,
     "rounds": [
-     1096,
-     1219,
-     841,
-     2577,
-     3950
+     1958,
+     1701,
+     1650,
+     1350,
+     3218
     ]
    },
    "first_turn_after_pause_without_a_disk_p50_us": {
-    "median": 399,
+    "median": 369,
     "from": 347,
-    "to": 421,
+    "to": 484,
     "rounds": [
-     354,
      347,
-     399,
-     421,
-     407
+     361,
+     375,
+     369,
+     484
     ]
    },
    "first_turn_after_pause_without_a_disk_p99_us": {
-    "median": 652,
-    "from": 490,
-    "to": 1035,
+    "median": 625,
+    "from": 526,
+    "to": 696,
     "rounds": [
-     490,
-     502,
-     652,
-     1035,
-     1031
+     647,
+     526,
+     625,
+     542,
+     696
     ]
    },
    "start_ms": {
-    "median": 2.1,
+    "median": 1.8,
     "from": 1.7,
-    "to": 2.4,
+    "to": 2.5,
     "rounds": [
      1.8,
+     1.8,
+     2.5,
      1.7,
-     2.2,
-     2.1,
-     2.4
+     1.9
     ]
    },
    "start_to_answer_ms": {
-    "median": 8.8,
-    "from": 5.8,
-    "to": 12.9,
+    "median": 97.9,
+    "from": 96.5,
+    "to": 99.3,
     "rounds": [
-     6.0,
-     5.8,
-     12.9,
-     8.8,
-     11.6
+     97.0,
+     97.9,
+     96.5,
+     99.3,
+     98.5
     ]
    },
    "burst_of_500_ms": {
-    "median": 322.6,
-    "from": 258.0,
-    "to": 378.3,
+    "median": 285.3,
+    "from": 274.4,
+    "to": 315.4,
     "rounds": [
-     258.0,
-     262.6,
-     345.2,
-     322.6,
-     378.3
+     285.1,
+     285.3,
+     274.4,
+     315.4,
+     290.9
     ]
    },
    "idle_cpu_ms_in_10s": {
@@ -1000,171 +1000,171 @@
     ]
    },
    "answer_p50_ms": {
-    "median": 1.59,
-    "from": 1.36,
-    "to": 2.98,
+    "median": 1.67,
+    "from": 1.51,
+    "to": 1.81,
     "rounds": [
-     1.37,
-     1.36,
-     1.93,
-     1.59,
-     2.98
+     1.81,
+     1.61,
+     1.71,
+     1.67,
+     1.51
     ]
    },
    "answer_p95_ms": {
-    "median": 2.53,
-    "from": 1.85,
-    "to": 6.43,
+    "median": 2.54,
+    "from": 2.29,
+    "to": 2.76,
     "rounds": [
-     1.85,
-     1.94,
-     3.4,
-     2.53,
-     6.43
+     2.76,
+     2.29,
+     2.59,
+     2.54,
+     2.44
     ]
    },
    "answer_p99_ms": {
-    "median": 3.21,
-    "from": 2.26,
-    "to": 8.1,
+    "median": 3.42,
+    "from": 3.06,
+    "to": 3.55,
     "rounds": [
-     2.26,
-     2.34,
-     6.15,
-     3.21,
-     8.1
+     3.4,
+     3.06,
+     3.55,
+     3.46,
+     3.42
     ]
    },
    "idle_kb, one agent, own, harness": {
-    "median": 752,
-    "from": 672,
-    "to": 852,
+    "median": 660,
+    "from": 656,
+    "to": 764,
     "rounds": [
-     672,
-     780,
-     672,
-     752,
-     852
+     660,
+     660,
+     764,
+     756,
+     656
     ]
    },
    "idle_kb, one agent, own, with broker": {
-    "median": 940,
-    "from": 860,
-    "to": 1040,
+    "median": 852,
+    "from": 848,
+    "to": 956,
     "rounds": [
-     868,
-     972,
-     860,
-     940,
-     1040
+     852,
+     848,
+     956,
+     944,
+     848
     ]
    },
    "idle_kb, one agent, with shared code, harness": {
-    "median": 3214,
-    "from": 3118,
-    "to": 3310,
+    "median": 2999,
+    "from": 2939,
+    "to": 3083,
     "rounds": [
-     3162,
-     3226,
-     3118,
-     3214,
-     3310
+     2999,
+     2971,
+     3083,
+     3035,
+     2939
     ]
    },
    "idle_kb, one agent, with shared code, with broker": {
-    "median": 3656,
-    "from": 3560,
-    "to": 3752,
+    "median": 3512,
+    "from": 3452,
+    "to": 3596,
     "rounds": [
-     3612,
-     3672,
-     3560,
-     3656,
-     3752
+     3512,
+     3480,
+     3596,
+     3544,
+     3452
     ]
    },
    "idle_kb, one agent, own, after a burst": {
-    "median": 1332,
-    "from": 1076,
-    "to": 1396,
+    "median": 1468,
+    "from": 1424,
+    "to": 1512,
     "rounds": [
-     1076,
-     1336,
-     1080,
-     1332,
-     1396
+     1512,
+     1424,
+     1464,
+     1492,
+     1468
     ]
    },
    "idle_kb, 1000 agents, own, harness": {
-    "median": 732,
-    "from": 704,
-    "to": 900,
+    "median": 796,
+    "from": 788,
+    "to": 892,
     "rounds": [
-     888,
-     704,
-     732,
-     732,
-     900
+     796,
+     884,
+     892,
+     788,
+     792
     ]
    },
    "idle_kb, 1000 agents, own, with broker": {
-    "median": 928,
-    "from": 888,
-    "to": 1096,
+    "median": 984,
+    "from": 976,
+    "to": 1084,
     "rounds": [
-     1080,
-     888,
-     920,
-     928,
-     1096
+     984,
+     1072,
+     1084,
+     976,
+     984
     ]
    },
    "idle_kb, 1000 agents, with shared code, harness": {
-    "median": 3194,
-    "from": 3166,
-    "to": 3346,
+    "median": 3123,
+    "from": 3091,
+    "to": 3203,
     "rounds": [
-     3334,
-     3194,
-     3190,
-     3166,
-     3346
+     3095,
+     3195,
+     3203,
+     3123,
+     3091
     ]
    },
    "idle_kb, 1000 agents, with shared code, with broker": {
     "median": 3632,
-    "from": 3616,
-    "to": 3796,
+    "from": 3604,
+    "to": 3729,
     "rounds": [
-     3780,
+     3604,
+     3729,
+     3716,
      3632,
-     3632,
-     3616,
-     3796
+     3604
     ]
    },
    "idle_kb, 1000 agents, own, after a burst": {
-    "median": 5428,
-    "from": 5248,
-    "to": 5520,
+    "median": 6548,
+    "from": 6388,
+    "to": 6564,
     "rounds": [
-     5492,
-     5428,
-     5248,
-     5392,
-     5520
+     6500,
+     6564,
+     6548,
+     6564,
+     6388
     ]
    },
    "bytes_for_each_more_agent": {
-    "median": 49,
-    "from": -78,
-    "to": 221,
+    "median": 139,
+    "from": 33,
+    "to": 230,
     "rounds": [
-     221,
-     -78,
-     62,
-     -21,
-     49
+     139,
+     230,
+     131,
+     33,
+     139
     ]
    }
   }

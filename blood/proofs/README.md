@@ -7,6 +7,11 @@ proofs/get-tools.sh           # Lean 4.25.0, pinned with its checksum, in ~/.cac
 make assure                   # the gate for every change: the list, the proofs, the traces, the core's tests and searches
 make assure-heavy             # the rest of what is claimed, with every way to break it. Writes evidence.json
 proofs/assure.py --stale      # the same, only for claims whose files changed since
+make conformance              # the traces: the real core beside the models
+make explore                  # every order of events up to the depths that are named, and all states of the closed worlds
+make controls                 # the models, the list and its gate broken on purpose
+make mutants WORDS="..."      # the programs broken on purpose
+make faults                   # kills, a full disk and lost power, against the real programs and the real store
 make proofs                   # only this folder: proofs, traces, broken models and compiled code
 make rewriting                # something else: whether tools/small-clang keeps what a program does. docs/size.md, "Whether the programs still do the same"
 ```
@@ -28,7 +33,7 @@ The method says how much a claim is worth, and nothing may be called more than i
 - something else is claimed than at `ASSURE_BASE`, or than when `evidence.json` was written: other words, limits or objects, a check, a source or a way to break it less, more that is assumed, or fewer things asserted. Then `eased` has to say why, or `gone` if the claim isn't there any more. If the words of an assumption are others, `reworded` has to. One reason is good for one time. What is new, stronger, weaker and gone is printed,
 - a file changed since the models, the programs and the compiled code were last held against it. Comments don't count. Then `proofs/assure.py --stale` is the answer, and it takes from a minute to an hour.
 
-The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. A search takes up to 2.7 GB, measured on 4 cores, and no test gets more than 3.5 GB. Broken programs can have states without end: one that asks for more than that counts as noticed only if it says so itself, and one that is killed from outside never does. Before anything is broken, all tests of the packages that are broken have to pass, with real programs too where those are what notices. Otherwise a test that fails already would count as a catch. CI starts it from nothing once a week and on demand, and compares `evidence.json` with what comes out.
+The long run takes about two hours on 4 cores that others use too. If it is cut off, the next one goes on where it was, as long as no file and no claim changed. A search takes up to 2.7 GB, measured on 4 cores, and no test gets more than 3.5 GB. Broken programs can have states without end: one that asks for more than that counts as noticed only if it says so itself, and one that is killed from outside never does. Before anything is broken, all tests of the packages that are broken have to pass, with real programs too where those are what notices. Otherwise a test that fails already would count as a catch. `assure.yml` runs it from nothing, with longer random runs and `make rewriting` beside it, and compares `evidence.json` with what comes out. GitHub starts it each Saturday and by hand once that file is on the default branch. It isn't there yet, so until then only a pull request that changes the file starts it.
 
 `test_assure.py` breaks copies of the list and of the outcomes, and sees that each is noticed. The gate can't tell whether the words of a claim say what its theorem says, or whether a reason is a good one. That takes a reader. In December 2026 one read all that is called proven and found that five of the claims said more than their theorems. Four of these have theorems now that say it, and the fifth says less. So do some that were held in other ways.
 

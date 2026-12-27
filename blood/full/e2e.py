@@ -11,6 +11,7 @@ from everyday import *
 from shelves import *
 from arriving import *
 from operations import *
+from lives import *
 
 TOOL_SERVER = '''
 import json, sys, os

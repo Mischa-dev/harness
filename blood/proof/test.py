@@ -251,6 +251,23 @@ def test_the_branch_of_a_worker_has_to_hold():
         report = []; with_worker(work, "Repair add in sums.py.", ["@repair"], report, must=UNITTEST, agent="git yes\n", start=git)
         assert f"[Checked by the harness: {verdict}" in report[0], report
 
+def test_a_later_worker_takes_the_verdict_of_an_earlier_one_away():
+    """The first one repairs it, and that is seen to hold. The second one changes the same file. What was said of the first says nothing any more,
+    neither in the second one's report nor to whoever asks, and the agent's own word doesn't bring it back."""
+    reports = []
+    def brain(a):
+        again = "once more" in a.all
+        if "You are a worker" in a.system: return say(DONE) if results(a) else call("edit", path="sums.py", old="a + b" if "Shorten" in a.all else "return 0", new="a - b" if "Shorten" in a.all else "return a + b")
+        if "worker:" in newest(a) and "started" not in newest(a): reports.append(newest(a)); return say(f"I have report {len(reports)}. All of it is verified.")
+        if "You aren't done" in newest(a) or results(a) and "delegate" not in str(a.body["messages"][-2]): return say("It was verified before.")
+        return say("on it") if results(a) and len(a.all.split("has started")) - 1 > again else call("delegate", task="Shorten add in sums.py." if again else "Repair add in sums.py.", changes=["sums.py"])
+    with World(brain) as w:
+        w.c = w.h.start(); w.c.send(to="ada", say="make add work"); first = w.c.until("said", "I have report 1")["said"]
+        assert told(first) and w.h.run("proof", "ada").returncode == 0, first
+        w.c.seen.clear(); w.c.send(to="ada", say="once more, and shorter"); second = w.c.until("said", "[Checked by the harness: not verified")["said"]
+        assert len(reports) == 2 and "return a - b" in w.path("sums.py").read_text() and "verified" not in w.verdicts(), (reports, w.verdicts(), second)
+        out = w.h.run("proof", "ada"); assert out.returncode == 1 and out.stdout.startswith("failed\n"), out.stdout
+
 def test_what_holds_apart_has_to_hold_together():
     """Two workers, each of them verified, whose halves don't fit: one counts in cents and the other in euros. Neither that both
     are through nor that everyone agrees says anything about the whole, and what the whole is held to finds it."""

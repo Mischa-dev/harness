@@ -2,21 +2,23 @@
 
 **Nothing in here is decided.** Nobody who works on this raises a budget. The limits in `tools/gate/budgets.json` are the ones from the end of phase one, or the first and provisional ones of programs that came later. `blood-gate` stays red until each row is answered: raise it, cut something, or live with red.
 
-Measured on 27 December 2026 with `python3 tools/gate.py --exact`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 49 of 56 counted limits hold.
+Measured on 27 December 2026 with `python3 tools/gate.py --exact`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 47 of 56 counted limits hold.
 
 | | Phase one | Now | Limit | Asked for |
 | --- | --- | --- | --- | --- |
-| **1. Everything an installation can have** | 6,519,616 | 12,321,912 | 6,550,000 | a limit for each profile instead |
-| **2. `harness-keep`** | | 1,453,904 | 1,236,998 | 1,483,000 |
-| **3. The newer compiler: `tiny`** | 872,504 | 949,080 | 878,369 | 968,000 |
+| **1. Everything an installation can have** | 6,519,616 | 12,367,640 | 6,550,000 | a limit for each profile instead |
+| **2. `harness-keep`** | | 1,461,760 | 1,236,998 | 1,491,000 |
+| **3. The newer compiler: `tiny`** | 872,504 | 963,800 | 878,369 | 983,000 |
 | `broker` | 180,608 | 191,656 | 182,091 | 195,300 |
-| `web` | 345,016 | 370,176 | 350,000 | 378,000 |
-| `harness-shelf` | | 895,920 | 860,000 | 914,000 |
-| instructions until `tiny` has started | 801,644 | 817,850 | 808,705 | 834,000 |
+| `web` | 345,016 | 370,576 | 350,000 | 378,000 |
+| `harness-shelf` | | 898,224 | 860,000 | 916,000 |
+| instructions until `tiny` has started | 802,051 | 819,324 | 810,044 | 836,000 |
+| **3b. Just past theirs: the C library** | 997,496 | 1,010,288 | 1,007,748 | nothing, see below |
+| `harness-part` | 1,678,032 | 1,704,024 | 1,700,000 | nothing, see below |
 | **4. Five programs without a limit** | | | | their first ones, below |
-| **5. Memory, on GitHub's machines only** | | 1.07 to 1.17 times the baseline before the new compiler | 1.10 and 1.12 times | to be seen again first |
+| **5. The most memory at once, on GitHub's machines only** | | 1.12 to 1.13 times the baseline | 1.10 times and 96 KB | 1.14 times and 96 KB |
 
-What isn't on the list, because it is inside its limit: the size of `harness` and the library, a turn, a late turn, a new agent, opening, searching, requests, what parts add, memory, and what is written. Most of it is below phase one.
+What isn't on the list, because it is inside its limit: the size of `harness`, a turn, a late turn, a new agent, opening, searching, requests, what parts add, memory at rest, and what is written. Most of it is below phase one.
 
 ## 1. Everything together
 
@@ -39,7 +41,7 @@ It has what is typed about a whole home: backup, restore, service, copies, impor
 
 ## 3. The newer compiler
 
-On 27 December the compiler went from Blood 0.0.19 to 0.0.24. That is mostly a gain, measured on the same source an hour apart:
+On 27 December the compiler went from Blood 0.0.19 to 0.0.24. That is mostly a gain, measured on the same source an hour apart, before anything else was changed:
 
 | | With 0.0.19 | With 0.0.24 |
 | --- | --- | --- |
@@ -54,6 +56,12 @@ The fourth row was on this page until today, with a wish for 4,000 KB. It is ins
 
 **What it costs:** 10 to 80 KB in each small program. Whatever waits in the new version first asks a pool of threads whether it should help out, so that pool is in every program. In `tiny` 74,381 bytes can be reached only through that question, and with 0.0.19 it was none. Nothing in `tiny` ever starts such a pool, so they never run. Blood has no switch for it. We could cut it out ourselves on the way to the linker, and didn't: that would be our word against the compiler's that nobody ever starts one.
 Three ways out: ask Blood's authors to link the pool only where something starts it, raise these five, or stay with 0.0.19 and lose the gains above.
+
+## 3b. Two that are just past theirs
+
+The C library is 0.3% past its limit and `harness-part` 0.2%, since 27 December. What came is the code that asks what a request can cost before it goes out, so the limit for the day holds even for a very long message, and the one that keeps the search index sorted, which made a turn late in a life cost a third. Both are in the core that every program has.
+
+We looked for the same bytes elsewhere: a shorter way to read the settings came out 128 bytes longer. **Nothing is asked for here.** The limits stay, both stay red, and the next thing that is written for the core has to win back 2,540 and 4,024 bytes.
 
 ## 4. First limits
 
@@ -73,15 +81,15 @@ Each is what was measured and 2%, as for the others before. `harness-beside` was
 
 ## 5. Memory on GitHub's machines
 
-With the older compiler. The newer one takes less memory here (at rest 1.01 times the baseline instead of 1.12), so these runs have to be made again there before anybody decides.
+With Blood 0.0.24, three runs there on 27 December, and one here:
 
-Here both limits held: at rest 3,921 KB of 4,025, at most 6,904 of 7,228. On GitHub's machines the most at once was past in three of five runs of 26 and 27 December, by up to 332 KB, and memory at rest in two of those, by up to 82 KB. This page said that it was chance. It isn't: we sit on the limit, and chance only decides on which side.
+| | Times the baseline, there | Here | Limit |
+| --- | --- | --- | --- |
+| At rest, with its share of code | 1.049, 1.049, 1.064 | 1.08 | 1.12 and 96 KB |
+| The most at once | 1.118, 1.118, 1.127 | 1.09 | 1.10 and 96 KB |
 
-| | Times the baseline, five runs there | Here | Limit | Asked for |
-| --- | --- | --- | --- | --- |
-| At rest, with its share of code | 1.07, 1.09, 1.12, 1.15, 1.17 | 1.12 | 1.12 and 96 KB | 1.16 and 96 KB, if it is still needed |
-| The most at once | 1.09, 1.10, 1.13, 1.14, 1.17 | 1.06 | 1.10 and 96 KB | 1.17 and 96 KB, if it is still needed |
+At rest the limit holds in all of them. With the older compiler it was past in two of five, and a higher limit for it stood here. That wish is gone.
 
-**What it is:** code. All of the program is in memory after a few turns, 1,984 KB of it where the baseline had 1,556. The kernel brings 16 pages for each one that is needed. What belongs to the program alone, and can't be used by anybody else, fell from 1,288 KB to 1,132.
+**The most at once** is past in all three there, by 19 to 76 KB, and inside here. It is code: all of the program is in memory after a few turns, and it is a quarter larger than the baseline. The kernel brings 16 pages for each one that is needed. Five runs with the older compiler had 1.09 to 1.17.
 
-The program could give its code back before it goes to sleep. The number at rest would fall by more than a megabyte, and nobody would have gained anything: the kernel takes those pages by itself when it needs them, and each message would have to fetch them again. So we didn't.
+The program could give its code back before it goes to sleep. The number would fall by more than a megabyte, and nobody would have gained anything: the kernel takes those pages by itself when it needs them, and each message would have to fetch them again. So we didn't.

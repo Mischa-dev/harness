@@ -295,19 +295,23 @@ def test_from_hermes_over_two_channels_to_a_way_that_survives_a_restart(o):
     # What comes along is listed. Of what stays behind it says the kinds, and doesn't name the server, the channel and the plugin.
     for w in ("Pays invoices on Fridays.", "1 skill: letters", "0 18 * * 1-5: Count the till", "2 routines stay", ".env: OPENROUTER_API_KEY", "mcp_servers.bank.command", "Left behind:"): assert w in report.stdout, (w, report.stdout)
     assert "sk-or-never" not in report.stdout and not subprocess.run(["grep", "-rl", "sk-or-never", o.h.path], capture_output=True, text=True).stdout
-    # The second channel is a chat, whose account is the owner's.
-    os.makedirs(o.h.path + "/channels/pigeon", exist_ok=True); open(o.h.path + "/people", "a").write("person owner\naccount pigeon:7\n"); o.h.stop()
+    # The second channel is Telegram: the program that people have, against a stand-in for its servers.
+    from channels import with_bot
+    tg, bot = with_bot(o.h, to="hal"); o.h.stop()
     for part in ("learning", "corrections"): out = o.h.run("part", "add", f"{PACK}/parts/{part}.js", "hal", stdin="yes\n"); assert out.returncode == 0, out.stderr
-    o.c = o.h.start(); o.c.send(new="hal"); told = lambda: "".join(open(f"{d}/{f}").read() for d, _, fs in os.walk(o.h.path + "/agents/hal/out") for f in fs)
+    o.c = o.h.start(); o.c.send(new="hal"); bot.start()
+    try: over_two_channels(o, tg, bot)
+    finally: bot.kill(); tg.server.shutdown()
+
+def over_two_channels(o, tg, bot):
     # Half of the work comes at the desk and half from the chat, and it is one conversation.
     o.c.send(to="hal", say="Please check the total of the March invoice. It is number 4471. " + "do " + "; ".join(f'find {{"text": "line {i}"}}' for i in range(6))); o.said()
-    o.c.send(to="hal", by="pigeon:7", key="1", name="Me", say="And which number was that invoice?"); end = time.time() + 10
-    while "pigeon:7" not in told() and time.time() < end: time.sleep(0.05)
-    assert "4471" in o.last() and "You are Hal" in o.last() and "pays invoices on fridays" in o.last().lower() and "pigeon:7" in told(), told()
+    tg.writes("And which number was that invoice?"); assert tg.hears("which number was that invoice")["chat_id"] == 7
+    assert "4471" in o.last() and "You are Hal" in o.last() and "pays invoices on fridays" in o.last().lower(), o.last()[-2000:]
     # It proposes a way of working from that, gets its yes in the chat, and is killed.
-    o.c.send(to="hal", say="/learned now"); assert "I could keep this" in o.said("I could keep this"); o.c.send(to="hal", by="pigeon:7", key="2", name="Me", say="/learned yes invoice-check"); end = time.time() + 10
-    while "From now on" not in told() and time.time() < end: time.sleep(0.05)
-    assert "From now on" in told(), told(); o.c = o.h.later(kill=True, days=5); o.c.send(new="hal")
+    o.c.send(to="hal", say="/learned now"); assert "I could keep this" in o.said("I could keep this"); tg.writes("/learned yes invoice-check"); tg.hears("From now on")
+    # The bot starts a harness if none is there, and that one would have the clock of before.
+    bot.kill(); o.c = o.h.later(kill=True, days=5); o.c.send(new="hal"); bot.start()
     o.c.send(to="hal", say='Is the total of the April invoice right? do learned {"name":"invoice-check"}'); o.said("GOT"); a = o.seen()[-1]; assert "- invoice-check: checking whether the total" in newest(a) and TRICK in used(a)[0] and "- letters: writing a letter to a supplier" in a.system
 
 SERVERS = [{"name": "web", "idle": 5, "program": sys.executable, "args": ["-B", HERE + "/page.py"]}]

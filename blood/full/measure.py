@@ -25,7 +25,9 @@ for i in range(1, COUNT): shutil.copytree(path + "/agents/ada", f"{path}/agents/
 names = ["ada"] + [f"a{i}" for i in range(1, COUNT)]
 out, host = {"agents": COUNT}, None
 try:
-    # From nothing to an answer, with both programs starting.
+    # From nothing to an answer, with both programs starting. Settings that were written less than 100 ms ago are left alone until then, as
+    # somebody may still be at them, and a home that was made a moment ago would only show that. gate.py waits in the same way.
+    time.sleep(max(0, 0.15 - (time.time() - max(os.stat(os.path.join(d, f)).st_mtime for d, _, fs in os.walk(path) for f in fs))))
     t = time.perf_counter(); host = subprocess.Popen([BIN + "/harness", "start"], env=env)
     while True:
         try: c = Client(path + "/harness.sock"); break

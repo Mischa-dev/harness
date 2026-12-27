@@ -290,7 +290,7 @@ jobs:
       - run: proofs/small/get-z3.sh && python3 proofs/small/check.py --broken
 
   # Everything that proofs/ledger.json claims is there, says what it said, went as far as it is said to, and was held
-  # against all it can be since its files changed. assure.yml does the rest once a week.
+  # against all it can be since its files changed. assure.yml does the rest.
   assure:
     runs-on: ubuntu-24.04
     timeout-minutes: 75

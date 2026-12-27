@@ -101,15 +101,17 @@ class Desk:
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); self.at = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+def with_parts(h, desk, set={}, line="part witness check book", more=""):
+    """The part that books, the one that looks whether it is there, and the line that asks for it."""
+    for name, text in (("book", BOOK), ("witness", WITNESS.replace('reach: ["*"]', f'reach: ["{desk.at}"]'))):
+        path = pathlib.Path(h.path).parent / f"{name}.js"; path.write_text(text.replace("AT", desk.at))
+        out = h.run("part", "add", str(path), "ada", stdin="yes\n"); assert out.returncode == 0, out.stdout + out.stderr
+    for k, v in {"list": desk.at + "/bookings", "match": "name,at=start", **set}.items():
+        out = h.run("part", "set", "witness", k, v, "ada"); assert out.returncode == 0, out.stdout + out.stderr
+    with open(h.agent + "/settings", "a") as f: f.write(more + "must there " + line + "\nallow book\n")
+
 def booked(brain, desk, more={}, line="part witness check book"):
-    def parts(h):
-        for name, text in (("book", BOOK), ("witness", WITNESS.replace('reach: ["*"]', f'reach: ["{desk.at}"]'))):
-            path = pathlib.Path(h.path).parent / f"{name}.js"; path.write_text(text.replace("AT", desk.at))
-            out = h.run("part", "add", str(path), "ada", stdin="yes\n"); assert out.returncode == 0, out.stdout + out.stderr
-        for k, v in {"list": desk.at + "/bookings", "match": "name,at=start", **more}.items():
-            out = h.run("part", "set", "witness", k, v, "ada"); assert out.returncode == 0, out.stdout + out.stderr
-        with open(h.agent + "/settings", "a") as f: f.write("must there " + line + "\nallow book\n")
-    h = Home(brain); parts(h)
+    h = Home(brain); with_parts(h, desk, more, line)
     try:
         c = h.start(); answer = c.ask("Book a table for Bo at eight."); c.send(show="proof", of="ada", id=1); got = c.until("id")
         return got["verdict"], got["checks"][0]["said"] if got.get("checks") else "", answer, h
@@ -129,6 +131,19 @@ def test_an_answer_that_got_lost_isnt_a_booking_that_failed():
     v, said, _, _ = booked(steps(book(), say("I couldn't book it.")), Desk(says=lambda n: 500)); assert v == "verified", (v, said)
     d = Desk(says=lambda n: 500 if n == 1 else 200)
     v, said, _, _ = booked(steps(book(), book(), book(), say("Booked.")), d); assert v == "failed" and "it is there 2 times, and was wanted once" in said, (v, said, d.list)
+
+def test_a_kill_during_the_check_books_nothing_twice():
+    """The table is booked, and the harness is killed while it is still looked at. It looks again, and books nothing again."""
+    d = Desk(); h = Home(steps(book(), say("Booked.")), agent="run python3\n")
+    try:
+        (pathlib.Path(h.agent) / "files").mkdir(exist_ok=True); (pathlib.Path(h.agent) / "files/slow.py").write_text("import time; time.sleep(1.5)")
+        with_parts(h, d, more="must slow run python3 slow.py\n")
+        c = h.start(); c.send(to="ada", say="Book a table for Bo at eight."); proof = pathlib.Path(h.path, "proof"); end = time.time() + 20
+        while not (proof.exists() and list(proof.glob("*"))) and time.time() < end: time.sleep(0.005)
+        time.sleep(0.3); assert len(d.list) == 1 and not any("said" in l for l in c.seen); h.kill()
+        c = h.start(); c.send(to="ada", watch=True); said = c.until("said")["said"]; c.send(show="proof", of="ada", id=1); got = c.until("id")
+        assert got["verdict"] == "verified" and "Booked." in said and len(d.list) == 1 and d.n == 1, (got, said, d.list)
+    finally: h.close()
 
 def test_what_isnt_there_or_is_wrong_is_found():
     v, said, answer, _ = booked(steps(book(), say("Booked.")), Desk(does=lambda n, b: [])); assert v == "failed" and "isn't there" in said, (v, said)

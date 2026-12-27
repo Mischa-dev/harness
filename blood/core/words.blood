@@ -12,6 +12,8 @@ pub fn unshown(why: str) -> str { why[..why.find(SHOWS) ?? why.len()].clone() }
 /// own words, never anyone else's.
 priv fn situation(s: State, local: i64) -> str {
     let out = "Now: ${clock_text(local)} (your owner's time)."
+    // Without this a model sees the time and nothing else, and greets somebody who isn't there.
+    if s.inbox.is_empty() { out.push("\n\nNobody wrote. You look around by yourself: is there something to do, or news that somebody should have now? Nobody gets what you answer here, so `say` it to them. Mostly there is nothing, and then you leave it.") }
     let opens = s.messages.len() == 0 || s.fresh
     if opens && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
     if opens && s.notes.len() > 0 {

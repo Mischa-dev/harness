@@ -70,6 +70,7 @@ One part at a time:
 | `make intelligence-bench` | The same questions answered by a small model on this machine. Slow, and free |
 | `make compare` | Beside the earlier systems |
 | `make stress` | Kills, floods and random input |
+| `make proofs`, `make explore`, `make conformance`, `make controls`, `make mutants`, `make faults` | [What is proven](proofs/README.md), and whether each check fails when what it checks is broken |
 
 The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model that answers at once:
 

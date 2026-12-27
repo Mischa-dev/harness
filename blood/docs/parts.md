@@ -902,7 +902,7 @@ A program does one play after the other. It ends when its input ends. [sdks.py](
 
 ## What parts cost
 
-A part that nobody has, or that is off, costs nothing. Each one that is on is read once, when its agent wakes for the first time, and looked at again at each turn in case its file changed. Counted with `python3 tools/parts.py`, with parts of three lines:
+A part that nobody has costs nothing. One that is off isn't read, but its line in the settings is, and each name there is compared with those before it: nothing that can be seen with ten of them, and some 15 ms a turn with a thousand. Each one that is on is read once, when its agent wakes for the first time, and looked at again at each turn in case its file changed. Counted with `python3 tools/parts.py`, with parts of three lines:
 
 | Parts | Millions of instructions of the first turn | Of each turn after it | Bytes that go to the model | Memory at rest |
 | --- | --- | --- | --- | --- |

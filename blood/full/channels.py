@@ -233,10 +233,13 @@ class Bot:
 
 def paired(brain, who="person owner\naccount telegram:7\napprove yes\nperson Bo\naccount telegram:8\n"):
     """A home whose bot is set up already."""
-    tg, h = Telegram(), Home(brain); folder = h.path + "/channels/telegram"; os.makedirs(folder, 0o700)
-    open(folder + "/key", "w").write(tg.KEY + "\n"); os.chmod(folder + "/key", 0o600); open(folder + "/settings", "w").write("to ada\n"); open(h.path + "/people", "w").write(who)
+    h = Home(brain); tg, bot = with_bot(h, who); return tg, h, bot
+def with_bot(h, who="person owner\naccount telegram:7\napprove yes\n", to="ada"):
+    """Sets one up in a home that is there, for one of its agents."""
+    tg = Telegram(); folder = h.path + "/channels/telegram"; os.makedirs(folder, 0o700)
+    open(folder + "/key", "w").write(tg.KEY + "\n"); os.chmod(folder + "/key", 0o600); open(folder + "/settings", "w").write(f"to {to}\n"); open(h.path + "/people", "w").write(who)
     open(folder + "/broker.settings", "w").write(f"socket {folder}/broker.sock\nroute bot\nupstream {tg.url}\nkey_path /bot\nkey_file {folder}/key\nroute file\nupstream {tg.url}/file\nkey_path /bot\nkey_file {folder}/key\n")
-    return tg, h, Bot(h, tg)
+    return tg, Bot(h, tg)
 def finish(tg, h, bot):
     bot.kill()
     # The phone may have started it, and then nothing else ends it.

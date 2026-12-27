@@ -138,6 +138,23 @@ assure:
 assure-heavy: small-now
 	@python3 proofs/test_assure.py && python3 proofs/assure.py --heavy
 
+# The parts of it by themselves. `conformance`: the real core beside the models, in random lives and every short order of events.
+# `explore`: every order of events up to the depths that the tests name, and all states of the closed worlds. It says how many it
+# saw, and fails if it was cut off. `controls`: the models, the list and its gate broken on purpose, and each has to be noticed.
+# `mutants`: the programs broken on purpose, `WORDS="yes twice"` for some of them. `faults`: kills, a full disk, lost power.
+.PHONY: conformance explore controls mutants faults
+conformance:
+	@python3 proofs/check.py
+explore:
+	@BLOOD_NO_VERDICT_CACHE=1 blood test core --timeout=3600 && BLOOD_NO_VERDICT_CACHE=1 blood test proofs/traces --timeout=3600
+controls:
+	@python3 proofs/check.py --broken && python3 proofs/test_assure.py
+mutants: small-now
+	@python3 tools/mutants.py $(WORDS)
+faults: small-now
+	@blood test agent --timeout=1800 && blood test store --timeout=1800
+	@HARNESS_BIN=$(abspath bin/small) CRASH_RUNS=$(RUNS) python3 full/e2e.py "kill or crash or disk"
+
 # Only for comparing: the walls with the Rust ones, and Code Mode's language with Node's.
 bin/judge: FORCE
 	@rm -f $@ && cd walls/judge && blood build harness.judge.main $(FLAGS) -o ../../$@ | grep -v '^ok'; test -x ../../$@
