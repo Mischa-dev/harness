@@ -148,14 +148,16 @@ priv fn marks_of(root: str, boss: str) -> Marks needs { std.sys.Fs } {
     out
 }
 
-/// Whether somebody was at it in the last tenth of a second.
-priv fn Marks.is_fresh(m: Marks) -> bool needs { std.sys.Clock } { let ago = now() - m.last / 1_000_000; ago >= 0 && ago < 100 }
+/// How many milliseconds are left until nobody was at it for a tenth of a second.
+priv fn Marks.unsettled(m: Marks) -> i64 needs { std.sys.Clock } { let ago = now() - m.last / 1_000_000; if ago >= 0 && ago < 100 { 100 - ago } else { 0 } }
 
 /// The same, once nobody is at these files any more, but never later than in a second. An editor may empty a file first and then fill it, or put
 /// it away and write another, and what isn't there forbids nothing.
 priv fn settled_marks(root: str, boss: str) -> str needs { std.sys.Fs, std.sys.Clock } {
     let m = marks_of(root, boss)
-    for _ in 0..40 { if !m.is_fresh() { break }; std.sys.Clock.sleep(std.time.millis(25)); m = marks_of(root, boss) }
+    let end = now() + 1_000
+    // Just as long as it takes, or somebody who saves again and again is always met in the middle.
+    while m.unsettled() > 0 && now() < end { std.sys.Clock.sleep(std.time.millis(m.unsettled())); m = marks_of(root, boss) }
     m.text.clone()
 }
 
@@ -172,7 +174,7 @@ layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.par
             let until = live(root, known, seen, apart_of, name, mut a) catch {
                 // Somebody began to write while it was read.
                 harness.settings.Problem { file, line, what } => {
-                    if tries == 0 || !marks_of(root, harness.core.boss_of(name)).is_fresh() { fail harness.settings.Problem { file, line, what } }
+                    if tries == 0 || marks_of(root, harness.core.boss_of(name)).unsettled() == 0 { fail harness.settings.Problem { file, line, what } }
                     tries -= 1
                     continue
                 }

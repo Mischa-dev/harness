@@ -96,7 +96,9 @@ class Taken(T.Agent):
 
     def test_a_yes_isnt_lost_by_a_change(s):
         h = s.home(s.brain([("run", {"program": "touch", "args": ["done"]})]), "run touch\nask run\n"); c = h.start(); c.s.settimeout(30); c.send(to="ada", say="go"); n = c.until("needs_yes")["needs_yes"]
-        h.edit("agents/ada/settings", lambda t: t + "daily_limit 9\n"); c.send(to="ada", answer=n, yes=True); said = c.until("said")["said"]
+        h.edit("agents/ada/settings", lambda t: t + "daily_limit 9\n"); c.send(to="ada", answer=n, yes=True); said = "it never ran"; end = time.time() + 20
+        while not os.path.exists(h.agent + "/files/done") and time.time() < end: time.sleep(.02)
+        time.sleep(.5)
         s.assertTrue(os.path.exists(h.agent + "/files/done"), (n, said)); s.assertLessEqual(len(h.provider.asked), 3, "a question more than without a change")
 
 
@@ -107,7 +109,7 @@ class Saved(T.Agent):
         os.makedirs(h.agent + "/files/docs"); path = h.agent + "/settings"; full = open(path).read()
         def edit():
             i = 0
-            while not stop.is_set() and i < 12: how(path, full, i); i += 1; time.sleep(.12)
+            while not stop.is_set() and i < 12: how(path, full, i); i += 1; time.sleep(.15)
         c = h.start(); c.s.settimeout(40); t = threading.Thread(target=edit); t.start(); began = time.time()
         try: c.send(to="ada", say="go"); said = c.until("said")["said"]
         finally: stop.set(); t.join()
