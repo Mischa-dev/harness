@@ -2,7 +2,8 @@
 """What a restart of the machine does, with a real systemd: machine.py [WORDS]. The machine is a container in which systemd is the first
 program, so it starts and ends as on a server, without a kernel of its own. `docker restart` is the restart and `docker kill` the power cut.
 
-It needs Docker, and a network to build the image: MACHINE_BASE is another image, one with systemd in it, and then none is built. Where
+It needs Docker, and a network to build the image: CONTAINER_BASE is another
+image to begin with, and MACHINE_BASE one that has systemd already, so that none is built. Where
 systemd can't start it says why and runs nothing, unless MACHINE_REAL is set. The programs are those in HARNESS_BIN. The model is a
 pretend one that runs in there too, so the machine has no network."""
 import datetime, importlib.util, os, pathlib, re, shutil, subprocess, sys, tempfile, time
@@ -113,7 +114,7 @@ if __name__ == "__main__":
     spec = importlib.util.spec_from_file_location("test_update", BLOOD / "profiles/test_update.py"); update = importlib.util.module_from_spec(spec); sys.modules["test_update"] = update; spec.loader.exec_module(update)
     with tempfile.TemporaryDirectory() as t:
         top = pathlib.Path(t); every = [update.archive(top, "0.1.0"), update.archive(top, "0.1.9"), update.archive(top, "0.3.0", harness=BAD)]; sums = top / "SHA256SUMS"; sums.write_text("".join((a.parent / "SHA256SUMS").read_text() for a in every))
-        if not image: docker("build", "--network", "host", "-t", NAME, "-", stdin=f"FROM ubuntu:24.04\nRUN apt-get update -q && apt-get install -qy --no-install-recommends {WITH} procps && rm -rf /var/lib/apt/lists/*\n", seconds=1500)
+        if not image: docker("build", "--network", "host", "-t", NAME, "-", stdin=f"FROM {os.environ.get('CONTAINER_BASE', 'ubuntu:24.04')}\nRUN apt-get update -q && apt-get install -qy --no-install-recommends {WITH} procps && rm -rf /var/lib/apt/lists/*\n", seconds=1500)
         m = None
         try:
             try: m = Machine(image or NAME, [BLOOD / "profiles/install.sh", sums, *every])

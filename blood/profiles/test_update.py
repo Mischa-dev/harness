@@ -169,8 +169,8 @@ def killed_everywhere(w, there, back, every):
         out = there(PATH=steps(w, i)); assert out.returncode != 0, (i, said[i - 1], out)
         # There is always one whole set at its place, and it runs here.
         assert w.is_whole() and w.number() in ("0.1.0", "0.1.9"), (i, said[i - 1]); none += not w.runs()
-        # Whoever was told that it is done doesn't type it again.
-        if not re.search("^(Back|Updated): ", out.stdout, re.M): out = there(); assert out.returncode == 0, (i, said[i - 1], out)
+        # It is done when that was said and nothing is left on trial. Then to type it again is another thing to ask for.
+        if (w.to / "TRIAL").exists() or not re.search("^(Back|Updated): ", out.stdout, re.M): out = there(); assert out.returncode == 0, (i, said[i - 1], out)
         yield i, said[i - 1]; out = back(); assert out.returncode == 0, (i, said[i - 1], out)
     print(f"      {len(pick)} of {count} steps, and after {none} of them nobody ran until the next command", end=" ")
 
