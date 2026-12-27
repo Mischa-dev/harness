@@ -40,7 +40,7 @@ time is a program that somebody else made, called mcp-server-time at PyPI. It is
 
 **Keys.** A program of somebody else gets none. A README that puts one into `env` or behind an option is refused, and the key isn't said again or written anywhere. It names three ways on: an address, where the broker adds the key to each request, or [a sign-in](signin.md), which begins by itself if the address wants one, or [a part](parts.md) of a few lines. If the program is to have the key all the same, `--env NAME` hands it over from your own environment, and it is still written down nowhere.
 
-**When its tools change.** The words of a tool were agreed to with the tool. If they change, or its inputs do, nobody can use it, and a new tool is given to nobody. A running harness looks when it connects, when the server says that something changed, and otherwise every 10 minutes. `harness server test NAME` shows what is new or other and asks you about exactly that.
+**When its tools change.** The words of a tool were agreed to with the tool. If they change, or its inputs do, nobody can use it, and a new tool is given to nobody. A running harness looks when it connects, when the server says that something changed, and before a use if its list is older than 10 minutes. `harness server test NAME` shows what is new or other and asks you about exactly that.
 
 What it writes is in `servers`, for you to read and change: [settings](settings.md#servers).
 
