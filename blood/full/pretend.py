@@ -193,11 +193,11 @@ def responses_events(answer, n, size):
     return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
 
 class Home:
-    def __init__(self, brain, agent="", servers=None, root="", programs=BIN, speaks=""):
+    def __init__(self, brain, agent="", servers=None, root="", programs=BIN, speaks="", env=None):
         self.bin = programs
         self.provider = Provider(brain)
         self.path = tempfile.mkdtemp(prefix="harness-test-") + "/home"
-        self.env = {**os.environ, "HARNESS_HOME": self.path}
+        self.env = {**os.environ, **(env or {}), "HARNESS_HOME": self.path}
         out = self.run("init", f"http://127.0.0.1:{self.provider.port}", "pretend", stdin=KEY)
         assert out.returncode == 0, out.stderr
         self.edit("settings", lambda s: s.replace("input 0", "input 1").replace("output 0", "output 2"))

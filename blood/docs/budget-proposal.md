@@ -2,35 +2,38 @@
 
 **Nothing in here is decided.** Nobody who works on this raises a budget. The limits in `tools/gate/budgets.json` are the ones from the end of phase one, or the first and provisional ones of programs that came later. `blood-gate` stays red until each row is answered: raise it, cut something, or live with red.
 
-Measured on 27 December 2026 with `python3 tools/gate.py --exact`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 47 of 56 counted limits hold.
+Measured on 28 December 2026 with `python3 tools/gate.py --exact`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 38 of 50 counted limits hold.
 
 | | Phase one | Now | Limit | Asked for |
 | --- | --- | --- | --- | --- |
-| **1. Everything an installation can have** | 6,519,616 | 12,367,640 | 6,550,000 | a limit for each profile instead |
-| **2. `harness-keep`** | | 1,461,760 | 1,236,998 | 1,491,000 |
-| **3. The newer compiler: `tiny`** | 872,504 | 963,800 | 878,369 | 983,000 |
+| **1. Everything an installation can have** | 6,519,616 | 12,507,776 | 6,550,000 | a limit for each profile instead |
+| **2. `harness-keep`** | | 1,470,520 | 1,236,998 | 1,500,000 |
+| **3. The newer compiler: `tiny`** | 872,504 | 977,504 | 878,369 | 997,000 |
 | `broker` | 180,608 | 191,656 | 182,091 | 195,300 |
 | `web` | 345,016 | 370,576 | 350,000 | 378,000 |
-| `harness-shelf` | | 898,224 | 860,000 | 916,000 |
-| instructions until `tiny` has started | 802,051 | 819,324 | 810,044 | 836,000 |
-| **3b. Just past theirs: the C library** | 997,496 | 1,010,288 | 1,007,748 | nothing, see below |
-| `harness-part` | 1,678,032 | 1,704,024 | 1,700,000 | nothing, see below |
+| `harness-shelf` | | 905,536 | 860,000 | 924,000 |
+| instructions until `tiny` has started | 802,051 | 818,163 | 808,511 | 835,000 |
+| **3b. Just past theirs: the C library** | 997,496 | 1,025,016 | 1,007,748 | nothing yet, see below |
+| `harness-part` | 1,678,032 | 1,711,776 | 1,700,000 | nothing yet, see below |
+| `harness` | 2,456,312 | 2,462,864 | 2,457,897 | nothing yet, see below |
+| **3c. What an agent is told:** bytes of the first request | 7,658 | 7,951 | 7,675 | 8,000 |
+| bytes of the 40th | 17,896 | 18,260 | 17,950 | 18,350 |
 | **4. Five programs without a limit** | | | | their first ones, below |
 | **5. The most memory at once, on GitHub's machines only** | | 1.12 to 1.13 times the baseline | 1.10 times and 96 KB | 1.14 times and 96 KB |
 
-What isn't on the list, because it is inside its limit: the size of `harness`, a turn, a late turn, a new agent, opening, searching, requests, what parts add, memory at rest, and what is written. Most of it is below phase one.
+What isn't on the list, because it is inside its limit: a turn, a late turn, a new agent, opening, searching, what parts add, memory at rest, and what is written. Most of it is below phase one.
 
 ## 1. Everything together
 
-There were 7 programs when the limit was set, and there are 14 now. The seven that came since are 5,807,912 bytes. `harness-desk` isn't in the sum, because nobody has to install it.
+There were 7 programs when the limit was set, and there are 14 now. The seven that came since are 5,906,080 bytes. `harness-desk` isn't in the sum, because nobody has to install it.
 
 | | Bytes | Runs |
 | --- | --- | --- |
-| `harness`, `broker` | 2,610,992 | always |
-| `chat` | 833,080 | while somebody sits there |
-| `web`, `telegram`, `webhook` | 1,371,936 | who has them |
-| `harness-beside`, `harness-reach`, `harness-sign` | 1,930,008 | who has a packed channel or model, lets programs reach a host, or signs in |
-| `harness-part`, `harness-keep`, `harness-shelf`, `harness-agent`, `harness-prove` | 5,575,896 | while a command is typed, or work is checked |
+| `harness`, `broker` | 2,654,520 | always |
+| `chat` | 846,168 | while somebody sits there |
+| `web`, `telegram`, `webhook` | 1,389,232 | who has them |
+| `harness-beside`, `harness-reach`, `harness-sign` | 1,933,048 | who has a packed channel or model, lets programs reach a host, or signs in |
+| `harness-part`, `harness-keep`, `harness-shelf`, `harness-agent`, `harness-prove` | 5,684,808 | while a command is typed, or work is checked |
 
 So what grew is on the disk and not in memory. The sum also says little about anybody's installation: the smallest profile takes 5 of them. **The proposal** is a limit for each profile, and none for the sum (the table below). Those who only want the sum smaller can have 1.2 MB of it back by making `part`, `keep` and `shelf` one program (2,545,632 bytes instead of 3,784,288, measured on 26 December, before `harness update` came). We didn't, because then what reads a stranger's index and archives would be inside the program that writes down a yes.
 Whoever finds that acceptable can say so.
@@ -69,11 +72,15 @@ The fourth row was on this page until today, with a wish for 4,000 KB. It is ins
 **What it costs:** 10 to 80 KB in each small program. Whatever waits in the new version first asks a pool of threads whether it should help out, so that pool is in every program. In `tiny` 74,381 bytes can be reached only through that question, and with 0.0.19 it was none. Nothing in `tiny` ever starts such a pool, so they never run. Blood has no switch for it. We could cut it out ourselves on the way to the linker, and didn't: that would be our word against the compiler's that nobody ever starts one.
 Three ways out: ask Blood's authors to link the pool only where something starts it, raise these five, or stay with 0.0.19 and lose the gains above.
 
-## 3b. Two that are just past theirs
+## 3b. Three that are just past theirs
 
-The C library is 0.3% past its limit and `harness-part` 0.2%, since 27 December. What came is the code that asks what a request can cost before it goes out, so the limit for the day holds even for a very long message, and the one that keeps the search index sorted, which made a turn late in a life cost a third. Both are in the core that every program has.
+The C library is 1.7% past its limit, `harness-part` 0.7% and `harness` 0.2%. What came is in the core that every program has: the code that asks what a request can cost before it goes out, so the limit for the day holds even for a very long message; the one that keeps the search index sorted, which made a turn late in a life cost a third; reminders that come every second day and end; and since 28 December what an agent knows of yesterday.
 
-We looked for the same bytes elsewhere: a shorter way to read the settings came out 128 bytes longer. **Nothing is asked for here.** The limits stay, both stay red, and the next thing that is written for the core has to win back 2,540 and 4,024 bytes.
+We looked for the same bytes elsewhere: a shorter way to read the settings came out 128 bytes longer. **Nothing is asked for yet.** The programs are frozen while [tasks that nobody here has read](next-tests.md) are tried with them. After that somebody has to win back 17,268, 11,776 and 4,967 bytes, or come back with what can't be won.
+
+## 3c. What an agent is told
+
+The first request has 293 bytes more than at the end of phase one, some 75 tokens. 88 are the dates of the next seven days, about 140 are for reminders that repeat every so many days and end, and about 65 say that sums are done by a program. The first and the last were measured with a real model: on tasks over several days it went from 20 of 40 to 35, together with a longer memory of yesterday, and on tasks with damaged tables the sums went right that had gone wrong. **Those are tasks that we know well.** If the unseen ones don't show it, this wish is weaker than it looks here. Words were cut from several other places for it, and there is little left to cut.
 
 ## 4. First limits
 
@@ -81,13 +88,13 @@ Each is what was measured and 2%, as for the others before. `harness-beside` was
 
 | | Measured | First limit |
 | --- | --- | --- |
-| `harness-beside` | 716,208 | 500,000 as it was meant, or 731,000 |
-| `harness-prove` | 644,656 | 658,000 |
-| `harness-agent` | 883,424 | 901,000 |
+| `harness-beside` | 719,248 | 500,000 as it was meant, or 734,000 |
+| `harness-prove` | 703,136 | 717,000 |
+| `harness-agent` | 893,840 | 912,000 |
 | `harness-sign` | 711,224 | 725,000 |
 | `harness-reach` | 502,576 | 513,000 |
 
-`harness-prove` was 516,000 before a reviewer's 34 ways to a false "verified" were closed.
+`harness-prove` was 516,000 before a reviewer's 34 ways to a false "verified" were closed, and 645,000 before it kept the best attempt.
 
 `harness-desk` has its first one and is inside. `harness-shelf` was, until the new compiler.
 

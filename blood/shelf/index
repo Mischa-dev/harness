@@ -296,3 +296,10 @@ package urgent
   asks tools cancel, the conversation, stands at call
   size 7168
   sum 7b3163188ff15570d6594654cdf5b1a1b0bd68be85b855e12a25d7fcafc0453d
+package morning
+  version 1.0.1
+  kind skill
+  about how to put together the overview your owner gets each morning
+  api 1
+  size 4096
+  sum 9bf647f461b62a4d48a8397a70f6d61e7994595bca302c39c04c518af988403a

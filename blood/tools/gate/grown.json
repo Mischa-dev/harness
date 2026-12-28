@@ -4,20 +4,20 @@
   "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. That is most of the 11 KB. 1,144 bytes of it are older: REPORT for calendars, a socket that has its name only once it can be called, a route for each packed channel or model, and the parts of a sign-in. PAST its budget."
  },
  "library_bytes": {
-  "up_to": 1.0135,
-  "why": "12.8 KB: the check of what a request costs before it goes out, a price for long requests, the sorted end of the search index, the verdict about finished work, plans by the owner's clock, and a damaged store that is refused before anything is written. PAST its budget by 0.3%."
+  "up_to": 1.0277,
+  "why": "27.5 KB: the check of what a request costs before it goes out, a price for long requests, the sorted end of the search index, the verdict about finished work, plans by the owner's clock that repeat and end, what an agent knows of yesterday, and a damaged store that is refused before anything is written. PAST its budget by 1.7%."
  },
  "first_request_bytes": {
-  "up_to": 1.0025,
-  "why": "16 bytes: a reminder can be moved, and says for when it was set. Longer words that were tried first cost 251 more and helped nobody: 270 of 282 against 266 with a real model. 1 byte below its budget."
+  "up_to": 1.0385,
+  "why": "293 bytes: 88 for the dates of the next seven days, about 140 for reminders that come every second day and end, and about 65 so that sums are done by a program. PAST its budget, see docs/budget-proposal.md."
  },
  "harness_part_bytes": {
-  "up_to": 1.016,
-  "why": "26 KB, for the same as in the library and what a part of an agent from Git has to say. PAST its budget by 0.2%."
+  "up_to": 1.0202,
+  "why": "34 KB, for the same as in the library and what a part of an agent from Git has to say. PAST its budget by 0.7%."
  },
  "tiny_bytes": {
-  "up_to": 1.106,
-  "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. PAST its budget."
+  "up_to": 1.1205,
+  "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. The rest is what came into the core since. PAST its budget."
  },
  "tiny_start_instructions": {
   "up_to": 1.023,
@@ -28,15 +28,15 @@
   "why": "Blood 0.0.24 in place of 0.0.19 brings a pool of threads into every program, see docs/budget-proposal.md. PAST its budget."
  },
  "telegram_bytes": {
-  "up_to": 1.0115,
-  "why": "5 KB (1.0%), from the newer compiler. Inside its budget."
+  "up_to": 1.0435,
+  "why": "21 KB: a group can be paired, and each in it is answered where they asked. 5 KB of it are from the newer compiler. 0.7 KB below its budget."
  },
  "webhook_bytes": {
-  "up_to": 1.0185,
-  "why": "8.7 KB (1.7%), from the newer compiler. 1.4 KB below its budget."
+  "up_to": 1.019,
+  "why": "9.4 KB, nearly all from the newer compiler. 0.6 KB below its budget."
  },
  "installed_bytes": {
-  "up_to": 1.9,
+  "up_to": 1.92,
   "why": "Fourteen programs in place of seven. PAST its budget."
  },
  "rest_own_kb": {
@@ -50,5 +50,25 @@
  "kept_bytes_for_a_byte_said": {
   "up_to": 1.03,
   "why": "0.5 bytes for each byte said: the index is merged more often, so that a search in a long life costs a third. Inside its budget."
+ },
+ "turn_written_bytes": {
+  "up_to": 1.0065,
+  "why": "12 bytes: the state that is saved every so often also has when a reminder ends, what was called off and who waits in a group. Inside its budget."
+ },
+ "turn_kept_bytes": {
+  "up_to": 1.0095,
+  "why": "The same 12 bytes. Inside its budget."
+ },
+ "harness_start_instructions": {
+  "up_to": 1.0225,
+  "why": "The pool of threads of Blood 0.0.24, as for `tiny`. Inside its budget."
+ },
+ "request_40_bytes": {
+  "up_to": 1.0205,
+  "why": "The same, and what was called off. PAST its budget."
+ },
+ "harness_bytes": {
+  "up_to": 1.0028,
+  "why": "6.6 KB, for reminders that repeat and end, for groups, and for what an agent knows of yesterday. PAST its budget by 0.2%."
  }
 }
