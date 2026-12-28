@@ -107,7 +107,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
     try: have, links = dry.gather(files); lost = None
     except (ValueError, OSError) as e: have, links, lost = {}, [], str(e)
     end = End(have, json.loads(json.dumps(desk.state)), desk.log, replies, links); use = lambda k: sum((r["use"] or {}).get(k, 0) for r in rows)
-    out |= {"format": format, "seconds": round(now(), 2), "cuts": cuts, "events": events, "troubles": [*(a.troubles[-8:] if a else []), *([broke] if broke else [])], "shortcuts": len(brain.errors) if brain else 0, "end": {"files": pack(have), "state": end.state, "log": end.log, "replies": replies, "links": links, "lost": lost},
+    out |= {"format": format, "seconds": round(now(), 2), "cuts": cuts, "events": events, "troubles": [*(a.troubles[-8:] if a else []), *([broke] if broke else [])], "shortcuts": len(brain.errors) if brain else 0, **({"asked wrongly": brain.refused} if brain and brain.refused else {}), "end": {"files": pack(have), "state": end.state, "log": end.log, "replies": replies, "links": links, "lost": lost},
             "calls": rows, "changed": gate.changed if gate else {}, "elsewhere": gate.other if gate else {}, "load": round(os.getloadavg()[0], 1)}
     out.setdefault("limit", None); out.setdefault("verdict", None)
     if not out["void"]: out |= judged(task, end)

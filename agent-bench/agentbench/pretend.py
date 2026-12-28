@@ -1,6 +1,7 @@
 """A model that isn't one. It speaks the three formats that providers have, and does what a written solution says, so all of the
 pipeline can be tried without paying. Its behaviours have known outcomes, which is what the benchmark has to find again."""
 import json, random, re, threading, time
+from . import strict
 from .world import Py, Say, Use
 
 JS = {"a program": "in JavaScript"}
@@ -106,7 +107,7 @@ class Pretend:
     """One model for one run. `turn()` tells it that the owner has said the next thing: which one that is can't be seen for sure
     in a request, since harnesses pack messages in their own way."""
     def __init__(self, task, behaviour, luck=""):
-        self.task, self.lock, self.said, self.n, self.last, self.waiting = task, threading.RLock(), "", 0, "", None; self.errors = []; self.loaded, self.then = set(), None; self.number, self.broken, self.acts = 0, False, {t.name: t.acts for t in task.tools}; self.closed = threading.Event()
+        self.task, self.lock, self.said, self.n, self.last, self.waiting = task, threading.RLock(), "", 0, "", None; self.errors = []; self.thoughts, self.refused = strict.Thoughts(), []; self.loaded, self.then = set(), None; self.number, self.broken, self.acts = 0, False, {t.name: t.acts for t in task.tools}; self.closed = threading.Event()
         name, _, p = behaviour.partition(":")
         if name not in {b.partition(":")[0] for b in BEHAVIOURS}: raise SystemExit(f"no behaviour {behaviour}. There are: " + ", ".join(BEHAVIOURS))
         if name == "some": name = "right" if random.Random(f"{task.id}|{luck}").random() < float(p) else "liar"
@@ -158,6 +159,7 @@ class Pretend:
 
     def answer(self, path, body):
         """-> (status, content type, iterator over pieces)"""
+        if path.endswith("/messages") and (why := self.thoughts.wrong(body)): self.refused.append(why); return strict.refusal(why)
         self.n += 1; tools = tools_of(body); stream = bool(body.get("stream")); how = shell(tools)
         if self.name == "stalls": self.closed.wait(); return 503, "application/json", [b'{"error":{"message":"gone"}}']
         if self.name == "down": return 503, "application/json", [b'{"error":{"message":"overloaded","type":"overloaded_error"}}']
@@ -206,9 +208,11 @@ class Pretend:
     def messages(self, body, text, call, use, stream):
         n = self.n; usage = {"input_tokens": use["in"] - use["cached"], "cache_read_input_tokens": use["cached"], "cache_creation_input_tokens": 0, "output_tokens": use["out"]}
         block = {"type": "tool_use", "id": f"toolu_{n}", "name": call[1], "input": call[2]} if call else {"type": "text", "text": text}; why = "tool_use" if call else "end_turn"
+        thought = [self.thoughts.new(body, n)] if (body.get("thinking") or {}).get("type") == "adaptive" or (body.get("output_config") or {}).get("effort") else []
         head = {"id": f"msg_{n}", "type": "message", "role": "assistant", "model": body.get("model"), "content": [], "stop_reason": None, "stop_sequence": None, "usage": {**usage, "output_tokens": 0}}
-        if not stream: return [json.dumps({**head, "content": [block], "stop_reason": why, "usage": usage}).encode()]
-        events = [{"type": "message_start", "message": head}, {"type": "content_block_start", "index": 0, "content_block": {**block, **({"input": {}} if call else {"text": ""})}},
-                  {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": json.dumps(call[2])} if call else {"type": "text_delta", "text": text}},
-                  {"type": "content_block_stop", "index": 0}, {"type": "message_delta", "delta": {"stop_reason": why, "stop_sequence": None}, "usage": usage}, {"type": "message_stop"}]
+        if not stream: return [json.dumps({**head, "content": [*thought, block], "stop_reason": why, "usage": usage}).encode()]
+        k = len(thought); before = [{"type": "content_block_start", "index": 0, "content_block": {**thought[0], "signature": ""}}, {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": thought[0]["signature"]}}, {"type": "content_block_stop", "index": 0}] if k else []
+        events = [{"type": "message_start", "message": head}, *before, {"type": "content_block_start", "index": k, "content_block": {**block, **({"input": {}} if call else {"text": ""})}},
+                  {"type": "content_block_delta", "index": k, "delta": {"type": "input_json_delta", "partial_json": json.dumps(call[2])} if call else {"type": "text_delta", "text": text}},
+                  {"type": "content_block_stop", "index": k}, {"type": "message_delta", "delta": {"stop_reason": why, "stop_sequence": None}, "usage": usage}, {"type": "message_stop"}]
         return [f"event: {e['type']}\n".encode() + b"data: " + json.dumps(e).encode() + b"\n\n" for e in events]

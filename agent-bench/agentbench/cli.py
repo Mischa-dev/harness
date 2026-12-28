@@ -14,7 +14,7 @@ def places(path):
 def model(o):
     price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))) if o.price else {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 5.0}
     if len(price) != 4: raise SystemExit("--price is four numbers, dollars for a million tokens: new, cached, written to the cache, output")
-    if getattr(o, "longer", None):
+    if getattr(o, "longer", None) and o.longer != "none":
         price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
         if len(price) != 7 or price["over"] <= 0 or min(price["more_in"], price["more_out"]) < 1: raise SystemExit("--longer is three numbers: over how many tokens a request costs more, how many times as much for what it reads, and for what it writes. None is below 1")
     if o.pretend:
@@ -22,7 +22,7 @@ def model(o):
         for x in o.pretend.split(","): a, _, b = x.rpartition("="); who[a or "*"] = b
         return {"name": "pretend-1", "pretend": who, "price": price, "effort": o.effort, "format": o.format}
     if not o.address or not o.model: raise SystemExit("say --pretend BEHAVIOUR, or --address and --model")
-    return {"name": o.model, "address": o.address, "kinds": o.kinds.split(","), "key": o.key, "price": price, "effort": o.effort, "format": o.format, "output_as": o.output_as, "priced": o.priced}
+    return {"name": o.model, "address": o.address, "kinds": o.kinds.split(","), "key": o.key, "price": price, "effort": o.effort, "format": o.format, "output_as": o.output_as, "priced": o.priced, "longer": bool(o.longer)}
 
 
 def main(argv=None):
@@ -41,6 +41,7 @@ def main(argv=None):
     cmd("budgets", "say what each budget buys", A("--setups", required=True), A("--price", required=True), A("--longer"), A("--dollars", default="1,3,10,30,100"))
     cmd("measure", "measure with a pretend model how much each harness sends for each family, for the estimates", at, A("--setups", required=True), A("--jobs", type=int, default=2))
     cmd("run", "run a plan, or go on with it", name, at, A("--jobs", type=int, default=1), A("--pay", action="store_true"), A("--most", type=float, help="dollars, counted over all runs that use the same purse"), A("--purse", help="the file that says what was spent"), A("--blocks", type=int, help="only the first so many, to try it"), A("--more", help="the folder with families by somebody else"))
+    cmd("purse", "say what a purse has spent, or give it a ceiling that no command can go over", name, A("--ceiling", type=float), A("--spent", type=float, help="dollars that were spent elsewhere under the same limit"), A("--why", default=""))
     cmd("report", "write results.json and report.html", name, A("--more", help="the folder with families by somebody else")); cmd("verify", "count and judge everything again from the raw record", name, A("--quick", action="store_true", help="without judging again"), A("--more", help="the folder with families by somebody else"))
     cmd("lock", "fix the protocol, the tasks and the code", A("--reason", default="")); cmd("check-lock", "fail if anything that was fixed has changed")
     cmd("prepare", "compile the Python files of Hermes once, as an installed one has them", at, A("folder"))
@@ -71,6 +72,13 @@ def main(argv=None):
     if do == "budgets": print(estimate.budgets(o.setups.split(","), model(argparse.Namespace(price=o.price, longer=o.longer, pretend="right", effort=None, format=None))["price"], [float(x) for x in o.dollars.split(",")])); return 0
     if do == "measure": estimate.measure(o.setups.split(","), places(o.places), o.jobs); return 0
     if do == "run": campaign.go(o.name, places(o.places), o.jobs, o.purse, o.most, o.pay, blocks=o.blocks, more=o.more); return 0
+    if do == "purse":
+        from .gate import Purse
+        if o.ceiling is None and not pathlib.Path(o.name).exists(): raise SystemExit("there is no such purse")
+        p_ = Purse(o.name, float("inf"))
+        if o.spent: p_.settle(f"elsewhere {__import__('time').time_ns()}", o.spent)
+        if o.ceiling is not None: p_.cap(o.ceiling, o.why)
+        top = p_.ceiling(); print(f"${p_.spent():.4f} spent or set aside, " + (f"and the ceiling is ${top:.2f}" if top < float("inf") else "and no ceiling")); return 0
     if do == "report":
         from . import report
         if o.more: tasks.more(o.more)

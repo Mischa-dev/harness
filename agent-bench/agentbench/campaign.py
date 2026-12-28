@@ -3,7 +3,7 @@ record is only added to, and each line has the digest of the one before it, so a
 import concurrent.futures, datetime, hashlib, json, os, pathlib, random, subprocess, threading, time
 from . import VERSION, box, live, lock, tasks
 from .adapters import ADAPTERS
-from .gate import Purse, Upstream
+from .gate import Purse, Upstream, allowed, too_cheap
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
@@ -73,7 +73,7 @@ def spec(plan):
     if plan["track"] == "controlled":
         # In this track everybody thinks as much and with the same dice, whatever they ask for themselves.
         e = m.get("effort"); force = {"chat": {"reasoning_effort": e, "temperature": None, "top_p": None}, "responses": {"reasoning": {"effort": e} if e else None, "temperature": None, "top_p": None}, "messages": {"output_config": {"effort": e} if e else None, "temperature": None, "top_p": None, "thinking": None}}
-    return {"model": m["name"], "format": m.get("format"), "effort": m.get("effort"), "window": r["window"], "output": r["output"], "price": m["price"], "limits": r["limits"], "output_as": m.get("output_as"), "force": force}
+    return {"model": m["name"], "format": m.get("format"), "effort": m.get("effort"), "window": r["window"], "output": r["output"], "price": m["price"], "limits": {**r["limits"], "dollars": allowed(m, r)}, "output_as": m.get("output_as"), "force": force}
 
 
 def tried(setups, track, s_, kinds, places, say=print):
@@ -87,6 +87,8 @@ def tried(setups, track, s_, kinds, places, say=print):
             r = live.live({**x, "track": track}, tasks.make(f, 1), {**s_, "format": format, "limits": {**s_["limits"], "dollars": 1e9}}, places.get(x["adapter"], {}), "right")
             asked = [c["effort"] for c in r["calls"]]
             if s_.get("effort") and not r["void"] and 2 * asked.count(s_["effort"]) <= len(asked): bad.append(f"{s} should ask for the effort {s_['effort']}, and asked for {sorted({str(e) for e in asked})}")
+            # It costs nothing and it gets over it, or the task would have failed. So it is said and stops nothing.
+            if r.get("asked wrongly"): say(f"{s} asks in a way that the provider refuses, by its documents, {len(r['asked wrongly'])} time(s) in {f}: {r['asked wrongly'][0]}")
             if r["void"] or not r["success"]: bad.append(f"{s} can't do {f} even with a model that is always right: " + str(r["void"] or r["troubles"] or [n for n, ok in r["needs"] if not ok])[:600])
         say(f"tried {s}")
     return bad
@@ -109,7 +111,9 @@ def go(name, places, jobs=1, purse_file=None, most=None, pay=False, say=print, b
             if not most or not purse_file: raise SystemExit("a paid run needs --most DOLLARS and --purse FILE")
             if not all(m["price"][k] > 0 for k in ("in", "out")): raise SystemExit("a paid model needs its prices")
             if plan["split"] != "dev" and not plan["locked"]: raise SystemExit("the protocol isn't locked, so a held-out set mustn't be spent on it")
+            if why := too_cheap(m["name"], m["price"], m.get("longer")): raise SystemExit(why)
             purse = Purse(purse_file, most)
+            if purse.ceiling() == float("inf"): raise SystemExit("this purse has no ceiling of its own, so a slip in --most could go over what was allowed. Write it down once: bench purse FILE --ceiling DOLLARS")
         up = Upstream(m["address"], m["kinds"], key, bool(key)); brain = lambda s: up
     versions = {}
     for s, x in plan["setups"].items():

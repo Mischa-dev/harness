@@ -21,10 +21,10 @@ class Kept(gate.Upstream):
     """A provider whose every request and answer goes to a file, as the model got it."""
     def __init__(self, path, model, swap=()):
         super().__init__(model["address"], model["kinds"], os.environ.get(model["key"]) if model.get("key") else None, True); self.path, self.swap, self.wrong, self.lock = path, swap, 0, threading.Lock(); path.write_text("")
-    def ask(self, kind, path, body, headers):
+    def ask(self, kind, path, body, headers, lost=lambda: None):
         # Whoever has no tools is a helper of the harness and not the one who works.
         if self.swap and body.get("tools"): body, n = swapped(body, self.swap); self.wrong += n
-        status, form, pieces = super().ask(kind, path, body, headers)
+        status, form, pieces = super().ask(kind, path, body, headers, lost)
         def tee():
             got = b""
             for p in pieces: got += p; yield p
@@ -71,7 +71,8 @@ def pack(top):
 def run(o, top):
     (top / "calls").mkdir(parents=True, exist_ok=True); arms = json.loads(pathlib.Path(o.arms).read_text()); chosen = o.only.split(",") if o.only else list(arms); places = json.loads(pathlib.Path(o.places).read_text())
     price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))); model = {"name": o.model, "address": o.address, "kinds": o.kinds.split(","), "key": o.key, "price": price, "effort": o.effort, "format": None, "output_as": None}
-    if o.longer: price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
+    if o.longer and o.longer != "none": price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
+    if o.key and (why := gate.too_cheap(o.model, price, bool(o.longer))): raise SystemExit(why)
     if o.more: tasks.more(o.more)
     spec = campaign.spec({"model": model, "rules": campaign.RULES(), "track": "native"}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
     seeds = [n for p in o.seeds.split(",") for a, _, b in [p.partition("-")] for n in range(int(a), int(b or a) + 1)]

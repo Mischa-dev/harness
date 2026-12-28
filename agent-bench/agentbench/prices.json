@@ -1,0 +1,8 @@
+{
+ "about": "Dollars for a million tokens, as the makers' price lists said on that day. A paid run may count with more than this and never with less. `over`: a request that reads more tokens costs `more_in` times as much for all it reads and `more_out` times for all it writes. null: the list says that long requests cost no more. A model that isn't here needs --longer in words of its own: three numbers, or none.",
+ "models": {
+  "claude-haiku-5-5": {"in": 0.10, "cached": 0.01, "written": 0.125, "out": 0.50, "over": 100000, "more_in": 5, "more_out": 5, "read": "2026-12-27"},
+  "claude-sonnet-5-6": {"in": 2.0, "cached": 0.10, "written": 2.5, "out": 10.0, "over": null, "read": "2026-12-27"},
+  "claude-opus-5-6": {"in": 4.0, "cached": 0.20, "written": 5.0, "out": 20.0, "over": null, "read": "2026-12-27"}
+ }
+}

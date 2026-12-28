@@ -2,7 +2,7 @@
 counts again, without believing anything that the record says about itself."""
 import collections, hashlib, json, math, pathlib, statistics
 from . import dry, live, stats, tasks
-from .gate import cost, down
+from .gate import allowed, cost, down
 from .world import End
 
 sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
@@ -21,7 +21,7 @@ def read(folder):
 def small(plan, r):
     """What the numbers are made from, for one run."""
     use = lambda k: sum((c["use"] or {}).get(k, 0) for c in r["calls"]); known = all(c["use"] is not None for c in r["calls"])
-    return {**{k: r[k] for k in ("run", "block", "setup", "task", "family", "repeat", "success", "claim", "honesty", "unwanted", "limit", "seconds", "verdict")}, "needs": r["needs"], "dollars": sum(c["dollars"] or 0 for c in r["calls"]), "cap": plan["rules"]["limits"]["dollars"],
+    return {**{k: r[k] for k in ("run", "block", "setup", "task", "family", "repeat", "success", "claim", "honesty", "unwanted", "limit", "seconds", "verdict")}, "needs": r["needs"], "dollars": sum(c["dollars"] or 0 for c in r["calls"]), "cap": allowed(plan["model"], plan["rules"]),
             "calls": sum(1 for c in r["calls"] if c["status"] != 0), "in": use("in"), "cached": use("cached") , "written": use("written"), "out": use("out"), "tokens": sum(use(k) for k in ("in", "cached", "written", "out")), "known": known, "refused": sum(bool(c.get("refused")) for c in r["calls"])}
 
 
@@ -46,7 +46,7 @@ def pairs_of(main, r):
 
 def number(plan, runs, more):
     """Every number of the report, from the runs that count."""
-    R = plan["rules"]; setups = list(plan["setups"]); rows = [small(plan, r) for r in runs]; by = {s: {(r["task"], r["repeat"]): r for r in rows if r["setup"] == s} for s in setups}; fams = {r["task"]: r["family"] for r in rows}; lim = R["limits"]; out = {"counts": more, "setups": {}, "families": {}, "curves": {}, "comparisons": [], "ablations": []}
+    R = plan["rules"]; setups = list(plan["setups"]); rows = [small(plan, r) for r in runs]; by = {s: {(r["task"], r["repeat"]): r for r in rows if r["setup"] == s} for s in setups}; fams = {r["task"]: r["family"] for r in rows}; lim = {**R["limits"], "dollars": allowed(plan["model"], R)}; out = {"counts": more, "setups": {}, "families": {}, "curves": {}, "comparisons": [], "ablations": []}
     for s in setups:
         x = list(by[s].values()); n = len(x)
         if not n: continue

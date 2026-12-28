@@ -58,7 +58,9 @@ Beside that, any two setups that are compared are put side by side with the same
 
 ## Limits
 
-They are the same for all: 0.25 dollars, 80 calls, 3 million tokens and 20 minutes for one run, and 8192 tokens for one answer. A run that hits a limit ends, and what is there is judged. That is no exclusion.
+They are the same for all: 0.25 dollars, 80 calls, 3 million tokens and 20 minutes for one run, and 8192 tokens for one answer. The dollars are for a model that takes $0.50 for a million tokens it writes. A dearer one gets more in proportion, so that every model may do as much. A run that hits a limit ends, and what is there is judged. That is no exclusion.
+
+The gate sets aside the most that a call can cost before it is made, in one purse for all runs, whose ceiling is in the file itself. A try that may have been paid for although it failed stays in the purse as the most it can have been. What can't be counted beforehand isn't asked: files and pictures that are somewhere else, documents, and conversations that the provider has. If a call ever costs more than was set aside, the purse shuts.
 
 ## Comparisons
 

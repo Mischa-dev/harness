@@ -31,7 +31,9 @@ class Pi(Node):
     def env(self): return super().env() | {"PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1"}
     def setup(self):
         w = self.w; api = {"responses": "openai-responses", "messages": "anthropic-messages", "chat": "openai-completions"}[w.format]
-        self.put(".pi/agent/models.json", {"providers": {"bench": {"baseUrl": ADDRESS + ("" if w.format == "messages" else "/v1"), "apiKey": KEY, "api": api, "models": [{"id": w.model, "contextWindow": w.window, "maxTokens": w.output, "input": ["text"], "reasoning": bool(w.effort), "cost": self.price()}]}}})
+        self.put(".pi/agent/models.json", {"providers": {"bench": {"baseUrl": ADDRESS + ("" if w.format == "messages" else "/v1"), "apiKey": KEY, "api": api, "models": [{"id": w.model, "contextWindow": w.window, "maxTokens": w.output, "input": ["text"], "reasoning": bool(w.effort), "cost": self.price(),
+            # docs/models-configuration.md: a model that isn't in its own list has to be said to think in the new way. It says the same of those that are.
+            **({"compat": {"forceAdaptiveThinking": True, "supportsTemperature": False}} if w.format == "messages" else {})}]}}})
         self.put(".pi/agent/settings.json", {"defaultProvider": "bench", "defaultModel": w.model, "defaultThinkingLevel": w.effort or "off", "defaultProjectTrust": "always"})
         # `direct` is what docs/mcp.md advises for "small, frequently used tool sets".
         if w.desk: self.put(".pi/agent/mcp.json", {"mcpServers": {"desk": {"command": DESK[0], "args": DESK[1:], "exposure": "direct"}}})

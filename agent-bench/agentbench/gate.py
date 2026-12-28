@@ -13,7 +13,10 @@ class Broke(Exception):
 
 class Purse:
     """Every call sets aside the most it can cost before it is made, and says afterwards what it did cost. What was set aside
-    and never settled, because the program died, counts as spent. The file is only ever added to."""
+    and never settled, because the program died, counts as spent. The file is only ever added to.
+
+    The limit comes with each command, and somebody can type another one. So the file can have a ceiling of its own, and the lowest
+    that was ever written into it holds. It is one file on one machine: whoever deletes it or uses a second one starts from nothing."""
     def __init__(self, path, limit):
         self.path, self.limit = pathlib.Path(path), float(limit); self.path.parent.mkdir(parents=True, exist_ok=True); self.path.touch()
     @contextlib.contextmanager
@@ -28,13 +31,20 @@ class Purse:
             e = json.loads(l)     # a damaged line stops everything: better no call than one too many
             held[e["id"]] = e["dollars"]
         return sum(held.values())
+    @staticmethod
+    def lowest(lines): return min((json.loads(l).get("ceiling", float("inf")) for l in lines if l.strip()), default=float("inf"))
+    def ceiling(self):
+        with self.open() as f: return self.lowest(f)
+    def cap(self, dollars, why=""):
+        """From now on no more than this, whatever a command says. It can go down and never up."""
+        with self.open() as f: f.seek(0, 2); f.write(json.dumps({"id": "ceiling", "dollars": 0, "ceiling": float(dollars), "why": why, "at": int(time.time())}) + "\n")
     def spent(self):
         with self.open() as f: return self.total(f)
     def hold(self, ident, most):
         if not (most >= 0 and most < float("inf")): raise Broke("what this call can cost isn't known")
         with self.open() as f:
-            now = self.total(f)
-            if now + most > self.limit: raise Broke(f"${now:.4f} are spent, this call could cost ${most:.4f}, and the limit is ${self.limit:.2f}")
+            lines = list(f); now = self.total(lines); limit = min(self.limit, self.lowest(lines))
+            if now + most > limit: raise Broke(f"${now:.4f} are spent, this call could cost ${most:.4f}, and the limit is ${limit:.2f}")
             f.seek(0, 2); f.write(json.dumps({"id": ident, "held": True, "dollars": most, "at": int(time.time())}) + "\n")
     def settle(self, ident, dollars):
         with self.open() as f: f.seek(0, 2); f.write(json.dumps({"id": ident, "dollars": dollars, "at": int(time.time())}) + "\n")
@@ -52,6 +62,8 @@ def usage_of(raw, kind):
         d = e.get("delta") if isinstance(e.get("delta"), dict) else {}
         if "refusal" in (e.get("stop_reason"), d.get("stop_reason")) or e.get("type") == "response.refusal.done" or any(isinstance(c, dict) and c.get("finish_reason") == "content_filter" for c in e.get("choices") or []): refused = True
     n = lambda o, k: int((o or {}).get(k) or 0)
+    # Work in several rounds: what is said on top is then only the last one, or not all of them.
+    if isinstance(found.get("iterations"), list) and len(found["iterations"]) > 1: return None, refused
     if not found or kind == "messages" and '"message_start"' in text and '"message_delta"' not in text: return None, refused     # it broke off
     if kind == "messages":
         # What is kept for an hour costs twice the input and not 1.25 times. It is counted as more tokens, at the price for five minutes.
@@ -71,6 +83,60 @@ def at(price, tokens):
     return {**{k: price[k] * price["more_in"] for k in ("in", "cached", "written")}, "out": price["out"] * price["more_out"]}
 
 
+def most(price, raw, out):
+    """The most that a request with these bytes can cost if it writes `out` tokens. A token of a text has at least one byte. What a provider
+    adds by itself, such as how tools are called, isn't in the bytes, and a picture can be more tokens than bytes. What is kept for an
+    hour costs the most of all input. `unbounded` finds what this can't be said of."""
+    n = len(raw) + EXTRA + PICTURE * len(re.findall(rb'"(?:image|input_image|image_url)"', raw)); p = at(price, n)
+    return MARGIN * (n * max(p["in"], p["cached"], p["written"] * 1.6) + out * p["out"]) / 1e6
+
+
+# Some providers take a tenth more if the work has to stay in one country.
+EXTRA, PICTURE, MARGIN = 2000, 10000, 1.1
+
+
+def unbounded(x):
+    """What brings more tokens than its bytes say: a file or a picture somewhere else, a document whose pages become pictures, and a
+    conversation that the provider has. -> its name, or None."""
+    todo = [x]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, list): todo.extend(x); continue
+        if not isinstance(x, dict): continue
+        if x.get("type") in ("document", "input_file", "file", "container_upload", "item_reference", "input_audio", "compaction"): return str(x["type"])
+        for k in ("file_id", "file_url", "container_id"):
+            if x.get(k): return k
+        s = x.get("source")
+        if isinstance(s, dict) and s.get("type") in ("url", "file"): return "a picture somewhere else"
+        u = x.get("image_url"); u = u.get("url") if isinstance(u, dict) else u
+        if isinstance(u, str) and not u.startswith("data:"): return "a picture somewhere else"
+        todo.extend(v for k, v in x.items() if isinstance(v, (dict, list)) and k not in ("input_schema", "parameters", "input"))
+    return None
+
+
+KNOWN = json.loads(pathlib.Path(__file__).with_name("prices.json").read_text())["models"]
+
+
+def too_cheap(name, price, said_longer):
+    """Why a paid run mustn't count with these prices, or None. `said_longer`: whoever started it said what long requests cost, also if that is no more."""
+    k = KNOWN.get(name)
+    if not k: return None if said_longer else f"nobody has said what a long request to {name} costs. Say --longer TOKENS,IN,OUT, or --longer none if its price list says that they cost no more"
+    low = [x for x in ("in", "cached", "written", "out") if price[x] < k[x]]
+    if low: return f"{name} costs more than that for {', '.join(low)}: see agentbench/prices.json"
+    if k["over"] and (not price.get("over") or price["over"] > k["over"] or price["more_in"] < k["more_in"] or price["more_out"] < k["more_out"]): return f"a request to {name} that reads more than {k['over']} tokens costs {k['more_in']} times as much, and {k['more_out']} times for what it writes: --longer {k['over']},{k['more_in']},{k['more_out']}"
+    return None
+
+
+def allowed(model, r):
+    """The limit of one run is for a model that takes $0.50 for a million tokens that it writes. A dearer one gets more in proportion, so that
+    it may do as much. Else the limit would say how long a harness may work, and what it says would hang on the model."""
+    return r["limits"]["dollars"] * (1 if "pretend" in model else max(1, model["price"]["out"] / 0.5))
+
+
+# A provider that says one of these had no room or no wish, and nothing was worked out. Every other error may have come after the work.
+FREE = (400, 401, 403, 404, 409, 413, 422, 425, 429, 529)
+
+
 def cost(use, price):
     # What is kept for an hour counts as more tokens here than it is, so such a request can count as long a little early. Never late.
     price = at(price, use["in"] + use["cached"] + use["written"]); return (use["in"] * price["in"] + use["cached"] * price["cached"] + use["written"] * price["written"] + use["out"] * price["out"]) / 1e6
@@ -86,8 +152,9 @@ class Upstream:
         context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
         if not proxy: return http.client.HTTPSConnection(self.u.hostname, port, timeout=self.patience, context=context)
         p = urllib.parse.urlsplit(proxy); c = http.client.HTTPSConnection(p.hostname, p.port, timeout=self.patience, context=context); c.set_tunnel(self.u.hostname, port); return c
-    def ask(self, kind, path, body, headers):
-        """-> (status, content type, iterator). Errors of the provider are tried again here, the same for everybody, so that no harness wins by its patience."""
+    def ask(self, kind, path, body, headers, lost=lambda: None):
+        """-> (status, content type, iterator). Errors of the provider are tried again here, the same for everybody, so that no harness wins by its patience.
+        `lost` is called before a second try if the first may have been paid for. It sets aside the same again, or raises Broke, and then there is none."""
         path = self.u.path + path[path.index("/v1") + 3:] if self.u.path.endswith("/v1") else self.u.path + path
         sent = {"Content-Type": "application/json", "Accept": "text/event-stream" if body.get("stream") else "application/json"}
         if self.key: sent.update({"x-api-key": self.key} if kind == "messages" else {"Authorization": "Bearer " + self.key})
@@ -100,6 +167,9 @@ class Upstream:
                 if r.status in (408, 409, 425, 429) or r.status >= 500:
                     said = r.read()[:2000]; c.close()
                     if last: return r.status, r.headers.get("Content-Type", "application/json"), [said]
+                    if r.status not in FREE:
+                        try: lost()
+                        except Broke: return r.status, r.headers.get("Content-Type", "application/json"), [said]
                 else:
                     def pieces(r=r, c=c):
                         try:
@@ -170,8 +240,12 @@ class Gate:
 
     def level(self, kind, body):
         """Puts right what has to be the same for all. -> why this can't be asked, or None."""
-        for k in ("previous_response_id", "conversation", "background", "container", "prompt"):
+        for k in ("previous_response_id", "conversation", "background", "container", "prompt", "thread"):
             if body.get(k): return f"`{k}` keeps something with the provider, so what it costs can't be known"
+        if far := unbounded([body.get(k) for k in ("messages", "input", "system", "instructions")]): return f"{far} can be more tokens than it has bytes, so what it costs can't be known"
+        # A provider that sums up the conversation by itself does so in further calls, and they aren't in what it says of this one.
+        edits = body.get("context_management"); part = edits.get("edits") if isinstance(edits, dict) else edits
+        if isinstance(part, list) and any("compact" in str(e.get("type") if isinstance(e, dict) else e) for e in part): del body["context_management"]; self.note(self.changed, "the provider sums up the conversation")
         if body.get("model") != self.name: self.note(self.changed, f"another model: {str(body.get('model'))[:60]}"); body["model"] = self.name
         names = {"chat": ("max_completion_tokens", "max_tokens"), "responses": ("max_output_tokens",), "messages": ("max_tokens",)}[kind]; given = [body.pop(n) for n in names if isinstance(body.get(n), int)]; most = min([self.limits["output"], *given])
         if given and given[0] > most: self.note(self.changed, "a longer answer than allowed")
@@ -193,9 +267,7 @@ class Gate:
         return None
 
     def most(self, raw, body):
-        """The most a call can cost. A token has at least one byte, and what is kept ready costs the dearest kind of input."""
-        out = next(body[k] for k in ("max_completion_tokens", "max_tokens", "max_output_tokens") if k in body)
-        p = at(self.price, len(raw)); return (len(raw) * max(p["in"], p["cached"], p["written"] * 1.6) + out * p["out"]) / 1e6
+        return most(self.price, raw, next(body[k] for k in ("max_completion_tokens", "max_tokens", "max_output_tokens") if k in body))
 
     def serve(self, http_, kind, path, body):
         start = self.now(); error = lambda status, what, why: http_.whole(status, json.dumps({"type": "error", "error": {"type": what, "code": what, "message": why}}).encode()); tools = [t for x in [body, *late(body)] for t in x.get("tools") or []]
@@ -214,9 +286,14 @@ class Gate:
             except Broke as e:
                 with self.lock: self.hit = "purse"; row["status"] = 0
                 return error(400, "bench_limit", str(e))
-        got = b""; status = 599; begun = False; gone = True
+        got = b""; status = 599; begun = False; gone = True; tries = []
+        def lost():
+            """The try before this one may be on the bill. It stays in the purse as the most it can have been, and this one sets aside its own."""
+            nonlocal held
+            if self.purse: new = f"{self.ident}-{n}.{len(tries) + 1}"; self.purse.hold(new, row["most"]); held = new
+            tries.append(row["most"]); row["lost"] = sum(tries)
         try:
-            status, kind_, pieces = self.model.ask(kind, path, body, http_.headers) if isinstance(self.model, Upstream) else self.model.answer(path, body)
+            status, kind_, pieces = self.model.ask(kind, path, body, http_.headers, lost) if isinstance(self.model, Upstream) else self.model.answer(path, body)
             first = None; http_.send_response(502 if status in (598, 599) else status); http_.send_header("Content-Type", kind_); http_.send_header("Transfer-Encoding", "chunked"); http_.end_headers(); begun = True; gone = False
             for p in pieces:
                 first = first or self.now(); got += p
@@ -227,7 +304,7 @@ class Gate:
         except Exception as e:
             row["broke"] = f"{type(e).__name__}: {e}"[:200]; http_.close_connection = True
         finally:
-            use, refused = usage_of(got, kind) if status in (200, 598) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
+            use, refused = usage_of(got, kind) if status == 200 or status not in (*FREE, 599) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
             if "broke" in row: use = None
             with self.lock:
                 row["id"], row["model"] = named(got); row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
@@ -235,6 +312,10 @@ class Gate:
                 else: row["dollars"] = row["most"]; row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
                 self.spent["dollars"] += row["dollars"]; self.spent["tokens"] += tokens
             if held: self.purse.settle(held, row["dollars"])
+            if row["dollars"] > row["most"] * 1.000001:
+                # Then what is set aside isn't enough, and nobody can say that the limit holds. So nothing is asked any more until somebody has looked.
+                with self.lock: self.hit = "purse"; row["over"] = True
+                if self.purse: self.purse.cap(0, f"a call of {self.name} cost ${row['dollars']:.6f} and only ${row['most']:.6f} was set aside")
             # The answer ends only when it is on the bill, so the next call can't overtake it.
             if begun and not gone and "broke" not in row:
                 with contextlib.suppress(OSError): http_.wfile.write(b"0\r\n\r\n"); http_.wfile.flush()

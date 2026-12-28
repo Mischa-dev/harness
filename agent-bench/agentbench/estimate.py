@@ -2,7 +2,7 @@
 model did the written solution. How much longer a real model takes is a guess, and is called one."""
 import functools, json, pathlib
 from . import campaign, results, stats
-from .gate import at
+from .gate import allowed, at
 
 FILE = campaign.ROOT / "measured.json"
 # How a real model differs from the written solution. Guesses, to be put right by the first run of a pilot.
@@ -48,10 +48,10 @@ def block_cost(setups, price, how, fams, cap):
 def words(plan):
     r = plan["rules"]; setups = list(plan["setups"]); n = len({b["task"] for b in plan["blocks"]}); fams = sorted({b["family"] for b in plan["blocks"]}); reps = len(plan["blocks"]) / n; out = [f"{len(plan['blocks'])} blocks: {n} tasks of {len(fams)} families, {reps:g} time(s) each, {len(setups)} setups, so {len(plan['blocks']) * len(setups)} runs."]
     for how in GUESS:
-        per, lack = block_cost(setups, plan["model"]["price"], how, fams, r["limits"]["dollars"])
+        per, lack = block_cost(setups, plan["model"]["price"], how, fams, allowed(plan["model"], r))
         if lack: out.append(f"What it costs isn't known, because {', '.join(lack)} wasn't measured: bench measure"); break
         out.append(f"  {how:6} guess: ${sum(per.values()) * len(plan['blocks']):.2f}  (" + ", ".join(f"{s} {100 * v:.2g}¢" for s, v in per.items()) + " for each run)")
-    out.append(f"  never more than ${r['limits']['dollars'] * len(plan['blocks']) * len(setups):.2f} and one call for each run, by the limits, and never more than --most.")
+    out.append(f"  never more than ${allowed(plan['model'], r) * len(plan['blocks']) * len(setups):.2f} and one call for each run, by the limits, and never more than --most.")
     return "\n".join(out + [can(n, compared(plan["setups"], r), r)])
 
 
@@ -66,7 +66,7 @@ def compared(setups, r):
 
 
 def budgets(setups, price, dollars):
-    r = campaign.RULES(); out = [f"Setups: {', '.join(setups)}. Middle guess, and the high one in brackets."]; mid, lack = block_cost(setups, price, "middle", r["families"], r["limits"]["dollars"]); high, _ = block_cost(setups, price, "high", r["families"], r["limits"]["dollars"])
+    r = campaign.RULES(); out = [f"Setups: {', '.join(setups)}. Middle guess, and the high one in brackets."]; mid, lack = block_cost(setups, price, "middle", r["families"], allowed({"price": price}, r)); high, _ = block_cost(setups, price, "high", r["families"], allowed({"price": price}, r))
     if lack: return f"{', '.join(lack)} wasn't measured: bench measure"
     main = len(setups); m = compared({s: campaign.SETUPS()["setups"][s] for s in setups}, r); k = len(r["families"])
     for d in dollars:

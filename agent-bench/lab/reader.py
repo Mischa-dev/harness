@@ -86,17 +86,17 @@ def judge(x, said):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="reader", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("name"); p.add_argument("--from", dest="source"); p.add_argument("--words"); p.add_argument("--texts", type=int, default=200); p.add_argument("--model"); p.add_argument("--address"); p.add_argument("--key"); p.add_argument("--kinds", default="responses"); p.add_argument("--price", default="0.1,0.01,0.125,0.5"); p.add_argument("--effort", default="low"); p.add_argument("--most", type=float); p.add_argument("--jobs", type=int, default=12); p.add_argument("--repeats", type=int, default=1); p.add_argument("--longest", type=int); p.add_argument("--table", action="store_true"); p.add_argument("--show")
+    p = argparse.ArgumentParser(prog="reader", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("name"); p.add_argument("--from", dest="source"); p.add_argument("--words"); p.add_argument("--texts", type=int, default=200); p.add_argument("--model"); p.add_argument("--address"); p.add_argument("--key"); p.add_argument("--kinds", default="responses"); p.add_argument("--price", default="0.1,0.01,0.125,0.5"); p.add_argument("--longer"); p.add_argument("--effort", default="low"); p.add_argument("--most", type=float); p.add_argument("--jobs", type=int, default=12); p.add_argument("--repeats", type=int, default=1); p.add_argument("--longest", type=int); p.add_argument("--table", action="store_true"); p.add_argument("--show")
     o = p.parse_args(); top = HERE.parent / "results" / "lab" / o.name; top.mkdir(parents=True, exist_ok=True); path = top / "read.jsonl"
     if not (o.table or o.show):
-        words = json.loads(pathlib.Path(o.words).read_text()); price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))); purse = gate.Purse(top / "purse.jsonl", o.most); up = gate.Upstream(o.address, [o.kinds], os.environ.get(o.key), True)
+        words = json.loads(pathlib.Path(o.words).read_text()); price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))); o.longer and o.longer != "none" and price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(",")))); why = gate.too_cheap(o.model, price, bool(o.longer)); why and p.error(why); purse = gate.Purse(top / "purse.jsonl", o.most); up = gate.Upstream(o.address, [o.kinds], os.environ.get(o.key), True)
         jobs = [(w, i, k, x) for k in range(o.repeats) for i, x in enumerate(texts(o.source.split(","), o.texts, o.longest)) for w in words]; random.Random(1).shuffle(jobs); out = open(path, "a")
         def one(w, i, k, x):
-            kind, body = ask(o, words[w], x); ident = f"{w}.{i}.{k}.{time.time_ns()}"; purse.hold(ident, (len(json.dumps(body)) * price["written"] + 4096 * price["out"]) / 1e6); began = time.monotonic()
-            status, _, pieces = up.ask(kind, "/v1/" + kind, body, {}); raw = b"".join(pieces); use, _ = gate.usage_of(raw, kind)
+            kind, body = ask(o, words[w], x); ident = f"{w}.{i}.{k}.{time.time_ns()}"; least = gate.most(price, json.dumps(body).encode(), 4096); purse.hold(ident, least); began = time.monotonic()
+            status, _, pieces = up.ask(kind, "/v1/" + kind, body, {}, lambda: purse.hold(f"{ident}.{time.time_ns()}", least)); raw = b"".join(pieces); use, _ = gate.usage_of(raw, kind)
             # What it cost isn't known without its usage, so what was set aside stays spent.
             if status != 200 or not use: return print(w, i, "no answer", status, raw[:200])
-            dollars = sum(use[a] * price[a] for a in price) / 1e6; purse.settle(ident, dollars); said = flow.answered(kind, raw.decode("utf8", "replace"))[0]
+            dollars = gate.cost(use, price); purse.settle(ident, dollars); said = flow.answered(kind, raw.decode("utf8", "replace"))[0]
             return json.dumps({"words": w, "text": i, "repeat": k, **x, "raw": x["text"], "said": said, "dollars": dollars, "seconds": round(time.monotonic() - began, 2), **judge(x, said)}, ensure_ascii=False)
         with cf.ThreadPoolExecutor(o.jobs) as pool:
             for l in pool.map(lambda j: one(*j), jobs): l and out.write(l + "\n")

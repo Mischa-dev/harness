@@ -2,7 +2,7 @@
 import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
 from agentbench import pretend
 from agentbench.world import Use
-from agentbench.gate import Broke, Gate, Purse, Upstream, cost, down, thinks, usage_of
+from agentbench.gate import EXTRA, KNOWN, MARGIN, Broke, Gate, Purse, Upstream, cost, down, thinks, too_cheap, unbounded, usage_of
 
 PRICE = {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 10.0}; LIMITS = {"dollars": 1.0, "calls": 5, "tokens": 1_000_000, "minutes": 1, "output": 100, "window": 1000}
 sse = lambda *es: b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in es)
@@ -94,10 +94,50 @@ class Limits(unittest.TestCase):
         self.assertTrue(self.gate.rows[0].get("unknown")); self.assertGreater(self.gate.rows[0]["dollars"], 100 * 10 / 1e6)
     def test_enough_is_set_aside_for_a_long_request(self):
         for over, short in ((10_000, True), (50, False)):
-            with self.subTest(over): self.make([self.OK]); self.gate.price = {**PRICE, "over": over, "more_in": 5.0, "more_out": 5.0}; g = self.gate; ask(str(self.top / "g")); r = g.rows[0]; self.assertAlmostEqual(r["most"], (r["bytes"] * 2.0 + 100 * 10) / 1e6 * (1 if short else 5)); g.close(); self.gate = None; (self.top / "g").unlink()
+            with self.subTest(over): self.make([self.OK]); self.gate.price = {**PRICE, "over": over, "more_in": 5.0, "more_out": 5.0}; g = self.gate; ask(str(self.top / "g")); r = g.rows[0]; self.assertAlmostEqual(r["most"], MARGIN * ((r["bytes"] + EXTRA) * 2.0 + 100 * 10) / 1e6 * (1 if short else 5)); g.close(); self.gate = None; (self.top / "g").unlink()
     def test_the_purse_refuses_before_it_is_too_late(self):
-        most = 1.2e-3 * 3; purse = Purse(self.top / "p", most); g = self.make([self.OK], purse, calls=99, dollars=9); [ask(g) for _ in range(60)]
+        most = 7e-3; purse = Purse(self.top / "p", most); g = self.make([self.OK], purse, calls=99, dollars=9); [ask(g) for _ in range(60)]
         self.assertEqual(self.gate.hit, "purse"); self.assertLessEqual(purse.spent(), most); n = len(self.provider.asked); ask(g); self.assertEqual(len(self.provider.asked), n)
+
+
+    def test_a_try_that_may_be_on_the_bill_sets_aside_its_own(self):
+        """503 may come after the work. 429 never does. Each try that may have been paid for stays in the purse as the most it can have been."""
+        for first, more in ((503, 1), (500, 1), (429, 0), (529, 0)):
+            with self.subTest(first):
+                purse = Purse(self.top / f"p{first}", 1.0); g = self.make([(first, b"{}"), self.OK], purse); self.assertEqual(ask(g)[0], 200); r = self.gate.rows[0]
+                self.assertAlmostEqual(purse.spent(), r["dollars"] + more * r["most"]); self.assertAlmostEqual(r.get("lost", 0), more * r["most"]); self.assertAlmostEqual(r["dollars"], 60e-6); self.gate.close(); self.gate = None; (self.top / "g").unlink()
+    def test_no_second_try_without_the_money_for_it(self):
+        g = self.make([(503, b"{}"), self.OK]); most = Gate.most(self.gate, b"x" * 100, {"max_tokens": 100}); purse = self.gate.purse = Purse(self.top / "p", most * 1.5); self.assertEqual(ask(g)[0], 503)
+        self.assertEqual(len(self.provider.asked), 1); self.assertTrue(self.gate.rows[0]["unknown"]); self.assertLessEqual(purse.spent(), purse.limit)
+    def test_the_last_error_may_be_on_the_bill_too(self):
+        for status, paid in ((500, True), (504, True), (429, False), (400, False)):
+            with self.subTest(status): g = self.make([(status, b"{}")]); ask(g); r = self.gate.rows[0]; self.assertEqual(r["dollars"] == r["most"], paid); self.assertEqual(r["dollars"] == 0, not paid); self.gate.close(); self.gate = None; (self.top / "g").unlink()
+    def test_what_costs_more_than_was_set_aside_shuts_the_purse(self):
+        purse = Purse(self.top / "p", 99.0); g = self.make([(200, json.dumps({"usage": {"prompt_tokens": 9_000_000, "completion_tokens": 5}}).encode()), self.OK], purse, dollars=99, tokens=10**9)
+        ask(g); self.assertEqual(ask(g)[0], 400); self.assertEqual(len(self.provider.asked), 1); self.assertEqual((self.gate.hit, purse.ceiling()), ("purse", 0)); self.assertAlmostEqual(purse.spent(), 9 + 5e-5, 3); self.assertRaises(Broke, purse.hold, "x", 0.01)
+    def test_what_has_more_tokens_than_bytes_is_refused(self):
+        far = [{"type": "image", "source": {"type": "url", "url": "https://x/y.png"}}, {"type": "image_url", "image_url": {"url": "https://x/y.png"}}, {"type": "input_image", "image_url": "https://x/y.png"}, {"type": "image", "source": {"type": "file", "file_id": "f"}},
+               {"type": "document", "source": {"type": "base64", "data": "aa"}}, {"type": "input_file", "file_id": "f"}, {"type": "item_reference", "id": "i"}, {"type": "tool_result", "content": [{"type": "image", "source": {"type": "url", "url": "u"}}]}]
+        g = self.make([self.OK])
+        for x in far:
+            with self.subTest(x): self.assertEqual(ask(g, messages=[{"role": "user", "content": [x]}])[0], 400)
+        self.assertEqual(ask(g, thread={"id": "t"})[0], 400); self.assertEqual(self.provider.asked, [])
+        for x in ({"type": "image", "source": {"type": "base64", "data": "aa"}}, {"type": "input_image", "image_url": "data:image/png;base64,aa"}, {"type": "tool_use", "name": "read", "input": {"file_id": "f", "type": "file"}}, {"type": "text", "text": "file_id"}):
+            with self.subTest(x): self.assertIsNone(unbounded([{"role": "user", "content": [x]}]))
+    def test_the_provider_does_not_sum_up(self):
+        self.make([self.OK]); body = {"model": "real", "messages": [], "max_tokens": 5, "context_management": {"edits": [{"type": "compact_20260112"}]}}; self.assertIsNone(self.gate.level("messages", body)); self.assertNotIn("context_management", body)
+        body = {"model": "real", "messages": [], "max_tokens": 5, "context_management": {"edits": [{"type": "clear_tool_uses_20250919"}]}}; self.gate.level("messages", body); self.assertIn("context_management", body)
+        self.assertIsNone(usage_of(json.dumps({"usage": {"input_tokens": 3, "output_tokens": 1, "iterations": [{}, {}]}}).encode(), "messages")[0])
+
+
+class Prices(unittest.TestCase):
+    def test_nobody_counts_with_less_than_the_list(self):
+        for name, k in KNOWN.items():
+            p = {x: k[x] for x in ("in", "cached", "written", "out")}; long = {"over": k["over"], "more_in": k.get("more_in"), "more_out": k.get("more_out")} if k["over"] else {}
+            with self.subTest(name):
+                self.assertIsNone(too_cheap(name, {**p, **long}, True)); self.assertEqual(too_cheap(name, p, False) is not None, bool(k["over"])); self.assertIsNotNone(too_cheap(name, {**p, **long, "out": k["out"] * 0.9}, True))
+                if long: self.assertIsNotNone(too_cheap(name, {**p, **long, "over": k["over"] + 1}, True)); self.assertIsNotNone(too_cheap(name, {**p, **long, "more_in": 2}, True))
+    def test_a_model_that_nobody_looked_up(self): p = {"in": 1, "cached": 1, "written": 1, "out": 1}; self.assertIsNotNone(too_cheap("new", p, False)); self.assertIsNone(too_cheap("new", p, True))
 
 
 class Purses(unittest.TestCase):
@@ -108,6 +148,8 @@ class Purses(unittest.TestCase):
         self.assertEqual(sum(p.wait() for p in ps), 100); self.assertAlmostEqual(Purse(self.p, 1.0).spent(), 1.0)
     def test_a_crash_between_counts_as_spent(self):
         Purse(self.p, 1.0).hold("a", 0.7); again = Purse(self.p, 1.0); self.assertAlmostEqual(again.spent(), 0.7); self.assertRaises(Broke, again.hold, "b", 0.4); again.settle("a", 0.1); again.hold("b", 0.4)
+    def test_the_ceiling_in_the_file_holds_whatever_is_typed(self):
+        p = Purse(self.p, 1000.0); self.assertEqual(p.ceiling(), float("inf")); p.cap(1.0); p.hold("a", 0.9); self.assertRaises(Broke, Purse(self.p, 1000.0).hold, "b", 0.2); p.cap(50); self.assertEqual(p.ceiling(), 1.0); self.assertRaises(Broke, p.hold, "b", 0.2); self.assertAlmostEqual(p.spent(), 0.9)
     def test_half_a_line_is_not_forgotten(self):
         Purse(self.p, 1.0).hold("a", 0.7)
         with open(self.p, "a") as f: f.write('{"hold": "b", "dol')
