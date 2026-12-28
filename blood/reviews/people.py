@@ -97,6 +97,66 @@ def test_what_ended_while_it_was_paused_isnt_said_to_come_again():
         o.later(at="2026-03-06 10:00"); r = o.h.run("reminders", "sam", "resume", "pill"); assert "comes again" not in r.stdout and "its last day is over" in r.stderr and "pill: paused" in A.due(o), (r, A.due(o))
 
 
+# Tools that are taken away.
+
+SERVER = '''
+import json, sys
+TOOLS = [{"name": n, "description": "It does what it says. " * 40, "inputSchema": {"type": "object", "properties": {"x": {"type": "string"}}}} for n in ("pay", "read", "post", "list", "send", "find", "copy", "move", "sort", "join", "call", "wait")]
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    if m["method"] == "initialize": r = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "t", "version": "1"}}
+    elif m["method"] == "tools/list": r = {"tools": TOOLS}
+    elif m["method"] == "tools/call":
+        with open(sys.argv[1], "a") as f: f.write(m["params"]["name"] + "\\n")
+        r = {"content": [{"type": "text", "text": "done"}]}
+    else: r = {}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+'''
+@contextlib.contextmanager
+def bank(settings, may, calls):
+    """A server with so many tools that they stand behind `tools_find` and `tools_use`. Answers what the agent got back, and what the server was asked for."""
+    def brain(a):
+        done = used(a); told = next(t["function"]["description"] for t in a.body["tools"] if t["function"]["name"] == "tools_find")
+        return call(calls[len(done)][0], **calls[len(done)][1]) if len(done) < len(calls) else say(" | ".join(done) + " TOLD " + told)
+    with ada(brain) as h:
+        script, log = h.path + "/server.py", h.path + "/did"; open(script, "w").write(SERVER); open(log, "w").close()
+        open(h.path + "/servers", "w").write(json.dumps({"servers": [{"name": "bank", "program": sys.executable, "args": [script, log], "env": [], "tools": [], "trusted": True}]})); out = h.run("servers", "bank"); assert "pay" in out.stdout, out.stdout + out.stderr
+        s = json.load(open(h.path + "/servers"))
+        for t in s["servers"][0]["tools"]: t["may"] = may
+        open(h.path + "/servers", "w").write(json.dumps(s)); h.edit("agents/ada/settings", lambda t: t + "server bank\n" + settings); c = h.start(); c.send(to="ada", say="go"); yield h, c, lambda: open(log).read().split()
+
+def use(name): return ("tools_use", {"tool": name, "arguments": "{}"})
+
+def test_a_tool_that_was_taken_away_isnt_behind_another():
+    with bank("never bank__pay\n", "act", [("tools_find", {"words": "bank__pay"}), use("bank__pay"), use("bank__post")]) as (h, c, did):
+        said = c.until("said")["said"]; assert did() == ["post"], (did(), said[:3000]); assert "bank__pay:" not in said and " bank__pay" not in said.split("TOLD", 1)[1], said[:3000]
+
+def test_a_tool_that_asks_first_asks_behind_another_too():
+    with bank("ask bank__read\n", "read", [use("bank__read")]) as (h, c, did):
+        until(lambda: did() or "bank__read" in h.run("log", "ada").stdout and h.run("log", "ada").stdout.count("yes")); time.sleep(1); assert did() == [], "it read without being allowed to"
+
+def test_no_worker_runs_what_its_boss_may_not():
+    # "must NAME run PROGRAM" in a task is run by the harness, and `never run` said nothing about that.
+    def brain(a):
+        done = used(a)
+        if "delegate" not in a.tools: return say("All done.") if done else call("write", path="x.txt", text="x")
+        return say("; ".join(done)) if done else call("delegate", task="Write x.txt.\nmust it run touch gotcha", changes=["x.txt"])
+    for line, there in (("", True), ("never run\n", False)):
+        with ada(brain, "run touch\n" + line) as h:
+            c = h.start(); c.send(to="ada", say="go"); log = lambda: h.run("log", "ada").stdout
+            assert until(lambda: "All done." in log(), 20), log(); assert ("harness: verified" in log()) == there, (line, log()[-1500:])
+
+def test_a_name_that_no_tool_of_a_server_has_is_pointed_out():
+    with bank("never bank__pya\n", "act", []) as (h, c, did): out = h.run("check").stdout; assert "`never bank__pya` does nothing" in out and "bank__pay" in out, out
+
+def test_a_line_that_forbids_two_at_once_forbids_them_or_says_so():
+    with ada(lambda a: say(" ".join(sorted(a.tools))), "never write edit\n") as h:
+        c = h.start(); c.send(to="ada", say="go"); m = json.loads(c.f.readline())
+        while "said" not in m and "trouble" not in m: m = json.loads(c.f.readline())
+        assert "write" not in m.get("said", ""), m
+
+
 if __name__ == "__main__":
     bad = 0
     for name, t in list(globals().items()):

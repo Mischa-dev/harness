@@ -63,7 +63,7 @@ fn look_of(root: str, name: str, copy: str, orders: Vec<str>) -> Look needs { Ey
     if hired { l.before = "$root/proof/before/${harness.small.swap(name, "/", ".")}"; l.name = name.clone() }
     for r in harness.home.rules_asked(orders) {
         // An agent hired it. That one can't have a program run that its owner didn't give it, and it isn't the owner who says yes.
-        let no = hired && match r.kind { .Run => !me.programs.contains("*") && !me.programs.contains(r.words[0]), .You | .Part => true, _ => false }
+        let no = hired && match r.kind { .Run => me.policy.never.contains("run") || !me.programs.contains("*") && !me.programs.contains(r.words[0]), .You | .Part => true, _ => false }
         let why = if no { "whoever hired it can't ask for that" } else if l.given.contains(r.name) || hired && l.rules.any({ x => x.name == r.name }) { "there is a check of that name already. Take another" } else { "" }
         l.rules.push(if why != "" { harness.home.Rule { kind: .Wrong, words: [why], ..r.clone() } } else { r.clone() })
         if hired { l.lines.push(r.name.clone()) }

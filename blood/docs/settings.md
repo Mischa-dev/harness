@@ -75,7 +75,7 @@ An empty file is fine.
 | `secret PATH` | `.env`, `.git`, `.ssh`, `.aws`, `.config/gcloud`, `.npmrc`, `.pypirc`, `.netrc` | what it can't even read |
 | `forbid git push --force` | forced pushes, and shells unless `run` names one | a program, or a program with these words anywhere in what it is given |
 | `ask TOOL` | `merge`, `publish`, `spend`, `contact_outside` | a tool that needs your yes each time. No `allow` changes that for the four that are always there |
-| `never TOOL` | | a tool it isn't given at all, such as `delegate` or `code`. It isn't told of it, and no yes brings it back. All but `say` |
+| `never TOOL` | | a tool it isn't given at all, such as `delegate` or `code`. It isn't told of it, and no yes brings it back. `never run` also means that no `must` line it writes for a worker runs a program. One tool on each line, a server's as `never bank__pay`, and all but `say` |
 | `allow TOOL` | | a yes for good. `allow TOOL {"to":"lee"}` is for exactly this, and `allow TOOL with {"to":"lee"}` whatever else is in it |
 
 All but `forbid`, `protect`, `secret`, `ask` and `never` only give more. If two lines disagree, no wins.
