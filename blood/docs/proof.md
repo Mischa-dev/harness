@@ -55,6 +55,7 @@ cp -r checks/coding agents/ada/checks/code
 | [actions](../checks/actions/witness.js) | what was sent is really there at the service, once, with the right words and at the right moment. It is a part |
 | [research](../checks/research/.research.py) | each source was really opened, each quote is in it, and each number follows from its data |
 | [delegation](../checks/delegation/README.md) | everything that any worker was hired for still holds at the end, over days and restarts, whoever changed it since, no two of them say different things, and the whole holds too. `setup.py add AGENT` puts it in |
+| [agents](../checks/agents/README.md) | [agents that are defined in Git](agents.md) may do no more than before, unless somebody said yes to exactly that. Their lock fits, an install without a network gives the same, and there is a way back from every update. Also for your CI |
 | [cited](../packs/research/README.md#the-check) | the same for an agent with the library of the pack `research`, which kept what each source said. `setup.py research AGENT --report FILE` writes its line |
 
 Each says at its top how it is used and what it can't tell. `python3 checks/test.py` shows each of them refusing work that only looks right: code whose own tests pass while it is broken, a booking whose answer got lost and that was made twice, a button that is there and can't be seen, a report whose average is wrong.
