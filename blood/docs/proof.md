@@ -92,8 +92,9 @@ Attempt 1 of 3 was better: `one` held then and doesn't now.
 
 - The best attempt is the one with the most `must` lines that held, and of those the first. With one `must` there is no better and worse, so nothing is kept. `should` lines don't count.
 - If something fails that held at an earlier attempt of the turn, she is told that too, beside what the check says.
-- The copy is in `~/.harness/proof/before/`. There is one for an agent at most, up to 256 MB or 50,000 files. Of more than that you only hear that it was better. It goes as soon as the work is verified, with the next work that is checked, and with the agent.
-- What `aside` and `secret` name isn't in the copy. So it isn't shown, and `restore` leaves it as it is. A link comes back as a link, and nothing is written through one.
+- The copy is in `~/.harness/proof/before/`. There is one for an agent at most, up to 256 MB or 50,000 files, and while `restore` or `diff` is at it one more. Of more than that you only hear that it was better. It goes as soon as the work is verified, with the next work that is checked, and with the agent.
+- What `aside` and `secret` name isn't in the copy. So it isn't shown, and `restore` leaves it as it is, also if you named it only since that attempt. A link comes back as a link, and nothing is written through one.
+- If somebody changes a file while `restore` is at it, that file stays as they made it, and `restore` stops and says so. What was there before is then in `NAME.left` beside the copy.
 
 ## What happens
 

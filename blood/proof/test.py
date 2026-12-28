@@ -430,6 +430,36 @@ def test_what_no_copy_has_stays_as_it_is_and_a_link_stays_a_link():
         assert os.readlink(w.path("to")) == "one.txt" and w.path("tool").stat().st_mode & 0o777 == 0o755 and not w.path("deep").exists() and w.path("old/a").read_text() == "a" and os.access(w.path("old/a"), os.X_OK)
         assert w.path(".env").read_text() == "still for nobody\n" and w.path("big.txt").read_text() == "no\n" and os.readlink(w.path("out")) == str(outside) and (outside / "x").read_text() == "mine too"
 
+def test_what_is_aside_or_secret_since_then_stays_as_it_is():
+    """The attempt was kept before its owner said so, and has it. What is there now isn't in any copy, so nobody could bring it back."""
+    for word in ("aside", "secret"):
+        with World(plays(*WORSE), THREE) as w:
+            w.path("keys").mkdir(); w.path("keys/a").write_text("old key\n"); w.ask()
+            w.h.edit("agents/ada/settings", lambda s: s + f"{word} two.txt\n{word} keys\n"); w.path("two.txt").write_text("newer\n"); w.path("keys/a").write_text("newer\n")
+            out = proof(w, "diff", ends=0); assert "one.txt" in out and "two.txt" not in out and "keys" not in out, out
+            proof(w, "restore", ends=0); assert w.path("one.txt").read_text() == "yes\n" and w.path("two.txt").read_text() == w.path("keys/a").read_text() == "newer\n", word
+
+def many(word, n): return call("run", program="python3", args=["-c", f"import os; os.makedirs('many', exist_ok=True)\nfor i in range({n}): open(f'many/{{i:05}}', 'w').write('{word} {{0}}'.format(i))"])
+
+def test_what_somebody_does_while_it_is_put_back_isnt_lost():
+    with World(plays([*marks(one="yes", two="yes"), many("then", 3000)], [*marks(one="no"), many("now", 3000)], []), THREE) as w:
+        w.ask(); p = subprocess.Popen([os.environ["HARNESS_BIN"] + "/harness", "proof", "ada", "restore"], env=w.h.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        while p.poll() is None and not w.path("many/00000").read_text().startswith("then"): pass
+        w.path("many/02999").write_text("newer"); out = p.communicate()[0]
+        assert w.path("many/02999").read_text() == "newer" and p.returncode == 1 and "many/02999" in out and "changed it meanwhile" in out, out
+        # What was there before is in the place that it names.
+        assert pathlib.Path(w.h.path, "proof/before/ada.left/many/00000").read_text() == "now 0"
+
+def test_two_at_once_put_back_one_of_the_two_and_no_mix():
+    with World(plays([*marks(one="yes", two="yes"), many("then", 2000)], [*marks(one="no"), many("now", 2000)], []), THREE) as w:
+        w.ask(); now = tree(w); proof(w, "restore", ends=0); then = tree(w)
+        for i in range(6):
+            both = [subprocess.Popen([os.environ["HARNESS_BIN"] + "/harness", "proof", "ada", "restore"], env=w.h.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(2)]
+            outs = [p.communicate()[0] for p in both]; here = tree(w); assert here in (now, then), (i, outs)
+            assert any(p.returncode == 0 for p in both) and all(p.returncode == 0 or "right now" in o or "meanwhile" in o or "Somebody changed" in o for p, o in zip(both, outs)), outs
+            # The other one is still kept.
+            proof(w, "restore", ends=0); assert tree(w) == (then if here == now else now), i
+
 def test_a_link_in_the_place_of_a_folder_leads_nothing_out():
     """Whoever works there can put a link where a folder was. What comes back goes into the folder, and never through the link."""
     rounds = ([call("write", path="in/a.txt", text="then\n"), *marks(one="yes", two="yes")], marks(one="no"), [])
