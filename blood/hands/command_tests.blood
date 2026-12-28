@@ -86,7 +86,7 @@ test "protected paths can't be changed, even before they exist" {
         assert std.sys.Fs.read_text("$root/tests/check")? == "keep"
         // What stood in for the missing ones is gone.
         assert look(root, ".") == "ci/\ntests/\n"
-        assert look(root, "ci") == "new\nother\n"
+        assert look(root, "ci") == "ci/new\nci/other\n"
         std.sys.Fs.rename("$root/tests", "$root/real")?
         host("ln", ["-s", "real", "$root/tests"])?
         assert run(root, "true") == "FAILED: nothing was run: tests is a link, so it can't be protected"

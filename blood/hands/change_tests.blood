@@ -13,7 +13,7 @@ test "write makes and replaces files" {
         assert std.sys.Fs.stat("$root/a/b/c.txt")?.mode & 0o777 == 0o751
         assert refused(write(root, "a", "x")) && refused(write(root, ".", "x")) && refused(write(root, "a/b/c.txt/d", "x"))
         // No draft is left, whether it worked or not.
-        assert look(root, "a/b") == "c.txt\n"
+        assert look(root, "a/b") == "a/b/c.txt\n"
         assert look(root, ".") == "a/\n"
     }
 }

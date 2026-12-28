@@ -48,7 +48,9 @@ test "a listing says how much it doesn't show" {
         assert look(root, ".") == ".config/\nREADME.md\nlink@\nsrc/\n[1 you may not see]\n"
         // Judged by its whole path, not only its name.
         assert look(root, ".config") == "[1 you may not see]\n"
-        assert look(root, "link") == "main.rs\n"
+        assert look(root, "link") == "src/main.rs\n"
+        // A program asked, so it gets the names and puts them together itself.
+        assert ask(root, "look", r#"{"path":"src","bare":true}"#) == "main.rs\n"
         std.sys.Fs.make_dir_all("$root/none")?
         assert look(root, "none") == "[empty]"
         for i in 0..400u64 { put(root, "many/$i${std.text.repeat("n", 200)}", "")? }

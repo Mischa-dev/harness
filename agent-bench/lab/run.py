@@ -14,7 +14,7 @@ These runs are for finding out, on open seeds. What is claimed afterwards needs 
 import argparse, collections, concurrent.futures as cf, json, os, pathlib, random, sys, threading
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE.parent), str(HERE)]
 from agentbench import campaign, gate, live, tasks
-import clocked, flow
+import clocked, flow, twice
 
 
 class Kept(gate.Upstream):

@@ -1189,6 +1189,36 @@
    "dollars": 0.374118,
    "held": 0,
    "final": false
+  },
+  "lab/words-1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.17398,
+   "held": 0,
+   "final": false
+  },
+  "lab/words-2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.240961,
+   "held": 0,
+   "final": false
+  },
+  "lab/reader-2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.469718,
+   "held": 0,
+   "final": false
+  },
+  "lab/listing-1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.202141,
+   "held": 0,
+   "final": false
+  },
+  "lab/clock-0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.007195,
+   "held": 0,
+   "final": false
   }
  }
 }

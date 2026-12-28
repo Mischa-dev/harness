@@ -3,7 +3,7 @@ import json, os, pathlib, shutil, struct, subprocess, sys, tempfile, time, unitt
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lab"))
 import flow
 import run as lab
-import clocked, reader
+import clocked, reader, twice
 
 TOOL = {"name": "look", "description": "Read a file.", "parameters": {"type": "object"}}
 
@@ -81,6 +81,21 @@ class Swap(unittest.TestCase):
             f = pathlib.Path(d, "clock"); f.write_bytes(struct.pack("<q", 86400 * 365)); ask = "import time; print(int(time.time()), int(time.monotonic()))"
             wall, steady = map(int, subprocess.run([sys.executable, "-c", ask], env={**os.environ, "LD_PRELOAD": str(clocked.library()), "LAB_CLOCK": str(f)}, capture_output=True, text=True, check=True).stdout.split())
             self.assertAlmostEqual(wall, time.time() + 86400 * 365, delta=20); self.assertAlmostEqual(steady, time.monotonic(), delta=20)
+    def test_who_is_asked_twice_is_asked_twice_and_not_after_a_stop(self):
+        class Base:
+            name, title = "base", "Base"
+            def __init__(self): self.heard = []; self.left = 0; self.bad = False
+            def begin(self, text): self.heard.append(text); self.left = 2
+            def ended(self, wait): self.left -= 1; return self.left < 0
+            def failed(self): return self.bad
+            def stop(self): self.heard.append("stop")
+            def crash(self): self.heard.append("crash")
+        def lived(how=None, bad=False):
+            a = twice.twice(Base)(); a.bad = bad; a.begin("work"); n = 0
+            if how: getattr(a, how)()
+            while not a.ended(0): n += 1
+            return a.heard
+        self.assertEqual(lived(), ["work", twice.AGAIN]); self.assertEqual(lived("stop"), ["work", "stop"]); self.assertEqual(lived("crash"), ["work", "crash"]); self.assertEqual(lived(bad=True), ["work"])
     def test_a_sign_test(self):
         self.assertEqual(lab.sign(0, 0), 1.0); self.assertAlmostEqual(lab.sign(6, 0), 0.03125); self.assertEqual(lab.sign(3, 3), 1.0); self.assertEqual(lab.sign(1, 5), lab.sign(5, 1))
 
