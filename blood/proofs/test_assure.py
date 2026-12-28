@@ -71,6 +71,8 @@ def test_a_claim_says_all_that_it_has_to():
 def test_what_isnt_there_is_noticed():
     noticed(assure.there(changed(lambda l: of(l, "L-TORN")["checks"].append("test:store:nobody wrote this one"))), "has no test")
     noticed(assure.there(changed(lambda l: of(l, "B-DAY")["controls"].append("model:nobody breaks this"))), "nothing breaks it as said")
+    noticed(assure.there(changed(lambda l: of(l, "B-DAY")["controls"].append("ci:python3 nobody/runs.py"))), "CI doesn't run this way to break it")
+    noticed(assure.there(changed(lambda l: of(l, "B-DAY")["controls"].append("ci:python3 packs/protocols/controls.py"))), "isn't among the sources")
     noticed(assure.there(changed(lambda l: of(l, "B-DAY")["sources"].append("core/gone.blood"))), "there is no core/gone.blood")
     noticed(assure.there(changed(lambda l: [c.update(controls=[]) for c in l["claims"]])), "nothing that is claimed names this")
 
@@ -87,6 +89,10 @@ def test_a_command_that_ci_doesnt_mind_isnt_run():
     }
     for how, instead in less.items():
         assert any("CI doesn't run `python3 proof/test.py`" in w for w in assure.there(LEDGER, ci=CI.replace(line, instead))), how
+    # The same for each of a list counts if the first that fails ends it.
+    for instead, runs in {"for p in proof other; do python3 $p/test.py || exit 1; done": True, "for p in proof; do echo $p && python3 $p/test.py || exit 1; done": True, "for p in proof; do python3 $p/test.py; done": False,
+                          "for p in proof; do python3 $p/test.py || true; done": False, "for p in proof; do python3 $p/test.py & echo || exit 1; done": False, "for p in other; do python3 $p/test.py || exit 1; done": False}.items():
+        assert any("CI doesn't run `python3 proof/test.py`" in w for w in assure.there(LEDGER, ci=CI.replace(line, f"      - run: {instead}\n"))) != runs, instead
     # Whichever job it is in.
     name = re.findall(r"^  [\w-]+:\n", CI[:CI.index(line)], re.M)[-1]
     job = CI.replace(name, name + "    if: false\n", 1)

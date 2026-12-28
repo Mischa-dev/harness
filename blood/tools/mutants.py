@@ -450,14 +450,31 @@ MUTANTS = [
     ("a part may change while it waits", "full/staff.blood", "if r.me.parts.is_empty() { return true }", "if ago >= 0 { return true }"),
     ("a message in the last moment is answered by old settings", "agent/live.blood", "if late && Door.changed()", "if false && Door.changed()"),
     ("long requests can be said to cost less", "home/home.blood", "n >= 1_000_000 && n <= 1_000_000_000 {", "n <= 1_000_000_000 {"),
+    ("what was called off comes anyway", "core/next.blood", "fn State.drop_due(mut s: State, key: str) {\n    drop_in(mut s.due, key)\n", "fn State.drop_due(mut s: State, key: str) {\n"),
+    ("a request counts as less than it is once results are put away", "core/fold.blood", "s.spare() / 8)", "s.spare() / 4)"),
+    ("many results at once that don't fit stop it for good", "core/apply.blood", "            if s.refused > 0 { s.shorten_news() }\n", ""),
+    ("pictures aren't counted before they are sent", "core/next.blood", "{ n += 60_000 }", "{ n += 0 }"),
+    ("an answer to somebody else's question signs in", "signin/agree.blood", "!std.crypto.ct_eq(std.bytes.of_str(state), std.bytes.of_str(w.state))", "state == \"\""),
+    ("an answer from another service is taken to this one", "signin/agree.blood", "{ return .Mixed }", "{}"),
+    ("a server speaks for another one", "signin/find.blood", "r.host == \"\" || r.origin() != a.origin() ||", "r.host == \"\" ||"),
+    ("what gets the next key is forgotten", "signin/held.blood", "if next != \"\" { h.refresh = next }", "let _ = next"),
+    ("a bad day ends a sign-in", "signin/held.blood", "error != \"\" && OVER.contains(\" $error \") {", "error != \"\" {"),
+    ("what a service says about an error is shown as it is", "signin/held.blood", "if code != \"\" && !code.contains(\" \") && (OVER.contains(\" $code \") || OTHERS.contains(\" $code \")) {", "if code != \"\" {"),
+    ("everybody hears what is said to everybody", "host/client.blood", "    c.watching == name || c.kin != \"\" &&", "    true || c.watching == name || c.kin != \"\" &&"),
+    ("any recording is the owner's word", "parts/host.blood", "voice && got.spoken && !got.outside && if", "voice && if"),
+    ("an order goes again when the browser asks again", "packs/research/servers/gate.py", "return bool(o and at == o[\"at\"]", "return bool(False and o and at == o[\"at\"]"),
+    ("a page sends what it likes", "packs/research/servers/browser.py", "if what == \"go\": self.asked.add(", "if what in (\"go\", \"hold\"): self.asked.add("),
+    ("a field that nobody knows breaks an answer", "wire/answer.blood", "        // The rest adds nothing, and new kinds may come.\n        _ => {}", "        _ => fail .Garbled"),
 ]
 
 
 # What only real programs show, and the program that these are in.
 REAL = {"full/staff.blood": "harness", "shelves/take.blood": "harness-shelf", "shelves/main.blood": "harness-shelf", "shelves/get.blood": "harness-shelf", "shelves/give.blood": "harness-shelf", "shelves/place.blood": "harness-shelf", "full/part.blood": "harness-part", "full/shown.blood": "harness",
-        "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
+        "host/client.blood": "harness", "full/one.blood": "harness-keep", "moving/sqlite.blood": "harness-keep"}
 # The words of their tests in full/e2e.py, for those that shelves.py doesn't try.
-TRIED = {"full/staff.blood": "while it waits for its model counts", "full/shown.blood": "same verdict", "full/one.blood": "one agent alone", "moving/sqlite.blood": "jobs of openclaw"}
+TRIED = {"full/staff.blood": "while it waits for its model counts", "full/shown.blood": "same verdict", "full/one.blood": "one agent alone", "host/client.blood": "in order and nobody elses", "moving/sqlite.blood": "jobs of openclaw"}
+# Programs in Python, with the file of tests that notices, and words of the test. Nothing has to be built for them.
+PLAYED = {"packs/research/servers/gate.py": ("packs/research/tests/test_browser.py", "an order goes once"), "packs/research/servers/browser.py": ("packs/research/tests/test_browser.py", "a table is booked")}
 # What an attack in reviews/claims.py shows: its words, and the program that is broken.
 ATTACKS = {"files of a definition judge by a rule of the owner": ("dont judge by", "harness-prove"), "a check that comes with a question gets files of a definition": ("with a question", "harness-prove"),
            "a part of a definition judges by a rule of the owner": ("part of a definition", "harness-prove"), "what a rule names isn't in the name of the work": ("isnt part of the work", "harness-prove"),
@@ -478,7 +495,7 @@ def tests_of(what, name):
     return "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
 
 
-def is_real(what, name): return what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what)
+def is_real(what, name): return what in ATTACKS or name in PLAYED or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what)
 
 
 def copied(tmp):
@@ -536,6 +553,7 @@ def run_real(root, name, attack=None):
     tests = [["checks/test.py"]]
     program = REAL.get(name)
     if name.startswith("reach/cli/"): tests, program = [["reach/test.py"]], "harness-reach"
+    elif name in PLAYED: tests = [[PLAYED[name][0], *PLAYED[name][1].split()]]
     elif attack: tests = [["reviews/claims.py", attack[0]]]; program = attack[1]
     elif name.startswith("prover/"): tests.append(["proof/test.py"]); program = "harness-prove"
     elif program: tests = [["full/e2e.py", TRIED[name]]] if name in TRIED else [["full/shelves.py"], ["reviews/shelf.py"]]
