@@ -241,10 +241,10 @@ fn Look.policy(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen } {
 
 fn Look.sees(l: Look) -> bool { l.rules.any({ r => r.did || r.kind is .Part }) }
 
-priv fn Look.aim(l: Look, base: str) -> harness.core.Event needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
+fn Look.aim(l: Look, base: str) -> harness.core.Event needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
     let shy = ""
     let now = if base == "" && l.rules.any({ r => r.before }) { l.keep_now()? } else { l.now("", "", mut shy)? }
-    if base == "" { l.write_seen(now)? }
+    if base == "" { l.write_seen(now)?; let _ = try l.drop_useless() }
     // Work that goes on, after a stop or for a worker, has to stay as it was when it began, and not as it is by now.
     let then = if base == "" { now.clone() } else { l.seen_at(base) }
     let wants: Vec<harness.core.Want> = []
@@ -262,30 +262,54 @@ priv fn Look.look(l: Look, g: harness.core.Goal)
     let shy = ""
     let now = l.now("", did.calls, mut shy)?
     let subject = now.subject()
+    let found: Option<harness.core.Event> = .None
     if l.policy()? == g.policy && (g.asked || subject != g.base) {
         clear_dead(l.place[..l.place.rfind("/") ?? 0])
         defer { let _ = try std.sys.Fs.remove_tree(l.place) }
-        for r in l.rules { for w in g.wants {
-            if w.name != r.name || !w.mark.starts_with(l.marked(r)?) || w.known(subject) is .Passed | .Failed { continue }
-            // All of these are about the moment that `now` is, and never about how it is by the time that one gets to them.
-            let c = if shy != "" { unclear(shy) } else { match r.kind {
-                .Run => l.run(r, w.mark, g, did)?
-                .Same => if w.mark.ends_with(" ?") { unclear("Nobody knows any more how this was before: ${std.text.join(r.words, ", ")}") } else { told_if(w.mark.ends_with(" ${now.kept(r)}"), "This was changed, and has to stay as it was before: ${std.text.join(r.words, ", ")}") }
-                .File => {
-                    let missing = [p.clone() for p in r.words if !is_file(now.at(p))]
-                    told_if(missing.is_empty(), "This is missing, or has nothing in it: ${std.text.join(missing, ", ")}")
-                }
-                .Part => if !l.given.contains(r.name) && l.parts.any({ p => p.name == r.words[0] && p.at.file.ends_with("/from") }) {
-                    unclear("The part `${r.words[0]}` came with the agent, so it can't judge by a rule that is yours. Take one of your own: a file in parts/, and its `part` line in settings")
-                } else { l.ask_part(r, did)? }
-                .You => harness.hands.Checked { outcome: .Waits, tests: 0, said: std.text.join(r.words, " ") }
-                .Wrong => unclear(r.words[0])
-            } }
-            write_down(.Checked { era: g.era, found: .{ subject: if c.subject == "" { subject.clone() } else { c.subject.clone() }, outcome: c.outcome, tests: c.tests, said: c.said.clone(), ..w.clone() } })
-        } }
+        let wants = l.check_all(g, did, now, shy, true)?
+        // Whatever goes wrong with a copy says nothing about the work.
+        let _ = try l.note_attempt(g, wants, now)
+        let (policy, after) = (l.policy()?, l.now("", l.did(g)?.calls, mut shy)?.subject())
+        let e = harness.core.Goal { wants, ..g.clone() }
+        if e.verdict(after, policy) is .Verified { let _ = try l.forget_attempts() }
+        found = .Some(.Looked { policy, subject: after })
     }
-    // It may have changed while all this ran, and so may what it has to pass.
-    write_down(.Looked { policy: l.policy()?, subject: l.now("", l.did(g)?.calls, mut shy)?.subject() })
+    // Whoever reads this may end us at once, so it is the last thing. The work may have changed while all this ran, and so may what it has to pass.
+    write_down(found ?? .Looked { policy: l.policy()?, subject: l.now("", l.did(g)?.calls, mut shy)?.subject() })
+}
+
+/// Runs each check that wasn't seen to hold or fail for this work yet, and answers with what is known then. With `tell`, each finding is
+/// written down as soon as it is there.
+fn Look.check_all(l: Look, g: harness.core.Goal, did: Did, now: Now, shy: str, tell: bool) -> Vec<harness.core.Want>
+    needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door } fails { harness.hands.Unseen, std.sys.IoError } {
+    let subject = now.subject()
+    let before = l.attempts()
+    let out = g.wants.clone()
+    for r in l.rules { for w in mut out {
+        if w.name != r.name || !w.mark.starts_with(l.marked(r)?) || w.known(subject) is .Passed | .Failed { continue }
+        // All of these are about the moment that `now` is, and never about how it is by the time that one gets to them.
+        let c = if shy != "" { unclear(shy) } else { match r.kind {
+            .Run => l.run(r, w.mark, g, did)?
+            .Same => if w.mark.ends_with(" ?") { unclear("Nobody knows any more how this was before: ${std.text.join(r.words, ", ")}") } else { told_if(w.mark.ends_with(" ${now.kept(r)}"), "This was changed, and has to stay as it was before: ${std.text.join(r.words, ", ")}") }
+            .File => {
+                let missing = [p.clone() for p in r.words if !is_file(now.at(p))]
+                told_if(missing.is_empty(), "This is missing, or has nothing in it: ${std.text.join(missing, ", ")}")
+            }
+            .Part => if !l.given.contains(r.name) && l.parts.any({ p => p.name == r.words[0] && p.at.file.ends_with("/from") }) {
+                unclear("The part `${r.words[0]}` came with the agent, so it can't judge by a rule that is yours. Take one of your own: a file in parts/, and its `part` line in settings")
+            } else { l.ask_part(r, did)? }
+            .You => harness.hands.Checked { outcome: .Waits, tests: 0, said: std.text.join(r.words, " ") }
+            .Wrong => unclear(r.words[0])
+        } }
+        w.subject = if c.subject == "" { subject.clone() } else { c.subject.clone() }
+        w.outcome = c.outcome
+        w.tests = c.tests
+        // Whoever repairs it looks for the cause in what they did since.
+        w.said = if c.outcome is .Failed && !w.outside && before.held_in(l.turn_of(g), w.name) { "${c.said}\nThis held when your work was checked before in this turn." } else { c.said.clone() }
+        if tell { write_down(.Checked { era: g.era, found: w.clone() }) }
+        if c.outcome is .Failed { w.failed.push(w.subject.clone()) }
+    } }
+    out
 }
 
 fn unclear(why: str) -> harness.hands.Checked { .{ outcome: .Unclear, tests: 0, said: why.clone() } }

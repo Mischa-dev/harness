@@ -1,7 +1,7 @@
 /// `harness proof`: what was found when the work of an agent was looked at last, and what the owner says about it.
 namespace harness.prover
 
-const HOW: str = "It goes like this:\n\nharness proof [NAME]                what was found last, and whether the work is still the same\nharness proof [NAME] yes CHECK      a check that is for you holds\nharness proof [NAME] no CHECK WHY   it doesn't, and the agent hears why\nharness proof [NAME] accept WHY     you take the work as it is. What was found stays as it is\n\nWithout a problem it ends with 0 if the work as it is now is verified, and with 1 if not."
+const HOW: str = "It goes like this:\n\nharness proof [NAME]                what was found last, and whether the work is still the same\nharness proof [NAME] yes CHECK      a check that is for you holds\nharness proof [NAME] no CHECK WHY   it doesn't, and the agent hears why\nharness proof [NAME] accept WHY     you take the work as it is. What was found stays as it is\nharness proof [NAME] diff            if an attempt before held more: what was different then\nharness proof [NAME] restore         puts the work back as it was then. Once more, and what was there before is back\n\nWithout a problem it ends with 0 if the work as it is now is verified, and with 1 if not."
 
 fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
     fails { std.sys.IoError, harness.settings.Problem, harness.hands.Unseen, harness.child.Lost, Cannot } {
@@ -12,6 +12,7 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
         for e in std.sys.Fs.list("$root/agents")? { if harness.core.is_agent(e.name) && (name == "" || e.name < name) { name = e.name.clone() } }
         if name == "" { fail Cannot { why: "There is no agent yet. Make one with: harness new NAME" } }
     }
+    if args.len() == 1 && (args[0] == "diff" || args[0] == "restore") { return kept(root, name, args[0])? }
     if args.len() > 0 {
         let why = if args.len() > 2 { std.text.join(args[2..].to_vec(), " ") } else { "" }
         let change = match args[0] {
@@ -31,7 +32,8 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
     let l = look_of(root, name, "", orders)?
     // The turn it was found in, by how often it began.
     let shy = ""
-    let now = l.now("", l.did(.{ era: std.num.max<i64>(number(v, "began"), 1).to_u64(), first: 1, wants: [], policy: "", base: "" })?.calls, mut shy)?.subject()
+    let as_it_is = l.now("", l.did(.{ era: std.num.max<i64>(number(v, "began"), 1).to_u64(), first: 1, wants: [], policy: "", base: "" })?.calls, mut shy)?
+    let now = as_it_is.subject()
     let same = now == text(v, "work") && l.policy()? == text(v, "policy")
     let stage = text(v, "stage")
     say("${if !same && stage == "done" { "was $verdict, and has changed since" } else { verdict.clone() }}${if stage == "done" { "" } else { ". $name is ${stage}" }}\n\n")
@@ -44,8 +46,24 @@ fn show(root: str, given: Vec<str>) -> u8 needs { Eyes, std.sys.Process, std.sys
         if std.sys.Fs.exists(kept)? { say("      to look at: $kept\n") }
     }
     if text(v, "accepted") != "" { say("\nYou took it as it is: ${shown(text(v, "accepted"))}\n") }
+    if stage == "done" { say(l.told_better(name, text(v, "work"), as_it_is)) }
     say("\nwork ${short_name(text(v, "work"))}${if same { "" } else { ", and now it is ${short_name(now)}" }}\n")
     if same && verdict == "verified" && stage == "done" { 0 } else { 1 }
+}
+
+/// `harness proof ada diff` and `harness proof ada restore`.
+fn kept(root: str, name: str, what: str) -> u8 needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
+    fails { std.sys.IoError, harness.settings.Problem, harness.hands.Unseen, harness.child.Lost, Cannot } {
+    let v = asked(root, "{\"show\":\"proof\",\"of\":${quoted(name)}}")?
+    let l = look_of(root, name, "", [o.as_str() ?? "" for o in items(v, "orders")])?
+    if what == "diff" { l.show_kept(name)?; return 0 }
+    // Two at once in the same files would be left with half of each.
+    let me = asked(root, "{\"show\":\"agent\",\"of\":${quoted(name)}}")?
+    let a = if me.get_view("agent") is .Some(a) { a.to_owned() } else { me.clone() }
+    let busy = if a.get_view("busy") is .Some(b) { b.as_bool() ?? true } else { true }
+    if busy || number(a, "workers") > 0 { fail Cannot { why: "$name or a worker of it is at work, in the same files. Wait until it is done, or stop it" } }
+    l.take_back(name, std.num.max<i64>(number(v, "began"), 1).to_u64())?
+    0
 }
 
 /// One line of the protocol, by way of the harness that lies beside this program. It starts one if none runs.

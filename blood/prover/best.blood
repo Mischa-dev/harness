@@ -1,0 +1,349 @@
+/// The best attempt of a turn. An agent that is sent back to its work sometimes makes it worse, and then what lies there at the end
+/// holds less than an attempt before it did. So a copy of the best one is kept as long as the turn isn't verified, and its owner
+/// can look at the difference and take it back. Nothing here changes the work by itself, and nothing here is ever a verdict.
+///
+/// The best is the one with the most `must` lines that held, and of those the first. With one such line there is no better and
+/// worse, and nothing is kept. It lies beside the work as it was before the turn, so whatever clears that away clears this too.
+namespace harness.prover
+
+/// What may be kept for one agent, in bytes and in files. Of anything larger only is told that it was better.
+const MOST_KEPT: u64 = 268_435_456
+const MOST_KEPT_FILES: u64 = 50_000
+/// How often the core sends a turn back, `MOST_RETURNS` there. If it were another number, a copy would be kept that nobody needs, or the last
+/// attempt wouldn't get one that it doesn't need either.
+const RETURNS: u64 = 3
+
+/// The work at one check, and which of the lines that have to hold did.
+@derive(bind.Pack)
+struct Attempt {
+    n: u64 = 0
+    subject: str = ""
+    tree: str = ""
+    held: Vec<str> = []
+    not: Vec<str> = []
+}
+
+/// The attempts of one turn.
+@derive(bind.Pack)
+struct Attempts {
+    /// Whose turn it was, which, and by which rules.
+    turn: str = ""
+    base: str = ""
+    count: u64 = 0
+    best: Attempt = Attempt {}
+    last: Attempt = Attempt {}
+    /// A digest of the copy of the best. Empty if there is none, because there was too much of it or somebody couldn't read it.
+    copy: str = ""
+    /// Its owner took the best one back. `last` is that one since, and `best` is what lay there before.
+    taken: bool = false
+}
+
+priv fn Attempts.is_better(a: Attempts) -> bool { !a.taken && a.best.held.len() > a.last.held.len() }
+
+/// Whether this line held at the best attempt of this turn so far.
+fn Attempts.held_in(a: Attempts, turn: str, name: str) -> bool { a.turn == turn && !a.taken && a.best.held.contains(name) }
+
+priv fn Look.kept_at(l: Look) -> str { "${l.before}.best" }
+
+fn Look.attempts(l: Look) -> Attempts needs { std.sys.Fs } { unpacked(std.sys.Fs.read("${l.before}.tries") catch { _ => return Attempts {} }) catch { _ => Attempts {} } }
+
+priv fn Look.write_attempts(l: Look, a: Attempts) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.buf.new<u8>()
+    bind.Pack.pack(a, mut out)
+    std.sys.Fs.make_dir_all(l.before[..l.before.rfind("/") ?? 0])?
+    // In one step, or a kill in between leaves half of it.
+    std.sys.Fs.write("${l.before}.tries.new", std.bytes.of_str(std.enc.base64_str(out.view_of(), .Standard)))?
+    std.sys.Fs.rename("${l.before}.tries.new", "${l.before}.tries")?
+}
+
+/// Nothing is left of any attempt.
+fn Look.forget_attempts(l: Look) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists("${l.before}.tries")? { return }
+    std.sys.Fs.remove_tree(l.kept_at())?
+    std.sys.Fs.remove_tree("${l.before}.left")?
+    std.sys.Fs.remove("${l.before}.tries")?
+}
+
+/// A new turn begins. If the last one ended with its best attempt, a copy of that is of no use.
+fn Look.drop_useless(l: Look) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let a = l.attempts()
+    if a.turn != "" && !a.taken && !a.is_better() { l.forget_attempts()? }
+}
+
+/// Which turn this is. A name can go to somebody new, whose turns are counted from one again.
+fn Look.turn_of(l: Look, g: harness.core.Goal) -> str needs { std.sys.Fs } {
+    let life = std.sys.Fs.read("${l.root}/agents/${harness.core.kind_of(l.name)}/life") catch { _ => [] }
+    "${std.text.from_utf8_lossy(life).trim()} ${g.first} ${g.policy}"
+}
+
+/// Notes how this attempt was, and keeps a copy if it is the best so far and there may be another one after it. `wants` has what was
+/// found. A worker's work goes to whoever hired it, so nobody could take back anything of it.
+fn Look.note_attempt(l: Look, g: harness.core.Goal, wants: Vec<harness.core.Want>, now: Now) needs { Eyes, std.sys.Process } fails { std.sys.IoError } {
+    if l.name.contains("/") { return }
+    let subject = now.subject()
+    let must = [w.clone() for w in wants if w.must]
+    let a = l.attempts()
+    let turn = l.turn_of(g)
+    if a.turn != "" && a.turn != turn { l.forget_attempts()?; a = Attempts {} }
+    // What was taken back is looked at like anything else, and stays what it is.
+    if a.taken || must.len() < 2 || must.any({ w => w.known(subject) is .Open }) { return }
+    let held = [w.name.clone() for w in must if w.known(subject) is .Passed]
+    // Whether that is a verdict is for the core to say. Here it only means that nothing better can come.
+    if held.len() == must.len() { return }
+    let me = if a.last.subject == subject { a.last.clone() } else { Attempt { n: a.count + 1, subject: subject.clone(), tree: now.tree.clone(), held, not: [w.name.clone() for w in must if !(w.known(subject) is .Passed)] } }
+    // The core sends nobody back who changed nothing since, nor more often than this, nor for what nobody could check.
+    let is_last = !must.any({ w => w.known(subject) is .Failed }) || g.refused == subject || g.returns >= RETURNS
+    let better = me.held.len() > a.best.held.len()
+    if is_last && (better || me.held.len() == a.best.held.len()) { l.forget_attempts()?; return }
+    let next = Attempts { turn, base: g.base.clone(), count: me.n, best: if better { me.clone() } else { a.best.clone() }, last: me.clone(), copy: if better { "" } else { a.copy.clone() } }
+    if better {
+        next.copy = l.keep_copy(now.tree)?
+        // Somebody changed it meanwhile, so it is looked at again anyway.
+        if next.copy == "" && (l.tree_now() catch { _ => "" }) != now.tree { l.forget_attempts()?; return }
+    }
+    l.write_attempts(next)?
+}
+
+/// Puts a copy of the work in the place of the one that was kept, and answers with its digest. If the work isn't `tree` any more, or is too
+/// much, there is none.
+priv fn Look.keep_copy(l: Look, tree: str) -> str needs { Eyes } fails { std.sys.IoError } {
+    std.sys.Fs.remove_tree(l.kept_at())?
+    let copy = l.copy_here(tree) catch { harness.hands.Unseen { .. } => { std.sys.Fs.remove_tree(l.place)?; return "" }, std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind } }
+    std.sys.Fs.make_dir_all(l.before[..l.before.rfind("/") ?? 0])?
+    std.sys.Fs.rename(l.place, l.kept_at())?
+    copy
+}
+
+/// Copies the work to [[Look.place]], without what is left out of every copy, and answers with a digest of what is there now.
+priv fn Look.copy_here(l: Look, tree: str) -> str needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError } {
+    std.sys.Fs.remove_tree(l.place)?
+    std.sys.Fs.make_dir_all(l.place)?
+    // It counts from here, so it stops where there is more than may be kept.
+    let t = harness.hands.Tally { bytes: harness.hands.MOST_WORK - MOST_KEPT, files: harness.hands.MOST_PIECES - MOST_KEPT_FILES }
+    if l.hands.digest(l.aside, l.place, mut t)? != tree { fail harness.hands.Unseen { why: "the work changed while it was copied. Try again" } }
+    l.digest_of(l.place)?
+}
+
+/// What is in a copy, all of it.
+priv fn Look.digest_of(l: Look, folder: str) -> str needs { Eyes } fails { harness.hands.Unseen } {
+    let h = harness.hands.Hands.new(harness.policy.Policy { root: folder.clone(), apart: [], secret_paths: [], ..l.walls.clone() }, l.hands.bwrap) catch { _ => fail harness.hands.Unseen { why: "$folder can't be read" } }
+    let t = harness.hands.Tally {}
+    h.digest([], "", mut t)?
+}
+
+/// Whether what is known of attempts is about the work that `harness proof` tells of.
+priv fn Attempts.is_about(a: Attempts, work: str, tree: str) -> bool { a.turn != "" && (work == a.last.subject || work == a.base || tree == a.last.tree) }
+
+/// What `harness proof` says of an attempt that was better. Empty if there was none.
+fn Look.told_better(l: Look, name: str, work: str, now: Now) -> str needs { std.sys.Fs } {
+    let a = l.attempts()
+    if !a.is_about(work, now.tree) { return "" }
+    if a.taken { return if now.tree == a.last.tree { "\nYou put the work back as it was ${a.last.when()}.\n  what was there before that:  harness proof $name restore\n" } else { "" } }
+    if !a.is_better() { return "" }
+    let gone = [n.clone() for n in a.best.held if !a.last.held.contains(n)]
+    let new = [n.clone() for n in a.last.held if !a.best.held.contains(n)]
+    let more = if new.is_empty() { "" } else { " ${ticked(new)} ${if new.len() == 1 { "holds" } else { "hold" }} now and didn't then." }
+    "\nAttempt ${a.best.n} of ${a.count} was better: ${ticked(gone)} held then and ${if gone.len() == 1 { "doesn't" } else { "don't" }} now.$more\n${if a.copy == "" { "  No copy of it was kept: it was more than 256 MB, or there was no room.\n" } else { "  what was different:     harness proof $name diff\n  put it back as it was:  harness proof $name restore\n" }}"
+}
+
+/// When that was, in the middle of a sentence.
+priv fn Attempt.when(a: Attempt) -> str { if a.n == 0 { "before you put an attempt back" } else { "at attempt ${a.n}" } }
+
+priv fn ticked(names: Vec<str>) -> str { std.text.join(["`$n`" for n in names], ", ") }
+
+/// The attempt that can be taken back, once it is seen that nobody changed its copy.
+priv fn Look.kept(l: Look, name: str) -> Attempts needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError, Cannot } {
+    let a = l.attempts()
+    if a.turn == "" || a.copy == "" || !std.sys.Fs.exists(l.kept_at())? { fail Cannot { why: "No earlier attempt of $name is kept. One is as long as it held more than what is there now, and until the next work of $name was checked" } }
+    if l.digest_of(l.kept_at())? != a.copy { fail Cannot { why: "Somebody changed the copy that was kept, in ${l.kept_at()}, so it isn't what was checked" } }
+    a
+}
+
+/// One thing that is another in two copies. `kind` is `file`, `program`, `folder` or `link`, or nothing if it isn't there.
+struct Change { path: str, was: str, is: str }
+
+priv fn kind_at(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let there: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let .Some(st) = there else { return "" }
+    match st.kind { .Dir => "folder", .Symlink => "link", .File => if st.mode & 0o111 != 0 { "program" } else { "file" }, _ => "" }
+}
+
+priv fn is_plain(kind: str) -> bool { kind == "file" || kind == "program" }
+
+/// What has to be done to make `from` into `to`, in the order in which it can be done: what is in a folder goes before the folder, and
+/// comes after it.
+fn differences(from: str, to: str, below: str, mut out: Vec<Change>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for side in [from.clone(), to.clone()] { for e in std.sys.Fs.list("$side/$below") catch { _ => [] } { if !names.contains(e.name) { names.push(e.name.clone()) } } }
+    names.sort()
+    for n in names {
+        let path = if below == "" { n.clone() } else { "$below/$n" }
+        let (a, b) = (kind_at("$from/$path")?, kind_at("$to/$path")?)
+        let same = a == b && match a {
+            "folder" => true
+            "link" => std.sys.Fs.read_link("$from/$path")? == std.sys.Fs.read_link("$to/$path")?
+            _ => std.sys.Fs.read("$from/$path")? == std.sys.Fs.read("$to/$path")?
+        }
+        if same { if a == "folder" { differences(from, to, path, mut out)? }; continue }
+        if is_plain(a) && is_plain(b) { out.push(.{ path, was: a, is: b }); continue }
+        if a == "folder" { gone_below(from, path, mut out)? } else if a != "" { out.push(.{ path: path.clone(), was: a, is: "" }) }
+        if b != "" { out.push(.{ path: path.clone(), was: "", is: b.clone() }) }
+        if b == "folder" { differences("$from/.none", to, path, mut out)? }
+    }
+}
+
+priv fn gone_below(from: str, path: str, mut out: Vec<Change>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for e in std.sys.Fs.list("$from/$path")? {
+        let below = "$path/${e.name}"
+        if e.kind is .Dir { gone_below(from, below, mut out)? } else { out.push(.{ path: below.clone(), was: kind_at("$from/$below")?, is: "" }) }
+    }
+    out.push(.{ path: path.clone(), was: "folder", is: "" })
+}
+
+/// `harness proof ada diff`: what taking the best attempt back would change.
+fn Look.show_kept(l: Look, name: str) needs { Eyes, std.sys.Process, std.sys.Stdio } fails { harness.hands.Unseen, std.sys.IoError, Cannot } {
+    let a = l.kept(name)?
+    defer { let _ = try std.sys.Fs.remove_tree(l.place) }
+    let _ = l.copy_here(l.tree_now()?)?
+    let all: Vec<Change> = []
+    differences(l.place, l.kept_at(), "", mut all)?
+    if all.is_empty() { say("The work is as it was ${a.best.when()}.\n"); return }
+    say("What `harness proof $name restore` would do. `-` is how it is now, and `+` how it was ${a.best.when()}.\n")
+    for c in all {
+        if c.was == "folder" || c.is == "folder" { say("\n${shown(c.path)}: ${if c.is == "" { "this folder would go, if nothing else is in it" } else { "a folder" }}\n"); continue }
+        say("\n${shown(c.path)}${if c.was == "" { ": would be there again" } else if c.is == "" { ": would go" } else if c.was != c.is { ": would be a ${c.is}" } else { "" }}\n")
+        show_lines(at_least(l.place, c.path, c.was)?, at_least(l.kept_at(), c.path, c.is)?)
+    }
+}
+
+priv fn Look.tree_now(l: Look) -> str needs { Eyes } fails { harness.hands.Unseen } { let t = harness.hands.Tally {}; l.hands.digest(l.aside, "", mut t)? }
+
+/// What to show of it.
+priv fn at_least(root: str, path: str, kind: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match kind { "" => [], "link" => std.bytes.of_str("a link to ${std.sys.Fs.read_link("$root/$path")?}\n"), _ => std.sys.Fs.read("$root/$path")? }
+}
+
+/// Lines that are looked at one by one. Of anything longer only the size is told.
+const MOST_LINES: u64 = 2_000
+
+priv fn show_lines(now: Vec<u8>, then: Vec<u8>) needs { std.sys.Stdio } {
+    let (x, y): (Option<str>, Option<str>) = (try std.text.from_utf8(now), try std.text.from_utf8(then))
+    let (.Some(x), .Some(y)) = (x, y) else { say("  ${now.len()} bytes now, and ${then.len()} then\n"); return }
+    let (a, b) = ([s.clone() for s in x.lines()], [s.clone() for s in y.lines()])
+    let start: u64 = 0
+    while start < a.len() && start < b.len() && a[start] == b[start] { start += 1 }
+    let end: u64 = 0
+    while end < a.len() - start && end < b.len() - start && a[a.len() - 1 - end] == b[b.len() - 1 - end] { end += 1 }
+    let (n, m) = (a.len() - start - end, b.len() - start - end)
+    if n > MOST_LINES || m > MOST_LINES { say("  from line ${start + 1} on, $n lines now and $m then\n"); return }
+    // How many lines are the same from here to the end.
+    let wide = m + 1
+    let same = [0u32 for _ in 0..(n + 1) * wide]
+    for p in 0..n { for q in 0..m {
+        let (i, j) = (n - 1 - p, m - 1 - q)
+        same[i * wide + j] = if a[start + i] == b[start + j] { same[(i + 1) * wide + j + 1] + 1 } else { std.num.max<u32>(same[(i + 1) * wide + j], same[i * wide + j + 1]) }
+    } }
+    let (i, j) = (0u64, 0u64)
+    while i < n || j < m {
+        if i < n && j < m && a[start + i] == b[start + j] { i += 1; j += 1; continue }
+        if i < n && (j == m || same[(i + 1) * wide + j] >= same[i * wide + j + 1]) { say("  - ${shown(a[start + i])}\n"); i += 1 } else { say("  + ${shown(b[start + j])}\n"); j += 1 }
+    }
+}
+
+/// `harness proof ada restore`: makes the work what it was at the best attempt, and keeps what was there in its place, so that the same
+/// words bring that back. `began` is how often the turn began. Then all is looked at again, for whoever reads it here. What
+/// the harness has on record is about the work from before, and goes on saying that.
+fn Look.take_back(l: Look, name: str, began: u64) needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
+    fails { harness.hands.Unseen, std.sys.IoError, harness.child.Lost, Cannot } {
+    let a = l.kept(name)?
+    defer { let _ = try std.sys.Fs.remove_tree(l.place) }
+    let tree = l.tree_now()?
+    let copy = l.copy_here(tree) catch {
+        harness.hands.Unseen { why } => fail Cannot { why: "Nothing was changed, because what is there now couldn't be kept: $why. The earlier attempt is in ${l.kept_at()}" }
+        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+    }
+    let all: Vec<Change> = []
+    differences(l.place, l.kept_at(), "", mut all)?
+    if all.is_empty() { say("The work is as it was ${a.best.when()} already.\n"); return }
+    // Where it is found again if this ends in the middle. What a try before this one left there is worth more than what is there now.
+    let left = "${l.before}.left"
+    let again = std.sys.Fs.exists(left)?
+    if !again { std.sys.Fs.rename(l.place, left)? }
+    let mine = if again { l.place.clone() } else { left.clone() }
+    for c in all {
+        let why = try { put_back(l.walls.root, l.kept_at(), c)?; "" } catch { std.os.Errno { code } => std.os.Errno { code }.message(), std.sys.IoError { kind, .. } => kind.message() }
+        if why == "" { continue }
+        fail Cannot { why: "${c.path} can't be put back: $why. So it is half done, and the same words again go on from here. What was there before is in $left, and the earlier attempt in ${l.kept_at()}" }
+    }
+    let (was, better) = (if a.last.tree == tree { a.last.clone() } else { Attempt { tree } }, a.best.clone())
+    std.sys.Fs.remove_tree(l.kept_at())?
+    std.sys.Fs.rename(mine, l.kept_at())?
+    l.write_attempts(Attempts { best: was, last: better.clone(), copy, taken: true, ..a.clone() })?
+    let _ = asked(l.root, "{\"change\":\"restored\",\"of\":${quoted(name)}}")?
+    let exact = l.tree_now()? == better.tree
+    say("The work of $name is as it was ${better.when()}. ${all.len()} thing${if all.len() == 1 { " was" } else { "s were" }} put back, and what was there before is kept: the same words bring it back.\n${if again { "An earlier try didn't get to its end. What was there before that one is in $left.\n" } else { "" }}${if exact { "" } else { "What `aside` and `secret` name is in no copy, so that is still as it is.\n" }}\nIt is looked at again:\n\n")
+    l.look_again(name, began, a.base, better)?
+}
+
+/// Everything that has to hold, for work that was put back. It is only told. What failed for this very work has failed, as always.
+priv fn Look.look_again(l: Look, name: str, began: u64, base: str, was: Attempt) needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door } fails { harness.hands.Unseen, std.sys.IoError } {
+    let g = harness.core.Goal { era: began, first: 1, wants: [], policy: "", base: base.clone(), asked: true }
+    if l.aim("now")? is .Wants { wants, policy, .. } { g.wants = wants.clone(); g.policy = policy.clone() }
+    let did = l.did(g)?
+    let shy = ""
+    let now = l.now("", did.calls, mut shy)?
+    if now.subject() == was.subject { for w in mut g.wants { if was.not.contains(w.name) { w.outcome = .Failed; w.subject = was.subject.clone(); w.failed.push(was.subject.clone()); w.said = "It failed for this very work. Trying the same again doesn't take that back." } } }
+    let all = true
+    for w in l.check_all(g, did, now, shy, false)? {
+        let how = w.known(now.subject())
+        if w.must && !(how is .Passed) { all = false }
+        say("  ${how.name()}  ${w.name}${if w.must { "" } else { " (only told)" }}${if w.tests > 0 { ", ${w.tests} tests" } else { "" }}\n")
+        for line in w.said.lines() { say("      ${shown(line)}\n") }
+    }
+    say(if all { "\nAll of it holds as it is now. It counts as verified once it was checked at the end of a turn of $name.\n" } else { "\nIt isn't verified.\n" })
+}
+
+/// Does one of them to the work. It goes from folder to folder without following a link, as every other change to it does.
+priv fn put_back(root: str, from: str, c: Change) needs { Eyes } fails { std.sys.IoError, std.os.Errno } {
+    let way = [p.clone() for p in "$root/${c.path}".split("/") if p != ""]
+    let name = way.pop() ?? ""
+    let at = std.os.DirFd.open_dir("/")?
+    for p in way { at = into(move at, p)? }
+    defer std.os.DirFd.close_quiet(move at)
+    match c.is {
+        "" if c.was == "folder" => try { at.unlink_at(name, std.os.AT_REMOVEDIR)? } catch {
+            // Something is in there that no copy has.
+            std.os.Errno { code } if code == std.os.ENOTEMPTY => {}
+            _ => ?
+        }
+        "" => at.unlink_at(name, 0)?
+        "folder" => try { at.mkdir_at_bytes(name, 0o777)? } catch {
+            std.os.Errno { code } if code == std.os.EEXIST => {}
+            _ => ?
+        }
+        "link" => std.os.symlinkat(std.sys.Fs.read_link("$from/${c.path}")?, at, name)?
+        _ => {
+            let bytes = std.sys.Fs.read("$from/${c.path}")?
+            let runs = c.is == "program"
+            let (pid, nonce) = std.sys.Fs.temp_seed(name)
+            let draft = ".draft-$pid-$nonce"
+            let file = at.open_at_bytes(draft, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.o_nofollow(), if runs { 0o777 } else { 0o666 })?
+            errdefer { let _ = try at.unlink_at(draft, 0) }
+            {
+                defer std.os.close_quiet(move file)
+                // Who else may read it is as it is now.
+                if is_plain(c.was) {
+                    let m = std.sys.stat_mode(at.fstatat_bytes(name, std.os.AT_SYMLINK_NOFOLLOW)?).to_u32() & 0o777
+                    std.os.fchmod(file.borrow().raw_fd(), if !runs { m & 0o666 } else if m & 0o111 == 0 { m | (m & 0o444) >> 2 } else { m })?
+                }
+                std.os.write_all(file, bytes)?
+            }
+            at.rename_at_bytes(draft, at, name)?
+        }
+    }
+}
+
+priv fn into(move from: std.os.DirFd, name: str) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    defer std.os.DirFd.close_quiet(move from)
+    from.open_dir_at_nofollow(name)?
+}

@@ -75,6 +75,25 @@ The log and the pages show each past answer with the line that it went out with.
 
 `harness proof ada accept only a draft` says that you take it as it is. That is kept beside the finding and changes nothing about it: it goes on saying `failed`.
 
+### If an earlier attempt was better
+
+An agent that is sent back sometimes makes it worse. So of an answer that isn't verified, `harness proof` also says this:
+
+```console
+$ harness proof ada
+…
+Attempt 1 of 3 was better: `one` held then and doesn't now.
+  what was different:     harness proof ada diff
+  put it back as it was:  harness proof ada restore
+```
+
+`diff` changes nothing. `restore` makes her files what they were at that attempt, and looks at them again while you watch. What was there before that is kept in its place, so the same words once more bring it back. **Nothing is ever put back unless you say so, and it never becomes `verified` by that.** `harness proof` goes on saying what was found, and that the work has changed since. For a yes, it has to be checked at the end of one of her turns, like all work. She hears from the harness that you did it, and while she or a worker is busy it is refused.
+
+- The best attempt is the one with the most `must` lines that held, and of those the first. With one `must` there is no better and worse, so nothing is kept. `should` lines don't count.
+- If something fails that held at an earlier attempt of the turn, she is told that too, beside what the check says.
+- The copy is in `~/.harness/proof/before/`. There is one for an agent at most, up to 256 MB or 50,000 files. Of more than that you only hear that it was better. It goes as soon as the work is verified, with the next work that is checked, and with the agent.
+- What `aside` and `secret` name isn't in the copy. So it isn't shown, and `restore` leaves it as it is. A link comes back as a link, and nothing is written through one.
+
 ## What happens
 
 1. When a turn begins, the harness takes a digest of the work, and of each path that a rule names, even if it lies in `target` or is `secret`.
@@ -111,7 +130,7 @@ A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","fo
 - **The model has no way to say it.** Its own words are searched for that line, and it is taken out, whatever signs, spaces or line ends are between its letters. That goes for its answer, its messages, its words while they come, the names of its files, and the log. The verdict comes from one function, `Goal.verdict` in [core/proof.blood](../core/proof.blood), and everything that ends a turn goes through it: our loop, one of your own, a restart, a stop.
 - **Every order of events was tried** in a model with two edits by the agent, one by somebody else, changed rules, a crash, a stop, a check that can't answer, more asked for in passing, and a yes or no of the owner. That is closed: [core/proof_model_tests.blood](../core/proof_model_tests.blood) goes through all states there are, with the program's own functions, and fails if it had to leave any out.
 - **It is proven for turns and work of any length**, of a model in Lean that is compared with the program: [what exactly](guarantees.md#completion-and-evidence). The two functions that turn findings into a verdict, and the verdict into what happens next, are compared as compiled code.
-- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 81 ways, one at a time, and a test has to notice each.
+- **It fails when it is broken.** `python3 tools/mutants.py` breaks the decision and the checks in 93 ways, one at a time, and a test has to notice each.
 - **You can watch it.** `python3 demo/assurance.py` has a piece of work verified, then changes the work, the rules, the owner's test and the checker, one at a time, and lets a later worker change what an earlier one did. The verdict is gone each time. It also plays the cases that got through before this existed, with the programs from then if you have them.
 - **All that a rule looks at is part of what the verdict is about.** That is the work, the paths that the rule names, the files for the check, the program and every path outside that its line names. If one of them changes, `harness proof` no longer says yes.
 - **Somebody tried to get past it.** `python3 reviews/claims.py` has their attacks and ours, on real programs. Each of them worked before it was closed.
@@ -121,7 +140,7 @@ What isn't proved: that a check is a good one, that the work does what you meant
 
 ## What it costs
 
-`harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks. For 5,000 files of 8 KB that was half a second a turn, and for 40,000 files of 4 KB it was 2 to 5 seconds, on a machine that was busy with other things. Each file is really read each time. A date or a size that looks the same would be quicker, and a program can set both.
+`harness-prove` does the looking. It is a program of its own that is started for agents with a `must` and for nobody else. At rest nothing runs. A turn that changes files costs one pass over the files to take the digest, two more and a copy at its end, and your checks. If something fails while something else holds, one more copy is kept. For 5,000 files of 8 KB that was half a second a turn, and for 40,000 files of 4 KB it was 2 to 5 seconds, on a machine that was busy with other things. Each file is really read each time. A date or a size that looks the same would be quicker, and a program can set both.
 
 ## What it is worth
 

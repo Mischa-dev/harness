@@ -105,6 +105,7 @@ A running harness also uses these:
 - **`same` is about one turn.** The next one starts from how things are then.
 - **Workers are held to a `must` only once.** A worker is held to the lines in its own task when it is done, and with a copy of its own (`git yes`) to yours as well. What a later one breaks shows only in what you asked of the whole, unless you add [the check `delegation`](../checks/delegation/README.md).
 - **Files of your checks aren't secret from the work that they check.** They lie beside it while a check runs, and what the check prints when it fails goes back to the agent. A program that an agent wrote could read and print them there. No agent can open them, and no line that an agent writes for a worker gets them. A test that has to stay secret belongs behind a program or a part of yours that only says yes or no.
+- **An earlier attempt that was better is kept only for the last work that was checked,** and not for workers, and not beyond 256 MB or 50,000 files. "Better" counts `must` lines, and knows nothing of which one matters more. After `harness rename` it is lost. `restore` puts one file after the other in its place, so a stop in between leaves some of each. The same words again finish it, and what was there before is in `~/.harness/proof/before/NAME.left`.
 - **What workers reported isn't in `.did.json`.** A check that wants to know has to bring a part of its own.
 
 ## Measured, and not as good as hoped
