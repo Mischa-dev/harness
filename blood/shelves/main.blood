@@ -7,7 +7,7 @@ const USAGE: str = """
 harness part shelf                       the shelves you have
 harness part shelf add ADDRESS [NAME]    a folder, https://..., or https://....git//FOLDER at REVISION
 harness part shelf remove NAME
-harness part search [WORDS]              what is on them
+harness part search [--json] [WORDS]     what is on them
 harness part show NAME[@VERSION]         what it does and may do, before it is here. Nothing of it runs
 harness part add NAME[@VERSION] [AGENT]  look at it, and agree
 harness part update [NAME]               look for newer ones of this one or of all, and agree
@@ -69,8 +69,8 @@ fn hand_over(args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoEr
 }
 
 /// Waits for a yes, and for nothing like it.
-fn agreed(question: str) -> bool needs { std.sys.Stdio } {
-    say("\n$question Type yes: ")
+fn agreed(question: str) -> bool needs { std.sys.Stdio, std.sys.Env } {
+    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
     let typed = std.bytes.Bytes.new()
     // One letter at a time, because what comes after the line is the answer to somebody else's question.
     while !typed.view_of().any({ b => b == '\n' }) && typed.len() < 100 && (std.sys.Stdio.read_in_max(mut typed, 1) catch { _ => 0 }) > 0 {}
