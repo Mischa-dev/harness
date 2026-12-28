@@ -300,6 +300,7 @@ fn print_all() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
         let d = Dice { x: 88_172_645_463_325_252 }
         for _ in 0..500 { d.prices() catch { harness.settings.Problem { what, .. } => { say("[\"$what\"]")? }, _ => ? } }
     }
+    provide { std.sys.MemFs } { wall_lines(4_000)? }
     every(false, 4)?
     every(true, 4)?
     every_goal(5)?

@@ -5,6 +5,8 @@ also say of a model that was broken on purpose what goes wrong there.
 import Budget
 import Approval
 import Completion
+import Authority
+import Room
 namespace Harness.Budget
 
 /-- A limit of 100 a day, 10 for a call at most. The offset is Berlin's in winter, so days begin at 23:00 UTC. -/

@@ -599,7 +599,11 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
         // A picture may be what is wrong. If the provider names something else, it goes only when nothing else is left.
         if why is .Rejected && (s.refusal == "" || s.refusal.lower().contains("image") || s.refused + 2 >= MOST_REFUSED) { s.without_pictures() }
         // So may a long text, for a model that takes less than the settings say.
-        if why is .Rejected && (is_about_length(s.refusal.lower()) || s.refused + 2 >= MOST_REFUSED) { s.shorten() }
+        if why is .Rejected && (is_about_length(s.refusal.lower()) || s.refused + 2 >= MOST_REFUSED) {
+            s.shorten()
+            // It was too much even so: many results that came at once.
+            if s.refused > 0 { s.shorten_news() }
+        }
         if why is .Busy | .Interrupted { s.edit_turn { mut t => t.steps -= std.num.min<u64>(t.steps, 1) } }
     }
     s.refused = if why is .Rejected { s.refused + 1 } else { 0 }

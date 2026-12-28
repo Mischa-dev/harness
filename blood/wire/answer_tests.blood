@@ -198,6 +198,29 @@ test "where the bytes are cut never matters" {
     }
 }
 
+/// The same answer from a server that is newer than this program: a field in each thing that nobody here knows, and events
+/// and comments between the others.
+fn from_a_newer_server(format: Format, text: str) -> str {
+    let new = "\"zz_new\":{\"usage\":[1,null,\"}\"]},"
+    let out = text.clone()
+    for place in ["data: {", "\"usage\":{", "\"delta\":{", "\"message\":{", "\"response\":{", "\"choices\":[{"] { out = out.replace(place, "$place$new") }
+    out = out.replace("$new}", "${new[..new.len() - 1]}}")
+    if !out.contains("data: {") { return "{$new${out[(out.find("{") ?? 0) + 1..]}" }
+    if format is .OpenAi { return out.replace("data: {", ": a comment\n\nid: 7\nretry: 10\ndata: {") }
+    out.replace("data: {", "data: {\"type\":\"zz_new\",\"index\":0,\"delta\":{\"type\":\"zz\",\"text\":\"no\"}}\n\ndata: {")
+}
+
+test "what a newer provider adds, and nobody here knows, changes nothing" {
+    provide { std.sys.SystemFs } {
+        for (format, path) in fixtures() {
+            let text = std.sys.Fs.read_text(path)?
+            // Events begin with a line of their own, which has nothing that the data doesn't have.
+            let newer = from_a_newer_server(format, std.text.join([l.clone() for l in text.split("\n") if !l.starts_with("event:")], "\n"))
+            assert newer.contains("zz_new") && answer(format, newer, []) == answer(format, text, [])
+        }
+    }
+}
+
 test "an answer that stops early is a failure, wherever it stops" {
     provide { std.sys.SystemFs } {
         for (format, path) in fixtures() {

@@ -767,6 +767,63 @@ def test_every_client_shows_the_same_verdict():
         assert [w for t in pages_ for w in VERDICT.findall(t["text"])] == [w for t in things for w in VERDICT.findall(t["text"])], pages_
     finally: [p.close() for p in pages.values()]; finish(tg, h, bot)
 
+def test_every_client_gets_every_line_in_order_and_nobody_elses():
+    """Two agents talk at once, and several look on. Each line is there once, in the order in which it was said, whatever a client sends that nobody knows."""
+    def brain(a): who = "bo" if "I am bo" in a.system else "ada"; return slowly(*[f"{who}{i} " for i in range(40)], f"about {newest(a)[-3:].strip()}", pause=0.004)
+    h = Home(brain)
+    try:
+        shutil.copytree(h.agent, h.path + "/agents/bo"); h.edit("agents/bo/agent.md", lambda t: t + "\nI am bo.\n")
+        h.start(); one, new, bo, all_ = [Client(h.path + "/harness.sock") for _ in range(4)]
+        one.send(to="ada"); new.send(to="ada", colour={"deep": [1, None]}, version=9); bo.send(to="bo"); all_.send(watch="*", colour=[]); all_.until("kept", "watch")
+        def talk(c, name, **more): return [c.ask(f"question {n}", name, key=f"{name} {n}", **more) for n in range(10, 15)]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool: hers, his = pool.submit(talk, new, "ada", colour="odd", to_come={"say": "no"}), pool.submit(talk, bo, "bo"); hers, his = hers.result(), his.result()
+        for name, said in (("ada", hers), ("bo", his)): assert said == ["".join(f"{name}{i} " for i in range(40)) + f"about {n}" for n in range(10, 15)], (name, said)
+        def done(c, name): own = [l for l in c.seen if l.get("from") == name]; return own and "resting" in own[-1] and any("about 14" in l.get("said", "") for l in own)
+        for c, names in ((one, ["ada"]), (new, ["ada"]), (bo, ["bo"]), (all_, ["ada", "bo"])):
+            while not all(done(c, name) for name in names): c.until("resting")
+        def of(c, name): return [l for l in c.seen if l.get("from") == name and "kept" not in l]
+        assert of(one, "ada") == of(new, "ada") == of(all_, "ada") and of(bo, "bo") == of(all_, "bo") and not of(one, "bo") and not of(new, "bo") and not of(bo, "ada")
+        # What came in pieces is the whole reply, and the questions are heard as they were sent.
+        parts, whole, heard = "", [], []
+        for l in of(all_, "ada"):
+            if "words" in l: parts += l["words"]
+            if "heard" in l: heard.append(l["heard"])
+            if "said" in l: whole.append((parts, l["said"])); parts = ""
+        assert len(whole) == 5 and all(a == b for a, b in whole) and heard == [f"question {n}" for n in range(10, 15)], (whole, heard)
+    finally: h.close()
+
+def test_after_a_stop_no_client_gets_another_word_of_it():
+    h = Home(lambda a: slowly(*[f"long{i} " for i in range(200)], pause=0.02) if newest(a).endswith("a story") else say("short"))
+    try:
+        one, other = h.start(), Client(h.path + "/harness.sock"); other.send(to="ada"); one.send(to="ada", say="a story")
+        one.until("words", "long"); other.until("words", "long"); t = time.time(); other.send(to="ada", stop=True)
+        for c in (one, other): c.until("resting"); c.stopped = len(c.seen)
+        assert time.time() - t < 1; time.sleep(0.3); assert one.ask("again") == "short"; other.until("said", "short")
+        for c in (one, other): assert not any("long" in str(l.get("words", "")) + str(l.get("said", "")) for l in c.seen[c.stopped:]) and not any("said" in l for l in c.seen[:c.stopped]), c.seen
+        # The next question doesn't have it either, and the log says what happened.
+        assert "long199" not in h.provider.asked[-1].all and "you stopped it" in h.run("log", "ada").stdout
+    finally: h.close()
+
+def test_a_worker_goes_on_when_its_agent_is_stopped_and_can_be_stopped_itself():
+    """A stop is for the one it names. What the worker brings is told once, and one that is stopped too says that it ended, and nothing that comes later."""
+    go = threading.Event()
+    def brain(a):
+        if "You are a worker" in a.system: go.wait(6); return say("the report")
+        if "worker:" in newest(a) or "worker 1" in newest(a): return say("heard it")
+        if results(a): time.sleep(6); return say("too late")
+        return call("delegate", task="slow work") if newest(a).endswith("go") else say("fine")
+    for ends in (False, True):
+        go.clear(); h = Home(brain)
+        try:
+            c = h.start(); c.send(to="ada", say="go"); c.until("called"); until(lambda: any("You are a worker" in a.system for a in h.provider.asked)); c.send(to="ada", stop=True)
+            assert c.until("resting")["workers"] == 1
+            if ends: c.send(to="ada/1", stop=True); c.send(to="ada")
+            else: go.set()
+            c.until("said", "heard it"); go.set()
+            assert c.ask("still there?") == "fine"; time.sleep(0.3); log = h.run("log", "ada").stdout
+            assert log.count("worker 1 is done") == 1 and ("the report" in log) == (not ends) and "too late" not in log, log
+        finally: go.set(); h.close()
+
 def test_an_idle_harness_never_wakes():
     h = Home(lambda a: say("hi"))
     def wakes():

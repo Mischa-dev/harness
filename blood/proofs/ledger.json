@@ -213,7 +213,7 @@
    "searched": {
     "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": {
      "states": [
-      2496
+      2656
      ]
     }
    }
@@ -401,6 +401,39 @@
    "next": "All days of ten years in all zones against another library"
   },
   {
+   "id": "S-CANCEL",
+   "subsystem": "state",
+   "method": "all states",
+   "claim": "What was called off or put away never comes, and what is planned comes once for each time it is due, also when it is planned anew under the same name, the clocks are changed, the agent is stopped, or its alarm comes late.",
+   "about": "the real `apply` and `next`, for one name with every kind of reminder, in every order",
+   "checks": [
+    "search:core:what was called off never comes, and what is planned does, in any order with pauses, stops and changed clocks",
+    "test:core:what is paused doesn't come, and goes on with the next time"
+   ],
+   "assumes": [
+    "saved"
+   ],
+   "limits": "So many of each as `Times` in core/timer_model_tests.blood says. What was due while it was put away isn't made up for. What came before it was called off stays among the news.",
+   "controls": [
+    "core:what was called off comes anyway",
+    "core:a pause survives being called off"
+   ],
+   "sources": [
+    "core/timer_model_tests.blood",
+    "core/next.blood",
+    "core/apply.blood"
+   ],
+   "owner": "core/next.blood",
+   "next": "Two names at once",
+   "searched": {
+    "what was called off never comes, and what is planned does, in any order with pauses, stops and changed clocks": {
+     "states": [
+      211090
+     ]
+    }
+   }
+  },
+  {
    "id": "W-MONEY",
    "subsystem": "workers",
    "method": "induction",
@@ -473,7 +506,81 @@
     "core/jobs.blood"
    ],
    "owner": "core/apply.blood",
-   "next": "Workers in the search of S-ORDERS"
+   "next": ""
+  },
+  {
+   "id": "W-ORDER",
+   "subsystem": "workers",
+   "method": "all states",
+   "claim": "With two workers at once, whatever else happens in between: each report counts once and reaches whoever asked for that work, a late one changes nothing, all they may cost stays set aside until they report, and the outcome is the same whichever of them is done first.",
+   "about": "the real `apply`, `next` and `recover`, for one agent that hires two workers, in every order",
+   "checks": [
+    "search:core:two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends",
+    "search:core:two workers for two people keep every promise, and each report goes to whoever asked",
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [
+    "saved"
+   ],
+   "limits": "Two workers, one crash, one stop, one worker called off, one new day, one time to go on after a limit, and one message of each person: so many as `Times` in core/worker_model_tests.blood says. In the second search there is no new day. The same outcome means the same money, workers and news. What the two did to the same files is another matter: a worker can't change what another one has.",
+   "controls": [
+    "core:a worker's result counts again",
+    "core:a worker's budget isn't set aside",
+    "core:a worker's report forgets who asked for it"
+   ],
+   "sources": [
+    "core/worker_model_tests.blood",
+    "core/apply.blood",
+    "core/next.blood",
+    "core/jobs.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "A proof for any number of workers, as W-MONEY is for their money",
+   "searched": {
+    "two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends": {
+     "states": [
+      87466
+     ]
+    },
+    "two workers for two people keep every promise, and each report goes to whoever asked": {
+     "states": [
+      123454
+     ]
+    }
+   }
+  },
+  {
+   "id": "W-STOP",
+   "subsystem": "workers",
+   "method": "all states",
+   "claim": "A stop to an agent loses none of its workers: they go on, stay paid for, and what they find still comes to it, once. One that is called off never does, and all go along when the agent is removed.",
+   "about": "the real `apply`, `next` and `recover` in every order with one stop, and the host for what is removed",
+   "checks": [
+    "search:core:two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends",
+    "test:host:whoever is removed takes their workers along",
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [
+    "saved"
+   ],
+   "limits": "**A stop to an agent doesn't stop its workers.** Whoever wants that has to stop each by its name or have it called off. What they change between the stop and the agent's next turn isn't compared with anything, as no turn is open.",
+   "controls": [
+    "core:workers stay when whoever hired them is gone"
+   ],
+   "sources": [
+    "core/worker_model_tests.blood",
+    "core/apply.blood",
+    "host/board.blood"
+   ],
+   "owner": "host/board.blood",
+   "next": "A stop that ends the workers too, if the owner says so: the order is there for each of them (`ada/1`), and only has to be given to all",
+   "searched": {
+    "two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends": {
+     "states": [
+      87466
+     ]
+    }
+   }
   },
   {
    "id": "W-WORK",
@@ -740,6 +847,98 @@
    "next": ""
   },
   {
+   "id": "A-REACH",
+   "subsystem": "permissions",
+   "method": "tests",
+   "claim": "A program in the sandbox reaches the hosts that its owner named, on the port that was named, over TLS, and nothing else: not this machine, not the network it is in, and not another site behind a name that was allowed.",
+   "about": "reach/ and the real way out, with servers of our own and programs that try to get past it",
+   "checks": [
+    "test:reach:only this host and this port are found",
+    "test:reach:a greeting that two readers could read in two ways is none",
+    "test:reach:no bytes at all make it fall over",
+    "test:reach:an address inside a network needs the owner's word, and some are never reached",
+    "ci:python3 reach/test.py",
+    "ci:python3 reviews/reach.py"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "What is said to a host that was allowed isn't seen. Where many sites share a front, a program can greet one and ask for another inside the encryption. Through a proxy of the owner's, where a name leads isn't known.",
+   "controls": [
+    "core:a public name leads into a private network",
+    "core:a cloud's keys can be reached inside a network",
+    "core:a machine's own keys can be reached inside a network",
+    "core:an address in numbers is a name",
+    "core:a greeting may hide for whom it is",
+    "core:a greeting may have two names",
+    "core:what goes out without TLS is let through",
+    "core:nobody looks at where a name leads",
+    "core:a name may lead to this very machine",
+    "core:a program greets somebody else than it asked for",
+    "core:a second greeting isn't looked at",
+    "core:another port of a named host is open",
+    "core:a sandbox with a network is taken for one without"
+   ],
+   "sources": [
+    "reach/place.blood",
+    "reach/hello.blood",
+    "reach/ask.blood",
+    "reach/cli/run.blood",
+    "reach/cli/order.blood"
+   ],
+   "owner": "reach/place.blood",
+   "next": "Greetings of ten common programs, recorded and read by it"
+  },
+  {
+   "id": "A-VOICE",
+   "subsystem": "permissions",
+   "method": "tests",
+   "claim": "A recording counts as the owner's words only if it came as a voice note of theirs. Any other is read by the reader, if somebody asks for it. What was only heard doesn't do what is hard to take back without a yes.",
+   "about": "parts/, and the voice pack with the real harness and stand-ins for the services",
+   "checks": [
+    "test:parts:what somebody said into their phone is their word, and any other recording isn't",
+    "ci:python3 packs/voice/tests/test.py",
+    "ci:python3 reviews/packs.py"
+   ],
+   "assumes": [],
+   "limits": "Nobody knows whose voice it is: whoever holds the owner's phone speaks as the owner. What was heard can be wrong, and is shown. No real service was asked, and no engine heard a real person.",
+   "controls": [
+    "core:any recording is the owner's word"
+   ],
+   "sources": [
+    "parts/host.blood",
+    "packs/voice/media/main.py"
+   ],
+   "owner": "parts/host.blood",
+   "next": "Fifty recordings of people, with a yes that depends on one word"
+  },
+  {
+   "id": "A-BROWSER",
+   "subsystem": "permissions",
+   "method": "tests",
+   "claim": "The browser sends a form, an order or a file only after a yes to exactly what goes out and where, and once. It opens only the sites that were named, and doesn't give the agent a password.",
+   "about": "the research pack with a real Chromium and sites of our own, honest ones and others",
+   "checks": [
+    "ci:python3 packs/research/tests/test_browser.py",
+    "ci:python3 packs/research/tests/test_forms.py",
+    "ci:python3 reviews/packs.py",
+    "ci:python3 reviews/clouds.py"
+   ],
+   "assumes": [],
+   "limits": "Never tried with a real site. Where there is no Chromium, `test_browser.py` says so and tests nothing. A site can do something else with an order than it says. What a site does when it is only looked at needs no yes.",
+   "controls": [
+    "core:an order goes again when the browser asks again",
+    "core:a page sends what it likes"
+   ],
+   "sources": [
+    "packs/research/servers/browser.py",
+    "packs/research/servers/forms.py",
+    "packs/research/servers/gate.py"
+   ],
+   "owner": "packs/research/servers/browser.py",
+   "next": "Ten real sites that sell something, up to the question"
+  },
+  {
    "id": "A-LESS",
    "subsystem": "permissions",
    "method": "tests",
@@ -762,7 +961,50 @@
     "full/crew.blood"
    ],
    "owner": "parts/toolbox.blood",
-   "next": "Grants as sets, and a proof that each hand over makes them smaller"
+   "next": "The walls of a part and of a definition in the model of A-HANDED"
+  },
+  {
+   "id": "A-HANDED",
+   "subsystem": "permissions",
+   "method": "induction",
+   "claim": "Whoever is given work or put under further rules can do nothing that whoever gave it couldn't, also with a yes, and however often it is handed on. A worker changes nothing outside the places it was given. No yes opens a wall, and a yes to a tool for good is no yes to what it does besides.",
+   "about": "Authority.lean, a model of `Policy.check`, `Gate.clear` and what a worker gets, with any rules and any calls",
+   "checks": [
+    "lean:Harness.Authority.no_call_of_the_last_is_beyond_the_first",
+    "lean:Harness.Authority.no_wall_moves",
+    "lean:Harness.Authority.worker_changes_its_own",
+    "lean:Harness.Authority.no_yes_opens_a_wall",
+    "lean:Harness.Authority.a_yes_for_good_is_for_the_tool",
+    "traces:walls write",
+    "traces:walls run",
+    "traces:worker write",
+    "traces:gate, with a yes"
+   ],
+   "assumes": [
+    "machine"
+   ],
+   "limits": "Where a path really leads is asked of the disk, and the model begins after that. What a tool says that a call will do is believed. A worker with a copy of its own may change all of the copy, and isn't in it. Neither are money and messages. Skills and notes have no rights in the program at all, so there is nothing to prove of them. That a definition from elsewhere gives no more without a yes is tested (G-ALL), and not proven.",
+   "controls": [
+    "model:a worker is held to its places and to nothing else",
+    "model:a worker is given what its agent doesn't have",
+    "model:a yes opens a wall",
+    "model:a yes to a tool for good is one to all it does"
+   ],
+   "sources": [
+    "walls/policy.blood",
+    "walls/gate.blood",
+    "full/crew.blood",
+    "full/staff.blood"
+   ],
+   "owner": "walls/policy.blood",
+   "next": "The lines of a definition, and what a part was granted, in the same order",
+   "statements": {
+    "Harness.Authority.no_call_of_the_last_is_beyond_the_first": "afd9e6ae045631f",
+    "Harness.Authority.no_wall_moves": "e76b2e0f283825b1",
+    "Harness.Authority.worker_changes_its_own": "1c2681bf47086822",
+    "Harness.Authority.no_yes_opens_a_wall": "f7a8870a1c3abe26",
+    "Harness.Authority.a_yes_for_good_is_for_the_tool": "13c805b2fbb6c86f"
+   }
   },
   {
    "id": "A-REVOKE",
@@ -1271,6 +1513,62 @@
    "next": "Nothing planned: it would need a judgement about meaning"
   },
   {
+   "id": "R-ASK",
+   "subsystem": "recovery",
+   "method": "tests",
+   "claim": "When nobody knows whether something was done outside, the other side is asked before it is done again, if it can be asked. If not, whoever asked is told that it may have been done.",
+   "about": "channel/, mcp/, seven messengers, mail, calendars, and programs on other machines, each with a stand-in that takes something and loses the answer",
+   "checks": [
+    "test:channel:a piece that may have arrived is asked about before it is sent again",
+    "test:mcp:a call that may have happened says so, unless it only looks",
+    "test:mcp:a server that dies during a call may have done it, and is started again for the next",
+    "ci:python3 packs/communication/test.py",
+    "ci:EXECUTION_STANDIN=1 python3 packs/execution/tests/test.py",
+    "ci:python3 reviews/packs.py",
+    "ci:python3 reviews/clouds.py"
+   ],
+   "assumes": [],
+   "limits": "Only stand-ins were asked. For a tool of somebody else's server nobody looks by themselves: the agent is told, and whether it looks is up to it (R-DOUBT). WhatsApp can't be asked for all of it, so a message may come twice there and says so. Telegram can only be asked about the last 30 messages.",
+   "controls": [
+    "ci:python3 packs/communication/controls.py",
+    "ci:python3 packs/execution/tests/broken.py --quick"
+   ],
+   "sources": [
+    "channel/channel.blood",
+    "mcp/program.blood",
+    "packs/communication/controls.py",
+    "packs/execution/tests/broken.py"
+   ],
+   "owner": "channel/channel.blood",
+   "next": "The same against the real services, with a line that is cut"
+  },
+  {
+   "id": "R-KEY",
+   "subsystem": "recovery",
+   "method": "tests",
+   "claim": "What is sent a second time has the key that it had the first time. So a service that keeps keys makes one thing of it, and a message that comes twice is answered once.",
+   "about": "the program `harness` killed after it spoke, the messengers and the board of a crew with stand-ins that keep keys as the real ones say they do",
+   "checks": [
+    "ci:python3 full/e2e.py",
+    "ci:python3 packs/communication/test.py",
+    "ci:python3 packs/teams/tests/test.py"
+   ],
+   "assumes": [],
+   "limits": "It is worth as much as the service's memory. Discord says \"a few minutes\", and nobody measured it. Matrix and Google Chat say that the same key is the same message. Slack, WhatsApp, Twilio and Telegram take no key, and there only R-ASK helps. A call to a tool of somebody else's server has no key that the server could know it by. A key of a message to an agent is known for the next 1,024.",
+   "controls": [
+    "ci:python3 packs/communication/controls.py",
+    "ci:python3 packs/teams/tests/controls.py"
+   ],
+   "sources": [
+    "channel/channel.blood",
+    "host/board.blood",
+    "packs/communication/controls.py",
+    "packs/teams/tests/controls.py"
+   ],
+   "owner": "channel/channel.blood",
+   "next": "One key sent twice to each real service, after a minute, an hour and a day"
+  },
+  {
    "id": "R-LIVE",
    "subsystem": "recovery",
    "method": "tests",
@@ -1299,7 +1597,7 @@
    "searched": {
     "whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": {
      "states": [
-      2496
+      2656
      ]
     }
    }
@@ -1551,16 +1849,17 @@
    "id": "V-SEARCH",
    "subsystem": "completion",
    "method": "all states",
-   "claim": "The same of the program itself, for a few edits, checks, crashes, stops and orders in every order.",
+   "claim": "The same of the program itself, for a few edits, checks, crashes, stops and orders in every order, and with two workers who change the work and are done in either order.",
    "about": "the real `apply`, `next` and `recover`",
    "checks": [
     "search:core:work is called verified only if the host saw exactly that work hold, whatever comes in between",
-    "search:core:the same with what the owner asks for in passing, and wants to see for themselves"
+    "search:core:the same with what the owner asks for in passing, and wants to see for themselves",
+    "search:core:the same with two workers who change the work, and are done in either order"
    ],
    "assumes": [
     "saved"
    ],
-   "limits": "So many of each as `Limits` says. No workers.",
+   "limits": "So many of each as `Limits` says. With workers the owner writes once, sets nothing new, and each kind of thing happens less often.",
    "controls": [
     "core:the checks of another turn count",
     "core:what was found about other work counts"
@@ -1570,20 +1869,26 @@
     "core/proof.blood"
    ],
    "owner": "core/proof_model_tests.blood",
-   "next": "Workers in this search",
+   "next": "What workers change after their agent was stopped, which no turn looks at",
    "searched": {
     "work is called verified only if the host saw exactly that work hold, whatever comes in between": {
      "states": [
-      145670
+      161698
      ]
     },
     "the same with what the owner asks for in passing, and wants to see for themselves": {
      "states": [
-      166850,
-      46190
+      184078,
+      51580
+     ]
+    },
+    "the same with two workers who change the work, and are done in either order": {
+     "states": [
+      176586
      ]
     }
-   }
+   },
+   "eased": "Nothing was taken away. Workers are in a search of their own now, so the limits don't say any more that there are none."
   },
   {
    "id": "C-WITH",
@@ -1876,6 +2181,34 @@
    "eased": "It was covered by nothing, and is tested now. It doesn't promise an answer from a part of another version any more, because such a part never runs."
   },
   {
+   "id": "K-UPGRADE",
+   "subsystem": "packages",
+   "method": "tests",
+   "claim": "A newer harness takes over the agents of an older one with all they know, and an older one leaves alone what a newer one wrote. An update that ends in the middle, or after which not everyone is well, leaves everyone with the older or the newer programs and never with some of each.",
+   "about": "store/, agent/, and `harness update` with programs that differ in their number, killed at each step",
+   "checks": [
+    "test:store:a store that a newer version wrote is refused, and stays as it is to the byte",
+    "test:agent:an agent from before there was a store moves in with all of its life",
+    "test:agent:the bytes of every kind of event never change",
+    "test:full:whatever ends an update in the middle, everyone has the old part or the new one",
+    "ci:python3 profiles/test_update.py"
+   ],
+   "assumes": [],
+   "limits": "Nothing was released yet, so the \"newer version\" is the same one with another number, or an old build where `OLD_BIN` names one, which CI doesn't. It isn't seen whether somebody answers worse after an update.",
+   "controls": [
+    "core:a store that says nothing one can read is an old one",
+    "core:during an update nobody has the part",
+    "core:an update breaks off with the old mark"
+   ],
+   "sources": [
+    "store/store.blood",
+    "agent/agent.blood",
+    "profiles/test_update.py"
+   ],
+   "owner": "store/store.blood",
+   "next": "Homes that each released version made, kept and updated in CI"
+  },
+  {
    "id": "M-SAME",
    "subsystem": "memory",
    "method": "tests",
@@ -2028,19 +2361,39 @@
   {
    "id": "M-ROOM",
    "subsystem": "memory",
-   "method": "not covered",
-   "claim": "What is sent to the model fits what it can read, by the provider's own count, and the instructions are always in it.",
-   "about": "-",
-   "checks": [],
-   "assumes": [],
-   "limits": "Whether a conversation is put away goes by the provider's own count of the last request. What came since isn't in it, and that can be as many tokens as it has bytes. If it was too much, the provider says so, and M-LONG is about what follows.",
-   "controls": [],
+   "method": "tests",
+   "claim": "Before a request goes out it is counted for at least what it is, if no token is shorter than a byte or longer than eight. A conversation that may no longer fit is made shorter first. What an agent is, what it may do and what its owner just said is sent whole and is never what is cut to make room. If the provider refuses it all the same, it is cut further and sent again.",
+   "about": "the real `apply`, `next` and the request that is made of a state, for 600 random lives of agents with little and with much room, with a pretend count between a token a byte and one for eight, in which each byte weighs on its own, so that leaving something out never makes the rest count for more. And Room.lean, for the sums in a life of any length",
+   "checks": [
+    "lean:Harness.Room.what_is_taken_to_fit_fits",
+    "test:core:what goes out is never more than was counted before, what the owner asks is in it, and what can be put away is",
+    "test:core:a model with little room reads what thirty calls brought at once, by how each begins",
+    "test:core:ten pictures count before they are a part of the conversation, and so does a head full of plans",
+    "test:core:a message that no model could take is shown by its start and end",
+    "test:core:long messages are shortened when the provider says that it was sent too much"
+   ],
+   "assumes": [
+    "prices"
+   ],
+   "limits": "**That it fits isn't promised:** a rule of a hundred pages is sent whole, also to a model that has no room for it, and then the agent says that it can't go on. The first count goes by bytes, and so does every one where the provider doesn't say what it counted. Another model may count otherwise, and that is only known after its first answer. A line of some 100 bytes stands for each result that was put away, and isn't counted before the next answer. A server that cuts off the start by itself and says nothing isn't noticed. An owner's message past 256 KB, or a long one that was refused, is shown by its start and end (M-LONG). A part can put other instructions in place of these.",
+   "controls": [
+    "model:PM-1: what is put away takes off more tokens than it had",
+    "core:a request counts as less than it is once results are put away",
+    "core:many results at once that don't fit stop it for good",
+    "core:pictures aren't counted before they are sent"
+   ],
    "sources": [
-    "core/fold.blood"
+    "core/fold.blood",
+    "core/next.blood",
+    "core/apply.blood",
+    "core/room_tests.blood"
    ],
    "owner": "core/fold.blood",
-   "next": "Count what came since as B-CUT does, and put away before the provider refuses",
-   "eased": "Nothing was taken away. What came since the last count can be a token a byte, as was measured, and the limits say so now. What of that is counted has a claim of its own: B-CUT."
+   "next": "Tie the sums of the model to the program by traces. So far the tests are what ties them",
+   "eased": "It wasn't covered, and is tested now. It no longer says that a request always fits, which nobody can promise for what is sent whole, and says what does hold instead.",
+   "statements": {
+    "Harness.Room.what_is_taken_to_fit_fits": "857c12397af91577"
+   }
   },
   {
    "id": "N-BYTES",
@@ -2152,6 +2505,222 @@
    "eased": "It was covered by nothing, and is tested now. It asks for more than before: also what is shown later."
   },
   {
+   "id": "N-ORDER",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "Whoever watches an agent gets each line about it once and in the order in which it was said, also while others talk at the same time. The pieces of a reply make up the whole of it.",
+   "about": "the program `harness` with four clients on two agents that talk at once, and the reading of what a provider streams",
+   "checks": [
+    "ci:python3 full/e2e.py",
+    "test:net:a streamed call gives its text in pieces and its reply at the end, in every format",
+    "test:wire:where the bytes are cut never matters"
+   ],
+   "assumes": [],
+   "limits": "On one connection. Lines about two agents come mixed. Whoever reads too slowly is hung up on, and what was said while nobody listened isn't sent later: `show` has it. After a crash the last reply can come a second time, with the same key.",
+   "controls": [
+    "core:everybody hears what is said to everybody"
+   ],
+   "sources": [
+    "host/client.blood",
+    "host/host.blood",
+    "wire/answer.blood"
+   ],
+   "owner": "host/client.blood",
+   "next": "A number on each line, so that a client can tell that one is missing"
+  },
+  {
+   "id": "N-STOP",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "A stop ends the call to the model, also in the middle of an answer, and nothing more of that answer is shown, kept or acted on.",
+   "about": "the program `harness` with a model that streams, and net/ with a server that is slow",
+   "checks": [
+    "ci:python3 full/e2e.py",
+    "test:net:another thread stops a waiting call within 20 ms, and a stop between calls ends the next one",
+    "test:net:the caller can stop from inside the call",
+    "test:host:words that come right after a question was sent cut it",
+    "test:host:a stop to many stops whoever is awake",
+    "search:core:every order of events within reach keeps every promise"
+   ],
+   "assumes": [],
+   "limits": "What was shown before the stop stays on the screen. What a tool had begun outside isn't undone, and the agent is told that nobody knows how it ended. The provider may go on writing and ask for its money: B-CUT. Workers go on: W-STOP.",
+   "controls": [
+    "core:stopping doesn't stop",
+    "core:a cut that comes before its call is lost",
+    "core:a stop to many stops nobody"
+   ],
+   "sources": [
+    "host/away.blood",
+    "host/board.blood",
+    "net/net.blood",
+    "core/apply.blood"
+   ],
+   "owner": "host/away.blood",
+   "next": "",
+   "searched": {
+    "every order of events within reach keeps every promise": {
+     "states": [
+      407356
+     ],
+     "depth": 8
+    }
+   }
+  },
+  {
+   "id": "N-UNKNOWN",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "What a newer provider, server or client says beside what is known here changes nothing: further fields, kinds of events, and lines that make no sense.",
+   "about": "each recorded answer of the providers with a new field in each of its parts and new events between them, and the program `harness` with a client that sends fields of its own",
+   "checks": [
+    "test:wire:what a newer provider adds, and nobody here knows, changes nothing",
+    "test:wire:servers that leave out parts of a Responses stream are understood",
+    "test:mcp:nonsense before an answer is skipped",
+    "test:agent:a letter from a newer version stays where it is, and so do those around it",
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [],
+   "limits": "Words that only come in a new kind of event are missing then. A new field that changes what another one means isn't noticed. A packaged channel is held more strictly: what it says beyond the words it may say isn't passed on (N-CHANNEL). A field of our own that is spelled wrong is passed over too, and nobody is told.",
+   "controls": [
+    "core:a field that nobody knows breaks an answer"
+   ],
+   "sources": [
+    "wire/answer.blood",
+    "wire/responses.blood",
+    "mcp/program.blood",
+    "host/client.blood"
+   ],
+   "owner": "wire/answer.blood",
+   "next": "The same for each line of the harness, in the clients of all languages"
+  },
+  {
+   "id": "N-ROUTE",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "What an agent says goes to the one it is for and nobody else: the client that watches this agent, the person who asked on the channel they asked on, and the call that was made.",
+   "about": "core/, beside/, host/, mcp/ and the program `harness`",
+   "checks": [
+    "test:core:a turn answers one address, and only the owner breaks in",
+    "test:core:what comes back late goes to whoever asked for it",
+    "test:beside:nobody is anyone of another channel, and nobody is no one",
+    "test:beside:what an agent says and does isn't told to whoever brought it words",
+    "test:host:words only leave for people the owner knows, or with a yes",
+    "test:mcp:a program is asked for several things at once, and each answer finds its question",
+    "ci:python3 full/e2e.py"
+   ],
+   "assumes": [],
+   "limits": "A client can watch every agent if it asks to: whoever can open the socket is the owner. Who somebody is on a channel, the channel says (N-CHANNEL).",
+   "controls": [
+    "core:a second request is forgotten",
+    "core:everybody hears what is said to everybody",
+    "core:a channel answers at another one's place",
+    "core:a channel hears what the agent says to others"
+   ],
+   "sources": [
+    "core/apply.blood",
+    "beside/judge.blood",
+    "host/client.blood",
+    "host/people.blood",
+    "mcp/program.blood"
+   ],
+   "owner": "core/apply.blood",
+   "next": "Several people in the search of S-ORDERS, each with a channel of their own"
+  },
+  {
+   "id": "N-CHANNEL",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "A packaged channel speaks only for people of its own channel, to agents it was given to, and never reads a file by its path. What waits for it goes out in order, and is given again until it says that it arrived.",
+   "about": "beside/, channel/, seven messengers with a stand-in for each service, and a channel that means no good",
+   "checks": [
+    "test:beside:nobody is anyone of another channel, and nobody is no one",
+    "test:beside:a path of the owner's is never read for it",
+    "test:beside:no other word of the harness gets through",
+    "test:channel:what waits goes out in order, and in as many pieces as it takes",
+    "test:channel:nobody can try all the numbers",
+    "ci:python3 full/beside.py",
+    "ci:python3 packs/communication/test.py",
+    "ci:python3 reviews/beside.py",
+    "ci:python3 reviews/doors.py"
+   ],
+   "assumes": [],
+   "limits": "No real service was ever asked. The channel is believed about who of its people wrote. One that hears nobody any more isn't noticed.",
+   "controls": [
+    "core:a channel speaks for another one",
+    "core:a channel answers at another one's place",
+    "core:a channel reaches every agent",
+    "core:a channel has a file read by its path",
+    "core:a channel says words that nobody knows",
+    "ci:python3 packs/communication/controls.py"
+   ],
+   "sources": [
+    "beside/judge.blood",
+    "beside/manifest.blood",
+    "channel/channel.blood",
+    "packs/communication/controls.py"
+   ],
+   "owner": "beside/judge.blood",
+   "next": "One account at each real service, and a week with it"
+  },
+  {
+   "id": "N-SIGN",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "Only the answer to the question that was just asked, from the service that was asked, makes a sign-in. Its key goes to that service only, and no agent, log or error shows it.",
+   "about": "the program `signin` with stand-ins for a service and a server, honest ones and others",
+   "checks": [
+    "test:signin:only the answer to this very question counts",
+    "test:signin:an answer from another service is never taken to this one",
+    "test:signin:a server can only speak for itself",
+    "test:signin:the challenge is the one of RFC 7636, appendix B",
+    "test:signin:nothing that is said about it has a key in it",
+    "ci:python3 full/signin.py",
+    "ci:python3 reviews/signin.py"
+   ],
+   "assumes": [],
+   "limits": "No real service was signed in to. The keys are in files that every program of the same user can read. A service that doesn't say who it is in its answer is only told apart by the number that we gave with the question. Whoever holds the browser can say yes in the owner's place.",
+   "controls": [
+    "core:an answer to somebody else's question signs in",
+    "core:an answer from another service is taken to this one",
+    "core:a server speaks for another one",
+    "core:what a service says about an error is shown as it is"
+   ],
+   "sources": [
+    "signin/agree.blood",
+    "signin/find.blood",
+    "signin/ask.blood",
+    "signin/held.blood"
+   ],
+   "owner": "signin/agree.blood",
+   "next": "A sign-in at two real services"
+  },
+  {
+   "id": "N-FRESH",
+   "subsystem": "protocols",
+   "method": "tests",
+   "claim": "A sign-in isn't lost when getting its next key is killed at any step, asked for by many at once or refused on a bad day. Only the service's own no ends it, and then the owner is told what to do.",
+   "about": "the program `signin`, killed at each step, and with a clock that is set",
+   "checks": [
+    "test:signin:a new key takes the place of the old one, and so does what gets the next",
+    "test:signin:an answer that is cut off, or no answer, changes nothing",
+    "test:signin:only the service's own no ends it, and never a bad day",
+    "test:signin:it is due before it ends, and when the clock was set",
+    "ci:python3 full/signin.py",
+    "ci:python3 reviews/signin.py"
+   ],
+   "assumes": [],
+   "limits": "Where a service takes back the old key as it gives the new one, and the machine loses power or `curl` is killed too between the two, the owner has to sign in again.",
+   "controls": [
+    "core:what gets the next key is forgotten",
+    "core:a bad day ends a sign-in"
+   ],
+   "sources": [
+    "signin/held.blood"
+   ],
+   "owner": "signin/held.blood",
+   "next": "The same with power that is cut, as in R-LIVE"
+  },
+  {
    "id": "T-IMPORT",
    "subsystem": "learning",
    "method": "tests",
@@ -2202,6 +2771,83 @@
    "eased": "It was covered by nothing, and is tested now, for each of the four programs that an import reads. The program that is broken for it is the importer itself."
   },
   {
+   "id": "T-BACK",
+   "subsystem": "learning",
+   "method": "tests",
+   "claim": "A way of working that was learned, and a skill or part from a shelf, can be taken back to what it was before. If somebody changed that earlier one, it isn't put back without a question.",
+   "about": "the learning pack and `harness part rollback`, with the real harness",
+   "checks": [
+    "ci:python3 packs/learning/tests/test.py",
+    "ci:python3 reviews/shelf.py",
+    "test:shelves:whatever ends it in the middle, a skill is the old one or the new one"
+   ],
+   "assumes": [],
+   "limits": "Two earlier ones of what was learned are kept. **A skill that the agent wrote as a file, with `learns yes`, has none**: when it writes one again under the same name, the text before it is gone but for the log, which has it in the call. What the agent did by a bad skill isn't undone.",
+   "controls": [
+    "core:an earlier version that was changed comes back",
+    "ci:python3 packs/learning/tests/controls.py"
+   ],
+   "sources": [
+    "packs/learning/parts/learning.js",
+    "shelves/get.blood",
+    "shelves/home.blood",
+    "packs/learning/tests/controls.py"
+   ],
+   "owner": "packs/learning/parts/learning.js",
+   "next": "Keep the text before it when an agent writes a skill again"
+  },
+  {
+   "id": "T-FROM",
+   "subsystem": "learning",
+   "method": "tests",
+   "claim": "The owner can see where a skill is from: the shelf or folder it was taken from, or the work it was learned in, with a word about each time a stranger's text was read during that work.",
+   "about": "the learning pack and shelves/, with the real harness",
+   "checks": [
+    "ci:python3 packs/learning/tests/test.py",
+    "ci:python3 reviews/shelf.py",
+    "ci:python3 full/skills.py"
+   ],
+   "assumes": [],
+   "limits": "It says what was read, and not what of it went into the skill: a model puts it into its own words. What an export says about where something is from is a claim of whoever wrote it, and is shown as one. A file that somebody put into `skills/` by hand says nothing.",
+   "controls": [
+    "core:an import is believed about where it is from",
+    "ci:python3 packs/learning/tests/controls.py"
+   ],
+   "sources": [
+    "packs/learning/parts/learning.js",
+    "shelves/give.blood",
+    "shelves/tell.blood",
+    "packs/learning/tests/controls.py"
+   ],
+   "owner": "packs/learning/parts/learning.js",
+   "next": "Mark every text with where it comes from, as for M-OUTSIDE"
+  },
+  {
+   "id": "T-LEARN",
+   "subsystem": "learning",
+   "method": "tests",
+   "claim": "What an agent learns gives it no right that it didn't have, and none of it is used before its owner's yes. With `auto` it is only if the trials were clearly better and nothing from outside was ever read.",
+   "about": "the learning pack, and `learn` of the harness",
+   "checks": [
+    "ci:python3 packs/learning/tests/test.py",
+    "test:skills:an agent writes skills of its own, and none of anybody else's",
+    "ci:python3 reviews/daily.py"
+   ],
+   "assumes": [],
+   "limits": "With the rights it has, an agent can do harm by a bad skill. Notes are no skills: it writes those by itself, and they can say how something is done.",
+   "controls": [
+    "ci:python3 packs/learning/tests/controls.py"
+   ],
+   "sources": [
+    "packs/learning/parts/learning.js",
+    "skills/skills.blood",
+    "full/crew.blood",
+    "packs/learning/tests/controls.py"
+   ],
+   "owner": "packs/learning/parts/learning.js",
+   "next": "Skills by somebody who means harm, tried with each of the rights that an agent may have"
+  },
+  {
    "id": "T-BACKUP",
    "subsystem": "learning",
    "method": "tests",
@@ -2211,17 +2857,29 @@
     "test:agent:a life goes into a backup and out of it, and is the same to the last entry",
     "test:agent:what came due since the backup doesn't come all at once",
     "test:full:any byte that changed and any end that is missing is noticed",
-    "test:full:nothing gets out of the folder"
+    "test:full:nothing gets out of the folder",
+    "test:agent:what was begun isn't gone on with, and it is told of that",
+    "test:agent:a letter that wasn't opened is told of, and a stranger's words aren't",
+    "test:agent:the clocks were changed between the backup and now",
+    "ci:python3 reviews/clouds.py"
    ],
    "assumes": [],
    "limits": "",
-   "controls": [],
+   "controls": [
+    "core:what came due since the backup comes at once",
+    "core:a life from a backup goes on with what it had begun",
+    "core:a life from a backup misses a change of the clock",
+    "core:a life from a backup hears a stranger's words",
+    "core:a damaged backup is taken",
+    "core:a backup can write anywhere",
+    "core:a backup of one leaves out what its checks go by"
+   ],
    "sources": [
     "agent/revive.blood",
     "full/archive.blood"
    ],
    "owner": "agent/revive.blood",
-   "next": ""
+   "next": "A backup of an earlier version, read by each later one"
   },
   {
    "id": "U-YES",
@@ -2470,10 +3128,37 @@
    "checks": [
     "test:core:a turn that was set aside and is let go leaves nothing for the next one to end with"
    ]
+  },
+  {
+   "id": "PM-1",
+   "was": "Results that were put away took off as many tokens as a quarter of their bytes. Prose has up to eight bytes a token, so the next request counted as less than it was, and one that was too long could go out.",
+   "mended": "They take off an eighth.",
+   "checks": [
+    "lean:Harness.Room.never_taken_for_less",
+    "test:core:what goes out is never more than was counted before, what the owner asks is in it, and what can be put away is"
+   ]
+  },
+  {
+   "id": "PM-2",
+   "was": "Many results of one step that together didn't fit were each short enough to stay as they were. The provider refused the request four times, and the agent stood still until its owner came.",
+   "mended": "After the second refusal what just came is cut to how it begins, too.",
+   "checks": [
+    "test:core:a model with little room reads what thirty calls brought at once, by how each begins"
+   ]
+  },
+  {
+   "id": "PM-3",
+   "was": "Whether a request may be a long one, which costs more a token, was decided without the pictures of a message and with too little for many plans. So less could be set aside than it cost.",
+   "mended": "Both count.",
+   "checks": [
+    "test:core:ten pictures count before they are a part of the conversation, and so does a head full of plans"
+   ]
   }
  ],
  "gone": [],
  "tests": {
+  "agent:a letter from a newer version stays where it is, and so do those around it": "5 1a0d550c",
+  "agent:a letter that wasn't opened is told of, and a stranger's words aren't": "2 0540a320",
   "agent:a life goes into a backup and out of it, and is the same to the last entry": "12 8e8d4f35",
   "agent:an agent comes back exactly as it was": "2 e83e0df4",
   "agent:an agent from before there was a store moves in with all of its life": "3 b3c25367",
@@ -2481,16 +3166,25 @@
   "agent:marks find what reading everything finds": "10 cce96b30",
   "agent:nothing more is run by rules that have changed, and nothing is lost by that": "8 5ca0aef5",
   "agent:the bytes of every kind of event never change": "10 ad4836e6",
+  "agent:the clocks were changed between the backup and now": "3 b73b0d67",
   "agent:the same when they are sorted": "11 fdd918b1",
   "agent:what came due since the backup doesn't come all at once": "4 643c6b06",
   "agent:what the owner wants wiped never comes up again, and a note about it goes too": "3 c391727a",
+  "agent:what was begun isn't gone on with, and it is told of that": "3 a76147ee",
   "agent:what was done in an earlier conversation isn't done again without a second look": "13 b2c3753d",
   "agent:whenever the power goes, nothing is done twice or uncounted, and whoever wrote gets an answer": "8 c94d720f",
   "agent:whoever is gone leaves no marks, and the next one of that name finds nothing of theirs": "12 60062db7",
   "agent:wiped words go from reminders, from what waits, and from what a helper sees": "4 b1c7c143",
+  "beside:a path of the owner's is never read for it": "3 9ebde8c9",
+  "beside:no other word of the harness gets through": "2 64fde07b",
+  "beside:nobody is anyone of another channel, and nobody is no one": "8 f6d1ccdc",
+  "beside:what an agent says and does isn't told to whoever brought it words": "6 7d2d88e4",
   "broker:a key that a server says back is hidden, however the answer is cut": "3 03376eb8",
   "broker:a request goes out with the route's key, and without the caller's": "2 0905fff7",
   "broker:whatever a provider sends, the caller gets one sound answer or none": "5 203ee254",
+  "channel:a piece that may have arrived is asked about before it is sent again": "11 db3627ca",
+  "channel:nobody can try all the numbers": "4 6c9efb68",
+  "channel:what waits goes out in order, and in as many pieces as it takes": "6 085dd227",
   "chat:a call that doesn't fit says so, and v shows all of it": "2 a4e293d3",
   "chat:a yes is for the call on the screen, and never for one that just came up": "10 d39d2ef8",
   "chat:nothing from a model can move the cursor, hide words or turn them around": "3 64fa5715",
@@ -2501,41 +3195,49 @@
   "core:a job that waits for a worker goes on when that one is done, or was dismissed": "3 7888060b",
   "core:a long message that can't be paid for is read by its start and end": "9 9d2962da",
   "core:a message that no model could take is shown by its start and end": "2 2f6a65b0",
+  "core:a model with little room reads what thirty calls brought at once, by how each begins": "5 65ca75ae",
   "core:a state with and without acts comes back as it was": "1 3b00bac1",
+  "core:a turn answers one address, and only the owner breaks in": "8 47467599",
   "core:a turn that was set aside and is let go leaves nothing for the next one to end with": "3 aa5a9e56",
   "core:a worker's report isn't lost with the job that wanted it": "3 57ecc665",
   "core:an agent can't write the harness's line, and what is wiped is wiped here too": "2 b0a39f3e",
-  "core:an agent that would never answer is seen": "8 98de9d79",
+  "core:an agent that would never answer is seen": "11 f84d7b55",
   "core:eight in the morning stays eight in the morning when the clocks are changed": "4 8aeba46e",
-  "core:every order of events keeps every promise when a part runs the turns": "6 4588e2d4",
-  "core:every order of events keeps every promise when a part runs the turns, from the other starts": "6 b82dd8c2",
-  "core:every order of events within reach keeps every promise": "6 75ec826b",
-  "core:every order of events within reach keeps every promise, from the other starts": "6 1f56e48c",
-  "core:it keeps every promise when each conversation is put away": "6 798bdf34",
-  "core:it keeps every promise when each conversation is put away, from the other starts": "6 62b5637d",
+  "core:every order of events keeps every promise when a part runs the turns": "9 0a4d1d58",
+  "core:every order of events keeps every promise when a part runs the turns, from the other starts": "9 0a4a1333",
+  "core:every order of events within reach keeps every promise": "9 457886b9",
+  "core:every order of events within reach keeps every promise, from the other starts": "9 277f650b",
+  "core:it keeps every promise when each conversation is put away": "9 f3b25032",
+  "core:it keeps every promise when each conversation is put away, from the other starts": "9 36749092",
   "core:long messages are shortened when the provider says that it was sent too much": "5 60ae6b13",
   "core:no words look like the harness's line, whatever is between its letters": "5 eabbe4d6",
   "core:nothing that the runtime sends for an agent has the harness's line in it": "5 efdb52cd",
+  "core:ten pictures count before they are a part of the conversation, and so does a head full of plans": "2 3e724d8e",
   "core:that words from outside were there is known for good": "9 aafdd273",
   "core:the hour that is left out loses nothing, and the one that comes twice brings nothing twice": "3 6f1c61ae",
-  "core:the same with what the owner asks for in passing, and wants to see for themselves": "9 ba9da8df",
+  "core:the same with two workers who change the work, and are done in either order": "10 8c53fdf7",
+  "core:the same with what the owner asks for in passing, and wants to see for themselves": "12 1b81bc6b",
+  "core:two workers for two people keep every promise, and each report goes to whoever asked": "5 8089456d",
+  "core:two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends": "5 a7e287ba",
   "core:unread outside words are never shown, even if the model is asked too early": "3 28c78c2e",
   "core:what a tool brought costs as many tokens as it has bytes, if nobody will ever say how many it were": "3 a36839ea",
   "core:what came since the provider last counted is paid for too": "8 090c82a1",
   "core:what comes back late goes to whoever asked for it": "3 ada53d31",
+  "core:what goes out is never more than was counted before, what the owner asks is in it, and what can be put away is": "11 66c21f8a",
   "core:what is paused doesn't come, and goes on with the next time": "6 46dc6146",
+  "core:what was called off never comes, and what is planned does, in any order with pauses, stops and changed clocks": "1 cf512c99",
   "core:what was cut off may have been done, so it isn't just done again, and what failed is": "5 c5e8de55",
   "core:what workers do belongs to the turn that hears from them, with all that was asked for": "5 2e0065ba",
-  "core:whoever waits gets an answer when a part runs the turns": "6 a2c2a503",
-  "core:whoever waits gets an answer when a part runs the turns, from the other starts": "6 5d972c82",
-  "core:whoever waits gets an answer when each conversation is put away": "6 f40b8561",
-  "core:whoever waits gets an answer when each conversation is put away, from the other starts": "6 e011b7e1",
-  "core:whoever waits gets an answer, from every state within reach": "6 9d280911",
-  "core:whoever waits gets an answer, from every state within reach of the fourth starts": "6 cd5905bc",
-  "core:whoever waits gets an answer, from every state within reach of the second starts": "6 66b70e94",
-  "core:whoever waits gets an answer, from every state within reach of the third starts": "6 fc398b82",
+  "core:whoever waits gets an answer when a part runs the turns": "9 f6eff68c",
+  "core:whoever waits gets an answer when a part runs the turns, from the other starts": "9 96c0d318",
+  "core:whoever waits gets an answer when each conversation is put away": "9 1096076b",
+  "core:whoever waits gets an answer when each conversation is put away, from the other starts": "9 c4bb0de2",
+  "core:whoever waits gets an answer, from every state within reach": "9 d185b6f6",
+  "core:whoever waits gets an answer, from every state within reach of the fourth starts": "9 fcc1a93c",
+  "core:whoever waits gets an answer, from every state within reach of the second starts": "9 fc49380b",
+  "core:whoever waits gets an answer, from every state within reach of the third starts": "9 643172e6",
   "core:wiped words leave everything an agent carries around": "5 9cdd739f",
-  "core:work is called verified only if the host saw exactly that work hold, whatever comes in between": "7 693f7f66",
+  "core:work is called verified only if the host saw exactly that work hold, whatever comes in between": "10 b058b7d0",
   "core:work that goes on is looked at from where it began, and what was asked for in it even if nothing changed": "5 9fe803af",
   "defs:a plan is old as soon as anything it was made from is another": "5 b26cee4d",
   "defs:an archive comes out as it went in, and a strange one is refused": "4 5894a0ab",
@@ -2557,18 +3259,30 @@
   "full:any byte that changed and any end that is missing is noticed": "4 8454d086",
   "full:nothing gets out of the folder": "1 47b17221",
   "full:what somebody changed here is never written over": "8 3bf3165e",
+  "full:whatever ends an update in the middle, everyone has the old part or the new one": "2 42f46354",
   "hands:a copy is what was looked at, without what is kept from the agent": "8 699b1cc5",
   "hands:a digest changes with everything that matters, and with nothing else": "12 ce30a3f9",
   "hands:a good end isn't enough when nothing was tested": "3 8722d050",
   "hands:a worker can change only what it was given": "11 445c1a19",
   "hands:every tool stops at the walls": "15 eb8f0c9f",
+  "host:a stop to many stops whoever is awake": "10 ba7af0eb",
+  "host:whoever is removed takes their workers along": "0 0741eea5",
+  "host:words only leave for people the owner knows, or with a yes": "6 b9d34bf5",
+  "host:words that come right after a question was sent cut it": "4 0c21144c",
   "index:a search finds what a plain one finds, in the same order, however the past is cut": "5 031cf628",
   "log:a crash at any byte loses only the batch being written": "5 a46c6cee",
   "log:any flipped bit before the last batch is refused, never skipped": "4 9fc66bf5",
+  "mcp:a call that may have happened says so, unless it only looks": "6 976ecc2e",
+  "mcp:a program is asked for several things at once, and each answer finds its question": "6 bcf0eed4",
+  "mcp:a server that dies during a call may have done it, and is started again for the next": "4 44ccdc3e",
   "mcp:a tool that changed is off, also when the server only then says so": "9 e0e9e061",
   "mcp:any bytes are read as a message, a schema, arguments or a file without a trap": "0 6b2547fb",
+  "mcp:nonsense before an answer is skipped": "2 3b0f3b6b",
   "moving:what a program is started with has no keys either": "2 fd8ce0fd",
   "moving:what is surely a key is left out of a text": "5 bcbc7b11",
+  "net:a streamed call gives its text in pieces and its reply at the end, in every format": "2 db82c6ef",
+  "net:another thread stops a waiting call within 20 ms, and a stop between calls ends the next one": "3 a3701b3e",
+  "net:the caller can stop from inside the call": "3 4f81874e",
   "page:nothing in a page breaks the reader": "0 d799faa6",
   "parts:a part for another version is refused with words that say so, however it says it": "8 b5107217",
   "parts:a part that is never content sends the agent back a few times, and no more": "3 2d67d9de",
@@ -2577,26 +3291,42 @@
   "parts:one that hangs, dies, floods or talks nonsense fails that play only, and says why": "17 7ccd314d",
   "parts:the mark is of every file, and links and changes after a yes are refused": "13 244cfded",
   "parts:what part.json may say": "6 86a1a395",
+  "parts:what somebody said into their phone is their word, and any other recording isn't": "12 5d1f9131",
   "parts:words from outside have no way around the reader: not as an error, a name, letters or numbers": "6 67069bff",
-  "proofs/traces:PA-1: one yes is for one run, if the call only looks as well": "8 fb184a31",
+  "proofs/traces:PA-1: one yes is for one run, if the call only looks as well": "9 4b9e6cbc",
   "proofs/traces:PA-2: words that a crash left behind can be asked about again": "8 0de1d0bd",
   "proofs/traces:PB-1: a clock that was a day ahead for one event gives nobody more to spend": "6 32cfce7a",
   "proofs/traces:PB-2: workers hired after midnight, in a turn from before it, are paid by the new day": "6 61f51466",
   "proofs/traces:PB-3: what a worker leaves goes to no allowance that never paid for it": "8 f039cfbb",
   "proofs/traces:PB-4: a worker gets no more than is left for ever": "5 a7207fa9",
-  "proofs/traces:PB-5: no call costs more than was set aside for it": "24 08c5b05e",
+  "proofs/traces:PB-5: no call costs more than was set aside for it": "27 5985e2a4",
   "proofs/traces:a journey to the west, back into yesterday, gives nobody more to spend": "7 05380ab8",
-  "proofs/traces:both calls can run": "2 605b233b",
+  "proofs/traces:both calls can run": "3 ac15e218",
   "proofs/traces:that is noticed if calls begin before it is saved": "1 ab5eec7f",
-  "proofs/traces:two calls run only on a yes in time, and once, whatever happens and for however long": "2 e12e50ff",
+  "proofs/traces:two calls run only on a yes in time, and once, whatever happens and for however long": "3 8bdbd3cd",
+  "reach:a greeting that two readers could read in two ways is none": "5 624fb1e0",
+  "reach:an address inside a network needs the owner's word, and some are never reached": "9 8cc3a805",
+  "reach:no bytes at all make it fall over": "1 93885808",
+  "reach:only this host and this port are found": "3 7e6f4a97",
   "shelves:a chain without an end is no reason to wait": "1 c1192205",
   "shelves:the newest is the newest that can be used": "2 473c9a70",
   "shelves:what is taken is what the definition says, for every small shelf": "8 54ebf334",
   "shelves:whatever ends it in the middle, a skill is the old one or the new one": "2 9b21228e",
   "shelves:whoever can't have it hears who wanted what": "6 be78db92",
+  "signin:a new key takes the place of the old one, and so does what gets the next": "6 98964977",
+  "signin:a server can only speak for itself": "2 eacda5a6",
+  "signin:an answer from another service is never taken to this one": "5 002440c8",
+  "signin:an answer that is cut off, or no answer, changes nothing": "3 bc4ef15e",
+  "signin:it is due before it ends, and when the clock was set": "7 4e08cc05",
+  "signin:nothing that is said about it has a key in it": "3 8f8f8442",
+  "signin:only the answer to this very question counts": "5 20351db4",
+  "signin:only the service's own no ends it, and never a bad day": "3 9ea21c7c",
+  "signin:the challenge is the one of RFC 7636, appendix B": "1 93ec2a82",
+  "skills:an agent writes skills of its own, and none of anybody else's": "8 d5b9032f",
   "store:a crash at any byte of a write loses that write and nothing else": "7 1aa1bd61",
   "store:a history that is shorter than the table says is refused": "5 a0bdbb2f",
   "store:a state is only read as the one of whoever it is of": "6 512f2238",
+  "store:a store that a newer version wrote is refused, and stays as it is to the byte": "11 7806726f",
   "store:damage before the end is refused, never skipped": "5 5f754a66",
   "store:someone who is removed leaves nothing behind, even after a crash halfway": "8 9831a102",
   "store:what a crash left of a write is gone before the next write": "7 d1adebaf",
@@ -2610,21 +3340,42 @@
   "wire:fuzz: a chunked body reads the same however it is cut": "1 7d9081af",
   "wire:fuzz: a damaged answer gives a sound reply or a failure, however it is cut": "8 62b79802",
   "wire:fuzz: every request becomes valid JSON that keeps its text": "8 d9c9f74e",
+  "wire:servers that leave out parts of a Responses stream are understood": "8 72a8e349",
+  "wire:what a newer provider adds, and nobody here knows, changes nothing": "5 23caa626",
   "wire:what one provider keeps to itself never goes to another": "3 c48336a8",
   "wire:where the bytes are cut never matters": "4 8e9c6d5c"
  },
  "programs": {
   "agents/test.py": 122,
-  "broker/e2e.py": 215,
-  "checks/test.py": 42,
+  "broker/e2e.py": 216,
+  "checks/test.py": 44,
   "evals/test_evals.py": 64,
+  "full/beside.py": 99,
   "full/desk.py": 55,
-  "full/e2e.py": 577,
-  "proof/test.py": 70,
+  "full/e2e.py": 614,
+  "full/signin.py": 90,
+  "full/skills.py": 16,
+  "packs/communication/test.py": 142,
+  "packs/execution/tests/test.py": 101,
+  "packs/learning/tests/test.py": 124,
+  "packs/research/tests/test_browser.py": 51,
+  "packs/research/tests/test_forms.py": 37,
+  "packs/teams/tests/test.py": 114,
+  "packs/voice/tests/test.py": 87,
+  "profiles/test_update.py": 90,
+  "proof/test.py": 73,
   "proofs/assure.py": 1,
-  "proofs/test_assure.py": 63,
+  "proofs/test_assure.py": 66,
+  "reach/test.py": 128,
+  "reviews/beside.py": 36,
   "reviews/claims.py": 62,
+  "reviews/clouds.py": 55,
+  "reviews/daily.py": 74,
+  "reviews/doors.py": 43,
+  "reviews/packs.py": 31,
   "reviews/reach.py": 22,
+  "reviews/shelf.py": 19,
+  "reviews/signin.py": 42,
   "tools/figures.py": 3
  }
 }

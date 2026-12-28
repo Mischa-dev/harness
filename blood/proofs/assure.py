@@ -129,6 +129,11 @@ def stopping(script):
     for n, line in enumerate(script):
         if re.match(r"(exit|set \+|if |while |until |!)", line):
             break
+        # The same for each of a list, where the first that fails ends all of it.
+        each = re.fullmatch(r"for (\w+) in ([\w ./-]+); do ([^;|]+) \|\| exit 1; done", line)
+        if each and not re.search(r"(?<!&)&(?!&)", each[3]):
+            out |= {re.sub(rf"\$({each[1]}\b|\{{{each[1]}\}})", word, x.strip()) for word in each[2].split() for x in each[3].split("&&")}
+            continue
         line = re.sub(r"\s*\|\| exit 1$", "", line)
         if re.search(r"\||(?<!&)&\s*$|;", line):
             continue
@@ -212,7 +217,11 @@ def there(ledger, root=ROOT, ci=None):
     for c in ledger["claims"]:
         for x in c["controls"]:
             kind, _, name = x.partition(":")
-            if name not in broken.get(kind, ()):
+            if kind == "ci":
+                # A program that breaks things itself. CI runs it for every change, and what it breaks is in its file.
+                if name not in ci or program(name) not in c["sources"]:
+                    wrong.append(f"{c['id']}: CI doesn't run this way to break it, or its file isn't among the sources: {name}")
+            elif name not in broken.get(kind, ()):
                 wrong.append(f"{c['id']}: nothing breaks it as said: {x}")
     return wrong
 
@@ -505,7 +514,8 @@ def heavy(ledger, tool, only, done):
     if any("code" in c["checks"] for c in chosen) and "code" not in done.parts:
         check.code()
         done.add("code")
-    controls = {x for c in chosen for x in c["controls"]} - done.parts
+    # What CI breaks for every change isn't broken here again.
+    controls = {x for c in chosen for x in c["controls"] if not x.startswith("ci:")} - done.parts
     # In pieces, so that not all is lost if this is cut off.
     models = [b[0] for b in check.BROKEN if f"model:{b[0]}" in controls]
     for some in [models[i:i + 4] for i in range(0, len(models), 4)]:
@@ -532,7 +542,7 @@ def heavy(ledger, tool, only, done):
             else:
                 missed.append(f"{a}: {b}")
     fail(missed, "broken on purpose, and nobody noticed")
-    print(f"broken: all {len({x for c in chosen for x in c['controls']})} ways that are named were noticed")
+    print(f"broken: all {len({x for c in chosen for x in c['controls'] if not x.startswith('ci:')})} ways that are named were noticed, beside those that CI tries")
 
 
 def main():

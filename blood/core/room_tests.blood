@@ -1,0 +1,212 @@
+/// How much goes to a model, whether it is counted right before it goes out, and what is cut when it was too much.
+/// Whole lives are made up at random, with texts as long as every limit and one byte more or less, against a provider whose
+/// count nobody can guess: a token has between one and eight bytes. That is all that is taken for granted about it.
+namespace harness.core
+
+const LONGEST: u64 = 8
+
+/// How many tokens it says that a text has. With `kind` 0 they are as few as can be, with 1 as many, and with others each byte
+/// weighs what it weighs, so what is left of a text never counts for more than all of it.
+fn pretend_count(text: str, kind: u64) -> u64 {
+    if kind < 2 { return (text.len() * (if kind == 0 { 1 } else { LONGEST }) + LONGEST - 1) / LONGEST }
+    let b: [u8] = text
+    let n: u64 = 0
+    for x in b { n += (x.to_u64() * 31 + kind * 5) % LONGEST + 1 }
+    (n + LONGEST - 1) / LONGEST
+}
+
+/// All that goes out: who it is, and the conversation, with a little for the form.
+fn read_by(system: str, messages: [Message], kind: u64) -> u64 {
+    let n = pretend_count(system, kind)
+    for m in messages {
+        n += 4
+        for p in m.parts {
+            n += 3 + match p {
+                .Text(t) | .Opaque(t) => pretend_count(t, kind)
+                .Call { name, arguments, .. } => pretend_count(name, kind) + pretend_count(arguments, kind)
+                .Result { text, .. } => pretend_count(text, kind)
+                .Image { name, .. } => if kind == 1 { 6_000 } else { 750 + name.len() * 100 }
+            }
+        }
+    }
+    n
+}
+
+const SIZES: [u64; 22] = [0, 1, 40, 199, 200, 201, 599, 600, 601, 1_200, 3_000, 5_400, 8_000, 16_383, 16_384, 16_385, 17_000, 40_000, 100_000, 262_143, 262_145, 300_000]
+const SOME_WORDS: [str; 8] = ["a", "word ", "\n", "é", "f8 0c ", "0", "{\"a\": 1}, ", "日本"]
+
+fn any_words(mut t: std.Tape, most: u64) -> str {
+    let bit = SOME_WORDS[t.pick(SOME_WORDS.len())].clone()
+    if t.bool() { bit.push(SOME_WORDS[t.pick(SOME_WORDS.len())]) }
+    let size = std.num.min<u64>(SIZES[t.pick(SIZES.len())], most)
+    let out = bit.repeat(size / bit.len() + 1)
+    out[..out.floor_char_boundary(size)].clone()
+}
+
+/// An agent that has as much in its head as it may: reminders, some of them put away, and what it did and noted.
+fn crowded(mut t: std.Tape, mut s: State, at: i64) {
+    for i in 0..t.pick(51) {
+        let due = Due { key: "k$i ${"y".repeat(t.pick(30))}", text: any_words(mut t, 400), at: if t.bool() { NEWS } else { at + 400 * DAY } }
+        s.apply(.{ at, event: if t.pick(3) == 0 { .Laid { due } } else { .Planned { due } } })
+    }
+    for i in 0..t.pick(30) { s.apply(.{ at, event: .Noted { key: "n$i", text: any_words(mut t, 2_000) } }) }
+    for i in 0..t.pick(14) {
+        s.parts.acts.push(.{ call: 900_000 + i, at, mark: i + 1, what: "order ${brief(any_words(mut t, 300))}", past: true, worked: t.bool() })
+        if s.parts.acts.len() > ACTS { let _ = s.parts.acts.try_remove(0) }
+    }
+}
+
+/// With these, what a question costs at most is what it is counted as, and one more. If it can't be longer than `room`, that isn't looked at.
+fn counting(rules: Rules, room: u64) -> Rules { Rules { room, far_in: 1_000_000, far_out: 0, ..rules } }
+
+/// What the harness itself counts the next question as.
+fn said_to_be(s: State, rules: Rules) -> u64 { s.next_costs(counting(rules, 1)) - 1 }
+
+/// Pictures as `kept` says that they came: a line each that says which, and then one each for the model.
+fn album(n: u64) -> str {
+    let lines = ["image/png ${"p$i".repeat(20)}" for i in 0..n]
+    for i in 0..n { lines.push("[p$i.png, a picture (image/png, 90000 bytes). To see it again: look(path: \"attached:$i\")]") }
+    std.text.join(lines, "\n")
+}
+
+struct Lived { asks: u64 = 0, refused: u64 = 0, cut: u64 = 0, folded: u64 = 0, pictures: u64 = 0, stuck: u64 = 0 }
+
+/// How many results have been put away.
+fn put_by(s: State) -> u64 {
+    let n: u64 = 0
+    for m in s.messages { for p in m.parts { if p is .Result { text, .. } && text.contains(" bytes put away. ") { n += 1 } } }
+    n
+}
+
+/// One life of some 60 steps, or what was wrong in it.
+fn ways_to_fill_it(seed: u64, mut got: Lived) -> str {
+    let t = std.tape.fresh(seed)
+    let kind = t.pick(5)
+    let window = [9_000u64, 30_000, 80_000, 250_000][t.pick(4)]
+    let system = any_words(mut t, window / 4)
+    let rules = Rules {
+        daily_limit: std.u64.MAX, turns_per_hour: 0, messages_per_hour: 1_000_000, base: system.len(), context: window / 2,
+        found: if t.bool() { 2_000 } else { 0 }, trim: [600u64, 3_000, 24_000][t.pick(3)], fold: window / 8, notes: 4_000,
+    }
+    let (s, now) = (State {}, 1_767_225_600_000i64)
+    crowded(mut t, mut s, now)
+    // The last message of the owner, results put away since the provider last counted, and when to stop.
+    let (k, since, steps) = (0u64, 0u64, 0u64)
+    while steps < 60 {
+        steps += 1
+        match next(s, rules, now) {
+            .Record(event) => {
+                if event is .Trimmed { since += s.messages.len() * AT_ONCE * 3 }
+                if event is .Paused { .. } {
+                    got.stuck += 1
+                    if s.is_long_news() || s.spare() > 0 { return "it gave up although there was more to put away" }
+                    return ""
+                }
+                s.apply(.{ at: now, event })
+            }
+            .Gather { fresh } => { if fresh { got.folded += 1; since = 0 }; s.apply(.{ at: now, event: .Gathered { fresh, keep: 1_200, notes: 4_000, text: any_words(mut t, 6_000) } }) }
+            .Run { call, .. } => {
+                let ours = call.id == ""
+                if !ours && t.pick(8) == 0 {
+                    s.apply(.{ at: now, event: .Attached { key: "", call: call.n, trust: .Team, about: album(t.pick(3) + 1) } })
+                }
+                s.apply(.{ at: now, event: .Finished { call: call.n, text: if ours { "Sent." } else { any_words(mut t, 1_000_000) }, failed: false } })
+            }
+            .Rest { until } => {
+                if until is .Some(at) && at > now && s.turn is .Some(_) { now = at; continue }
+                k += 1
+                now += [1_000i64, 60_000, 400_000][t.pick(3)]
+                let owner = t.pick(3) != 0
+                let key = "m$k"
+                if t.pick(6) == 0 {
+                    s.apply(.{ at: now, event: .Attached { key: key.clone(), call: 0, trust: .Owner, about: album(t.pick(10) + 1) } })
+                }
+                s.apply(.{ at: now, event: .Heard { key, from: "Someone with a name", text: "ONE$k. ${any_words(mut t, 1_000_000)} .TWO$k", trust: if owner { .Owner } else { .Team }, urgent: true, reply_to: if owner { "owner" } else { "chat/$k" } } })
+            }
+            .Ask => {
+                got.asks += 1
+                if s.parts.things.len() > 0 { got.pictures += 1 }
+                let told = said_to_be(s, rules)
+                // What is known at once may say too much, and never too little.
+                if s.next_costs(counting(rules, told - 1)) != told + 1 { return "at a glance it looked shorter than it is, by the harness's own count" }
+                s.apply(.{ at: now, event: .Asked { reserve: 0, offset: 0 } })
+                let true_ = read_by(system, s.messages, kind)
+                // The line that stands where a result was has at most 100 bytes, and isn't in the count until the provider's next one.
+                if true_ > told + std.num.min<u64>(since, put_by(s)) * 100 { return "it said that $told is the most, and the provider counts $true_" }
+                if s.turn is .Some(turn) && turn.reply_to == "owner" {
+                    let all = all_text(s)
+                    let last: u64 = 0
+                    for i in 1..k + 1 { if all.contains("ONE$i.") { last = i } }
+                    if last == 0 || !all.contains(".TWO$last") { return "what the owner wrote isn't in it from start to end" }
+                }
+                if true_ > window {
+                    got.refused += 1
+                    let again = s.refused > 0
+                    s.apply(.{ at: now, event: .Refused { said: "prompt is too long: $true_ tokens > $window maximum" } })
+                    if again && (s.is_long_news() || s.spare() > 0) { return "it was refused twice for its length, and there was more to put away" }
+                    since += s.messages.len() * AT_ONCE * 3
+                    now = std.num.max<i64>(now, s.retry_at)
+                    continue
+                }
+                let closing = s.turn is .Some(turn) && turn.closing
+                let parts: Vec<Part> = []
+                if closing || t.pick(3) == 0 { parts.push(.Text("yes ${any_words(mut t, 9_000)}")) } else {
+                    if t.bool() { parts.push(.Opaque("{\"type\":\"thinking\",\"thinking\":\"${"hm ".repeat(t.pick(2_000))}\"}")) }
+                    for i in 0..(if t.pick(4) == 0 { t.pick(40) } else { t.pick(3) }) + 1 { parts.push(.Call { id: "c$i", name: "look", arguments: "{\"path\":\"${any_words(mut t, 300)}$steps\"}" }) }
+                }
+                let wrote = read_by("", [.{ role: .Agent, parts: parts.clone() }], kind)
+                let cached = t.pick(true_ + 1)
+                let stop: Stop = if parts.any({ p => p is .Call { .. } }) { .Calls } else { .Done }
+                // Some servers don't say what they counted.
+                let usage = if t.pick(12) == 0 { Usage {} } else { Usage { input: true_ - cached, cache_read: cached, output: wrote } }
+                s.apply(.{ at: now, event: .Replied { reply: .{ parts, usage, stop }, cost: 0 } })
+                since = 0
+            }
+            _ => { return "that can't come here" }
+        }
+        if put_by(s) > 0 { got.cut += 1 }
+    }
+    ""
+}
+
+test "what goes out is never more than was counted before, what the owner asks is in it, and what can be put away is" {
+    let got = Lived {}
+    for seed in 0..600u64 {
+        let wrong = ways_to_fill_it(seed, mut got)
+        if wrong != "" { assert "life $seed: $wrong" == "" }
+    }
+    dbg("${got.asks} questions, ${got.refused} refused, results put away in ${got.cut} steps, ${got.folded} conversations put away, ${got.pictures} with files, ${got.stuck} that could go no further")
+    // All of this did happen.
+    assert got.asks > 3_000 && got.refused > 100 && got.cut > 100 && got.folded > 50 && got.pictures > 50
+}
+
+test "a model with little room reads what thirty calls brought at once, by how each begins" {
+    let s = after([heard("k", "Compare all of these.", .Owner), ask()])
+    let calls: Vec<Part> = [.Call { id: "c$i", name: "look", arguments: "{\"path\":\"$i\"}" } for i in 0..30u64]
+    s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: calls, usage: .{ input: 900 }, stop: .Calls }, cost: 0 } })
+    for i in 0..30u64 { s.apply(.{ at: s.at, event: .Finished { call: i + 1, text: "word ".repeat(3_000), failed: false } }) }
+    assert s.size() > 400_000
+    let asked: u64 = 0
+    // It takes 40,000 tokens. No owner is there to help.
+    while s.size() / 4 > 40_000 {
+        assert next(s, .{}, s.retry_at) is .Ask
+        asked += 1
+        s.apply(.{ at: s.retry_at, event: ask() })
+        s.apply(.{ at: s.at, event: .Refused { said: "prompt is too long: 110000 tokens > 40000 maximum" } })
+    }
+    assert asked == 2 && next(s, .{}, s.retry_at) is .Ask && all_text(s).contains("Compare all of these.")
+    assert s.messages[2].parts[29] is .Result { text, .. } && text.starts_with("word word") && text.ends_with("more(call: 30, from: 200).]")
+}
+
+test "ten pictures count before they are a part of the conversation, and so does a head full of plans" {
+    let s = after([heard("k", "go", .Owner), ask(), says("ok")])
+    s.context = 5_000
+    let tight = Rules { room: 40_000, far_in: 1_000_000, far_out: 0 }
+    for e in [Event.Attached { key: "l", call: 0, trust: .Owner, about: album(10) }, heard("l", "what is on these?", .Owner)] { s.apply(.{ at: s.at, event: e.clone() }) }
+    assert s.next_costs(tight) > 60_000
+    // As many plans as there may be, each waiting for news.
+    let s = after([heard("k", "go", .Owner)])
+    for i in 0..50u64 { s.apply(.{ at: s.at, event: .Planned { due: .{ key: "plan-$i", text: "when it comes ${"x".repeat(200)}", at: NEWS } } }) }
+    let told = said_to_be(s, .{})
+    assert told > 8_000 && s.next_costs(counting(tight, told - 1)) == told + 1
+}

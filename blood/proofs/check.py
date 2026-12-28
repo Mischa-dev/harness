@@ -28,14 +28,15 @@ VERSION = re.search(r"^version=(.+)$", (HERE / "get-tools.sh").read_text(), re.M
 # What Lean's own mathematics rests on. `sorryAx` and those that trust the compiler aren't among them.
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 FILES = {
-    "Machine": [], "Sums": ["Machine"], "Budget": ["Machine"], "Approval": ["Machine"], "Completion": [], "Lives": ["Budget", "Approval", "Completion"], "Core": [],
+    "Machine": [], "Sums": ["Machine"], "Budget": ["Machine"], "Approval": ["Machine"], "Completion": [], "Authority": [], "Room": [], "Lives": ["Budget", "Approval", "Completion", "Authority", "Room"], "Core": [],
     "BudgetProof": ["Sums", "Budget"], "Days": ["Budget"], "TotalProof": ["BudgetProof"], "Prices": ["Sums"], "BudgetExamples": ["TotalProof", "Lives"],
     "ApprovalProof": ["Approval"], "Asking": ["ApprovalProof"], "ApprovalExamples": ["ApprovalProof", "Lives"], "CompletionProof": ["Completion"], "CompletionExamples": ["CompletionProof", "Lives"], "Compiled": ["Budget", "Completion", "Core"],
+    "AuthorityProof": ["Authority"], "RoomProof": ["Room"],
 }
 # What the comparison with the traces needs. Check.lean reads `Prices` too, which is mostly a proof.
-MODELS = ["Machine", "Budget", "Approval", "Completion", "Lives"]
+MODELS = ["Machine", "Budget", "Approval", "Completion", "Authority", "Room", "Lives"]
 # The lines of the traces that are about each.
-LINES = {"Budget": {"money", "money restarts", "room", "hiring", "prices"}, "Approval": {"calls", "calls restart", "runs", "alone"}, "Completion": {"goal"}}
+LINES = {"Budget": {"money", "money restarts", "room", "hiring", "prices"}, "Approval": {"calls", "calls restart", "runs", "alone"}, "Completion": {"goal"}, "Authority": {"walls", "worker", "gate"}}
 TOO_LONG = 600
 
 BUDGET_LIFE = "example : over 100 (run {} {} 100 {} (%s)) := by decide +kernel"
@@ -133,6 +134,17 @@ BROKEN = [
      "example : saw (turn 1 ++ [.workers true, .finish 7, .workers false] ++ turn 2 ++ [.finish 8, .looked 2 1]) = some ([(.opened, 0)], some .opened) := by decide +kernel", True),
     ("taking it as it is makes it verified", "Completion", "then { g with accepted := some why } else g", "then { g with accepted := some why, last := .verified } else g",
      "example : saw (turn 1 ++ [.finish 7, found 1 .unclear 2, .looked 2 1, .accepted 9]) = some ([(.unclear, 2)], some .verified) := by decide +kernel", True),
+
+    ("a worker is held to its places and to nothing else", "Authority", "{ p with only := some given }", "{ only := some given }",
+     "def one : Policy := { guarded := [[\"a\", \"b\"]] }\nexample : one.check (.write (some [\"a\", \"b\"])) = .deny ∧ (one.worker [[\"a\"]]).check (.write (some [\"a\", \"b\"])) = .allow := by decide +kernel", True),
+    ("a worker is given what its agent doesn't have", "Authority", "given.all fun g => p.check (.write (some g)) ≠ .deny", "given.all fun _ => true",
+     "def one : Policy := { only := some [[\"a\"]] }\nexample : one.gives [[\"b\"]] = true ∧ one.check (.write (some [\"b\"])) = .deny ∧ (one.worker [[\"b\"]]).check (.write (some [\"b\"])) = .allow := by decide +kernel", True),
+    ("a yes opens a wall", "Authority", "| .deny => false)", "| .deny => yes)",
+     "example : ({} : Policy).goes ⟨\"look\", [.read none], false⟩ true = true := by decide +kernel", True),
+    ("a yes to a tool for good is one to all it does", "Authority", "| .action name => name == tool", "| .action _ => true",
+     "example : ({ asks := [\"spend\"] } : Policy).goes ⟨\"buy\", [.action \"spend\"], true⟩ false = true := by decide +kernel", True),
+    ("PM-1: what is put away takes off more tokens than it had", "Room", "bytes gone / 8", "bytes gone / 4",
+     "example : ((({} : Harness.Room.Talk).life [.came ⟨800, 100⟩, .came ⟨10, 10⟩, .counted, .put_away [⟨800, 100⟩] [⟨10, 10⟩]]).map fun t => (t.taken, Harness.Room.tokens t.sent)) = some (0, 10) := by decide +kernel", False),
 ]
 
 
@@ -248,7 +260,7 @@ def one_broken(tool, i):
             return f"`{what}`: what it changes in {file}.lean is there {text.count(old)} times"
         (source / f"{file}.lean").write_text(text.replace(old, new))
         about = file if file in LINES else "Budget"
-        side = [f for f in FILES if file in above(f) and f in ("Sums", "Prices", "BudgetProof", "Days", "TotalProof", "ApprovalProof", "Asking", "CompletionProof")]
+        side = [f for f in FILES if file in above(f) and f in ("Sums", "Prices", "BudgetProof", "Days", "TotalProof", "ApprovalProof", "Asking", "CompletionProof", "AuthorityProof", "RoomProof")]
         # Only what the change reaches is made again.
         reached = [f for f in [*MODELS, *side] if f == file or file in above(f)]
         for f in {*MODELS, "Sums", "Prices"} - set(reached):

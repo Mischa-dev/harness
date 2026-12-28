@@ -1,0 +1,116 @@
+/// The same for who may do what, compared with `lean/Authority.lean`: random rules, what a worker gets of them, and calls with and without
+/// a yes, as the real walls judge them.
+namespace harness.traces
+
+/// Few names, so that places are often within each other.
+const NAMES: Vec<str> = ["a", "b", ".env", ".env.local", "tests"]
+const PROGRAMS: Vec<str> = ["git", "sh", "python3"]
+const WORDS: Vec<str> = ["push", "-f", "--force", "--force-with-lease=x", "+main", "-v", "+", "status", "-uf", "--fix"]
+const ACTIONS: Vec<str> = ["spend", "merge", "try"]
+
+fn Dice.place(mut d: Dice) -> Vec<str> { [NAMES[d.roll(NAMES.len())].clone() for _ in 0..1 + d.roll(3)] }
+
+fn Dice.places(mut d: Dice, most: u64) -> Vec<Vec<str>> { [d.place() for _ in 0..d.roll(most + 1)] }
+
+fn in_quotes(all: Vec<str>) -> str { "[${std.text.join([std.json.encode(x) for x in all], ",")}]" }
+
+fn on_paper(all: Vec<Vec<str>>) -> str { "[${std.text.join([in_quotes(x) for x in all], ",")}]" }
+
+fn as_paths(all: Vec<Vec<str>>) -> Vec<str> { [std.text.join(x, "/") for x in all] }
+
+/// Rules as the walls have them, and as the model does.
+struct Held { real: harness.policy.Policy, as_model: str }
+
+fn Dice.held(mut d: Dice, whole: bool) -> Held {
+    let (guarded, secret) = (d.places(2), d.places(2))
+    let only: Option<Vec<Vec<str>>> = if whole || d.roll(2) == 0 { .None } else { .Some(d.places(3)) }
+    let forbidden = [harness.policy.CommandRule { program: PROGRAMS[d.roll(3)].clone(), args: [WORDS[d.roll(WORDS.len())].clone() for _ in 0..d.roll(3)] } for _ in 0..d.roll(3)]
+    let asks = [a.clone() for a in ACTIONS if d.roll(2) == 0]
+    let rules = std.text.join(["[${std.json.encode(r.program)},${in_quotes(r.args)}]" for r in forbidden], ",")
+    let as_model = "[${on_paper(guarded)},${if only is .Some(all) { on_paper(all) } else { "null" }},${on_paper(secret)},[$rules],${in_quotes(asks)}]"
+    let real = harness.policy.Policy {
+        root: "/w", protected_paths: as_paths(guarded), only_change: if only is .Some(all) { .Some(as_paths(all)) } else { .None },
+        secret_paths: as_paths(secret), forbidden_commands: forbidden, approval_required: asks,
+    }
+    Held { real, as_model }
+}
+
+/// Something that a call does, as the walls and as the model know it.
+fn Dice.does(mut d: Dice) -> (harness.policy.Effect, str) {
+    let kind = d.roll(8)
+    match kind {
+        0 | 1 | 2 | 3 => {
+            let out = d.roll(8) == 0
+            let at = d.place()
+            let path = if out { "../${std.text.join(at, "/")}" } else if d.roll(3) == 0 { "/w/${std.text.join(at, "/./")}" } else { std.text.join(at, "/") }
+            let as_model = if out { "null" } else { in_quotes(at) }
+            if kind == 0 { (.ReadPath(path), "[\"read\",$as_model]") } else { (.WritePath(path), "[\"write\",$as_model]") }
+        }
+        4 | 5 => {
+            let program = PROGRAMS[d.roll(3)].clone()
+            let args = [WORDS[d.roll(WORDS.len())].clone() for _ in 0..d.roll(4)]
+            let as_model = "[\"run\",${std.json.encode(program)},${in_quotes(args)}]"
+            (.RunCommand { program, args }, as_model)
+        }
+        6 => { let name = ACTIONS[d.roll(3)].clone(); let as_model = "[\"action\",${std.json.encode(name)}]"; (.Action { name }, as_model) }
+        _ => if d.roll(2) == 0 { (.Ask("it says so"), "[\"ask\"]") } else { (.SendMessage { conversation: "c" }, "[\"send\"]") }
+    }
+}
+
+fn judged_as(d: harness.policy.Decision) -> str { match d { .Allow => "\"allow\"", .NeedsApproval { .. } => "\"asks\"", .Deny { .. } => "\"deny\"" } }
+
+/// A tool that does what its arguments say, in the words of the model.
+layer harness.policy.Toolbox.Says: harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> { [.{ name: n.clone(), description: "", parameters: r#"{"type":"object","properties":{"does":{"type":"array"}}}"# } for n in ACTIONS] }
+    fn effects(_name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        let out: Vec<harness.policy.Effect> = []
+        if arguments.get_view("does") is .Some(all) { for i in 0..all.len() { if all.at_view(i) is .Some(x) { out.push(effect_of(x)) } } }
+        out
+    }
+    fn run(_call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } { .{ text: "" } }
+}
+
+fn text_at(v: std.json.Value, i: u64) -> str { if v.at_view(i) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+fn list_at(v: std.json.Value, i: u64) -> Vec<str> { if v.at_view(i) is .Some(x) { [text_at(x, k) for k in 0..x.len()] } else { [] } }
+
+fn effect_of(v: std.json.Value) -> harness.policy.Effect {
+    let parts = list_at(v, 1)
+    let path = if parts.is_empty() { "../out" } else { std.text.join(parts, "/") }
+    match text_at(v, 0) {
+        "read" => .ReadPath(path)
+        "write" => .WritePath(path)
+        "run" => .RunCommand { program: text_at(v, 1), args: list_at(v, 2) }
+        "action" => .Action { name: text_at(v, 1) }
+        "ask" => .Ask("it says so")
+        _ => .SendMessage { conversation: "c" }
+    }
+}
+
+/// `n` times: one rule book and one thing to do, one worker, and one call. A worker is made as `full/staff.blood` makes it.
+fn wall_lines(n: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.create_dir("/w")?
+    let d = Dice { x: 88_172_645_463_325_252 }
+    for _ in 0..n {
+        let held = d.held(false)
+        let (effect, as_model) = d.does()
+        say("[\"walls\",${held.as_model},$as_model,${judged_as(held.real.check(effect))}]")?
+
+        let boss = d.held(d.roll(2) == 0)
+        let given = d.places(3)
+        let may = given.all { g => !(boss.real.check(.WritePath(std.text.join(g, "/"))) is .Deny { .. }) }
+        let worker = harness.policy.Policy { only_change: .Some(as_paths(given)), ..boss.real.clone() }
+        let (effect, as_model) = d.does()
+        say("[\"worker\",${boss.as_model},${on_paper(given)},$as_model,$may,${judged_as(worker.check(effect))}]")?
+
+        let owner = d.held(false)
+        let tool = ACTIONS[d.roll(3)].clone()
+        let (stands, yes) = (d.roll(3) == 0, d.roll(3) == 0)
+        if stands { owner.real.standing = [.{ tool: tool.clone() }] }
+        let does = std.text.join([d.does().1.clone() for _ in 0..d.roll(4)], ",")
+        provide { harness.policy.Toolbox.Says } {
+            let answer = harness.policy.Gate.new(owner.real.clone()).clear(tool, "{\"does\":[$does]}", yes, 30)
+            say("[\"gate\",${owner.as_model},${std.json.encode(tool)},[$does],$stands,$yes,${answer is .Go(_)}]")?
+        }
+    }
+}

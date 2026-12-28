@@ -24,7 +24,7 @@ The method says how much a claim is worth, and nothing may be called more than i
 
 `make assure` fails when
 
-- a claim names a theorem, a test, a command of CI, a file or a way to break it that isn't there. A command counts only if CI runs it for each change and stops when it fails: not in a comment, not with `|| true`, not with an `if:`,
+- a claim names a theorem, a test, a command of CI, a file or a way to break it that isn't there. A command counts only if CI runs it for each change and stops when it fails: not in a comment, not with `|| true`, not with an `if:`. Some packs have a program of their own that breaks them in one place after the other. As a way to break something, `ci:` names such a program, and its file has to be among the sources,
 - a named test isn't what it was. `tests` has how often each asserts something and a number for what it does, with the helpers that it calls in files of tests. The gate says what the new number is. `programs` has how often a test program asserts something, and that may not get less,
 - a theorem says something else than it did, or a definition that it goes back to does. `Audit.lean` gives each a number for that, so an assumption can't slip in,
 - a theorem rests on anything but `propext`, `Classical.choice` and `Quot.sound`, which are Lean's own mathematics. `sorry` would show up there, and so would anything that trusts a compiled program,
@@ -43,9 +43,9 @@ A proof is about a model, and the model is in Lean. Three things tie it to the p
 
 | | Is about | Covers |
 |---|---|---|
-| **Proof** | the model, for lives of any length | `Budget.lean`, `Approval.lean`, `Completion.lean` |
+| **Proof** | the model, for lives of any length | `Budget.lean`, `Approval.lean`, `Completion.lean`, `Authority.lean`, and `Room.lean`, which no trace compares |
 | **Compiled code** | the LLVM code that Blood makes when it builds `harness` for shipping on x86-64, before `tools/small-clang` rewrites it, for every input | the arithmetic of money: `changed`, `Budget.spend`, `Budget.turn_to`, `day_of`, `State.money`, `State.short_for`, `broke`. The decisions about work: `Verdict.with` and `Verdict.next` |
-| **Traces** | the real `apply`, `recover` and `next`, built with `--dev` | 100 random lives of 200 steps for money and yeses, 100 of 400 for work, every order of 4 events about calls and of 5 about work, amounts and offsets up to the ends of 64 and 32 bits |
+| **Traces** | the real `apply`, `recover` and `next`, and the walls with their gate, built with `--dev` | 100 random lives of 200 steps for money and yeses, 100 of 400 for work, 4,000 rule books with a worker and a call each, every order of 4 events about calls and of 5 about work, amounts and offsets up to the ends of 64 and 32 bits |
 
 `Goal.verdict` has a loop over what must hold, and `ir2lean.py` takes no loops. So what one finding does to the verdict, and what follows from the verdict, are two functions without a loop, and those are compared as compiled code. The loop, and what `apply` does to the list, are compared by traces, and by the search in `core/proof_model_tests.blood`.
 
@@ -62,7 +62,7 @@ Trying to prove it showed ten places where it wasn't so. All are mended, and `le
 ## How it is kept honest
 
 - Good lives show that the promises aren't empty: a day of work, a no, a crash and going on after it, a repair. Warnings of Lean are errors.
-- `check.py --broken` breaks the models in 40 ways, one at a time. Each time the proof has to fail, a life has to show that the promise really is false then, and the traces have to differ. Three of them the traces can't see, because they are about when something is saved. Each is compared with some 12,000 lines about its model.
+- `check.py --broken` breaks the models in 45 ways, one at a time. Each time the proof has to fail, a life has to show that the promise really is false then, and the traces have to differ. Four of them the traces can't see, because they are about when something is saved, or in the one of the sums, which isn't compared. Each is compared with some 12,000 lines about its model.
 - The traces also notice when the core is broken. Of 21 breakages in `tools/mutants.py` that are about calls or money, tried by hand on 2026-12-26, they show 17. The other four are about turns and messages, which the models don't know.
 - `check.py --code` builds `harness` with the settings for shipping and `catch-clang` in the place of the C compiler, and translates what Blood hands to it. If that isn't `lean/Core.lean` any more, it fails and says where the new one is. Mostly it is enough to put it there, and `Compiled.lean` then says whether the arithmetic is still the same.
 - When the traces differ, the line that is printed is a whole counterexample: state, event, and what the core and the model made of it.

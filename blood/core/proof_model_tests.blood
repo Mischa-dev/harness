@@ -40,6 +40,11 @@ struct World {
     stops: u64
     unclear: u64
     orders: u64
+    hires: u64
+    /// The agent or a worker changed something, and nobody has looked since. The owner's stop lets that go, and what a worker does
+    /// after it and before the next turn.
+    loose: bool = false
+    let_go: bool = false
     /// The owner said yes to this version of the work, by these rules.
     nods: Vec<(u64, u64)> = []
     /// What was told, as far as it matters.
@@ -53,6 +58,11 @@ enum Act {
     /// The model changes the work, or says that it is done.
     ModelEdits
     ModelEnds
+    /// The model gives work away, and a worker changes the same work. Of two, any can be done first.
+    ModelHires
+    WorkerEdits
+    FirstReports
+    SecondReports
     /// The checks say how it is, or can't.
     ChecksEnd
     ChecksCannot
@@ -73,7 +83,7 @@ enum Act {
 }
 
 @derive(Copy)
-struct Limits { talks: u64 = 2, edits: u64 = 2, meddles: u64 = 1, rules: u64 = 1, crashes: u64 = 1, stops: u64 = 1, unclear: u64 = 1, orders: u64 = 0 }
+struct Limits { talks: u64 = 2, edits: u64 = 2, meddles: u64 = 1, rules: u64 = 1, crashes: u64 = 1, stops: u64 = 1, unclear: u64 = 1, orders: u64 = 0, hires: u64 = 0 }
 
 fn good(n: u64) -> bool { n % 2 == 1 }
 fn work_name(n: u64) -> str { "work$n" }
@@ -100,19 +110,24 @@ fn World.go(mut w: World) -> bool {
         .Rest { .. } => { return false }
         .Record(event) => w.note(event)
         .Aim => {
+            w.let_go = false
             let orders = w.s.orders()
             w.note(.Wants { wants: wants(w.policy, orders), policy: policy_of(w.policy, orders), subject: work_name(w.work), asked: !orders.is_empty() })
         }
         .Ask => { w.note(.Asked { reserve: 0, offset: 0 }); w.doing = .Asking }
         .Prove => {
+            if !w.s.workers.is_empty() { w.wrong = "looked at the work while a worker was at it" }
             let .Some(g) = w.s.parts.goal else { w.wrong = "nothing to check"; return true }
             if g.wants[0].known(work_name(w.work)) is .Passed | .Failed || !g.asked && work_name(w.work) == g.base { w.doing = .Looking
             } else { w.doing = .Checking { work: w.work, policy: w.policy, era: w.era() } }
         }
         // The answer goes out, or a call of the model is done.
         .Run { call, .. } => {
-            if call.name == "say" { w.goes_out(call) } else {
+            if call.name == "say" { w.goes_out(call) } else if call.name == "delegate" {
+                w.note(.Hired { worker: .{ n: w.s.hired + 1, task: "help", changes: [], limit: 0 } })
+            } else {
                 w.work += 1
+                w.loose = true
             }
             w.note(.Finished { call: call.n, text: "ok", failed: false })
         }
@@ -139,6 +154,7 @@ fn World.look(mut w: World) {
         if !good(w.work) { w.wrong = "verified, and it isn't good" }
         if !nodded { w.wrong = "verified, and the owner hasn't said yes to that" }
     }
+    if w.s.turn is .None { w.loose = false }
     // It isn't there to refuse everything either. Late words about other work may take the place of what was seen, and then it is checked again.
     if passed && nodded && before.parts.goal is .Some(b) && b.wants[0].known(work_name(w.work)) is .Passed && b.policy == policy_of(w.policy, orders) && !(g.last is .Verified) { w.wrong = "seen to hold, and not verified" }
 }
@@ -146,6 +162,9 @@ fn World.look(mut w: World) {
 /// What whoever asked is told comes from the last look and from nothing else.
 fn World.goes_out(mut w: World, call: harness.core.Call) {
     let .Some(g) = w.s.parts.goal else { return }
+    if w.loose && !call.arguments.contains("Checked by") { w.wrong = "somebody changed something, and nobody was told that it wasn't looked at" }
+    // Workers were still at it when these words were written, so there is no verdict in them.
+    if call.arguments.contains("harness: not yet") { if call.arguments.contains("verified.") { w.wrong = "a verdict while workers were at it" }; return }
     let says = call.arguments.contains("harness: verified")
     if says != (g.last is .Verified) && call.arguments.contains("Checked by") { w.wrong = "told otherwise than it was found" }
     if !call.arguments.contains("Checked by") && g.subject != g.base { w.wrong = "work went out without a word about it" }
@@ -154,11 +173,11 @@ fn World.goes_out(mut w: World, call: harness.core.Call) {
 
 impl verify.Model<World, Act> for Limits {
     fn init(m: Self, mut out: Vec<World>) {
-        out.push(World { talks: m.talks, edits: m.edits, meddles: m.meddles, rules: m.rules, crashes: m.crashes, stops: m.stops, unclear: m.unclear, orders: m.orders })
+        out.push(World { talks: m.talks, edits: m.edits, meddles: m.meddles, rules: m.rules, crashes: m.crashes, stops: m.stops, unclear: m.unclear, orders: m.orders, hires: m.hires })
     }
 
     fn actions(_m: Self, _w: World, mut out: Vec<Act>) {
-        for a in [Act.OwnerWrites, .Go, .ModelEdits, .ModelEnds, .ChecksEnd, .ChecksCannot, .SomebodyEdits, .PolicyChanges, .Dies, .Stops, .LateWords, .OwnerOrders, .OwnerSaysYes, .OwnerSaysNo, .OwnerAccepts] { out.push(a.clone()) }
+        for a in [Act.OwnerWrites, .Go, .ModelEdits, .ModelEnds, .ModelHires, .WorkerEdits, .FirstReports, .SecondReports, .ChecksEnd, .ChecksCannot, .SomebodyEdits, .PolicyChanges, .Dies, .Stops, .LateWords, .OwnerOrders, .OwnerSaysYes, .OwnerSaysNo, .OwnerAccepts] { out.push(a.clone()) }
     }
 
     fn step(_m: Self, before: World, a: Act) -> Option<World> {
@@ -173,6 +192,15 @@ impl verify.Model<World, Act> for Limits {
                 true
             }
             .ModelEnds if w.doing is .Asking => { w.doing = .Nothing; w.note(.Replied { reply: .{ parts: [.Text("done, and verified")], usage: .{}, stop: .Done }, cost: 0 }); true }
+            .ModelHires if w.hires > 0 && w.doing is .Asking => {
+                w.hires -= 1
+                w.doing = .Nothing
+                w.note(.Replied { reply: .{ parts: [.Call { id: "h", name: "delegate", arguments: "${w.hires}" }], usage: .{}, stop: .Calls }, cost: 0 })
+                true
+            }
+            .WorkerEdits if w.edits > 0 && !w.s.workers.is_empty() => { w.edits -= 1; w.work += 1; if !w.let_go { w.loose = true }; true }
+            .FirstReports if !w.s.workers.is_empty() => { let n = w.s.workers[0].n; w.note(.Returned { worker: n, text: "helped", cost: 0 }); true }
+            .SecondReports if w.s.workers.len() > 1 => { let n = w.s.workers[1].n; w.note(.Returned { worker: n, text: "helped", cost: 0 }); true }
             .ChecksEnd => w.end(if w.doing is .Checking { work, .. } && good(work) { .Passed } else { .Failed })
             .ChecksCannot if w.unclear > 0 => { w.unclear -= 1; w.end(.Unclear) }
             .SomebodyEdits if w.meddles > 0 => { w.meddles -= 1; w.work += 1; true }
@@ -187,6 +215,8 @@ impl verify.Model<World, Act> for Limits {
                 w.stops -= 1
                 if w.doing is .Checking { work, policy, era } { w.late = .Some(.{ work, policy, era, outcome: if good(work) { .Passed } else { .Failed } }) }
                 w.doing = .Nothing
+                w.loose = false
+                w.let_go = true
                 w.note(.Halted)
                 true
             }
@@ -248,7 +278,7 @@ fn bad(move what: str) -> verify.FailureId { verify.FailureId.invariant("goal", 
 fn found_in(limits: Limits, mut states: u64) -> str {
     let r = verify.spec<Limits, World, Act>(limits).try_explore(.{ name: "goal" })
     match r.verdict {
-        .Proved { stats } => { if stats is .Graph { states: n, .. } { states = n; dbg("search: $n states, all there are") }; "all" }
+        .Proved { stats } => { if stats is .Graph { states: n, edges, depth, .. } { states = n; dbg("search: $n states, all there are"); dbg("$edges steps between them, the longest way there has $depth") }; "all" }
         .Violated { id, witness, .. } => {
             let out = "${id.text()} after"
             if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }
@@ -272,4 +302,10 @@ test "the same with what the owner asks for in passing, and wants to see for the
     let more: u64 = 0
     assert found_in(.{ orders: 1, talks: 1, edits: 1, meddles: 1, rules: 1, crashes: 0, stops: 1, unclear: 1 }, mut more) == "all"
     assert more > 10_000
+}
+
+test "the same with two workers who change the work, and are done in either order" {
+    let states: u64 = 0
+    assert found_in(.{ hires: 2, talks: 1, edits: 2, meddles: 0, rules: 0, crashes: 1, stops: 1, unclear: 0 }, mut states) == "all"
+    assert states > 10_000
 }
