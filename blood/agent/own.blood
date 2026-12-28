@@ -43,8 +43,8 @@ pub fn specs() -> Vec<harness.core.ToolSpec> {
     [
         spec("say", "Send a message. Your reply to whoever wrote to you goes out by itself, so use this for everyone else, or to say something before you are done.",
             r#"{"to":{"type":"string","description":"owner or an address"},"text":{"type":"string"},"urgent":{"type":"boolean","description":"It can't wait until morning."}}"#, r#""to","text""#),
-        spec("remind", "Come back to something later. You wake then with `text`. The same key replaces it. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. With `to`, `text` is sent there and you don't wake.",
-            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, minutes (20160 is two weeks) or a cron line, such as 5 16 * * tue,fri. fri#L is the last Friday of a month"},"to":{"type":"string","description":"owner or an address"}}"#, r#""key","text""#),
+        spec("remind", "Come back to something later. You wake then with `text`. The same key replaces it. Give `at` in your owner's time as YYYY-MM-DD HH:MM, or `in_minutes`. What repeats can end: `until`. Only if `text` itself is a message, give `to`: it is sent as it is, and you don't wake.",
+            r#"{"key":{"type":"string"},"text":{"type":"string"},"at":{"type":"string"},"in_minutes":{"type":"integer"},"repeat":{"type":"string","description":"once, daily, weekdays, weekly, every 2 days, every 3 hours or a cron line, such as 5 16 * * tue,fri. fri#L is the last Friday of a month"},"until":{"type":"string","description":"the last day, YYYY-MM-DD"},"to":{"type":"string","description":"owner or an address"}}"#, r#""key","text""#),
         // A tool of its own, as models that only had `remind` set it to look every five minutes.
         spec("wait_for", "Do something when it happens, such as when a parcel comes or somebody answers. News of `what` wakes you, so never set a reminder to look for it. It stays until you `cancel` it. `every_time`: each time it happens, and not only the next.",
             r#"{"key":{"type":"string"},"what":{"type":"string"},"then":{"type":"string"},"every_time":{"type":"boolean"}}"#, r#""key","what","then","every_time""#),
@@ -204,9 +204,11 @@ priv fn is_yes(args: std.json.Value, key: str) -> bool { if args.get_view(key) i
 /// Also for the owner, who plans something for an agent by hand. The text goes to `to` when it is time, or wakes the agent if
 /// that is empty.
 pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
-    let .Some(repeat) = harness.core.Repeat.read(bare(text(args, "repeat"))) else { fail problem("`repeat` is once, daily, weekdays, weekly, a number of minutes or a cron line, such as 0 9 1 * *, 0 9 L * * for the last day, 0 9 * * mon#1 or fri#L for the last Friday, that comes every 5 minutes at most") }
+    let .Some(repeat) = harness.core.Repeat.read(bare(text(args, "repeat"))) else { fail problem("`repeat` is once, daily, weekdays, weekly, every 2 days (or hours, weeks, minutes) or a cron line, such as 0 9 1 * *, 0 9 L * * for the last day, 0 9 * * mon#1 or fri#L for the last Friday, that comes every 5 minutes at most") }
+    let repeat = if text(args, "until") == "" { repeat } else { repeat.until(day_end(text(args, "until"))?) }
+    if text(args, "until") != "" && repeat is .Once { fail problem("`until` is for what comes again, so give `repeat` too, such as daily or every 2 days") }
     // Whoever means both days writes it like this too, and would be woken on ten days instead of one.
-    if repeat is .Cron(c) && c.is_either() { fail problem("a cron line with a day of the month and a weekday comes on either of them, so 0 9 15-21 * 3 isn't the third Wednesday. That is 0 9 * * wed#3, and fri#L is the last Friday. If you mean either, set one for each") }
+    if repeat.step() is .Some(.Cron(c)) && c.is_either() { fail problem("a cron line with a day of the month and a weekday comes on either of them, so 0 9 15-21 * 3 isn't the third Wednesday. That is 0 9 * * wed#3, and fri#L is the last Friday. If you mean either, set one for each") }
     // A model that takes this for what there is to do would never wake, and nobody would hear of it. And a routine of a part
     // begins by its own clock alone.
     if to != "" && !harness.core.is_owner(to) && (harness.core.own_part(to) == 0 || to.contains(" ") || to.starts_with(harness.core.PART)) {
@@ -215,12 +217,12 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
     let at = if number(args, "in_minutes") is .Some(m) {
         let at = me.now + std.num.clamp<i64>(m, 1, 5_256_000) * 60_000
         // Past the next change of the clocks everything planned by them is moved, and this is so many minutes from now.
-        if me.rules.turns_at != 0 && at >= me.rules.turns_at && !(repeat is .Every { .. }) { at + me.rules.turns_by.to_i64() * 60_000 } else { at }
+        if me.rules.turns_at != 0 && at >= me.rules.turns_at && repeat.is_by_clock() { at + me.rules.turns_by.to_i64() * 60_000 } else { at }
     } else {
         let written = text(args, "at")
         let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${harness.small.swap(written, " ", "T")}:00Z")
         if parsed is .Some(t) { t.ns / 1_000_000 - me.rules.offset.to_i64() * 60_000 } else {
-            let from: Option<i64> = if written != "" { .None } else { match repeat { .Cron(_) => .Some(me.now), .Every { ms } => .Some(me.now + ms.to_i64()), _ => .None } }
+            let from: Option<i64> = if written != "" { .None } else { match repeat.step() { .Some(.Cron(_)) => .Some(me.now), .Some(.Every { ms }) => .Some(me.now + ms.to_i64()), _ => .None } }
             from ?? { fail problem("give `at` as YYYY-MM-DD HH:MM, or `in_minutes`") }
         }
     }
@@ -228,6 +230,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
     let at = repeat.first(at, me.now, me.rules.offset)
     if at <= me.now && (!(repeat is .Once) || me.now - at > 43_200_000) { fail problem("that is past: it is ${harness.core.clock_text(me.now + me.rules.offset.to_i64() * 60_000)} now. Give the next time that is meant, which may be next year") }
     if at <= me.now { fail problem("that time is now or has passed, so it is due. Do it now. If it is to tell somebody something, that is `say`, also to your owner") }
+    if repeat is .Until { last, .. } && at + me.rules.offset.to_i64() * 60_000 > last { fail problem("it would end before it comes for the first time, on ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}") }
     has_room(me)?
     stays_paused(me, text(args, "key"))?
     let asked = harness.core.is_owner(me.state.answers_to()) && !repeat.is_often()
@@ -238,28 +241,60 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
             fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.repeat.words()}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
         }
     }
-    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${next_two(due, me)}${if due.tell == "" { "" } else { " The text goes to ${due.tell} as it is, and you don't wake." }}"
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${next_two(due, me)}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${harness.core.brief(due.text)}. If it is something for you to do, set it again without `to`." }}"
     // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
-    if repeat is .Cron(_) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
+    if repeat.step() is .Some(.Cron(_)) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
     let day: i64 = 86_400_000
-    let first = match repeat { .Cron(_) => repeat.first(me.now, me.now, me.rules.offset), .Weekly => at - (at - me.now - 1) / (7 * day) * 7 * day, .Daily => at - (at - me.now - 1) / day * day, _ => at }
+    let first = match repeat.step() { .Some(.Cron(_)) => repeat.first(me.now, me.now, me.rules.offset), .Some(.Days { n }) => if n == 1 || n == 7 { at - (at - me.now - 1) / (n.to_i64() * day) * n.to_i64() * day } else { at }, _ => at }
     if first < at { text.push(" That leaves out ${harness.core.clock_text(first + me.rules.offset.to_i64() * 60_000)}. If it counts too, set this again from then.") }
     // Setting everything again, a model may bring back what the owner has changed since.
     for d in me.state.due { if d.key == due.key && d.text != due.text { text.push(" Until now it said: ${harness.core.brief(d.text)}. If that was newer, set that again.") } }
     // Models set the same thing again under another key, and then it is done twice.
     for d in me.state.due { if d.at == at && d.key != due.key {
         if d.text == due.text { fail problem("you have that one already: [${d.key}]") }
+        if are_two(d.text, due.text) { continue }
         text.push(" You have another one then: [${d.key}] ${harness.core.brief(d.text)}. If it is the same, cancel one.")
     } }
     did(text, [.Planned { due }])
 }
 
+/// The end of a day that is written as a date, or a minute, by the owner's clock.
+priv fn day_end(written: str) -> i64 fails { harness.policy.ToolFailed } {
+    let whole = written.trim().len() == 10
+    let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${harness.small.swap(written.trim(), " ", "T")}${if whole { "T23:59" } else { "" }}:00Z")
+    if parsed is .Some(t) { t.ns / 1_000_000 } else { fail problem("give `until` as YYYY-MM-DD, the last day on which it may come") }
+}
+
+/// Each of them has a name or a number that the other one hasn't, so they are about two things. Told of every other one at nine
+/// o'clock, a model cancels what was right.
+priv fn are_two(a: str, b: str) -> bool { let (x, y) = (names_in(a), names_in(b)); x.any({ n => !y.contains(n) }) && y.any({ n => !x.contains(n) }) }
+
+priv fn is_mark(c: u8) -> bool { c < '0' || c > '9' && c < 'A' || c > 'Z' && c < 'a' || c > 'z' && c < 128 }
+
+/// Words with a digit, and those with a capital that aren't the first.
+priv fn names_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let first = true
+    for word in text.split(" ") {
+        let (from, to) = (0u64, word.len())
+        // "K-2878." and "(K-2878)" are the same one.
+        while from < to && is_mark(word.byte(from)) { from += 1 }
+        while to > from && is_mark(word.byte(to - 1)) { to -= 1 }
+        if from == to { continue }
+        let digit = false
+        for i in from..to { if word.byte(i) >= '0' && word.byte(i) <= '9' { digit = true } }
+        if digit || !first && word.byte(from) >= 'A' && word.byte(from) <= 'Z' { out.push(word[from..to].lower()) }
+        first = false
+    }
+    out
+}
+
 /// The next times, for whoever set every six weeks as every two. Every few minutes needs no telling.
 priv fn next_two(d: harness.core.Due, me: harness.policy.Caller) -> str {
-    if d.repeat.is_often() && !(d.repeat is .Every { ms } && ms >= 86_400_000) { return "" }
+    if d.repeat.is_often() && !(d.repeat.step() is .Some(.Every { ms }) && ms >= 86_400_000) { return "" }
     let ahead = me.rules.offset.to_i64() * 60_000
     let one = d.after(d.at, me.rules.offset)
-    let one = one ?? { return "" }
+    let one = one ?? { return if d.repeat is .Once { "" } else { " That is the only time before it ends." } }
     let two = harness.core.Due { at: one, ..d.clone() }
     " Then ${harness.core.clock_text(one + ahead)}${if two.after(one, me.rules.offset) is .Some(t) { " and ${harness.core.clock_text(t + ahead)}" } else { "" }}."
 }

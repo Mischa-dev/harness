@@ -1,8 +1,9 @@
 /// "On the first of the month", as a line of cron: minute, hour, day of the month, month and day of the week, on the owner's clock.
 namespace harness.core
 
-/// `once`, `daily`, `weekdays`, `weekly`, a number of minutes or a line of cron.
+/// `once`, `daily`, `weekdays`, `weekly`, a number of minutes, `every 2 days` or a line of cron.
 pub fn Repeat.read(text: str) -> Option<Repeat> {
+    if spoken(text) is .Some(r) { return .Some(r) }
     .Some(match text {
         "" | "once" => .Once
         "daily" => .Daily
@@ -15,13 +16,41 @@ pub fn Repeat.read(text: str) -> Option<Repeat> {
     })
 }
 
+/// `every 2 days`, `every other week`, `each hour`: how people say it, and models with them.
+priv fn spoken(text: str) -> Option<Repeat> {
+    let words = [w.clone() for w in text.lower().split(" ") if w != ""]
+    if words.len() < 2 || words.len() > 3 || words[0] != "every" && words[0] != "each" { return .None }
+    let n: Option<u64> = if words.len() == 2 { .Some(1) } else { match words[1] { "one" => .Some(1), "other" | "second" | "two" => .Some(2), "third" | "three" => .Some(3), w => try w.parse_u64() } }
+    let n = std.num.clamp<u64>(n?, 1, 1_000)
+    let unit = words[words.len() - 1]
+    .Some(match if unit.ends_with("s") { unit[..unit.len() - 1].clone() } else { unit.clone() } {
+        "minute" | "min" => .Every { ms: std.num.max<u64>(n, 5) * 60_000 }
+        "hour" => .Every { ms: n * 3_600_000 }
+        "day" => if n == 1 { .Daily } else { .Until { step: .Days { n }, last: ENDLESS } }
+        "week" => if n == 1 { .Weekly } else { .Until { step: .Days { n: 7 * n }, last: ENDLESS } }
+        "weekday" => if n == 1 { .Weekdays } else { return .None }
+        _ => { return .None }
+    })
+}
+
+/// From one time to the next, or none if it comes once.
+pub fn Repeat.step(r: Repeat) -> Option<Pace> {
+    match r { .Once => .None, .Daily => .Some(.Days { n: 1 }), .Weekly => .Some(.Days { n: 7 }), .Weekdays => .Some(.Weekdays), .Every { ms } => .Some(.Every { ms }), .Cron(c) => .Some(.Cron(c)), .Until { step, .. } => .Some(step) }
+}
+
+/// The same with an end, by the owner's clock.
+pub fn Repeat.until(r: Repeat, last: i64) -> Repeat { if r.step() is .Some(step) { .Until { step, last } } else { r } }
+
+/// It is for a time of the owner's day, and not for so many minutes from some other time.
+pub fn Repeat.is_by_clock(r: Repeat) -> bool { !(r.step() is .Some(.Every { .. })) }
+
 /// When something new comes first, if it was given the time `at`. The line of cron says what of that is right.
 pub fn Repeat.first(r: Repeat, at: i64, now: i64, offset: i32) -> i64 {
-    if r is .Cron(c) { c.after(std.num.max<i64>(at - 60_000, now), offset) ?? at } else { at }
+    if r.step() is .Some(.Cron(c)) { c.after(std.num.max<i64>(at - 60_000, now), offset) ?? at } else { at }
 }
 
 /// Looking at something every few minutes is no reason to wake the owner at night.
-pub fn Repeat.is_often(r: Repeat) -> bool { r is .Every { .. } || (r is .Cron(c) && c.is_hourly()) }
+pub fn Repeat.is_often(r: Repeat) -> bool { !r.is_by_clock() || (r.step() is .Some(.Cron(c)) && c.is_hourly()) }
 
 /// The five fields, a bit for each number that fits. Sunday is 0, and from bit 7 on there is a bit for the first Sunday of the
 /// month, the first Monday and so on until the fifth Saturday. After those come the last Sunday until the last Saturday. Day 32 is the last of the month.

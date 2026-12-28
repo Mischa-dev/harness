@@ -51,6 +51,32 @@ test "a line can be written again from what was kept of it" {
     }
 }
 
+test "how people say that something comes again" {
+    let days: fn(u64) -> Repeat = { n => .Until { step: .Days { n }, last: ENDLESS } }
+    for (said, is) in [("every day", Repeat.Daily), ("each week", .Weekly), ("every weekday", .Weekdays), ("every 2 days", days(2)), ("Every second day", days(2)), ("every other week", days(14)), ("every 3 weeks", days(21)), ("every 1 day", .Daily),
+        ("every 2 hours", .Every { ms: 7_200_000 }), ("every minute", .Every { ms: 300_000 }), ("every 90 minutes", .Every { ms: 5_400_000 }), ("2880", .Every { ms: 172_800_000 }), ("daily", .Daily), ("", .Once)] { assert Repeat.read(said) == .Some(is) }
+    for said in ["every", "every month", "every 2 weekdays", "every few days", "every -2 days", "every day at 9", "2 days", "sometimes"] { assert Repeat.read(said) is .None }
+    assert days(2).words() == ", every 2 days" && days(14).words() == ", every 2 weeks" && Repeat.Daily.until(utc("2031-02-07 23:59")?).words() == ", daily until Fri 2031-02-07 23:59"
+}
+
+test "what has an end doesn't come after it" {
+    let all: fn(Repeat, i64, i32) -> Vec<str> = { repeat, from, offset =>
+        let out: Vec<str> = [clock_text(from + offset.to_i64() * 60_000)]
+        let d = Due { key: "k", text: "t", at: from, repeat }
+        while d.after(d.at, offset) is .Some(at) { if out.len() == 9 { break }; d.at = at; out.push(clock_text(at + offset.to_i64() * 60_000)) }
+        out
+    }
+    let two: Repeat = .Until { step: .Days { n: 2 }, last: utc("2031-02-07 23:59")? }
+    assert all(two, utc("2031-02-02 08:00")?, 60) == ["Sun 2031-02-02 09:00", "Tue 2031-02-04 09:00", "Thu 2031-02-06 09:00"]
+    // The last day counts whole, on the owner's clock and not on that of Greenwich.
+    assert all(Repeat.Daily.until(utc("2031-02-04 23:59")?), utc("2031-02-03 04:30")?, -300) == ["Sun 2031-02-02 23:30", "Mon 2031-02-03 23:30", "Tue 2031-02-04 23:30"]
+    assert all(Repeat.Weekdays.until(utc("2026-01-06 23:59")?), utc("2026-01-02 09:00")?, 0) == ["Fri 2026-01-02 09:00", "Mon 2026-01-05 09:00", "Tue 2026-01-06 09:00"]
+    assert all(Repeat.Every { ms: 1_800_000 }.until(utc("2026-01-02 10:00")?), utc("2026-01-02 09:00")?, 0) == ["Fri 2026-01-02 09:00", "Fri 2026-01-02 09:30", "Fri 2026-01-02 10:00"]
+    assert all((Repeat.read("0 9 1 * *") ?? .Once).until(utc("2026-03-01 09:00")?), utc("2026-01-01 09:00")?, 0) == ["Thu 2026-01-01 09:00", "Sun 2026-02-01 09:00", "Sun 2026-03-01 09:00"]
+    // The runtime was off beyond the end, so nothing is made up for.
+    assert Due { key: "k", text: "t", at: utc("2031-02-02 08:00")?, repeat: two }.after(utc("2031-02-20 08:00")?, 60) is .None
+}
+
 /// An agent in Amsterdam, and what comes when, as the runtime goes from one thing to the next. The clocks are set forward on
 /// 29 March 2026 at 01:00 UTC and back on 25 October 2026 at 01:00 UTC.
 priv fn amsterdam(now: i64) -> Rules fails { std.Malformed } {

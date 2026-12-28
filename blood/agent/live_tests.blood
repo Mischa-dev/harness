@@ -454,6 +454,25 @@ test "the same thing at the same time is planned once" {
     }
 }
 
+test "every second day until a day, and what is due at the same time" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.seconds(1_767_225_600))
+        Lab.arrive(owner("1", "Runa gets a note about K-2878 every second day until 8 January."))
+        for r in [r#"{"key":"runa","text":"Send Runa a note about K-2878","at":"2026-01-03 09:00","repeat":"every 2 days","until":"2026-01-08"}"#, r#"{"key":"bo","text":"Send Bo a note about K-1330","at":"2026-01-03 09:00"}"#,
+            r#"{"key":"runa2","text":"Note to Runa, K-2878","at":"2026-01-03 09:00"}"#, r#"{"key":"x","text":"call","at":"2026-01-03 09:00","until":"2026-01-08"}"#, r#"{"key":"x","text":"call","at":"2026-01-09 09:00","repeat":"daily","until":"2026-01-08"}"#,
+            r#"{"key":"x","text":"call","at":"2026-01-09 09:00","repeat":"daily","until":"Thursday"}"#, r#"{"key":"last","text":"call","at":"2026-01-08 09:00","repeat":"daily","until":"2026-01-08"}"#, r#"{"key":"for","text":"Send Oda a note","at":"2026-01-04 09:00","to":"owner"}"#] { Lab.script(calls("remind", r)) }
+        let s = live_with(WINTER)?.1
+        assert std.text.join([d.key.clone() for d in s.due], " ") == "runa bo runa2 last for"
+        let said: Vec<str> = []
+        for m in last_asked().messages { for p in m.parts { if p is .Result { text, .. } { said.push(text.clone()) } } }
+        assert said[0] == "Set for Sat 2026-01-03 09:00, every 2 days until Thu 2026-01-08 23:59. Then Mon 2026-01-05 09:00 and Wed 2026-01-07 09:00."
+        // Two notes to two people at nine are two things, and one to the same is told of.
+        assert said[1] == "Set for Sat 2026-01-03 09:00." && said[2].contains("You have another one then: [runa]") && !said[2].contains("[bo]")
+        assert said[3].contains("`until` is for what comes again") && said[4].contains("it would end before it comes") && said[5].contains("give `until` as YYYY-MM-DD") && said[6].contains("the only time before it ends")
+        assert said[7].contains("owner gets exactly this then, and you don't wake: Send Oda a note. If it is something for you to do, set it again without `to`.")
+    }
+}
+
 test "a walled action waits for a yes, across a restart, and runs once" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         Lab.arrive(owner("1", "merge it"))
