@@ -26,6 +26,7 @@ Only what somebody who uses or builds on Harness would notice, newest first. The
 
 **Mended**
 - **`ask write edit` on one line asked for neither.** It was read as the name of one tool that isn't there. Now it is an error, and the agent doesn't start until each is on a line of its own. Look at your `ask` lines.
+- **A channel can't read its settings half saved any more.** An editor empties a file before it writes it. A channel that looked just then had no daily limit, asked under no account, or took you for a stranger. It hit channels in Python: the packs for messengers, and any made with `harness_channel.py`. Take the pack or the file again if you copied it.
 - **When your account with a provider is out of money or at its spend limit, you hear of it.** Harness took that for a busy provider, went on trying, and said nothing. If the agent has a second model, that one answers.
 - `/stop@your_bot please` in a group didn't stop anything: the agent got the word "please". Whatever follows `/stop` now, it stops.
 - A yes in `harness desk` could count for a newer version of a part that said the same about itself. Now it counts only for the files that you were asked about.

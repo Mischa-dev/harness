@@ -34,6 +34,7 @@ BREAKS = [
     ("she can ring everybody's phone", G, 'return re.sub(r"<(?=\\s*users/)", "<\\u200b", text)', "return text", "google who is"),
     ("bots are heard", G, 'or by.get("type") != "HUMAN"', "", "google who is"),
     ("a token that ended early isn't noticed", G, "if status == 401: self.until = 0", "pass", "google who is"),
+    ("a list of people that is only begun counts", "gateway.py", '(whole(self.file, 0) or "")', "open(self.file).read()", "being saved"),
     ("the same message twice is two", G, 'query = {"requestId": one, "messageId": f"client-{one}"}', "query = {}", "bad day"),
 ]
 

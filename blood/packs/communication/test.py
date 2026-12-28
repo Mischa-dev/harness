@@ -879,6 +879,29 @@ def test_what_was_put_in_can_be_taken_out(K):
         now = tree(k.home.path); assert now == before, {x: (before.get(x), now.get(x)) for x in {*now, *before} if now.get(x) != before.get(x)}
     finally: k.close(); shutil.rmtree(fake, ignore_errors=True); shutil.rmtree(config, ignore_errors=True)
 
+def test_a_file_that_is_being_saved_counts_once_it_is_whole():
+    """An editor empties a file before it writes it. In between a channel has no account, no limit and no owner, and mustn't go by that."""
+    from gateway import People
+    from harness_channel import Channel
+    with tempfile.TemporaryDirectory() as home:
+        os.makedirs(home + "/agents/ada"); open(home + "/settings", "w").close(); c = Channel("pigeon", home); s, p, going, seen = c.folder + "/settings", home + "/people", True, set()
+        def save(path, text):
+            with open(path, "w") as f:
+                for part in text.partition("\n")[::2]: time.sleep(0.04); f.write(part + "\n"); f.flush()
+        def look(what):
+            while going: seen.add(what())
+        assert c.setting("most", "100") == "100"; save(s, "to ada\naccount AC1\nmost 3\n"); save(p, "person Bo\naccount pigeon:2\nperson owner\naccount pigeon:1\n"); people = People(home)
+        eyes = [threading.Thread(target=look, args=(w,)) for w in (lambda: c.setting("account"), lambda: c.setting("most", "100"), c.agent, lambda: people.look().name("pigeon:1"), lambda: people.look().wrong)]
+        for e in eyes: e.start()
+        try:
+            for n in range(8): time.sleep(0.15); save(s, f"to ada\naccount AC1\nmost {3 + n % 2}\n"); save(p, f"person Bo{n}\naccount pigeon:2\nperson owner\naccount pigeon:1\n")
+            save(s, "to ada\naccount AC2\nmost 4\n"); until(lambda: c.setting("account") == "AC2", 3)
+        finally:
+            going = False
+            for e in eyes: e.join()
+        assert seen == {"AC1", "AC2", "3", "4", "ada", "owner", False}, seen
+        os.remove(s); assert c.setting("most", "100") == "100"
+
 def test_what_goes_from_people_and_what_stays():
     from gateway import HEAD, MINE, without
     paired = "\nperson owner\naccount discord:1\n" + MINE + "\nperson Bo\naccount discord:2\n"

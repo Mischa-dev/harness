@@ -72,8 +72,6 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 - **26 December, 20:26 UTC.** In a full run beside other builds an agent of `full/desk.py` said "the disk failed at " while it did the first thing it was asked, with 9 GB free and nothing in the log. The message had no place and no reason. It didn't come back in 27 runs of that test and 150 more of its beginning. Now the message says what the system said. Whoever sees it again: write it down here.
 
-- **28 December.** The daily limit for text messages in `packs/communication/test.py` failed once in a reviewer's run, and then never again, with old and new programs.
-
 ## Failures worth remembering
 
 - Two tests were called flaky for days. One had found that `harness stop` says "Stopped." a moment before the files are closed, so that somebody who copies the home right then gets it half closed. The other one kills everything at any moment, and sometimes letters never came again. We first wrote here that it only didn't allow for the minute a program waits after five deaths, and gave it more time. That was wrong, and more time didn't help: `harness` looked after `harness-beside` only when an agent woke, and with the channel dead no letter could wake one. **"Flaky under load" is a name for something that nobody has looked at.**
@@ -97,6 +95,7 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 - Every harness of a test whose folder was erased went on for ever: dozens of them by the end of a day. The product had the same gap, and people do delete folders. It stops by itself now (`host/gone.blood`).
 - The sum of a pretend world isn't a machine under load. Hermes lost tasks in our pilot because its start waits 90 seconds and we ran too much at once. That was our fault, and it is written beside the numbers.
 - `host.call` gives a part an object where the tool answered with JSON. The coder parsed it again, its loop fell over, and the harness's own check still held the answer back.
+- The daily limit for text messages failed once in a reviewer's run and never again. Hours later it failed on GitHub, and this time the pretended service had kept the address it was asked at: there was no account in it. The channel had read its settings while the test was saving them.
 - Each failure that came only once on GitHub's machines, and never here, had a cause: a part of the teams pack that could stop for good, a pack that said "erased" and left a folder, a broker that let a caller in with its last file and then said that the provider was away,
   a mail that hid its sender, a browser that was used half set up. Eight copies of the same test at once show most of these here too, within minutes.
 

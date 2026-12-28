@@ -30,6 +30,20 @@ PRIVATE = 0o700
 PATIENCE = 300  # The longest wait after something failed, in seconds.
 
 
+def whole(path, known=None):
+    """The text of a file that its owner may be saving at this moment, or `None` if there is none. An editor empties a file before it writes
+    it, so what differs from `known` counts when it was the same a tenth of a second later."""
+    def read():
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f: return f.read()
+        except FileNotFoundError: return None
+    text = read()
+    for _ in range(50):
+        if text == known: break
+        known = text; time.sleep(0.1); text = read()
+    return text
+
+
 class Refused(Exception):
     """The harness doesn't take this line, and wouldn't take it later."""
 
@@ -70,7 +84,7 @@ class Channel:
         os.makedirs(self.home + "/channels", PRIVATE, exist_ok=True)
         # That it is there makes `name:` an address.
         os.makedirs(self.folder, PRIVATE, exist_ok=True)
-        self._socket = self.home + "/harness.sock"
+        self._socket, self._text = self.home + "/harness.sock", None
 
     def warn(self, what): print(f"{self.name}: {plain(str(what))}", file=sys.stderr, flush=True)
 
@@ -162,9 +176,8 @@ class Channel:
     def setting(self, name, default=""):
         """A line `name value` of the channel's `settings`. Keys don't belong there: see `Broker`."""
         if self.inside: return self._settings.get(name, default)
-        try: text = open(self.folder + "/settings", encoding="utf-8").read()
-        except FileNotFoundError: return default
-        for l in text.splitlines():
+        text = self._text = whole(self.folder + "/settings", self._text)
+        for l in (text or "").splitlines():
             if l.split("#")[0].split(None, 1)[:1] == [name]: return l.split("#")[0].strip()[len(name):].strip()
         return default
 

@@ -3355,7 +3355,7 @@
   "full/e2e.py": 615,
   "full/signin.py": 90,
   "full/skills.py": 16,
-  "packs/communication/test.py": 158,
+  "packs/communication/test.py": 161,
   "packs/execution/tests/test.py": 101,
   "packs/learning/tests/test.py": 124,
   "packs/research/tests/test_browser.py": 52,

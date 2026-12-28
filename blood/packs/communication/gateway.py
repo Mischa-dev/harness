@@ -17,7 +17,7 @@ might go too far: nothing is fetched for somebody nobody reads, and only the own
 """
 import collections, fcntl, getpass, hashlib, hmac, http.client, json, os, pathlib, queue, re, secrets, shutil, subprocess, sys, threading, time, traceback, urllib.error, urllib.parse, urllib.request
 sys.path.insert(0, os.environ.get("HARNESS_SDK") or str(pathlib.Path(__file__).resolve().parents[2] / "sdk/python"))
-from harness_channel import Broker, Channel, Later, Line, Never, Refused
+from harness_channel import Broker, Channel, Later, Line, Never, Refused, whole
 import websocket
 from websocket import is_here
 
@@ -78,7 +78,7 @@ class People:
         except OSError: now = None
         if now == self.was: return self
         all_, teams, strangers, wrong, who = {}, set(), 0, False, None
-        try: lines = open(self.file, encoding="utf-8", errors="replace").read().splitlines() if now else []
+        try: lines = (whole(self.file, 0) or "").splitlines() if now or self.was else []
         except OSError: lines, wrong = [], True
         for l in lines:
             word, _, value = l.strip().partition(" "); value = value.strip()
