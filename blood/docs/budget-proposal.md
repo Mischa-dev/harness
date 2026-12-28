@@ -43,11 +43,11 @@ Whoever finds that acceptable can say so.
 
 | Profile | Programs | Bytes | Limit asked for |
 | --- | --- | --- | --- |
-| `embedded`, the library and the broker | 2 | 1,218,485 | 1,240,000 |
-| `minimal` | 5 | 6,682,984 | 6,820,000 |
-| `personal` | 9 | 8,776,664 | 8,950,000 |
-| `server` | 9 | 9,098,056 | 9,280,000 |
-| `developer` | 9 | 9,493,760 | 9,680,000 |
+| `embedded`, the library and the broker | 2 | 1,218,869 | 1,240,000 |
+| `minimal` | 5 | 6,683,992 | 6,820,000 |
+| `personal` | 9 | 8,778,104 | 8,950,000 |
+| `server` | 9 | 9,099,496 | 9,280,000 |
+| `developer` | 9 | 9,494,848 | 9,680,000 |
 
 `complete` has everything, so a limit for it would be the sum again.
 

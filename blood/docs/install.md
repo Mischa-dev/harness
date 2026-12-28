@@ -112,24 +112,24 @@ A profile is a set of programs and packs for one purpose. `harness` alone works 
 
 | Profile | For | To fetch | Programs | All files |
 | --- | --- | --- | --- | --- |
-| `minimal` | talking, reminders, settings, backups. Everything else can be added | 3.57 MB | 6.40 MB | 6.50 MB |
-| `developer` | your code, in a copy of your repository, checked with its tests | 4.49 MB | 7.81 MB | 8.31 MB |
-| `personal` | your days: reminders, goals, quiet nights, sources, sound, your phone and browser | 4.27 MB | 7.19 MB | 8.06 MB |
-| `server` | several agents where nobody sits: jobs, webhooks, messengers, an API | 4.72 MB | 8.15 MB | 8.73 MB |
-| `embedded` | an agent inside your own program: the library, its header, the broker | 0.67 MB | 1.17 MB | 1.22 MB |
-| `complete` | all of it, with the page in the browser and the kit for parts | 8.12 MB | 13.62 MB | 15.45 MB |
+| `minimal` | talking, reminders, settings, backups. Everything else can be added | 3.71 MB | 6.68 MB | 6.82 MB |
+| `developer` | your code, in a copy of your repository, checked with its tests | 5.44 MB | 9.49 MB | 10.17 MB |
+| `personal` | your days: reminders, goals, quiet nights, sources, sound, your phone and browser | 5.19 MB | 8.78 MB | 9.87 MB |
+| `server` | several agents where nobody sits: jobs, webhooks, messengers, an API | 5.28 MB | 9.10 MB | 9.89 MB |
+| `embedded` | an agent inside your own program: the library, its header, the broker | 0.70 MB | 1.22 MB | 1.30 MB |
+| `complete` | all of it, with the page in the browser and the kit for parts | 9.92 MB | 16.54 MB | 19.09 MB |
 
-On x86-64, built with `make archives` on 2026-12-26, and a MB is a million bytes. ARM64 is some 2 to 3 % smaller to fetch.
+On x86-64, built with `make archives` on 2026-12-28, and a MB is a million bytes. ARM64 is some 2 to 3 % smaller to fetch.
 
-What an agent with it costs, on 2026-12-27, with a pretend model. The bytes are exact. Four of them are about one token, which is a guess:
+What an agent with it costs, on 2026-12-28, with a pretend model. The bytes are exact. Four of them are about one token, which is a guess:
 
 | Profile | At rest, after a first answer | Sent to the model for `Hello`, the second time |
 | --- | --- | --- |
-| `minimal` | 2 processes with 4.0 MB together, woken 1 time in 10 s | 7,929 bytes, 5,945 of them for 16 tools |
-| `developer` | 3 processes with 21.4 MB together, woken 1 time in 10 s | 15,501 bytes, 12,450 of them for 29 tools |
-| `personal` | 2 processes with 4.8 MB together, woken 1 time in 10 s | 14,787 bytes, 10,759 of them for 24 tools |
-| `server` | 2 processes with 4.1 MB together, woken 1 time in 10 s | 9,702 bytes, 7,718 of them for 20 tools |
-| `complete` | 3 processes with 22.0 MB together, woken 1 time in 10 s | 21,560 bytes, 16,535 of them for 35 tools |
+| `minimal` | 2 processes with 3.6 MB together, woken 1 time in 10 s | 8,277 bytes, 6,151 of them for 16 tools |
+| `developer` | 3 processes with 21.1 MB together, woken 1 time in 10 s | 15,849 bytes, 12,656 of them for 29 tools |
+| `personal` | 2 processes with 4.3 MB together, woken 1 time in 10 s | 15,135 bytes, 10,965 of them for 24 tools |
+| `server` | 2 processes with 3.9 MB together, woken 1 time in 10 s | 10,050 bytes, 7,924 of them for 20 tools |
+| `complete` | 3 processes with 21.6 MB together, woken 1 time in 10 s | 21,908 bytes, 16,741 of them for 35 tools |
 
 `developer` and `complete` keep a server of their packs running, which is Python. `embedded` has no process of its own. [What it costs in your program](embedding.md) is measured there.
 
