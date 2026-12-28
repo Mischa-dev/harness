@@ -1,0 +1,85 @@
+/// What this program is told, and what it makes of it for bubblewrap.
+///
+///     harness-reach run [--seal WORD] [--may PLACE]... [--port N]... [--log FILE] -- BWRAP OPTIONS -- COMMAND
+///
+/// Whoever starts it is trusted: `harness`, or a pack. The command is what an agent wants to run.
+namespace harness.reach_cli
+
+/// It says why nothing was run.
+struct Refused { why: str }
+
+struct Order {
+    /// Where programs in there may go.
+    may: Vec<harness.reach.Place> = []
+    /// Ports in there that can be reached from this machine.
+    ports: Vec<u16> = []
+    log: str = ""
+    /// What only whoever started this knows. It is said again at the end if nobody was reached.
+    seal: str = ""
+    bwrap: str = ""
+    options: Vec<str> = []
+    command: Vec<str> = []
+}
+
+/// The most ports of one program.
+const MOST_PORTS: u64 = 64
+
+fn Order.read(args: [str]) -> Order fails { Refused } {
+    let o = Order {}
+    let i: u64 = 0
+    while i + 1 < args.len() && args[i] != "--" {
+        let v = args[i + 1].clone()
+        match args[i] {
+            "--may" => { for p in harness.reach.places(v) catch { harness.reach.Wrong { why } => fail Refused { why } } { if harness.reach.find(o.may, p.host, p.port) is .None { o.may.push(p.clone()) } } }
+            "--port" => {
+                let n: Option<u64> = try v.parse_u64()
+                if n is .Some(n) && n >= 1_024 && n <= 65_535 && n != DOOR.to_u64() && o.ports.len() < MOST_PORTS { o.ports.push(n.to_u16()) } else { fail Refused { why: "a port is a number from 1024 to 65535, and there can be $MOST_PORTS of them" } }
+            }
+            "--log" => { o.log = v }
+            "--seal" => { o.seal = v }
+            _ => fail Refused { why: "harness-reach doesn't know `${args[i]}`" }
+        }
+        i += 2
+    }
+    let rest = args[std.num.min<u64>(i + 1, args.len())..]
+    let split = rest.find_index({ a => a == "--" }) ?? rest.len()
+    if split == 0 || split + 1 >= rest.len() { fail Refused { why: "harness-reach was given no program to run" } }
+    o.bwrap = rest[0].clone()
+    o.options = rest[1..split].to_vec()
+    o.command = rest[split + 1..].to_vec()
+    // Without this the program would have the network of this machine, and all of the rest would be for nothing.
+    if !o.options.contains("--unshare-all") || o.options.contains("--share-net") { fail Refused { why: "harness-reach only works for a sandbox without a network" } }
+    o
+}
+
+/// What bubblewrap is given. `me` is this program, which is the first in there, and `door` the open file that it finds there.
+fn Order.line(o: Order, me: str, door: i32) -> Vec<str> {
+    // In front, where it can still be put there. A later one of the options shuts the root.
+    let out: Vec<str> = ["--ro-bind", me.clone(), INSIDE]
+    out.append_cloned(o.options)
+    if !o.may.is_empty() {
+        for n in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] { out.append_move(["--setenv", n.clone(), "http://127.0.0.1:$DOOR"]) }
+        for n in ["NO_PROXY", "no_proxy"] { out.append_move(["--setenv", n.clone(), "localhost,127.0.0.1,::1"]) }
+        // Without this Node's own `fetch` knows no proxy.
+        out.append_move(["--setenv", "NODE_USE_ENV_PROXY", "1"])
+    }
+    out.append_move(["--", INSIDE, "in", "$door", if o.may.is_empty() { "no" } else { "yes" }, if o.ports.is_empty() { "no" } else { "yes" }])
+    out.append_cloned(o.command)
+    out
+}
+
+/// What is run, as the owner would type it. The limits in front of it aren't part of that.
+fn Order.what(o: Order) -> str {
+    let from = if o.command[0].ends_with("/prlimit") { (o.command.find_index({ a => a == "--" }) ?? 0) + 1 } else { 0 }
+    plain(std.text.join(o.command[std.num.min<u64>(from, o.command.len())..].to_vec(), " "), 80)
+}
+
+/// A piece of it on one line, with nothing in it that a terminal would obey.
+fn plain(text: str, most: u64) -> str {
+    let out = ""
+    for c in text.chars() {
+        if out.len() >= most { out.push("..."); break }
+        if c < ' ' || c >= 127 { out.push("?") } else { out.push(std.text.from_utf8_lossy([c.to_u8()])) }
+    }
+    out
+}

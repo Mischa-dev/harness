@@ -154,15 +154,15 @@ priv fn get(u: std.url.Url, ask: Ask, setup: Setup) -> Got needs { std.sys.Clock
 
 @inline(never)
 priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { NotThere } {
-    let settings = settings_of(ask)
+    // A proxy's address can have a password in it, and arguments are for everybody on this machine to see.
+    let settings = "${settings_of(ask)}${if setup.proxy == "" { "" } else { "proxy = ${quoted(setup.proxy)}\n" }}"
     // `-q` comes first, or curl reads the owner's settings.
     let args = "-q --silent --include --http1.1 --compressed --globoff --proto =http,https --max-time 30 --user-agent harness-page ${if settings == "" { "" } else { "--config - " }}--url".split(" ")
     args.push(u.text.clone())
     let known = ask.named || setup.allowed.contains(u.host)
     if setup.proxy != "" {
-        // Behind a proxy, it is the proxy that finds the server and says which may be reached.
-        if !known && (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) && !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
-        for a in ["--proxytunnel", "--suppress-connect-headers", "--proxy", setup.proxy.clone()] { args.push(a.clone()) }
+        if !known { only_public(u)? }
+        for a in ["--proxytunnel", "--suppress-connect-headers"] { args.push(a.clone()) }
     } else {
         let to = destination(u, known)?
         let address = if to.contains(":") { "[$to]" } else { to }
@@ -180,6 +180,21 @@ priv fn start(u: std.url.Url, ask: Ask, setup: Setup) -> Going needs { std.sys.C
     Going { child: move child, until, host: u.host.clone() }
 }
 
+/// For a program that connects by itself, such as `git`: where it may go for this address, as `HOST:PORT:ADDRESS`, so that the name can't change its
+/// mind in between. Behind a proxy nobody here can say, and it is empty.
+pub fn way_to(address: str, setup: Setup) -> str needs { std.sys.Dns } fails { NotThere } {
+    let u = plain_address(address)?
+    let known = setup.allowed.contains(u.host)
+    if setup.proxy == "" { let to = destination(u, known)?; return "${u.host}:${port_of(u)}:${if to.contains(":") { "[$to]" } else { to }}" }
+    if !known { only_public(u)? }
+    ""
+}
+
+/// Behind a proxy, it is the proxy that finds the server and says which may be reached.
+priv fn only_public(u: std.url.Url) fails { NotThere } {
+    if (try std.sys.IpAddr.parse(u.host)) is .Ok(ip) && !is_public(ip) { fail NotThere { why: "${u.host} is inside a private network, so it can't be opened." } }
+}
+
 /// Waits for the answer.
 @inline(never)
 pub fn Going.finish(move g: Going) -> Got needs { std.sys.Clock, std.sys.Process } fails { NotThere } {
@@ -195,7 +210,7 @@ pub fn Going.finish(move g: Going) -> Got needs { std.sys.Clock, std.sys.Process
 
 /// The rest of what is asked for, as settings that `curl` reads. On its command line anyone on this
 /// machine could see them.
-fn settings_of(ask: Ask) -> str {
+pub fn settings_of(ask: Ask) -> str {
     let out = ""
     // Always, since with a body it would otherwise make a POST of it.
     if ask.method != "GET" || ask.body != "" { out.push("request = ${quoted(ask.method)}\n") }
@@ -204,7 +219,7 @@ fn settings_of(ask: Ask) -> str {
     out
 }
 
-priv fn quoted(text: str) -> str {
+pub fn quoted(text: str) -> str {
     "\"${harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(harness.small.swap(text, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n"), "\r", "\\r"), "\t", "\\t")}\""
 }
 

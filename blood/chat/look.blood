@@ -13,7 +13,7 @@ fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64, 
         let today = harness.core.day_text(number(t, "at") + offset * 60_000)
         if whole && today != day { out.push((true, .{ spans: [span(today, DIM)] })) }
         day = today
-        let words = harness.line.plain(text(t, "text")).trim_end()
+        let words = (if kind == "said" && text(t, "who") == name { shown_words(text(t, "text")) } else { harness.line.plain(text(t, "text")) }).trim_end()
         if kind == "said" {
             let who = text(t, "who")
             let marks = Marks {}
@@ -54,7 +54,7 @@ fn memory_lines(v: std.json.Value) -> Vec<str> {
     if out.is_empty() { out.push("It has noted nothing yet.") }
     let offset = number(v, "offset") * 60_000
     if !items(v, "due").is_empty() { out.push("Reminders:") }
-    for d in items(v, "due") { out.push("${text(d, "key")}: ${if number(d, "at") == 0 { "when it happens" } else { day_and_time(number(d, "at") + offset) }}${if is_true(d, "again") { ", again and again" } else { "" }}, ${text(d, "text")}") }
+    for d in items(v, "due") { out.push("${text(d, "key")}: ${if is_true(d, "paused") { "paused" } else if number(d, "at") == 0 { "when it happens" } else { day_and_time(number(d, "at") + offset) }}${if is_true(d, "again") { ", again and again" } else { "" }}, ${text(d, "text")}") }
     [harness.line.plain(l) for l in out]
 }
 

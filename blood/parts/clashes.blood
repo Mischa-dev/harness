@@ -7,26 +7,34 @@ namespace harness.parts
 pub fn clashes(parts: Vec<Part>, own: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     let tools: Vec<(str, str)> = []
-    let commands: Vec<(str, str)> = [("stop", ""), ("resume", "")]
+    let commands: Vec<(str, str)> = [("stop", "the harness"), ("resume", "the harness")]
     let (runs, recalls) = ("", "")
     for p in parts {
         for t in p.shape.tools {
             let name = t.spec.name.clone()
-            if tools.find_index({ x => x.0 == name }) is .Some(i) { out.push("the tool `$name` of ${p.name} isn't used, because ${tools[i].1} has one with that name too and comes first"); continue }
-            if own.contains(name) && !t.replaces { out.push("the tool `$name` of ${p.name} isn't used, because the agent has one with that name. It would need `replaces: true`"); continue }
+            if tools.find_index({ x => x.0 == name }) is .Some(i) { unused(mut out, "tool `$name`", p.name, "${tools[i].1} has one with that name too and comes first"); continue }
+            if own.contains(name) && !t.replaces { unused(mut out, "tool `$name`", p.name, "the agent has one with that name. It would need `replaces: true`"); continue }
             tools.push((name, p.name.clone()))
         }
         for c in p.shape.commands {
-            if commands.find_index({ x => x.0 == c.0 }) is .Some(i) { out.push("the command /${c.0} of ${p.name} isn't used, because ${if commands[i].1 == "" { "the harness" } else { commands[i].1.clone() }} has one with that name"); continue }
+            if commands.find_index({ x => x.0 == c.0 }) is .Some(i) { unused(mut out, "command /${c.0}", p.name, "${commands[i].1} has one with that name"); continue }
             commands.push((c.0.clone(), p.name.clone()))
         }
-        if p.shape.loop_ { if runs == "" { runs = p.name.clone() } else { out.push("the way of ${p.name} to run a turn isn't used, because $runs comes first") } }
+        if p.shape.loop_ { if runs == "" { runs = p.name.clone() } else { unused(mut out, "way to run a turn", p.name, "$runs comes first") } }
         if p.shape.recall { if recalls == "" { recalls = p.name.clone() } else { out.push("the way of ${p.name} to look things up isn't used as long as that of $recalls works") } }
     }
     for p in parts { for n in p.shape.needs.tools {
-        // Those of servers have two of these in them, and which ones there are is known only to the server.
-        if n == "*" || n.contains("__") || own.contains(n) || tools.any({ t => t.0 == n }) { continue }
+        // Those of servers have two of these in them, and which ones there are is known only to the server. But whether it may use that one is known.
+        let gap: Option<u64> = try n.find("__")
+        if gap is .Some(i) {
+            if i > 0 && !own.contains(n[..i + 2]) { out.push("${p.name} wants to use the tool `$n`, and the agent may not use the server `${n[..i]}`") }
+            continue
+        }
+        if n == "*" || own.contains(n) || tools.any({ t => t.0 == n }) { continue }
         out.push("${p.name} wants to use the tool `$n`, and the agent has none with that name")
     } }
     out
 }
+
+@inline(never)
+priv fn unused(mut out: Vec<str>, what: str, of: str, why: str) { out.push("the $what of $of isn't used, because $why") }

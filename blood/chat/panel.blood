@@ -1,0 +1,89 @@
+/// What a part has to show. A command whose name begins with `panel-` gives it as data, and here it becomes lines of a terminal. All that
+/// is in it is one line of plain words each, so nothing of it can look like something else.
+namespace harness.chat
+
+const PANEL: str = "{\"panel\":"
+/// More than anybody reads. What is beyond is counted.
+const MOST_PANEL: u64 = 200_000
+const MOST_ROWS: u64 = 100
+const MOST_COLUMNS: u64 = 8
+const MOST_OFFERS: u64 = 3
+
+struct Panel {
+    /// As Markdown.
+    text: str
+    /// Words that whoever looks may say with one key.
+    offers: Vec<str> = []
+}
+
+/// The panel in what an agent said, if it is one.
+fn panel_in(said: str) -> Option<Panel> {
+    if !said.starts_with(PANEL) { return .None }
+    if said.len() > MOST_PANEL { return .Some(Panel { text: "This panel is too long to be shown." }) }
+    let all: Option<std.json.Value> = try std.json.Value.parse(said)
+    let out: Vec<str> = []
+    let offers: Vec<str> = []
+    if all is .Some(v) && v.get_view("panel") is .Some(p) {
+        if word_of(p, "title", 120) is .Some(t) { out.push("**$t**"); out.push("") }
+        let numbers = items(p, "numbers")
+        for n in numbers.slice(0, std.num.min<u64>(numbers.len(), MOST_COLUMNS)) {
+            let (name, value) = (word_of(n, "name", 60) ?? "", word_of(n, "value", 60) ?? "")
+            if name != "" || value != "" { out.push("- $name: $value") }
+        }
+        if p.get_view("table") is .Some(t) {
+            let (names, rows) = (items(t, "columns"), items(t, "rows"))
+            if !names.is_empty() {
+                out.push("")
+                let wide = std.num.min<u64>(names.len(), MOST_COLUMNS)
+                out.push(row_text(names, wide))
+                out.push("|${std.text.join([" --- |" for _ in 0..wide], "")}")
+                for r in rows.slice(0, std.num.min<u64>(rows.len(), MOST_ROWS)) { let cells: Vec<std.json.Value> = []; for i in 0..std.num.min<u64>(r.len(), wide) { if r.at_view(i) is .Some(c) { cells.push(c.to_owned()) } }; out.push(row_text(cells, wide)) }
+                more(rows.len(), mut out)
+            }
+        }
+        let list = items(p, "list")
+        if !list.is_empty() { out.push("") }
+        for l in list.slice(0, std.num.min<u64>(list.len(), MOST_ROWS)) { let words = cell(l, 300); if words != "" { out.push("- $words") } }
+        more(list.len(), mut out)
+        for b in items(p, "buttons") {
+            if offers.len() == MOST_OFFERS { break }
+            let .Some(label) = word_of(b, "label", 60) else { continue }
+            let .Some(words) = word_of(b, "say", 1_000) else { continue }
+            if !may_offer(words) { continue }
+            offers.push(words.clone())
+            if offers.len() == 1 { out.push("") }
+            out.push("${offers.len()}. $label: $words")
+        }
+        if out.is_empty() { out.push("This panel is empty.") }
+    } else { out.push("This panel was cut off, so it can't be shown.") }
+    .Some(Panel { text: std.text.join(out, "\n"), offers })
+}
+
+/// What an agent said, ready to be shown.
+fn shown_words(said: str) -> str { if panel_in(said) is .Some(p) { p.text.clone() } else { harness.line.plain(said) } }
+
+/// A command or the answer to a question isn't for a part to put into somebody's mouth.
+fn may_offer(words: str) -> bool {
+    let low = words.lower()
+    !(words.starts_with("/") && !words.starts_with("/panel-")) && !["y", "yes", "n", "no", "v", "always", "always any"].any({ w => w == low })
+}
+
+/// What stands there in one line, or nothing.
+priv fn word_of(v: std.json.Value, key: str, most: u64) -> Option<str> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    let line = cell(x.to_owned(), most)
+    if line == "" { .None } else { .Some(line) }
+}
+
+/// A text or a number. Anything else has nothing to show.
+priv fn cell(v: std.json.Value, most: u64) -> str {
+    match v { .Null | .Object { .. } => "", .Str { value } => harness.line.brief_in(harness.line.plain(value), most), other => if other.is_array() { "" } else { harness.line.brief_in(std.json.encode(other), most) } }
+}
+
+priv fn row_text(cells: Vec<std.json.Value>, wide: u64) -> str {
+    let out = "|"
+    for i in 0..wide { out.push(" ${harness.small.swap(if i < cells.len() { cell(cells[i], 200) } else { "" }, "|", "\\|")} |") }
+    out
+}
+
+priv fn more(all: u64, mut out: Vec<str>) { if all > MOST_ROWS { out.push(""); out.push("${all - MOST_ROWS} more aren't shown.") } }

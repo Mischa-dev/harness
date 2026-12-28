@@ -1,0 +1,182 @@
+/// What is around every page: the list at the side, addresses, keys, and what is said when something isn't there.
+namespace harness.desk
+
+const SHELL: str = r##"
+// ---- Pages and their addresses ----
+
+const PAGES = {}, PLACES = ["inbox", "agents", "shelf", "usage", "models", "health"], OF = ["talk", "work", "plans", "memory", "skills", "files", "log", "usage", "parts", "settings"];
+let page = {}, at = {page: "", agent: "", q: new URLSearchParams()}, turn = 0;
+const to = (name, who, q) => "#/" + (who ? `agent/${encodeURIComponent(who)}/` : "") + name + (q ? "?" + new URLSearchParams(q) : "");
+function where() {
+  const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
+  let p; try { p = path.split("/").map(decodeURIComponent); } catch { p = [""]; }
+  const q = new URLSearchParams(query ?? "");
+  return p[0] === "agent" && p[1] ? {agent: p[1], page: OF.includes(p[2]) ? p[2] : "talk", q} : {agent: "", page: PLACES.includes(p[0]) ? p[0] : "inbox", q};
+}
+const go = address => { if (location.hash === address) draw(); else location.hash = address; };
+
+// Draws the page that the address says. `again` leaves the focus and the scroll where they are.
+async function draw(again) {
+  const is = where(), same = is.page === at.page && is.agent === at.agent, mine = ++turn;
+  if (!again) page.leave?.();
+  at = is; page = PAGES[(at.agent ? "agent " : "") + at.page] ?? PAGES[at.page];
+  $("title").replaceChildren(at.agent ? at.agent : page.title, ...at.agent ? [make("span", {className: "unseen", textContent: `: ${page.title}`})] : []);
+  title(); side(); tabs(); standing(); menu(false);
+  if (!again) { trouble(""); $("view").replaceChildren(make("p", {className: "none", textContent: "One moment\u2026"})); if (mine > 1) $(same && at.q.size ? "view" : "title").focus({preventScroll: true}); $("main").scrollTop = 0; }
+  $("view").className = page.wide ? "wide" : page.whole ? "whole" : "";
+  const box = make("div", {className: "sheet"});
+  const old = () => mine !== turn;
+  // Before the first word of the harness only a page without it can be drawn.
+  if (state === "new" && !page.alone) return;
+  try {
+    if (at.agent && agents.length && !agent(at.agent)) throw new Error(`There is no agent called ${brief(at.agent, 40)}.`);
+    await page.draw(box, {...at, old});
+    if (!old()) put(box, true);
+  } catch (e) {
+    if (old()) return;
+    if (again && $("view").querySelector(".sheet")) return;
+    put(make("div", {className: "sheet"}, make("div", {className: "empty"}, make("p", {textContent: state === "up" || page.alone ? e.message : "This shows up as soon as the harness runs."}), ...state === "up" ? [button("Try again", () => draw())] : [])));
+  }
+}
+// The new page in place of the old one, with the focus where it was. One that couldn't be drawn has nothing to show.
+function put(box, drawn) {
+  const view = $("view"), was = view.contains(document.activeElement) ? document.activeElement.dataset.at : "", low = $("main").scrollTop;
+  view.replaceChildren(box); for (const e of fields()) e.was = e.value; if (drawn) page.shown?.();
+  if (was) { const e = [...box.querySelectorAll("[data-at]")].find(e => e.dataset.at === was); (e ?? $("title")).focus({preventScroll: true}); }
+  $("main").scrollTop = low; able();
+}
+// Something changed. Whoever is writing isn't disturbed, and what they wrote stays when they look elsewhere before it is sent.
+const fields = () => $("view").querySelectorAll("textarea, input:not([type=search])"), halfway = () => [...fields()].some(e => e.offsetParent && e.value !== (e.was ?? e.first ?? ""));
+let later = 0;
+function fresh() {
+  clearTimeout(later);
+  later = setTimeout(() => { const e = document.activeElement; if ($("view").contains(e) && /^(TEXTAREA|INPUT|SELECT)$/.test(e.tagName) || halfway() || $("ask").open) return fresh(); draw(true); }, 400);
+}
+
+function title() { document.title = [page.title, at.agent, "Harness"].filter(Boolean).join(" \u2013 "); }
+function trouble(words) { const t = $("trouble"); t.textContent = words; t.hidden = !words; if (words) t.scrollIntoView({block: "nearest"}); }
+function told(words) { $("told").textContent = ""; setTimeout(() => { $("told").textContent = words; }, 50); }
+
+// ---- Around them ----
+
+const waiting = () => agents.reduce((n, a) => n + (a.questions?.length ?? 0), 0);
+function side() {
+  const item = (href, name, words, here, warn) => { const a = make("a", {href}, make("b", {textContent: name}), ...words ? [make("small", {className: warn ? "waits" : "", textContent: words})] : []); if (here) a.setAttribute("aria-current", "page"); return make("li", {}, a); };
+  const n = waiting(), box = $("side"), was = box.contains(document.activeElement) ? document.activeElement.getAttribute("href") : "";
+  $("places").replaceChildren(...PLACES.map(p => item(to(p), PAGES[p].title, p === "inbox" && n ? `${n} ${n === 1 ? "waits" : "wait"} for you` : "", !at.agent && at.page === p, true)));
+  const all = agents.length ? agents : (home?.agents ?? []).map(a => ({name: a.name, what: "", wrong: a.wrong}));
+  $("agents").replaceChildren(...all.map(a => { const [words, warn] = doing(a); return item(to(at.agent ? at.page : "talk", a.name), a.name, words, at.agent === a.name, warn); }));
+  if (!all.length) $("agents").append(make("li", {className: "none", textContent: state === "new" ? "" : "None yet"}));
+  if (was) [...box.querySelectorAll("a")].find(a => a.getAttribute("href") === was)?.focus();
+  $("top-inbox").hidden = !n; $("top-inbox").textContent = `${n} for you`;
+}
+// What this program finds wrong with its settings. The harness only sees some of it before the agent wakes.
+const ill = name => home?.agents.find(a => a.name === name)?.wrong;
+function doing(a) {
+  if (a.wrong || ill(a.name)) return ["mistake in its settings", true];
+  if (a.questions?.length) return ["needs your yes", true];
+  if (a.paused) return ["paused", true];
+  if (state !== "up") return ["", false];
+  return lives(a.name).busy ? ["working", false] : [brief(a.what ?? "", 60), false];
+}
+function tabs() {
+  const box = $("pages"); box.hidden = !at.agent; if (!at.agent) return box.replaceChildren();
+  box.replaceChildren(...OF.map(p => { const a = make("a", {href: to(p, at.agent), textContent: (PAGES["agent " + p] ?? PAGES[p]).title}); if (p === at.page) a.setAttribute("aria-current", "page"); return a; }));
+  const here = box.querySelector("[aria-current]"); if (here) box.scrollLeft = here.offsetLeft - box.offsetLeft - 40;
+}
+function standing() {
+  const a = at.agent ? agent(at.agent) : null; let words = "";
+  if (a && !a.wrong && state === "up") {
+    const l = lives(a.name), s = Math.floor((Date.now() - l.since) / 1000);
+    const parts = [a.paused ? "Paused" : a.questions.length ? "Waiting for you" : l.busy ? s < 60 ? `Working, ${s} s` : `Working, ${Math.floor(s / 60)} min` : "Resting"];
+    if (a.workers) parts.push(a.workers === 1 ? "1 worker" : `${a.workers} workers`);
+    if (a.limit) parts.push(`${money(a.today)} of ${money(a.limit)} today`); else parts.push(`${money(a.today)} today`);
+    words = parts.join("  \u00b7  ");
+  } else if (a?.wrong) words = "It stopped, because there is a mistake in its settings";
+  if ($("state").textContent !== words) $("state").textContent = words;
+  $("state").hidden = !words;
+}
+setInterval(() => { if (!document.hidden && at.agent && live.get(at.agent)?.busy) { standing(); page.tick?.(); } }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { title(); if (watch) look(); } });
+
+// What is there: `up`, `down` without a harness, `away` without this program, `closed` for a browser that isn't let in any more.
+function stand(now) {
+  if (now === state) return;
+  state = now; const b = $("banner"); b.hidden = now === "up"; b.replaceChildren();
+  if (now === "down") b.append(make("p", {textContent: "The harness isn't running. Settings and files can still be looked at and changed."}), button("Start it", async () => { const r = await run("start"); if (r.code) throw new Error(sentence(clean(r.err || r.out)) || "It didn't start."); }));
+  else if (now === "away") b.append(make("p", {textContent: "This page has lost the program that it comes from. Run harness desk again and open the address that it prints. Until then it shows what was there last."}));
+  else if (now === "closed") b.append(make("p", {textContent: "This page isn't open any more, because harness desk was started again. Open the new address that it printed, or press enter where it runs to get one."}));
+  if (now === "down") ours({do: "home"}).then(v => { home = v; side(); }).catch(() => {});
+  if (now !== "up") { side(); standing(); able(); page.lost?.(); if (page.alone || !$("view").querySelector(".sheet")) draw(true); } else able();
+}
+function able() { for (const b of document.querySelectorAll("[data-line]")) b.disabled = state !== "up"; for (const b of document.querySelectorAll("[data-ours]")) b.disabled = !!b.off || state === "away" || state === "closed"; }
+
+// ---- Small things ----
+
+// `line` says that it needs the harness. While it is at it, it can't be pressed again.
+function button(words, act, {kind = "", label = "", at: key = "", line = false} = {}) {
+  const b = make("button", {type: "button", textContent: words, className: kind}); if (label) b.setAttribute("aria-label", label);
+  b.dataset.at = key || label || words; if (line) { b.dataset.line = ""; b.disabled = state !== "up"; }
+  b.onclick = async () => {
+    if (b.getAttribute("aria-busy") === "true") return;
+    b.setAttribute("aria-busy", "true"); trouble("");
+    try { await act(b); } catch (e) { trouble(e.message); } finally { b.removeAttribute("aria-busy"); }
+  };
+  return b;
+}
+const row = (...inside) => make("div", {className: "row"}, ...inside);
+const none = words => make("p", {className: "none", textContent: words});
+const small = words => make("small", {textContent: words});
+// A title that only a screen reader needs, because everybody else sees what the page is about.
+const titled = name => make("h2", {className: "unseen", textContent: name});
+// What may be wider than the screen can be moved sideways with the keys too.
+const wide = (name, table) => make("div", {className: "table", tabIndex: 0, role: "region", ariaLabel: name}, table);
+const section = (name, ...inside) => make("section", {}, ...name ? [make("h2", {textContent: name})] : [], ...inside);
+const when = ms => { const d = day(ms), t = day(Date.now()); return d === t ? clock(ms) : `${here(ms).toLocaleDateString(undefined, {weekday: "short", day: "numeric", month: "short", ...here(ms).getUTCFullYear() === here(Date.now()).getUTCFullYear() ? {} : {year: "numeric"}, timeZone: "UTC"})}, ${clock(ms)}`; };
+const ago = ms => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`; };
+function field(name, e, about) { const l = make("label", {}, name, e); if (about) l.append(small(about)); return l; }
+const leads = (href, words, more = {}) => make("a", {href, textContent: words, ...more});
+const chip = (words, kind = "") => make("span", {className: "chip " + kind, textContent: words});
+
+// Asks before something that can't be taken back, or that gives rights. Answers false for no.
+function sure(name, body, yes) {
+  const d = $("ask"); $("ask-title").textContent = name; $("ask-body").replaceChildren(...body); $("ask-yes").textContent = yes;
+  return new Promise(done => {
+    let said = false;
+    $("ask-yes").onclick = () => { said = true; d.close(); }; $("ask-no").onclick = () => d.close();
+    d.onclose = () => done(said); d.showModal(); $("ask-no").focus();
+  });
+}
+
+function menu(open) { const s = $("side"), was = s.classList.contains("open"); s.classList.toggle("open", open); $("menu").setAttribute("aria-expanded", open); $("room").inert = open; if (open) (s.querySelector("[aria-current]") ?? s.querySelector("a"))?.focus(); else if (was && s.contains(document.activeElement)) $("menu").focus(); }
+$("menu").onclick = () => menu(true); $("shut").onclick = () => menu(false);
+matchMedia("(min-width: 56rem)").addEventListener("change", () => menu(false));
+$("skip").onclick = e => { e.preventDefault(); $("main").focus(); };
+
+// ---- Keys ----
+
+const KEYS = [["?", "this list"], ["i", "the inbox"], ["c", "write a message"], ["/", "search in what happened"], ["[ and ]", "the agent before and after"], ["1 to 9, 0", "the pages of an agent, from the left"], ["Escape", "close, or stop an agent while you are in its conversation"], ["Enter", "send a message. Shift and enter make a new line"]];
+let keys = true; try { keys = localStorage.getItem("keys") !== "no"; } catch {}
+$("keys-list").append(...KEYS.flatMap(([k, w]) => [make("dt", {}, make("kbd", {textContent: k})), make("dd", {textContent: w})]));
+$("keys-on").checked = keys;
+$("keys-on").onchange = e => { keys = e.target.checked; try { localStorage.setItem("keys", keys ? "yes" : "no"); } catch {} };
+$("help").onclick = () => $("keys").showModal(); $("keys-shut").onclick = () => $("keys").close();
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("side").classList.contains("open")) return menu(false);
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") return page.stop?.();
+  if (!keys || /^(TEXTAREA|INPUT|SELECT)$/.test(e.target.tagName)) return;
+  const now_ = where(), names = agents.map(a => a.name), who = now_.agent || names[0], n = names.indexOf(now_.agent);
+  const does = {"?": () => $("keys").showModal(), i: () => go(to("inbox")), c: () => { if (who) { go(to("talk", who)); write = true; page.write?.(); } }, "/": () => who && go(to("log", who, {words: ""})),
+    "[": () => names.length && go(to(now_.agent ? now_.page : "talk", names[(n < 0 ? 0 : n + names.length - 1) % names.length])), "]": () => names.length && go(to(now_.agent ? now_.page : "talk", names[(n + 1) % names.length]))}[e.key]
+    ?? (/^\d$/.test(e.key) && now_.agent ? () => go(to(OF[(Number(e.key) + 9) % 10], now_.agent)) : null);
+  if (does) { e.preventDefault(); does(); }
+});
+let write = false;
+
+function begin() {
+  // Whatever a window asked was about the page before.
+  window.addEventListener("hashchange", () => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); draw(); });
+  draw(); listen();
+}
+"##

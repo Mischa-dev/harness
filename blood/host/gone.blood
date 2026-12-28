@@ -1,0 +1,52 @@
+/// Notices that whoever looks after what stays beside this program has ended, and that the home was erased or moved.
+/// People do that, and a harness without a home would go on in the background
+/// for ever: nobody could reach it, or stop it with a command.
+namespace harness.host
+
+/// The kernel's word that something happened to a file.
+pub extern service Watcher {
+    priv fn inotify_init1(flags: i32) -> i32 = "inotify_init1";
+    priv fn inotify_add_watch(fd: i32, path: std.ffi.CStr, what: u32) -> i32 = "inotify_add_watch";
+}
+
+/// A file has fewer names than before, or other rights. That it is gone is only said once nobody has it open.
+const CHANGED: u32 = 0x4
+/// A folder has another name.
+const MOVED: u32 = 0x800
+
+/// Somebody who could write in a file has let go of it. The kernel sees to that however a program ends.
+const LET_GO: u32 = 0x8
+
+/// Watches a home by a file in it that stays for as long as there is one.
+linear struct Watch { fd: std.os.Fd, raw: i32, file: str }
+
+/// A machine that has no more of these does without.
+fn Watch.open(file: str) -> Option<Watch> needs { Watcher } {
+    let raw = Watcher.inotify_init1(ALONE)
+    if raw < 0 { return .None }
+    for (path, what) in [(file.clone(), CHANGED), (file[..file.rfind("/") ?? 0].clone(), MOVED)] {
+        provide { std.mem.Arena } {
+            let at = std.ffi.CStr.from_str(path) catch { _ => continue }
+            let _ = Watcher.inotify_add_watch(raw, at, what)
+        }
+    }
+    .Some(Watch { fd: std.os.from_raw(raw), raw, file: file.clone() })
+}
+
+/// What whoever looks after that holds open.
+fn held_in(home: str) -> str { "$home/beside/.run/lock" }
+
+/// Also tells when a program ends that holds this file open. Asking again for the same one changes nothing, and one that isn't there is left out.
+fn Watch.also(w: Watch, path: str) needs { Watcher } {
+    provide { std.mem.Arena } { if (try std.ffi.CStr.from_str(path)) is .Ok(at) { let _ = Watcher.inotify_add_watch(w.raw, at, LET_GO) } }
+}
+
+/// Something happened. Is it gone?
+fn Watch.is_gone(w: Watch) -> bool needs { std.sys.Fs } {
+    let said = std.bytes.Bytes.new()
+    let _ = try std.sys.Fs.read_some(w.fd, mut said)
+    let there: Result<bool, std.sys.IoError> = try std.sys.Fs.exists(w.file)
+    there == .Ok(false)
+}
+
+fn close_watch(move w: Option<Watch>) needs { std.sys.Fs } { match move w { .Some(x) => { let Watch { fd, .. } = move x; std.sys.Fs.close_quiet(move fd) }, .None => {} } }

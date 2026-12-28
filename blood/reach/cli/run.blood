@@ -1,0 +1,332 @@
+/// Stays outside of the sandbox for as long as a program runs in there, and lets in and out what the owner allowed.
+namespace harness.reach_cli
+
+/// The most connections at once. More wait at the door until one is over, and only the program that made them.
+const MOST_WAYS: u64 = 128
+const RETRY: u64 = 200_000_000
+/// How long somebody waits for a server in there that has just been started.
+const TO_LISTEN: u64 = 10 * SECOND
+
+/// Names of what is watched. Those of a way are twice its number, and one more for its far side.
+const CHILD: u64 = 1
+const MESSAGE: u64 = 2
+const OUT: u64 = 3
+const IN: u64 = 10
+const WAYS: u64 = 1_000
+
+struct Hub {
+    epoll: i32
+    order: Order
+    /// The listening socket in there, or -1.
+    out: i32 = -1
+    outs: bool = false
+    /// The same out here, for each port.
+    doors: Vec<i32> = []
+    ins: bool = false
+    /// Sockets that were made in there, for IPv4 and then for IPv6.
+    pool: Vec<i32> = []
+    free: Vec<u64> = []
+    ways: Vec<Way> = []
+    next: u64 = WAYS
+    notes: Notes
+    proxy: Option<Proxy>
+}
+
+fn run(args: [str]) -> u8 needs { Machine } fails { Refused } {
+    end_with_parent()
+    keep_files_here()
+    let order = Order.read(args)?
+    let proxy: Option<Proxy> = if order.may.is_empty() { .None } else { Proxy.of_owner()? }
+    std.sys.Process.ignore_sigpipe()
+    let me = std.sys.Fs.resolve("/proc/self/exe") catch { _ => fail Refused { why: "harness-reach doesn't find itself" } }
+    if !(std.sys.Fs.exists(order.bwrap) ?? false) { fail Refused { why: "programs only run in a sandbox, and bubblewrap isn't installed at `${order.bwrap}`" } }
+    let doors: Vec<i32> = []
+    for p in order.ports {
+        let d = std.os.tcp_listen_with(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1]), p), .{}) catch { _ => fail Refused { why: "port $p of this machine is taken already" } }
+        doors.push(std.os.into_raw(move d))
+    }
+    let (mine, theirs) = std.os.unix_pair() catch { _ => fail Refused { why: "no more files can be opened" } }
+    let (mine, theirs) = (std.os.into_raw(move mine), std.os.into_raw(move theirs))
+    let _ = try std.os.Libc.fcntl(theirs, std.os.F_SETFD, 0)
+    let command = std.sys.Command { args: order.line(me, theirs), env: .Some([]), ..std.sys.command(order.bwrap) }
+    let child = std.sys.spawn_io(command, .{ stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }) catch {
+        std.sys.IoError { kind, .. } => fail Refused { why: "the sandbox can't start: ${kind.message()}" }
+    }
+    shut(theirs)
+    // Only now, or the program in there could open as many too.
+    open_as_many_as_possible()
+    let epoll = std.os.EpollSys.epoll_create1(std.os.EPOLL_CLOEXEC) ?? -1
+    let hub = Hub { epoll, notes: Notes.new(order), order, doors, proxy }
+    watch(epoll, end_of(child.pid()), 0, READS, CHILD)
+    watch(epoll, mine, 0, READS, MESSAGE)
+    let seen: Vec<Seen> = []
+    let ran = true
+    while ran {
+        wait(epoll, hub.patience(std.sys.Clock.now()), mut seen)
+        for s in seen {
+            if s.name == CHILD { ran = false } else if s.name == MESSAGE { hub.begin(take_over(mine)); watch(epoll, mine, READS, 0, MESSAGE); shut(mine) }
+            else if s.name == OUT { hub.let_out() } else if s.name < WAYS { hub.let_in(s.name - IN) } else { hub.go_on(s.name / 2, s.broken) }
+        }
+        hub.look_after()
+    }
+    hub.notes.end()
+    match std.sys.IoChild.wait(move child) catch { _ => .Unknown } { .Code(c) => c, .Signal(n) => 128 + n, .Unknown => NOTHING_RAN }
+}
+
+/// Milliseconds until something has to be looked at again, or -1.
+priv fn Hub.patience(h: Hub, now: u64) -> i32 {
+    let first = std.u64.MAX
+    for w in h.ways {
+        if w.stage is .Looks { return 3 }
+        first = std.num.min<u64>(first, if w.stage is .Waits { now + RETRY } else { w.until })
+    }
+    if first == std.u64.MAX { -1 } else { (first.saturating_sub(now) / 1_000_000 + 1).to_i32() }
+}
+
+/// The program in there is about to start, and these are its sockets.
+priv fn Hub.begin(mut h: Hub, files: Vec<i32>) needs { std.os.Libc, std.os.EpollSys } {
+    let i: u64 = 0
+    for f in files {
+        let _ = try std.os.fcntl_nonblocking(f, true)
+        if i == 0 && !h.order.may.is_empty() { h.out = f } else { h.pool.push(f) }
+        i += 1
+    }
+    for n in 0..std.num.min<u64>(SLOTS, h.pool.len()) { h.free.push(n) }
+    for d in h.doors { let _ = try std.os.fcntl_nonblocking(d, true) }
+    h.open_doors()
+}
+
+/// Listens where there is still room.
+priv fn Hub.open_doors(mut h: Hub) needs { std.os.EpollSys } {
+    let outs = h.out >= 0 && h.ways.len() < MOST_WAYS
+    if outs != h.outs { watch(h.epoll, h.out, if h.outs { READS } else { 0 }, if outs { READS } else { 0 }, OUT); h.outs = outs }
+    let ins = !h.free.is_empty()
+    if ins != h.ins { for i in 0..h.doors.len() { watch(h.epoll, h.doors[i], if h.ins { READS } else { 0 }, if ins { READS } else { 0 }, IN + i) }; h.ins = ins }
+}
+
+priv fn next_at(door: i32) -> i32 needs { std.os.Libc } {
+    let d = std.os.from_raw(door)
+    let got = try std.os.accept_nonblocking(d)
+    let _ = std.os.into_raw(move d)
+    match move got { .Ok(fd) => std.os.into_raw(move fd), .Err(_) => -1 }
+}
+
+/// A program in there wants to go out.
+priv fn Hub.let_out(mut h: Hub) needs { std.sys.Clock, std.os.Libc } {
+    if h.ways.len() >= MOST_WAYS { return }
+    let near = next_at(h.out)
+    if near < 0 { return }
+    h.ways.push(Way.new(h.next, near, std.sys.Clock.now()))
+    h.next += 1
+}
+
+/// Somebody on this machine wants to see what is behind a port in there.
+priv fn Hub.let_in(mut h: Hub, door: u64) needs { std.sys.Clock, std.os.Libc } {
+    if h.free.is_empty() { return }
+    let near = next_at(h.doors[door])
+    if near < 0 { return }
+    let w = Way.new(h.next, near, std.sys.Clock.now())
+    w.slot = (h.free.pop() ?? 0).to_i64()
+    w.place = .{ host: "", port: h.order.ports[door].to_u64() }
+    w.until = std.sys.Clock.now() + TO_LISTEN
+    h.next += 1
+    h.dial_in(mut w)
+    h.ways.push(w)
+}
+
+/// Tries the server in there, by one of the sockets that were made there.
+priv fn Hub.dial_in(h: Hub, mut w: Way) needs { std.os.Libc } {
+    while w.tried < h.pool.len() / SLOTS {
+        let fd = h.pool[w.tried * SLOTS + w.slot.to_u64()]
+        let port = w.place.port.to_u16()
+        let to = if w.tried == 0 { std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1]), port) } else { std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), port) }
+        w.tried += 1
+        let (raw, size) = std.os.sockaddr_encode(to)
+        let r = try std.os.Libc.connect(fd, raw, size)
+        if r is .Ok(_) || r is .Err(e) && e.code == std.os.EINPROGRESS { w.far = fd; w.stage = .Dials; return }
+    }
+    w.stage = .Waits
+}
+
+/// Something happened on one side of a way.
+priv fn Hub.go_on(mut h: Hub, name: u64, broken: bool) needs { Machine } {
+    let .Some(i) = h.ways.find_index({ w => w.name == name }) else { return }
+    let w = h.ways.try_remove(i) ?? return
+    if w.stage is .Dials { h.reached(mut w) } else if broken { w.broken = true } else {
+        let (sent, got) = w.carry()
+        if sent + got > 0 && w.stage is .Open { w.until = std.sys.Clock.now() + SILENT }
+        if w.slot < 0 { h.notes.count(w.place, sent, got) }
+        h.think(mut w)
+    }
+    h.ways.push(w)
+}
+
+/// Decides what comes next, as far as what was said allows.
+priv fn Hub.think(mut h: Hub, mut w: Way) needs { Machine } {
+    let now = std.sys.Clock.now()
+    if w.stage is .Asks {
+        match harness.reach.ask_in(w.held.view_of()) {
+            .More => {}
+            .No { host, why } => h.refuse(mut w, 403, host, why)
+            .To { host, port, end } => {
+                w.held.consume(end)
+                w.place = .{ host: host.clone(), port }
+                if harness.reach.find(h.order.may, host, port) is .Some(p) { w.place = p; h.look(mut w, now) }
+                else if harness.reach.find(h.order.may, host, 443) is .Some(_) { h.refuse(mut w, 403, host, "only port 443 of it may be reached") }
+                else { h.refuse(mut w, 403, host, NOT_NAMED) }
+            }
+        }
+    }
+    if w.stage is .Begs {
+        let said = w.first.view_of()
+        let whole = said.len() >= 4 && said.ends_with(b"\r\n\r\n")
+        if whole && said.len() > 12 && (said[..9].eq(b"HTTP/1.1 ") || said[..9].eq(b"HTTP/1.0 ")) && said[9..12].eq(b"200") { h.is_there(mut w, now) }
+        else if whole || w.far_done || said.len() > harness.reach.MOST_HEAD { h.refuse(mut w, 502, w.place.host, "the proxy of this machine doesn't let it through${if said.len() > 12 && said[9..12].all({ b => b >= '0' && b <= '9' }) { " (${std.text.from_utf8_lossy(said[9..12])})" } else { "" }}") }
+    }
+    if w.stage is .Greets || w.stage is .GreetsAgain {
+        let again = w.stage is .GreetsAgain
+        match harness.reach.hello_in(w.held.view_of(), again) {
+            .More => {}
+            .No(why) => h.hang_up(mut w, why)
+            .For { host, end } => {
+                if host != w.place.host { h.hang_up(mut w, "it asked for ${w.place.host} and then greeted ${if harness.reach.is_name(host) { host } else { "somebody else" }}") }
+                else {
+                    w.go.push_bytes(w.held.view_range(0, end))
+                    w.held.consume(end)
+                    h.notes.reached(w.place)
+                    w.stage = if again { .Open } else { .Listens }
+                    w.until = now + if again { SILENT } else { 2 * TO_REACH }
+                }
+            }
+        }
+    }
+    if w.stage is .Listens {
+        match harness.reach.asks_again(w.first.view_of()) {
+            .Some(true) => { w.stage = .GreetsAgain; w.until = now + TO_ASK }
+            .Some(false) => { w.stage = .Open; w.until = now + SILENT }
+            .None => {}
+        }
+        // What waited may be the second greeting already.
+        if w.stage is .GreetsAgain && !w.held.is_empty() { h.think(mut w); return }
+    }
+    if w.stage is .Open && !w.held.is_empty() { w.go.push_bytes(w.held.view_of()); w.held.clear() }
+}
+
+const NOT_NAMED: str = "your owner hasn't allowed that host"
+
+/// Finds out where the host is. A name that isn't allowed never gets here, because a question for a name can carry a message too.
+priv fn Hub.look(mut h: Hub, mut w: Way, now: u64) needs { Calls, std.Unsafe, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
+    w.until = now + TO_REACH
+    let (host, port) = (w.place.host.clone(), w.place.port)
+    if h.proxy is .Some(p) && !w.place.private && !p.spares(host) { w.through = true; host = p.host.clone(); port = p.port }
+    w.look = start_lookup(host)
+    w.stage = .Looks
+    if w.look == 0 { h.refuse(mut w, 502, w.place.host, "its name can't be looked up") }
+}
+
+/// The name has an answer. All of its addresses have to be ones that may be reached, since whoever owns the name says what they are, and can say
+/// something else each time. The connection then goes to one of these, and nobody asks again.
+priv fn Hub.found(mut h: Hub, mut w: Way, move at: Vec<std.sys.SocketAddr>) needs { Machine } {
+    if at.is_empty() { h.refuse(mut w, 502, w.place.host, if w.through { "the proxy of this machine can't be found" } else { "there is no host of that name" }); return }
+    if !w.through && at.any({ a => !harness.reach.may_be_at(octets(a), w.place.private) }) {
+        h.refuse(mut w, 403, w.place.host, "its name leads to an address inside a private network"); return
+    }
+    // One that leads to the public address of this very machine would get at what listens here.
+    if !w.through && !w.place.private && at.any({ a => is_here(a) }) { h.refuse(mut w, 403, w.place.host, "its name leads to this machine"); return }
+    w.at = at
+    h.dial(mut w)
+}
+
+priv fn Hub.dial(mut h: Hub, mut w: Way) needs { Machine } {
+    while w.tried < w.at.len() {
+        w.tried += 1
+        if move (try std.os.tcp_connect_start(w.at[w.tried - 1])) is .Ok(started) {
+            w.far = match move started { .Connected(fd) => std.os.into_raw(move fd), .InProgress(fd) => std.os.into_raw(move fd) }
+            w.stage = .Dials
+            return
+        }
+    }
+    h.refuse(mut w, 502, w.place.host, if w.through { "the proxy of this machine doesn't answer" } else { "it doesn't answer" })
+}
+
+/// Whether the connection was made, one way or the other.
+priv fn Hub.reached(mut h: Hub, mut w: Way) needs { Machine } {
+    let f = std.os.from_raw(w.far)
+    let made = (try std.os.tcp_connect_finish(f)).is_ok()
+    let _ = std.os.into_raw(move f)
+    if w.slot >= 0 {
+        if made { w.stage = .Open; w.until = std.sys.Clock.now() + SILENT; return }
+        h.let_go(mut w)
+        h.dial_in(mut w)
+        return
+    }
+    if !made { h.let_go(mut w); h.dial(mut w); return }
+    if !w.through { h.is_there(mut w, std.sys.Clock.now()); return }
+    w.stage = .Begs
+    if h.proxy is .Some(p) { w.go.push_str("CONNECT ${w.place.host}:${w.place.port} HTTP/1.1\r\nHost: ${w.place.host}:${w.place.port}\r\n${p.key}\r\n") }
+}
+
+/// It can begin.
+priv fn Hub.is_there(mut h: Hub, mut w: Way, now: u64) needs { Machine } {
+    w.first.clear()
+    w.back.push_str("HTTP/1.1 200 Connection established\r\n\r\n")
+    w.stage = .Greets
+    w.until = now + TO_ASK
+    // It may have greeted already.
+    if !w.held.is_empty() { h.think(mut w) }
+}
+
+/// Says no in the words of a proxy. Many programs show the first line of it.
+priv fn Hub.refuse(mut h: Hub, mut w: Way, status: u64, host: str, why: str) needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
+    h.notes.refused(host, w.place.port, why, status == 403)
+    let text = "${if host == "" { "Refused" } else { host }}: $why.\n"
+    w.back.push_str("HTTP/1.1 $status ${text.trim()}\r\nContent-Type: text/plain\r\nContent-Length: ${text.len()}\r\nConnection: close\r\n\r\n$text")
+    w.stage = .Ends
+    w.until = std.sys.Clock.now() + 5 * SECOND
+}
+
+/// The same once it speaks TLS, or should: an alert that says that access was denied.
+priv fn Hub.hang_up(mut h: Hub, mut w: Way, why: str) needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
+    h.notes.refused(w.place.host, w.place.port, why, true)
+    w.back.push_bytes(b"\x15\x03\x03\x00\x02\x02\x31")
+    w.stage = .Ends
+    w.until = std.sys.Clock.now() + 5 * SECOND
+}
+
+/// Closes the far side. One that leads into the sandbox can be used again.
+priv fn Hub.let_go(h: Hub, mut w: Way) needs { std.os.Libc, std.os.EpollSys, Calls, std.Unsafe } {
+    if w.far < 0 { return }
+    watch(h.epoll, w.far, w.far_seen, 0, 0)
+    if w.slot >= 0 { renew(w.far) } else { shut(w.far) }
+    w.far = -1
+    w.far_seen = 0
+}
+
+/// Goes on with all that waits for time and not for a socket, closes what is over, and sees to it that the rest is watched.
+priv fn Hub.look_after(mut h: Hub) needs { Machine } {
+    let now = std.sys.Clock.now()
+    let i: u64 = 0
+    while i < h.ways.len() {
+        let w = h.ways.try_remove(i) ?? return
+        if w.stage is .Looks { if end_lookup(w.look, if w.through { if h.proxy is .Some(p) { p.port.to_u16() } else { 0 } } else { w.place.port.to_u16() }) is .Some(at) { w.look = 0; h.found(mut w, at) } }
+        if w.stage is .Waits { w.tried = 0; h.dial_in(mut w) }
+        if now >= w.until {
+            // Whoever is late with a word is just closed. The one who waits for a host hears that it is slow.
+            if match w.stage { .Looks | .Dials | .Begs => w.slot < 0, _ => false } { h.refuse(mut w, 502, w.place.host, "it doesn't answer") } else { w.broken = true }
+        }
+        if w.is_over() {
+            h.let_go(mut w)
+            watch(h.epoll, w.near, w.near_seen, 0, 0)
+            shut(w.near)
+            if w.slot >= 0 { h.free.push(w.slot.to_u64()) }
+            continue
+        }
+        let (near, far) = w.wants()
+        watch(h.epoll, w.near, w.near_seen, near, w.name * 2)
+        w.near_seen = near
+        if w.far >= 0 { watch(h.epoll, w.far, w.far_seen, far, w.name * 2 + 1); w.far_seen = far }
+        try { h.ways.insert(i, w)? } catch { _ => {} }
+        i += 1
+    }
+    h.open_doors()
+}

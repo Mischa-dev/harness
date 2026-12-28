@@ -1,0 +1,221 @@
+/// Giving a definition away, putting an agent away, and looking after what is here.
+namespace harness.defs_cli
+
+/// What an agent is, for someone else: without its life, its keys, its folder, and what is about its owner.
+priv fn export(root: str, s: Said) needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let name = s.words[0].clone()
+    let folder = agent_folder(root, name)
+    if !harness.defs.is_name(name, 64) || !is_there(folder) { fail oops("There is no agent called ${plain(name)}.") }
+    let from = text_at("$folder/from")?
+    let w = if from == "" { harness.defs.Whole {} } else { whole_of(root, from)? }
+    w.files.retain { f => harness.defs.part_named(f.path) != harness.defs.TIMES }
+    let left: Vec<str> = []
+    for l in harness.settings.read("settings", text_at("$folder/settings")?) {
+        let .Some(at) = harness.defs.place_of(l.name) else { if l.name != "format" { left.push(l.name.clone()) }; continue }
+        let k = harness.defs.known()[at]
+        if k.kind is .Private || l.name == "format" { if l.name != "format" { left.push(l.name.clone()) }; continue }
+        if l.name == "part" { continue }
+        w.lines.retain { o => harness.defs.key_of(o) != harness.defs.key_of(l) && (k.many || o.name != l.name) }
+        w.lines.push(l.clone())
+        // What came for a rule of that name was never for this one.
+        if l.name == "must" || l.name == "should" { let check = l.value.split(" ")[0].clone(); w.files.retain { f => !f.path.starts_with("checks/$check/") } }
+    }
+    // Parts of the owner's own go along, with what they need written beside them.
+    for l in harness.settings.read("settings", text_at("$folder/settings")?) {
+        if l.name != "part" { continue }
+        let part = l.value.split(" ")[0].clone()
+        if l.value.starts_with("$part off") { left.push("part $part, which is off"); continue }
+        let place = if is_there("$root/parts/$part.js") { "$root/parts/$part.js" } else { "$root/parts/$part" }
+        w.files.retain { f => harness.defs.part_named(f.path) != part }
+        for f in local("$root/parts", ["$part.js", "$part.tests.json", part.clone()])? { w.files.push(harness.defs.File { path: "parts/${f.path}", ..f.clone() }) }
+        let c = std.sys.command(beside("harness-part")?)
+        c.args = ["says", place]
+        let out = std.sys.Process.run(c) catch { _ => fail oops("The part $part can't say what it is. See: harness part check $part") }
+        w.files.push(.{ path: "parts/$part.says", runs: false, bytes: std.bytes.of_str(out.stdout) })
+    }
+    let own = text_at("$folder/agent.md")?.trim().clone()
+    if own != "" { w.prose = if w.prose == "" { own.clone() } else { "${w.prose}\n\n$own" } }
+    for f in local(folder, ["skills", "checks"])? {
+        let words = f.path.split("/")
+        if words[0] == "skills" && !s.has("learned") && is_learned(folder, f.path) {
+            let what = "the skill ${words[1]}, which it wrote itself (--learned takes it along)"
+            if !left.contains(what) { left.push(what) }
+            continue
+        }
+        w.files.retain { o => o.path != f.path }
+        w.files.push(f.clone())
+    }
+    let to = if s.has("to") { s.get("to") } else { name.clone() }
+    hand_over(w, name, w.value("id"), to, s.get("archive"))?
+    if !left.is_empty() { say("Left out: ${plain(std.text.join(left, ", "))}\n") }
+}
+
+/// Whether the agent wrote this skill. It could have anything of its owner's in it.
+priv fn is_learned(folder: str, path: str) -> bool needs { std.sys.Fs } {
+    let at = path[..path.rfind("/") ?? 0].clone()
+    while at.contains("/") {
+        let text = text_at("$folder/$at/SKILL.md") catch { _ => "" }
+        if text != "" { return text.contains("\nlearned: yes\n") }
+        at = at[..at.rfind("/") ?? 0].clone()
+    }
+    false
+}
+
+priv fn hand_over(w: harness.defs.Whole, name: str, id: str, to: str, archive: str) needs { std.sys.Fs, std.sys.Stdio } fails { harness.settings.Problem } {
+    let files = [f.clone() for f in w.files]
+    let text = w.written(name, id)
+    files.push(.{ path: "agent.md", runs: false, bytes: std.bytes.of_str(text) })
+    // What goes out is held to the same as what comes in, so a key in there is found before anybody else has it.
+    let _ = harness.defs.read("agent.md", text)?
+    harness.defs.judge([(f.path.clone(), f.bytes.len()) for f in files])?
+    for f in files { if harness.defs.looks_secret(std.text.from_utf8_lossy(f.bytes)) is .Some(line) { fail harness.settings.Problem { file: plain(f.path), line, what: harness.defs.SECRET.clone() } } }
+    if archive != "" {
+        if is_there(archive) { fail oops("There is a ${plain(archive)} already.") }
+        let bytes = harness.defs.write_tar(files)?
+        std.sys.Fs.write_atomic(archive, bytes) catch { e => fail unread(e) }
+        say("${plain(archive)} has all of $name's definition, and nothing it lived through.\n")
+        return
+    }
+    if is_there(to) { fail oops("There is a ${plain(to)} already. --to says where else.") }
+    write_files(to, files)?
+    say("${plain(to)} has all of $name's definition, and nothing it lived through.\n")
+}
+
+/// Another agent that starts from this one, and goes its own way from here.
+priv fn fork(s: Said) needs { Hands, harness.defs.Trees, std.sys.Random } fails { harness.settings.Problem } {
+    let to = s.words[s.words.len() - 1].clone()
+    let from = Said { words: s.words[..s.words.len() - 1].to_vec() }
+    let at = start_of(from.source(0)?, "")?
+    let w = whole_at(at)?
+    w.files.retain { f => harness.defs.part_named(f.path) != harness.defs.TIMES }
+    let id = harness.defs.id_of(std.sys.Random.bytes(10) catch { _ => fail oops("This machine has no chance to give.") })
+    let called = if s.has("as") { s.get("as") } else { to[(to.rfind("/") catch { _ => 0 })..].clone() }
+    if called.starts_with("/") { called = called[1..].clone() }
+    if !harness.defs.is_name(called, 64) { fail oops("A name has letters, digits, - and _. --as gives it another than its folder has.") }
+    hand_over(w, called, id, to, "")?
+    say("Its id is its own, so an update of ${plain(at.text)} never reaches it.\n")
+}
+
+/// Its folder goes where nobody looks for agents. What it lived through stays in the store, and nothing of it happens.
+priv fn put_away(root: str, name: str) needs { Hands } fails { harness.settings.Problem } {
+    if !harness.defs.is_name(name, 64) || !is_there(agent_folder(root, name)) { fail oops("There is no agent called ${plain(name)}.") }
+    if is_there("$root/away/$name") { fail oops("There is a $name in $root/away already. Move that one first.") }
+    let turn = take_turn(root)?
+    defer std.sys.Fs.close_quiet(move turn)
+    make_folder("$root/away")?
+    // Only the harness knows when it rests.
+    let c = std.sys.command(beside("harness-part")?)
+    c.args = ["tell", name.clone(), "away"]
+    let _ = std.sys.Process.run(c) catch { std.sys.Nonzero { output } => fail oops("$name can't be put away: ${plain(output.stderr.trim())}"), _ => fail oops("harness-part can't be started.") }
+    say("$name is away, with all it knows. Nothing of it happens until `harness agent bring $name`.\n`harness agent bring $name` and then `harness remove $name` erases it for good.\n")
+}
+
+priv fn bring(root: str, name: str) needs { Hands } fails { harness.settings.Problem } {
+    if !harness.defs.is_name(name, 64) || !is_there("$root/away/$name") { fail oops("There is no ${plain(name)} in $root/away.") }
+    if is_there(agent_folder(root, name)) { fail oops("There is another $name by now. Give that one another name first: harness rename $name NEW") }
+    let turn = take_turn(root)?
+    defer std.sys.Fs.close_quiet(move turn)
+    std.sys.Fs.rename("$root/away/$name", agent_folder(root, name)) catch { e => fail unread(e) }
+    tell(name, true)
+    say("$name is back.\n")
+}
+
+/// How many versions of each agent stay, so that it can go back.
+const KEPT: u64 = 3
+
+/// Definitions that no agent has or had lately, and the cache.
+priv fn clean(root: str, really: bool) needs { Hands } fails { harness.settings.Problem } {
+    let turn = take_turn(root)?
+    defer std.sys.Fs.close_quiet(move turn)
+    let needed: Vec<str> = []
+    for folder in ["agents", "away"] { for e in std.sys.Fs.list("$root/$folder") catch { _ => [] } {
+        needs(text_at("$root/$folder/${e.name}/from")?, mut needed)
+        let old = [n.name.clone() for n in (std.sys.Fs.list("$root/$folder/${e.name}/earlier") catch { _ => [] })]
+        harness.small.sort(mut old) { a, b => a.len() > b.len() || a.len() == b.len() && a > b }
+        for i in 0..std.num.min<u64>(old.len(), KEPT) { needs(text_at("$root/$folder/${e.name}/earlier/${old[i]}")?, mut needed) }
+    } }
+    let gone: Vec<str> = []
+    for e in std.sys.Fs.list("$root/definitions") catch { _ => [] } { if !needed.contains(e.name) { gone.push("$root/definitions/${e.name}") } }
+    if is_there("$root/cache") { gone.push("$root/cache") }
+    if gone.is_empty() { say("There is nothing to clean.\n"); return }
+    for g in gone {
+        if really { std.sys.Fs.remove_tree(g) catch { e => fail unread(e) } }
+        say("$g${if g.ends_with("/cache") { ", which can be fetched again" } else { "" }}\n")
+    }
+    say(if really { "All of this is gone.\n" } else { "No agent needs these. `harness agent clean --yes` deletes them.\n" })
+}
+
+priv fn needs(from: str, mut out: Vec<str>) {
+    out.push(harness.defs.noted(from, "definition"))
+    for (_, of) in harness.defs.held_in(from) { out.push(of.clone()) }
+}
+
+/// Looks for what is missing, damaged or left over. It changes nothing.
+priv fn doctor(root: str, name: str) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let all = agents_in(root)
+    if name != "" { all = [name.clone()] }
+    if name != "" && (!harness.defs.is_name(name, 64) || !is_there(agent_folder(root, name))) { fail oops("There is no agent called ${plain(name)}.") }
+    let wrong: u64 = 0
+    for a in all {
+        let folder = agent_folder(root, a)
+        let from = text_at("$folder/from")?
+        let said: Vec<str> = []
+        if from != "" {
+            let definition = harness.defs.noted(from, "definition")
+            if stored(root, definition) is .None {
+                said.push("What it is made of, $root/definitions/$definition, was changed or is gone. Its parts and what it is told to be may not be what you agreed to. `harness agent update $a` gets it again")
+            } else {
+                for (check, of) in harness.defs.held_in(from) { if stored(root, of) is .None { said.push("The check $check goes by files in $root/definitions/$of, and that was changed or is gone, so it can't tell. `harness agent give $a \"checks $check\"` takes those of now") } }
+                let w = whole_of(root, from)?
+                let here = here_of(root, a, [l.value.clone() for l in w.lines if l.name == "run"])?
+                for c in harness.defs.plan("give", a, harness.defs.noted(from, "source"), harness.defs.noted(from, "commit"), w, [], [], here)?.changes {
+                    match c.sign {
+                        "missing" => said.push("${c.what} is missing: ${std.text.join(c.why, " ")}")
+                        "asks" => {
+                            let words = c.what.split(" ")
+                            let short = if words[0] == "every" { "every ${words[1]}" } else { c.what.clone() }
+                            say("$a: didn't get `${plain(short)}`. If it should: harness agent give $a ${plain(short)}\n")
+                        }
+                        "yours" => say("$a: ${plain(c.what)} is yours, and ${plain(std.text.join(c.why, " "))}\n")
+                        "mind" => say("$a: ${plain(c.what)}. ${plain(std.text.join(c.why, " "))}\n")
+                        _ => {}
+                    }
+                }
+            }
+            let c = std.sys.command(beside("harness-part")?)
+            c.args = ["would", a.clone(), "$folder/from"]
+            c.stderr = .MergeStdout
+            let _ = std.sys.Process.run(c) catch { std.sys.Nonzero { output } => { said.push("It can't wake. ${output.stdout.trim_end()}"); output }, _ => { said.push("harness-part can't be started"); std.sys.Output { status: .Code(1), stdout: "", stderr: "" } } }
+        }
+        for x in said { wrong += 1; say("$a: ${plain(x)}\n") }
+    }
+    if name == "" { wrong += left_over(root, all) }
+    if wrong == 0 { say("Nothing is wrong.\n") }
+    if wrong == 0 { 0 } else { 1 }
+}
+
+/// Folders of something that was stopped on the way, and names that lead to nobody.
+priv fn left_over(root: str, all: Vec<str>) -> u64 needs { std.sys.Fs, std.sys.Stdio } {
+    let n: u64 = 0
+    for e in std.sys.Fs.list(root) catch { _ => [] } {
+        for (start, what) in [(".copy-", "`harness copy`, `harness import` or `harness new`"), (".agent-", "`harness agent apply`")] {
+            if e.name.starts_with(start) { n += 1; say("$root/${plain(e.name)} is left over from $what for ${plain(e.name[start.len()..])}, which was stopped before it was done. Nobody has it. Do that again, or delete it: rm -r $root/${plain(e.name)}\n") }
+        }
+    }
+    for e in std.sys.Fs.list("$root/definitions") catch { _ => [] } { if e.name.starts_with(".new-") { n += 1; say("$root/definitions/${plain(e.name)} is left over from an install that was stopped. `harness agent clean --yes` deletes it.\n") } }
+    for e in std.sys.Fs.list("$root/channels") catch { _ => [] } {
+        for l in harness.settings.read("", text_at("$root/channels/${e.name}/settings") catch { _ => "" }) {
+            if l.name == "to" && !all.contains(harness.core.boss_of(l.value)) { n += 1; say("channels/${plain(e.name)} leads to ${plain(l.value)}, and there is nobody of that name.\n") }
+        }
+    }
+    let lives: Vec<(str, str)> = []
+    for a in all {
+        let text = text_at("${agent_folder(root, a)}/life") catch { _ => "" }
+        let life = text.trim().clone()
+        if life == "" { life = a.clone() }
+        if life == "new life" { continue }
+        for l in lives { if l.0 == life { n += 1; say("$a and ${l.1} have the same life, so one of these folders was copied by hand. Take the file `life` out of the copy, or make one with: harness copy ${l.1} NEW\n") } }
+        lives.push((life, a.clone()))
+    }
+    n
+}

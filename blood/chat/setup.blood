@@ -11,14 +11,20 @@ fn init(root: str, provider: str, model: str, cost: (str, str)) needs { Machine 
     make_home(root, w, key, model, cost, "ada", "")?
     warn_of(root, .None, w, key, model)?
     say("\nYour harness is in $root.\n\n")
-    if cost.1 == "0" { say("Tell it what the model costs, so that the daily limit works:  harness model price main INPUT OUTPUT\n") }
+    if cost.1 == "0" && w.upstream.starts_with("https://") { say("Tell it what the model costs, so that the daily limit works:  harness model price main INPUT OUTPUT\n") }
     say("See if the model answers:  harness model try\nSay who ada is:            $root/agents/ada/agent.md\nTalk:                      harness chat\n")
 }
 
 /// The whole of it: the key, the settings and a first agent.
 fn make_home(root: str, w: Way, key: str, model: str, cost: (str, str), name: str, about_owner: str) needs { Machine } fails { std.sys.IoError, Oops } {
     std.sys.Fs.make_dir_all(root[..root.rfind("/") ?? 0])?
-    std.sys.Fs.create_dir_mode(root, harness.line.PRIVATE)?
+    // It takes the place of an empty folder that somebody made for this. One with something in it stays.
+    let draft = "$root.${std.sys.Clock.wall().ns}"
+    std.sys.Fs.create_dir_mode(draft, harness.line.PRIVATE)?
+    std.sys.Fs.rename(draft, root) catch { _ => {
+        std.sys.Fs.remove_tree(draft)?
+        fail oops("There is something in $root already, and it isn't a home of the harness. Say where the home is to be: HARNESS_HOME=PATH harness …")
+    } }
     std.sys.Fs.make_dir_all("$root/agents")?
     put_broker(root, w, key)?
     harness.line.put("$root/settings", """

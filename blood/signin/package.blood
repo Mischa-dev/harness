@@ -1,0 +1,16 @@
+/// The program `harness-sign`: gets a key by a sign-in in the browser, and gets the next one before it ends. `harness sign` starts it, and so
+/// does a harness whose home has such a key, when it is due. It never stays.
+Package {
+    name: "signin"
+    version: "0.1.0"
+    entry: "harness.signin.main"
+    deps: [
+        Dep { name: "small" },
+        Dep { name: "settings" },
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] },
+        Dep { name: "page", caps: [.Clock, .Env, .Net, .Process, .Scheduler, .Stdio] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

@@ -43,6 +43,10 @@ pub struct Tool {
     pub parameters: str
     /// Why it can't be used. Empty if it can.
     pub problem: str = ""
+    /// What this one says is only its server's own words, though others of the same server pass on what strangers wrote.
+    pub trusted: bool = false
+    /// The server says that it only looks. Nothing is decided by it. It is only told to the owner when they choose.
+    pub looks: bool = false
 }
 
 @derive(Eq)
@@ -109,7 +113,7 @@ priv fn read_tool(v: std.json.Value) -> Tool {
         name: harness.own.text(v, "name"), seal: harness.own.text(v, "seal"),
         may: match harness.own.text(v, "may") { "read" => .Read, "act" => .Act, _ => .Ask },
         description: harness.own.text(v, "description"), parameters: parameters.encode(),
-        problem: unsupported(parameters) ?? "",
+        problem: unsupported(parameters) ?? "", trusted: is_true(v, "trusted"),
     }
 }
 
@@ -126,19 +130,35 @@ pub fn write_servers(servers: Vec<Server>) -> str {
                 "\"program\":${std.json.encode(path)},\"args\":${std.json.encode(args)},\"env\":${std.json.encode(env)},\"folder\":${std.json.encode(folder)}")
         }
         out.push(",\"trusted\":${s.trusted},\"seconds\":${s.seconds},${if s.idle == 5 { "" } else { "\"idle\":${s.idle}," }}\"tools\":[")
-        for j in 0..s.tools.len() {
-            let t = s.tools[j]
-            let may = match t.may { .Ask => "ask", .Act => "act", .Read => "read" }
-            if j > 0 { out.push(",") }
-            out.push("\n {\"name\":${std.json.encode(t.name)},\"may\":\"$may\",\"seal\":${std.json.encode(t.seal)},")
-            out.push("\"description\":${std.json.encode(t.description)},\"parameters\":${t.parameters}")
-            if t.problem != "" { out.push(",\"problem\":${std.json.encode(t.problem)}") }
-            out.push("}")
-        }
+        out.push(std.text.join([tool_text(t) for t in s.tools], ","))
         out.push("]}")
     }
     out.push("]}\n")
     out
+}
+
+/// One tool as it stands in the file, on a line of its own.
+pub fn tool_text(t: Tool) -> str {
+    let may = match t.may { .Ask => "ask", .Act => "act", .Read => "read" }
+    let out = "\n {\"name\":${std.json.encode(t.name)},\"may\":\"$may\",\"seal\":${std.json.encode(t.seal)},\"description\":${std.json.encode(t.description)},\"parameters\":${t.parameters}"
+    if t.trusted { out.push(",\"trusted\":true") }
+    if t.problem != "" { out.push(",\"problem\":${std.json.encode(t.problem)}") }
+    out.push("}")
+    out
+}
+
+/// The file with `entry` as the server `name`, or without that one if `entry` is empty. Every other one stays as its owner wrote it, also what is
+/// not understood of it. `.None` if the file isn't one, or has something else in it that would be lost.
+pub fn with_server(text: str, name: str, entry: str) -> Option<str> {
+    let rest: Vec<str> = []
+    if text.trim() != "" {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+        let .Some(.Object { keys, values }) = parsed else { return .None }
+        if keys.len() != 1 || keys.get(0) != "servers" || !(values.get(0) is .List { .. }) { return .None }
+        for s in items(parsed ?? .Null, "servers") { if harness.own.text(s, "name") != name { rest.push(s.encode()) } }
+    }
+    if entry != "" { rest.push(entry.clone()) }
+    .Some("{\"servers\":[\n${std.text.join(rest, ",\n")}\n]}\n")
 }
 
 /// Marks tools whose names can't be told apart, or don't fit.

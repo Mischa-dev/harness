@@ -73,3 +73,24 @@ test "an agent writes skills of its own, and none of anybody else's" {
         assert read("/s", "bread", "", "") is .Ok(t) && t.contains("Water first.") && !t.contains("Flour")
     }
 }
+
+test "skills that came with a definition are read from there, and one of the agent's own is in place of one" {
+    provide { std.sys.MemFs } {
+        put("/h/s/tea/SKILL.md", "mine\n")?
+        put("/d/tea/SKILL.md", "theirs\n")?
+        put("/d/bread/SKILL.md", "---\nlearned: yes\n---\nBake.\n")?
+        put("/d/bread/kinds.md", "rye")?
+        let all = all_in("/h/s", "/d")
+        assert [s.name.clone() for s in all] == ["bread", "tea"] && !all[0].own && all[1].top == ""
+        assert read("/h/s", "tea", "", "", "/d") == .Ok("mine\n") && read("/h/s", "bread", "kinds.md", "", "/d") == .Ok("rye")
+        assert read("/h/s", "bread", "", "/skills", "/d") is .Ok(t) && t.contains("/skills_came/bread,")
+        assert learn("/h/s", "bread", "a", "b", "/d")? is .Err(_)
+        assert !std.sys.Fs.exists("/h/s/bread")?
+    }
+}
+
+test "the folder of a skill is filled in, whatever another agent calls it" {
+    let text = "Run `{baseDir}/a.py`, $${CLAUDE_SKILL_DIR}/b, ~/.claude/skills/tea/c and ~/.claude/skills/coffee/d in {base}."
+    assert placed(text.clone(), "drinks/tea", "/skills") == "Run `/skills/drinks/tea/a.py`, /skills/drinks/tea/b, /skills/drinks/tea/c and ~/.claude/skills/coffee/d in {base}."
+    assert placed(text.clone(), "drinks/tea", "") == text
+}

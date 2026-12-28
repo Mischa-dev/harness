@@ -6,6 +6,9 @@ fn live_a_while(store: Shared<Mutex<Store>>, name: str, rounds: u64) -> u64 need
         let _ = Shelf.born(name, 1, [], [])?
         for i in 0..rounds {
             let .Some(k) = Shelf.find(name, false)? else { return 0 }
+            // The newest record alone is the one that everything else is read with.
+            let .Some(newest) = Shelf.last(name)? else { return 0 }
+            if newest.at != k.last.at || newest.head.nth != k.last.head.nth { return 0 }
             let last = Shelf.note(k.last, k.last.head.nth, 1, 0, "$name $i.a")?
             last = Shelf.note(last, last.head.nth, 0, 0, "$name $i.b")?
             if i % 5 == 0 { Shelf.keep_state(last, "$name after $i")? }

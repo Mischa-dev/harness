@@ -1,0 +1,47 @@
+/// What was spent: one measure on one axis, each bar with its number to be had by mouse and by keyboard, and all of it as a table.
+namespace harness.desk
+
+const MONEY: str = r##"
+// ---- Usage ----
+
+const SPANS = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"]];
+const dollars = n => { const d = Math.max(0, n || 0) / 1e6; return d > 0 && d < .01 ? "under $0.01" : "$" + d.toFixed(2); };
+const drawn = (tag, set, ...inside) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(set)) e.setAttribute(k, v); e.append(...inside); return e; };
+PAGES.usage = {
+  title: "Usage",
+  async draw(box, r) {
+    const v = await want("usage", r.agent), days = Number(r.q.get("days") ?? 30) || 30, who = r.agent;
+    if (who) offset = (await want("life", who, {last: 1})).offset;
+    const pick = make("div", {className: "row"}, ...SPANS.map(([d, w]) => { const a = leads(to("usage", who, {days: d}), w, {className: "pill"}); if (Number(d) === days) a.setAttribute("aria-current", "true"); return a; }));
+    if (!v.rows.length) return box.append(make("div", {className: "empty"}, make("p", {textContent: "No model was asked yet."})));
+    const now_ = here(Date.now()), names = [...Array(days)].map((_, i) => new Date(now_.getTime() - (days - 1 - i) * 864e5).toISOString().slice(0, 10)), inside = v.rows.filter(x => x.day >= names[0]);
+    const sum = (rows, key) => { const all = new Map(); for (const x of rows) { const k = key(x), s = all.get(k) ?? {calls: 0, input: 0, cached: 0, output: 0, cost: 0}; all.set(k, {calls: s.calls + x.calls, input: s.input + x.input + x.cache_write, cached: s.cached + x.cache_read, output: s.output + x.output, cost: s.cost + x.cost}); } return all; };
+    const by = sum(inside, x => x.day), cost = d => by.get(d)?.cost ?? 0, all = names.reduce((n, d) => n + cost(d), 0), ever = v.rows.reduce((n, x) => n + x.cost, 0);
+    const tile = (name, n) => make("div", {className: "tile"}, make("small", {textContent: name}), make("b", {textContent: dollars(n)}));
+    const model = x => ({"": "not noted", helper: "reading and sorting"})[x.model] ?? x.model, order = m => [...m].sort((a, b) => b[1].cost - a[1].cost || b[1].calls - a[1].calls);
+    const models_ = order(sum(inside, model)), free = !ever && models.some(m => !m.priced);
+    box.append(pick, make("div", {className: "tiles"}, tile("Today", cost(names[days - 1])), tile(`Last ${days} days`, all), tile("Ever", ever)), ...free ? [make("p", {className: "warn-box", textContent: "The settings have no prices for a model that is in use, so nothing can be counted and no limit in dollars holds. The page Models has the place for them."})] : []);
+    box.append(section("Dollars a day", bars(names, cost, all, days)));
+    const ranked = (title_, rows, most = Math.max(1, ...rows.map(r => r[1].cost))) => section(title_, rows.length ? make("ul", {className: "plain ranks"}, ...rows.map(([k, s]) => { const f = make("span", {className: "fill"}); f.style.width = `${Math.max(.5, 100 * s.cost / most)}%`; return make("li", {}, make("span", {className: "name", textContent: clean(k)}), make("span", {className: "track"}, f), make("span", {className: "number", textContent: dollars(s.cost)})); })) : none("No model was asked in this time."));
+    box.append(ranked("Dollars by model", models_)); if (!who && agents.length > 1) box.append(ranked("Dollars by agent", order(sum(inside, x => x.agent))));
+    const table = (name, rows) => wide(name, make("table", {}, make("caption", {textContent: name}), make("thead", {}, make("tr", {}, ...[name.replace("By ", ""), "Calls", "Input", "Cached", "Output", "Cost"].map((h, i) => make("th", {scope: "col", className: i ? "number" : "", textContent: sentence(h)})))), make("tbody", {}, ...rows.map(([k, s]) => make("tr", {}, make("th", {scope: "row", textContent: clean(k)}), ...[s.calls, tokens(s.input), tokens(s.cached), tokens(s.output), dollars(s.cost)].map(x => make("td", {className: "number", textContent: x})))))));
+    box.append(make("details", {}, make("summary", {textContent: "The same as tables"}), table("By day", [...by].sort((a, b) => a[0] < b[0] ? 1 : -1)), table("By model", models_), ...who ? [] : [table("By agent", order(sum(inside, x => x.agent)))], small("Input, cached and output are tokens. For what reads and sorts, only calls and cost are known.")));
+  },
+};
+PAGES["agent usage"] = {...PAGES.usage};
+
+function bars(names, cost, all, days) {
+  const slim = matchMedia("(max-width: 55.99rem)").matches, w = 640, h = 180, left = slim ? 72 : 48, low = h - 24, most = Math.max(...names.map(cost)), nice = m => { const p = 10 ** Math.floor(Math.log10(m || 1)); return [1, 2, 2.5, 5, 10].find(k => k * p >= m) * p; }, top = nice(most / 1e6 || .01) * 1e6, y = n => low - (low - 12) * n / top, step = (w - left) / names.length, thick = Math.min(24, step - 2);
+  const date = d => new Date(d + "T00:00Z").toLocaleDateString(undefined, {day: "numeric", month: "short", timeZone: "UTC"}), axis = n => "$" + (n / 1e6 >= 10 || n === 0 ? (n / 1e6).toFixed(0) : (n / 1e6).toFixed(top / 1e6 < .1 ? 3 : 2));
+  const peak = names.reduce((a, d) => cost(d) > cost(a) ? d : a, names[0]);
+  const s = drawn("svg", {viewBox: `0 0 ${w} ${h}`, class: "chart", role: "img", tabindex: 0, "data-at": "chart", "aria-label": `Dollars a day in the last ${days} days, ${dollars(all)} in all${most ? `, the most on ${date(peak)} with ${dollars(cost(peak))}` : ""}. The arrow keys go through the days, and there is a table below.`});
+  for (const n of [0, top / 2, top]) { const t = drawn("text", {x: left - 8, y: y(n) + 4, class: "axis", "text-anchor": "end"}); t.textContent = axis(n); s.append(drawn("line", {x1: left, x2: w, y1: y(n), y2: y(n), class: n ? "grid" : "base"}), t); }
+  names.forEach((d, i) => { if ((names.length - 1 - i) % Math.ceil(names.length / (slim ? 4 : 6))) return; const t = drawn("text", {x: left + step * (i + .5), y: h - 6, class: "axis", "text-anchor": i === names.length - 1 ? "end" : "middle"}); t.textContent = date(d); s.append(t); });
+  const marks = names.map((d, i) => { const n = cost(d), x = left + step * i + (step - thick) / 2, t = y(n), r = Math.min(4, thick / 2, low - t); const p = drawn("path", {class: "bar", d: n ? `M${x} ${low}V${t + r}Q${x} ${t} ${x + r} ${t}H${x + thick - r}Q${x + thick} ${t} ${x + thick} ${t + r}V${low}Z` : `M${x} ${low}Z`}); s.append(p); return p; });
+  const tip = make("div", {className: "tip", hidden: true}), box = make("div", {className: "plot"}, s, tip); let on = -1; tip.setAttribute("role", "status");
+  const show = i => { marks[on]?.classList.remove("on"); on = i; tip.hidden = i < 0; if (i < 0) return; marks[i].classList.add("on"); tip.replaceChildren(make("b", {textContent: dollars(cost(names[i]))}), " " + date(names[i])); const x = (left + step * (i + .5)) / w * 100; tip.style.left = `${Math.min(88, Math.max(12, x))}%`; };
+  s.onpointermove = e => { const b = s.getBoundingClientRect(), i = Math.floor(((e.clientX - b.left) / b.width * w - left) / step); show(i >= 0 && i < names.length ? i : -1); }; s.onpointerleave = () => show(-1); s.onblur = () => show(-1);
+  s.onkeydown = e => { const i = {ArrowLeft: on < 0 ? names.length - 1 : Math.max(0, on - 1), ArrowRight: on < 0 ? 0 : Math.min(names.length - 1, on + 1), Home: 0, End: names.length - 1}[e.key]; if (i !== undefined) { e.preventDefault(); show(i); } else if (e.key === "Escape" && on >= 0) { e.preventDefault(); show(-1); } };
+  return box;
+}
+"##

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title type="html">ArXiv Query</title><id>http://arxiv.org/api/x</id><opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">1</opensearch:totalResults>
+<entry><id>http://arxiv.org/abs/2401.00001v2</id><updated>2024-02-01T00:00:00Z</updated><published>2024-01-01T00:00:00Z</published><title>On the made-up entropy
+  of pumps</title><summary>  We show that nothing is shown &lt; much. The bound is 0.25.
+</summary><author><name>Ada Beispiel</name></author><author><name>Bo Ejemplo</name></author><arxiv:doi xmlns:arxiv="http://arxiv.org/schemas/atom">10.5555/pumps.1</arxiv:doi><link href="http://arxiv.org/abs/2401.00001v2" rel="alternate" type="text/html"/><link title="pdf" href="http://arxiv.org/pdf/2401.00001v2" rel="related" type="application/pdf"/></entry></feed>

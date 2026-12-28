@@ -169,7 +169,7 @@ class Life:
         while True:
             try: self.line = Line(self.home + "/harness.sock"); break
             except OSError:
-                if self.host.poll() is not None or time.time() > end: raise (Broke if self.kills else NotReady)("it doesn't start: " + pathlib.Path(self.home, "harness.log").read_text()[-600:])
+                if self.host.poll() is not None or time.time() > end: raise (Broke if self.kills else NotReady)(f"it doesn't start ({self.host.poll()}): " + pathlib.Path(self.home, "harness.log").read_text()[-600:])
                 time.sleep(0.003)
         self.line.send(to=NAME)
 
@@ -182,7 +182,9 @@ class Life:
 
     def kill(self):
         """Without warning, as when the power fails."""
-        self.host.kill(); self.host.wait(); self.line.close(); self.kills += 1; self.events.append({"at": self.now(), "killed": True}); self.start()
+        self.host.kill(); self.host.wait(); self.line.close(); self.kills += 1
+        # A program that it was just starting shares its socket for a moment more. Whoever connects then is let in and hung up on, 8 times in 3,000.
+        pathlib.Path(self.home, "harness.sock").unlink(missing_ok=True); self.events.append({"at": self.now(), "killed": True}); self.start()
 
     def now(self): return round(time.time() - self.began, 3)
 
@@ -241,6 +243,7 @@ class Harness(Life):
         self.agent = f"{self.home}/agents/{NAME}"; self.files = self.agent + "/files"
         if pack := self.setup.get("pack"): shutil.copytree(pack, self.agent, dirs_exist_ok=True)
         own = pathlib.Path(self.agent, "settings"); own.write_text((own.read_text() if own.exists() else "") + f"\nowner {OWNER}\ngather 0\nrun python3\n" + ("also deep\n" if self.setup.get("deep") else "") + "".join(f"server {s}\n" for s in self.servers()) + "".join(l.strip() + "\n" for l in self.task.settings + self.setup.get("settings", []) if not l.startswith("set ")))
+        for name, body in self.task.checks.items(): p = pathlib.Path(self.agent, "checks", name); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body)
         if self.task.tools:
             path = pathlib.Path(self.home, "servers")
             path.write_text(json.dumps({"servers": [{"name": s, "program": sys.executable, "args": [str(HERE / "office.py"), self.office.path, s], "env": [], "trusted": s == "office", "tools": []} for s in self.servers()]}))

@@ -4,32 +4,404 @@
 # docs/size.md has the measurements. Blood only uses LLVM's own linker if the compiler has `clang` in
 # its name.
 cc=${SMALL_CC:-$(command -v clang-18 || command -v clang)}
+# The Makefile makes a copy of this file with `yes` here, for programs that no turn of an agent waits for.
+rare=no
 
 if [ "$1" = -c ]; then
-    # Blood starts every function with a loop on a 64-byte line, and copies what drops a value to
-    # every place that may drop it. The linker still copies where that makes the program smaller.
-    # Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes.
-    # The names that a crash is reported with end in hashes, which say nothing to whoever reads them.
     for last; do :; done
-    case $last in *.ll)
-        awk '
-            /^define / { sub(/ align 64 /, " "); sub(/ alwaysinline /, " ") }
-            /^attributes / { sub(/ minsize /, " minsize optsize ") }
-            /section "\.blood_blame"/ && match($0, /(#[0-9a-f]+)+\\00"/) {
-                $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH - 4)
-                less = RLENGTH - 4
-                match($0, /\[[0-9]+ x i8\]/)
-                $0 = substr($0, 1, RSTART) (substr($0, RSTART + 1) - less) substr($0, RSTART + RLENGTH - 6)
-            }
-            { print }' "$last" > "$last.small" && mv "$last.small" "$last" || exit 1 ;;
-    esac
+    case $last in *.ll) ;; *) exec "$cc" "$@" ;; esac
+    # Blood writes a few short things out in full wherever they happen, such as adding a text to a string. That is right for
+    # speed, and a tenth of a small program. Here each of them becomes a call of one function that does the same. What
+    # isn't written exactly as expected stays as it is, so with another version of Blood this can become useless and not wrong.
+    # It is all in this file because Blood keeps what it compiled for as long as the compiler, this file, is the same.
+    awk -v rare=$rare -f - "$last" > "$last.small" <<'AWK' && mv "$last.small" "$last" || exit 1
+# What the most of all instructions run in is compiled for speed, and pays for the calls. `tools/gate.py --exact` counts them.
+BEGIN {
+    FAST = "State\\.knows|find_sub_in|small\\.crc32c|std\\.pair_eq32|scan_pair128|bytes\\.find|Pack_for_u64|std\\.json\\.encode|each_entry" \
+        "|rt\\.(buf_free|str_push_slow|str_join_alloc|str_alloc|buf_grow_val|str_small_word|str_copy_to|str_free_val|str_clone_val)"
+    STR = "{ ptr, i64, i64 }"
+    # What each of them looks like, word for word. `~` is the number that its names end in, and what is in <> is looked up. Nothing
+    # is changed that looks different, and proofs/small looks at every place whether what is written instead does the same.
+    PUSH = "  %sp_ng_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 1\n  %sp_n_~ = load i64, ptr %sp_ng_~, align 8\n" \
+        "  %sp_cg_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 2\n  %sp_c_~ = load i64, ptr %sp_cg_~, align 8\n  %sp_pos_~ = icmp sgt i64 %sp_c_~, 0\n" \
+        "  br i1 %sp_pos_~, label %sp_chk_~, label %sp_slow_~\nsp_chk_~:\n  %sp_sum_~ = add nuw i64 %sp_n_~, <size>\n  %sp_go_~ = icmp ule i64 %sp_sum_~, %sp_c_~\n" \
+        "  br i1 %sp_go_~, label %sp_fast_~, label %sp_slow_~\nsp_fast_~:\n  %sp_dg_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 0\n  %sp_d_~ = load ptr, ptr %sp_dg_~, align 8\n<apart>" \
+        "  %sp_tail_~ = getelementptr inbounds i8, ptr %sp_d_~, i64 %sp_n_~\n  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %sp_tail_~, ptr align 1 <text>, i64 <size>, i1 false)\n" \
+        "  store i64 %sp_sum_~, ptr %sp_ng_~, align 8\n  br label %sp_done_~\nsp_slow_~:\n  %sp_cur_~ = load { ptr, i64, i64 }, ptr <to>, align 8\n" \
+        "  store { ptr, i64, i64 } %sp_cur_~, ptr %sptmp_~, align 8\n  %rtsite_<s> = ptrtoint ptr @.lsite_<site> to i64\n  %rtp2i_<a> = ptrtoint ptr %sptmp_~ to i64\n" \
+        "  %rtp2i_<b> = ptrtoint ptr <text> to i64\n  %sp_new_<new> = call fastcc { ptr, i64, i64 } <slow>(i64 %rtp2i_<a>, i64 %rtp2i_<b>, i64 <size>, i64 %rtsite_<s>) noinline\n" \
+        "  store { ptr, i64, i64 } %sp_new_<new>, ptr <to>, align 8\n  br label %sp_done_~\nsp_done_~:\n"
+    APART = "  call void @llvm.assume(i1 true) [ \"separate_storage\"(ptr %sp_d_~, ptr <to>) ]\n"
+    GROW = "  %bp~_h = load ptr, ptr <to>, align 8\n  %bp~_lp = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 1\n  %bp~_l = load i64, ptr %bp~_lp, align 8\n" \
+        "  %bp~_cp = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 2\n  %bp~_c = load i64, ptr %bp~_cp, align 8\n  br label %bp_pre_~\nbp_pre_~:\n" \
+        "  %bpfull_~ = icmp uge i64 %bp~_l, %bp~_c\n  br i1 %bpfull_~, label %bp_grow_~, label %bp_write_~\nbp_grow_~:\n  %bpovf_~ = icmp eq i64 %bp~_l, -1\n" \
+        "  br i1 %bpovf_~, label %bp_oom_~, label %bp_alloc_~\nbp_oom_~:\n  call void @__blood_trap_arena_out_of_memory(ptr @.lsite_<site>) #1\n  unreachable\nbp_alloc_~:\n" \
+        "  %rtsite_<s> = ptrtoint ptr @.lsite_<site> to i64\n  %rtp2i_<a> = ptrtoint ptr %bp~_h to i64\n" \
+        "  %bpv_~ = call fastcc { i64, i64 } <slow>(i64 %rtp2i_<a>, i64 %bp~_l, i64 %bp~_c, i64 <each>, i64 %rtsite_<s>) noinline\n" \
+        "  %bpd_~ = extractvalue { i64, i64 } %bpv_~, 0\n  %bpc_~ = extractvalue { i64, i64 } %bpv_~, 1\n  %bpgrh_~ = inttoptr i64 %bpd_~ to ptr\n  store ptr %bpgrh_~, ptr <to>, align 8\n" \
+        "  %bpcg_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <to>, i64 0, i32 2\n  store i64 %bpc_~, ptr %bpcg_~, align 8\n  br label %bp_write_~\nbp_write_~:\n" \
+        "  %bpwh_~ = phi ptr [ %bp~_h, %bp_pre_~ ], [ %bpgrh_~, %bp_alloc_~ ]\n"
+    ENTER = "  %uwb_tp_~ = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n  %uwb_p_~ = getelementptr inbounds i8, ptr %uwb_tp_~, i64 280\n" \
+        "  %uwb_cur_~ = load i64, ptr %uwb_p_~, align 8\n  %uwb_d_~ = and i64 %uwb_cur_~, 4294967295\n  %uwb_lt_~ = icmp ult i64 %uwb_d_~, 4294967295\n  %uwb_inc_~ = add nuw nsw i64 %uwb_d_~, 1\n" \
+        "  %uwb_nd_~ = select i1 %uwb_lt_~, i64 %uwb_inc_~, i64 4294967295\n  %uwb_hi_~ = and i64 %uwb_cur_~, 18446744069414584320\n  %uwb_nv_~ = or i64 %uwb_hi_~, %uwb_nd_~\n" \
+        "  store i64 %uwb_nv_~, ptr %uwb_p_~, align 8\n  <deep> = trunc i64 %uwb_d_~ to i32\n"
+    LEAVE = "  %uwe_tp_~ = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n  %uwe_p_~ = getelementptr inbounds i8, ptr %uwe_tp_~, i64 280\n" \
+        "  %uwe_cur_~ = load i64, ptr %uwe_p_~, align 8\n  %uwe_hi_~ = and i64 %uwe_cur_~, 18446744069414584320\n  %uwe_lo_~ = zext i32 <what> to i64\n" \
+        "  %uwe_nv_~ = or i64 %uwe_hi_~, %uwe_lo_~\n  store i64 %uwe_nv_~, ptr %uwe_p_~, align 8\n"
+    RETAIN = "  %srcp_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <it>, i64 0, i32 2\n  %srcap_~ = load i64, ptr %srcp_~, align 8\n  %srown_~ = icmp sgt i64 %srcap_~, 0\n  %srbor_~ = icmp eq i64 %srcap_~, -5764607523034234880\n  %srdeep_~ = or i1 %srown_~, %srbor_~\n" \
+        "  br i1 %srdeep_~, label %srcl_~, label %srdn_~\nsrcl_~:\n  call void <keep>(ptr nonnull <it>)\n  br label %srdn_~\nsrdn_~:\n"
+    SHOW = "  <whole> = call fastcc i8 <show>(ptr <from>, ptr <to>)\n  %sdcp_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <from>, i64 0, i32 2\n  %sdcap_~ = load i64, ptr %sdcp_~, align 8\n" \
+        "  %sdst_~ = icmp sle i64 %sdcap_~, 0\n  br i1 %sdst_~, label %sddn_~, label %sdfr_~\nsdfr_~:\n  call void <drop>(ptr nonnull <from>)\n  br label %sddn_~\nsddn_~:\n"
+    OWN = "  <it>ci_v0 = insertvalue { ptr, i64, i64 } poison, ptr <from>, 0\n  <it>ci_v1 = insertvalue { ptr, i64, i64 } <it>ci_v0, i64 <size>, 1\n" \
+        "  <it>ci_v2 = insertvalue { ptr, i64, i64 } <it>ci_v1, i64 <room>, 2\n  store { ptr, i64, i64 } <it>ci_v2, ptr <it>ct, align 8\n" \
+        "  <it>cc = call ptr <cow>(ptr nonnull <it>ct, i64 <size>, i64 <size>, ptr @.lsite_<site>)\n  <it>cv = load { ptr, i64, i64 }, ptr <it>ct, align 8\n" \
+        "  <it>cd = extractvalue { ptr, i64, i64 } <it>cv, 0\n  store { ptr, i64, i64 } <it>cv, ptr <to>, align 8\n"
+    FREE = "  %bdcp_~ = getelementptr inbounds { ptr, i64, i64 }, ptr <from>, i64 0, i32 2\n  %bdcap_~ = load i64, ptr %bdcp_~, align 8\n  %bdst_~ = icmp eq i64 %bdcap_~, 0\n" \
+        "  br i1 %bdst_~, label %bddn_~, label %bdfr_~\nbdfr_~:\n  %bdp_~ = load ptr, ptr <from>, align 8\n  %bdpi_~ = ptrtoint ptr %bdp_~ to i64\n" \
+        "  call fastcc i8 <free>(i64 %bdpi_~, i64 %bdcap_~, i64 <each>) noinline\n  br label %bddn_~\nbddn_~:\n"
+    SAME = "  %veql_~ = icmp eq i64 %strl_<one>, %strl_<other>\n  br i1 %veql_~, label %veq_nz_~, label %veq_done_~\nveq_nz_~:\n  %veqz_~ = icmp eq i64 %strl_<one>, 0\n" \
+        "  br i1 %veqz_~, label %veq_done_~, label %veq_cmp_~\nveq_cmp_~:\n  %veqm_~ = call i32 @memcmp(ptr %strp_<one>, ptr %strp_<other>, i64 %strl_<one>)\n" \
+        "  %veqr_~ = icmp eq i32 %veqm_~, 0\n  br label %veq_done_~\nveq_done_~:\n  <is> = phi i1 [ false, %veq_pre_~ ], [ true, %veq_nz_~ ], [ %veqr_~, %veq_cmp_~ ]\n"
+    # Where a string is and how long, from the three words that keep it. And the same lent to somebody.
+    TEXT = "  %strv_~ = load { ptr, i64, i64 }, ptr <in>, align 8\n  %strw0_~ = extractvalue { ptr, i64, i64 } %strv_~, 0\n  %strw1_~ = extractvalue { ptr, i64, i64 } %strv_~, 1\n" \
+        "  %stro_~ = extractvalue { ptr, i64, i64 } %strv_~, 2\n  %strsso_~ = icmp slt i64 %stro_~, -6917529027641081856\n  %strsh_~ = lshr i64 %stro_~, 56\n  %strsl_~ = and i64 %strsh_~, 31\n" \
+        "  %strp_~ = select i1 %strsso_~, ptr <in>, ptr %strw0_~\n  %strl_~ = select i1 %strsso_~, i64 %strsl_~, i64 %strw1_~\n"
+    LENT = "  %rh~_sv = load { ptr, i64, i64 }, ptr <in>, align 8\n  %rh~_w0 = extractvalue { ptr, i64, i64 } %rh~_sv, 0\n  %rh~_w1 = extractvalue { ptr, i64, i64 } %rh~_sv, 1\n" \
+        "  %rh~_cap = extractvalue { ptr, i64, i64 } %rh~_sv, 2\n  %rh~_sso = icmp slt i64 %rh~_cap, -6917529027641081856\n  %rh~_sh = lshr i64 %rh~_cap, 56\n  %rh~_sl = and i64 %rh~_sh, 31\n" \
+        "  %rh~_p = select i1 %rh~_sso, ptr <in>, ptr %rh~_w0\n  %rh~_n = select i1 %rh~_sso, i64 %rh~_sl, i64 %rh~_w1\n  %rh~_imm = icmp eq i64 %rh~_cap, 0\n" \
+        "  %rh~_nc = select i1 %rh~_imm, i64 0, i64 -5764607523034234880\n  %rh~_r0 = insertvalue { ptr, i64, i64 } poison, ptr %rh~_p, 0\n" \
+        "  %rh~_r1 = insertvalue { ptr, i64, i64 } %rh~_r0, i64 %rh~_n, 1\n  %rh~_r2 = insertvalue { ptr, i64, i64 } %rh~_r1, i64 %rh~_nc, 2\n"
+}
+
+# Whether what stands from line `i` on is `text`, with `~` for `n` and the words in <> filled in from `is`. What LLVM is only told to
+# make it faster, at the end of a line, doesn't count.
+function stands(i, text, n,    k, l, lines, want) {
+    if (n == "") return 0
+    gsub(/~/, n, text)
+    for (k in is) text = filled(text, "<" k ">", is[k])
+    if (text ~ /<[a-z]+>/) return 0
+    lines = split(text, want, "\n") - 1
+    for (k = 1; k <= lines; k++) { l = line[i + k - 1]; sub(/, ![a-z].*$/, "", l); if (l != want[k]) return 0 }
+    return lines
+}
+function filled(text, hole, with,    k, done) {
+    while (k = index(text, hole)) { done = done substr(text, 1, k - 1) with; text = substr(text, k + length(hole)) }
+    return done text
+}
+# Two functions that only differ in their hash are two functions, and one helper can't call both.
+function only(what, full) {
+    if (full == "" || (what in name) && name[what] != full) return 0
+    name[what] = full
+    return 1
+}
+function callee(l) { return match(l, /@[A-Za-z0-9_.$]+\(/) ? substr(l, RSTART, RLENGTH - 1) : "" }
+
+{ line[NR] = $0 }
+
+END { for (at = 1; at <= NR; at++) if (!shorter(line[at])) print line[at]; helpers() }
+
+# Prints something shorter for what begins with this line, if there is any, and puts `at` on the last line of it.
+function shorter(l,    a) {
+    if (l ~ /^define /) return described(l)
+    if (l ~ /^attributes /) return attributes(l)
+    if (l ~ /^  br i1 %sp_pos_/) return push(number(l, "%sp_pos_"))
+    if (l ~ /^  %bpovf_/) return grow(number(l, "%bpovf_"))
+    if (l ~ /^  %uwb_tp_/) return enter(number(l, "%uwb_tp_"))
+    if (l ~ /^  %uwe_tp_/) return leave(number(l, "%uwe_tp_"))
+    if (l ~ /^  br i1 %srdeep_/) return retain(number(l, "%srdeep_"))
+    if (l ~ /^  %[a-z]+_[0-9]+ci_v0 = insertvalue/) return own(l)
+    if (l ~ /^  %bdcp_/) return free(number(l, "%bdcp_"))
+    if (l ~ /^  %veql_[0-9]+ = icmp eq i64 %strl_[0-9]+, %strl_[0-9]+/) return same(number(l, "%veql_"), l)
+    if (l ~ /^  %r_[0-9]+ = call fastcc i8 @blood\$std\.Show_for_str_/) return show(l)
+    if (l ~ /^  store { ptr, i64, i64 } %(rh[0-9]+_r2|stsv2_[0-9]+), ptr %areg_/) { a = l; sub(/^.*, ptr /, "", a); sub(/,.*/, "", a); lent[a] = number(l, "%rh"); lent_at[a] = at }
+    return 0
+}
+
+# Blood starts every function with a loop on a 64-byte line, and copies what drops a value to every place that may drop it.
+# The linker still copies where that makes the program smaller.
+function described(l) {
+    sub(/ align 64 /, " ", l); sub(/ alwaysinline /, " ", l)
+    split("", lent)
+    # Goes through every word of every note.
+    searching = rare == "no" && l ~ /\$agent_harness\.past\.Search\./
+    if (rare == "no" && l ~ FAST) sub(/ #0 /, " #77 ", l)
+    print l
+    return 1
+}
+
+# Blood asks for `minsize optsize`. Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes. And copying 32 bytes at once
+# takes more room than twice 16, because everything has to be put in order again before the next call.
+function attributes(l,    fast) {
+    if (l ~ /"target-cpu"="x86-64/) sub(/"target-cpu"/, "\"prefer-vector-width\"=\"128\" \"target-cpu\"", l)
+    if (l ~ /^attributes #0 = /) { fast = l; sub(/#0/, "#77", fast); sub(/ minsize optsize /, " ", fast); print fast }
+    print l
+    return 1
+}
+
+# Adds a text that is in the program to a string.
+function push(n,    e, long, slow) {
+    split("", is); e = ahead("sp_done_" n ":")
+    is["to"] = part(line[e - 8], ", ptr ", ","); is["site"] = part(line[e - 6], "@.lsite_", " "); is["s"] = number(line[e - 6], "%rtsite_")
+    is["a"] = number(line[e - 5], "%rtp2i_"); is["b"] = number(line[e - 4], "%rtp2i_"); is["text"] = part(line[e - 4], " ptrtoint ptr ", " ")
+    is["new"] = number(line[e - 3], "%sp_new_"); is["slow"] = callee(line[e - 3]); is["size"] = part(line[e - 3], "i64 %rtp2i_" is["b"] ", i64 ", ",")
+    is["apart"] = e - at == 22 ? filled(filled(APART, "~", n), "<to>", is["to"]) : ""
+    if (is["text"] !~ /^@\.qstr_/ || is["size"] !~ /^[0-9]+$/ || index(is["slow"], "@blood$std.rt.str_push_slow_place$") != 1) return 0
+    if (!(long = stands(at - 5, PUSH, n)) || !only("push", is["slow"])) return 0
+    print "  call fastcc void @small.push(ptr " is["to"] ", ptr " is["text"] ", i64 " is["size"] ", i64 ptrtoint (ptr @.lsite_" is["site"] " to i64))" place()
+    print "  br label %sp_done_" n place()
+    at += long - 7
+    return 1
+}
+
+# Whether a list is only known in this function. LLVM keeps where it is in registers as long as nobody else is told, and a loop that
+# fills the list takes a fifth fewer instructions that way.
+function here(list) { return rare == "no" && list ~ /^%slot_/ }
+
+# Makes room for one more in a list that is full.
+function grow(n,    e, long) {
+    split("", is); e = ahead("bp_write_" n ":")
+    is["to"] = part(line[e - 4], ", ptr ", ","); is["site"] = part(line[e - 10], "@.lsite_", " "); is["s"] = number(line[e - 10], "%rtsite_"); is["a"] = number(line[e - 9], "%rtp2i_")
+    is["slow"] = callee(line[e - 8]); is["each"] = part(line[e - 8], ", i64 %bp" n "_c, i64 ", ",")
+    if (here(is["to"]) || is["each"] !~ /^[0-9]+$/ || index(is["slow"], "@blood$std.rt.buf_grow_val$") != 1) return 0
+    if (!(long = stands(at - 10, GROW, n)) || !only("grow", is["slow"])) return 0
+    print "  %bpgrh_" n " = call fastcc ptr @small.grow(ptr " is["to"] ", i64 " is["each"] ", ptr @.lsite_" is["site"] ") cold" place()
+    print "  br label %bp_write_" n place()
+    print line[e]
+    at += long - 11
+    sub("%bp_alloc_" n " ", "%bp_grow_" n " ", line[at])
+    print line[at]
+    return 1
+}
+
+# Counts how deep it is in what runs when something ends, and how deep it was before.
+function enter(n,    long) {
+    split("", is); is["deep"] = part(line[at + 10], "  ", " = trunc ")
+    if (!(long = stands(at, ENTER, n))) return 0
+    used["enter"] = 1
+    print "  " is["deep"] " = call fastcc i32 @small.enter()" place()
+    at += long - 1
+    return 1
+}
+
+# And goes back to how deep it was.
+function leave(n,    long) {
+    split("", is); is["what"] = part(line[at + 4], " zext i32 ", " ")
+    if (!(long = stands(at, LEAVE, n))) return 0
+    used["leave"] = 1
+    print "  call fastcc void @small.leave(i32 " is["what"] ")" place()
+    at += long - 1
+    return 1
+}
+
+# What keeps a string looks by itself whether there is anything to do.
+function retain(n) {
+    split("", is); is["keep"] = callee(line[at + 2]); is["it"] = part(line[at + 2], "(ptr nonnull ", ")")
+    if (is["keep"] !~ /^@__blood_retain_t_/ || !stands(at - 5, RETAIN, n)) return 0
+    print "  br label %srcl_" n place()
+    return 1
+}
+
+# Adds a string to another one and is done with it.
+function show(l,    n) {
+    split("", is); n = number(line[at + 1], "%sdcp_")
+    is["whole"] = part(l, "  ", " = "); is["show"] = callee(l); is["from"] = part(l, "(ptr ", ","); is["to"] = part(l, "(ptr " is["from"] ", ptr ", ")"); is["drop"] = callee(line[at + 6])
+    if (is["drop"] !~ /^@__blood_drop_t_Str_/ || !stands(at, SHOW, n) || !only("show", is["show"]) || !only("drop", is["drop"])) return 0
+    print "  call fastcc void @small.show(ptr " is["from"] ", ptr " is["to"] ")" place()
+    print "  " is["whole"] " = add i8 0, 0" place()
+    print "  br label %sddn_" n place()
+    used["show"] = 1; at += 7
+    return 1
+}
+
+# Makes a list its own that was shared. What does that only reads where the list is and then writes all of it, so it doesn't need
+# a copy of those three words to do it on.
+function own(l,    i, from, to) {
+    split("", is)
+    is["it"] = part(l, "  ", "ci_v0 = "); from = is["from"] = part(l, " poison, ptr ", ","); is["size"] = part(line[at + 1], "ci_v0, i64 ", ","); is["room"] = part(line[at + 2], "ci_v1, i64 ", ",")
+    is["cow"] = callee(line[at + 4]); is["site"] = part(line[at + 4], "@.lsite_", ")"); to = is["to"] = part(line[at + 7], ", ptr ", ",")
+    if (here(to) || is["cow"] !~ /^@__blood_buf_cow_t_/ || !stands(at, OWN, "0")) return 0
+    # It has to be sure that the list is still where it was when this looked.
+    for (i = at - 1; i > at - 60 && index(line[i], "  " from " = load ptr, ptr " to ",") != 1 && index(line[i], "  " from "v = load " STR ", ptr " to ",") != 1; i--)
+        if (line[i] ~ /^}|^  store / || touches(line[i]) && line[i] !~ /@__blood_trap_|@llvm\.assume/) return 0
+    if (index(line[i], "  " from) != 1 || line[i] !~ / = load ptr, / && index(line[i + 1], "  " from " = extractvalue " STR " " from "v, 0") != 1) return 0
+    print "  " is["it"] "cd = call ptr " is["cow"] "(ptr nonnull " to ", i64 " is["size"] ", i64 " is["size"] ", ptr @.lsite_" is["site"] ")" place()
+    at += 7
+    return 1
+}
+# Whether this could change memory, or wait for somebody who does, besides a plain store.
+function touches(l) { return l ~ / call |^  call |atomic|cmpxchg|^  fence |volatile/ }
+
+# Frees what a list holds.
+function free(n) {
+    split("", is); is["from"] = part(line[at], ", ptr ", ","); is["free"] = callee(line[at + 7]); is["each"] = part(line[at + 7], "i64 %bdcap_" n ", i64 ", ")")
+    if (is["each"] !~ /^[0-9]+$/ || index(is["free"], "@blood$std.rt.buf_free_sized$") != 1 || !stands(at, FREE, n) || !only("free", is["free"])) return 0
+    print "  call fastcc void @small.free(ptr " is["from"] ", i64 " is["each"] ")" place()
+    print "  br label %bddn_" n place()
+    used["free"] = 1; at += 8
+    return 1
+}
+
+# Whether two strings are the same. How a short one is kept in its own place is looked at in there, for the first of them.
+function same(n, l,    one, other, from) {
+    split("", is); one = is["one"] = number(l, "%strl_"); other = is["other"] = number(l, ", %strl_"); is["is"] = part(line[at + 10], "  ", " = phi ")
+    if (searching || !stands(at, SAME, n)) return 0
+    from = read("%strv_" one)
+    # What is only lent for this is read where it is.
+    if (from != "" && lent[from] != "" && lent_at[from] > at - 60) from = read("%rh" lent[from] "_sv")
+    if (from == "") return 0
+    used["same"] = 1
+    print "  br label %veq_done_" n place()
+    print "veq_done_" n ":"
+    at += 10
+    sub(/phi i1 .*/, "call fastcc i1 @small.same(ptr " from ", ptr %strp_" other ", i64 %strl_" other ")", line[at])
+    print line[at]
+    return 1
+}
+
+# Where `what` was read from, if that was just before and nothing was written since that could change it.
+function read(what,    i, from) {
+    for (i = at - 1; i > at - 60 && index(line[i], "  " what " = load " STR ", ptr ") != 1; i--)
+        if (touches(line[i]) || line[i] ~ /^}/ || line[i] ~ /:$/ && line[i] !~ /^veq_pre_/ || line[i] ~ /^  store / && line[i] !~ /^  store { ptr, i64, i64 } %(rh[0-9]+_r2|stsv2_[0-9]+), ptr %areg_/) return ""
+    if (index(line[i], "  " what " = ") != 1) return ""
+    split("", is); from = is["in"] = part(line[i], ", ptr ", ",")
+    return stands(i, what ~ /^%rh/ ? LENT : TEXT, what ~ /^%rh/ ? number(what, "%rh") : number(what, "%strv_")) ? from : ""
+}
+
+function number(l, before,    i) { i = index(l, before); if (!i) return ""; l = substr(l, i + length(before)); sub(/[^0-9].*/, "", l); return l }
+
+# What stands between `before` and the next `after`.
+function part(l, before, after,    i) { i = index(l, before); if (!i) return ""; l = substr(l, i + length(before)); i = index(l, after); return i ? substr(l, 1, i - 1) : "" }
+
+# On which line `what` is, if it isn't far.
+function ahead(what,    i) { for (i = at; i < at + 30; i++) if (line[i] == what) return i; return at }
+
+# Where this line is said to come from, if the program is built with that.
+function place() { return match(line[at], /, !dbg ![0-9]+$/) ? substr(line[at], RSTART) : "" }
+
+function helpers(    push_slow, grow_slow) {
+    push_slow = name["push"]; grow_slow = name["grow"]
+    if (push_slow != "") print "define linkonce_odr hidden fastcc void @small.push(ptr nocapture %to, ptr nocapture readonly %from, i64 %n, i64 %site) noinline #0 {\n" \
+        "  %copy = alloca " STR ", align 8\n" \
+        "  %had.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 1\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 2\n" \
+        "  %had = load i64, ptr %had.at, align 8\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %own = icmp sgt i64 %room, 0\n" \
+        "  %sum = add i64 %had, %n\n" \
+        "  %fits = icmp ule i64 %sum, %room\n" \
+        "  %go = and i1 %own, %fits\n" \
+        "  br i1 %go, label %fast, label %slow\n" \
+        "fast:\n" \
+        "  %text = load ptr, ptr %to, align 8\n" \
+        "  %tail = getelementptr inbounds i8, ptr %text, i64 %had\n" \
+        "  store i64 %sum, ptr %had.at, align 8\n" \
+        "  tail call void @llvm.memcpy.p0.p0.i64(ptr align 1 %tail, ptr align 1 %from, i64 %n, i1 false)\n" \
+        "  ret void\n" \
+        "slow:\n" \
+        "  %old = load " STR ", ptr %to, align 8\n" \
+        "  store " STR " %old, ptr %copy, align 8\n" \
+        "  %a = ptrtoint ptr %copy to i64\n" \
+        "  %b = ptrtoint ptr %from to i64\n" \
+        "  %new = call fastcc " STR " " push_slow "(i64 %a, i64 %b, i64 %n, i64 %site)\n" \
+        "  store " STR " %new, ptr %to, align 8\n" \
+        "  ret void\n}"
+    if (grow_slow != "") print "define linkonce_odr hidden fastcc ptr @small.grow(ptr nocapture %to, i64 %each, ptr %site) cold noinline #0 {\n" \
+        "  %had.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 1\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %to, i64 0, i32 2\n" \
+        "  %old = load ptr, ptr %to, align 8\n" \
+        "  %had = load i64, ptr %had.at, align 8\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %most = icmp eq i64 %had, -1\n" \
+        "  br i1 %most, label %none, label %more\n" \
+        "none:\n" \
+        "  call void @__blood_trap_arena_out_of_memory(ptr %site) noreturn cold\n" \
+        "  unreachable\n" \
+        "more:\n" \
+        "  %a = ptrtoint ptr %old to i64\n" \
+        "  %b = ptrtoint ptr %site to i64\n" \
+        "  %new = call fastcc { i64, i64 } " grow_slow "(i64 %a, i64 %had, i64 %room, i64 %each, i64 %b)\n" \
+        "  %c = extractvalue { i64, i64 } %new, 0\n" \
+        "  %d = extractvalue { i64, i64 } %new, 1\n" \
+        "  %p = inttoptr i64 %c to ptr\n" \
+        "  store ptr %p, ptr %to, align 8\n" \
+        "  store i64 %d, ptr %room.at, align 8\n" \
+        "  ret ptr %p\n}"
+    if (used["enter"]) print "define linkonce_odr hidden fastcc i32 @small.enter() noinline #0 {\n" \
+        "  %own = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n" \
+        "  %at = getelementptr inbounds i8, ptr %own, i64 280\n" \
+        "  %had = load i64, ptr %at, align 8\n" \
+        "  %deep = and i64 %had, 4294967295\n" \
+        "  %most = icmp eq i64 %deep, 4294967295\n" \
+        "  %one = select i1 %most, i64 0, i64 1\n" \
+        "  %more = add i64 %had, %one\n" \
+        "  store i64 %more, ptr %at, align 8\n" \
+        "  %was = trunc i64 %deep to i32\n" \
+        "  ret i32 %was\n}"
+    if (used["leave"]) print "define linkonce_odr hidden fastcc void @small.leave(i32 %what) noinline #0 {\n" \
+        "  %own = call ptr @llvm.threadlocal.address.p0(ptr @__blood_rt_tls)\n" \
+        "  %at = getelementptr inbounds i8, ptr %own, i64 280\n" \
+        "  %had = load i64, ptr %at, align 8\n" \
+        "  %high = and i64 %had, 18446744069414584320\n" \
+        "  %low = zext i32 %what to i64\n" \
+        "  %both = or i64 %high, %low\n" \
+        "  store i64 %both, ptr %at, align 8\n" \
+        "  ret void\n}"
+    if (used["free"]) print "define linkonce_odr hidden fastcc void @small.free(ptr nocapture readonly %a, i64 %each) noinline #0 {\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 2\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %none = icmp eq i64 %room, 0\n" \
+        "  br i1 %none, label %done, label %some\n" \
+        "some:\n" \
+        "  %p = load ptr, ptr %a, align 8\n" \
+        "  %i = ptrtoint ptr %p to i64\n" \
+        "  %r = call fastcc i8 " name["free"] "(i64 %i, i64 %room, i64 %each)\n" \
+        "  br label %done\n" \
+        "done:\n" \
+        "  ret void\n}"
+    if (used["same"]) print "define linkonce_odr hidden fastcc i1 @small.same(ptr nocapture readonly %a, ptr nocapture readonly %b, i64 %n) noinline #77 {\n" \
+        "  %room.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 2\n" \
+        "  %room = load i64, ptr %room.at, align 8\n" \
+        "  %short = icmp slt i64 %room, -6917529027641081856\n" \
+        "  br i1 %short, label %inside, label %away\n" \
+        "inside:\n" \
+        "  %high = lshr i64 %room, 56\n" \
+        "  %few = and i64 %high, 31\n" \
+        "  br label %both\n" \
+        "away:\n" \
+        "  %text = load ptr, ptr %a, align 8\n" \
+        "  %many.at = getelementptr inbounds " STR ", ptr %a, i64 0, i32 1\n" \
+        "  %many = load i64, ptr %many.at, align 8\n" \
+        "  br label %both\n" \
+        "both:\n" \
+        "  %from = phi ptr [ %a, %inside ], [ %text, %away ]\n" \
+        "  %long = phi i64 [ %few, %inside ], [ %many, %away ]\n" \
+        "  %equal = icmp eq i64 %long, %n\n" \
+        "  br i1 %equal, label %look, label %no\n" \
+        "look:\n" \
+        "  %none = icmp eq i64 %n, 0\n" \
+        "  br i1 %none, label %yes, label %compare\n" \
+        "compare:\n" \
+        "  %d = call i32 @memcmp(ptr %from, ptr %b, i64 %n)\n" \
+        "  %z = icmp eq i32 %d, 0\n" \
+        "  ret i1 %z\n" \
+        "yes:\n" \
+        "  ret i1 true\n" \
+        "no:\n" \
+        "  ret i1 false\n}"
+    if (used["show"]) print "define linkonce_odr hidden fastcc void @small.show(ptr %from, ptr %to) noinline #0 {\n" \
+        "  %a = call fastcc i8 " name["show"] "(ptr %from, ptr %to)\n" \
+        "  tail call void " name["drop"] "(ptr nonnull %from)\n" \
+        "  ret void\n}"
+}
+AWK
     exec "$cc" "$@"
 fi
 
 # Turns code that occurs more than once into functions, and looks for more once that is done. LLVM
 # only does so by itself on ARM. Pieces that save less than 8 bytes aren't worth the calls: opening an
-# agent with a long past took 3.6 ms with them, 2.7 without.
+# agent with a long past took 3.6 ms with them, 2.7 without. Where nobody waits for that, they are.
+least=8; [ $rare = no ] || least=1
 case " $* " in *" -Wl,"*)
-    set -- "$@" -Wl,-mllvm,-enable-machine-outliner=always,-mllvm,-machine-outliner-reruns=1,-mllvm,-outliner-benefit-threshold=8 ;;
+    set -- "$@" -Wl,-mllvm,-enable-machine-outliner=always,-mllvm,-machine-outliner-reruns=1,-mllvm,-outliner-benefit-threshold=$least ;;
 esac
 exec "$cc" "$@"

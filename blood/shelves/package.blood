@@ -1,0 +1,20 @@
+/// The program `harness-shelf`: finds what others have packed, looks at it without running it, and hands it to `harness-part`, which asks its
+/// owner. It has no way of its own to give a part any right.
+Package {
+    name: "shelves"
+    version: "0.1.0"
+    entry: "harness.shelves.main"
+    deps: [
+        Dep { name: "small" },
+        Dep { name: "pack" },
+        Dep { name: "settings" },
+        Dep { name: "skills", caps: [.Fs] },
+        Dep { name: "core" },
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "parts", caps: [.Clock, .Fs, .Process, .Random, .Scheduler] },
+        Dep { name: "beside", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+        Dep { name: "page", caps: [.Clock, .Env, .Net, .Process, .Scheduler, .Stdio] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

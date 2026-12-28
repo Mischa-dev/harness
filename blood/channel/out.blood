@@ -96,10 +96,12 @@ priv fn old_mark(path: str) needs { std.sys.Clock, std.sys.Fs } {
     if std.sys.Clock.wall().ns - s.modified.ns > 86_400_000_000_000 { let _ = try std.sys.Fs.remove(path) }
 }
 
+priv fn asked(line: std.json.Value, name: str) -> str { harness.line.spelled(harness.own.text(line, name)) }
+
 /// One line of the harness in as many messages as it takes. `who` is the agent, if that has to be said.
 fn pieces_of(line: std.json.Value, agent: str, who: str, may_approve: bool, longest: u64) -> Vec<Piece> {
     if harness.own.number(line, "needs_yes") is .Some(call) {
-        let text = "$agent needs your yes for ${plain(harness.own.text(line, "tool"))}, because ${plain(harness.own.text(line, "why"))}:\n\n${plain(harness.own.text(line, "with"))}"
+        let text = "$agent needs your yes for ${asked(line, "tool")}, because ${asked(line, "why")}:\n\n${asked(line, "with")}"
         // Nobody should allow what they can't see.
         if text.len() > longest { return [.Words("$agent needs your yes for something that is too long to show here. Look at it with `harness talk $agent`.")] }
         if !may_approve { return [.Words("$text\n\nAnswer it with `harness talk $agent`.")] }
@@ -202,7 +204,8 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
             let _ = try line.send("{\"watch\":\"#${p.name}\"}\n{\"to\":${std.json.encode(main)}}")
             look = harness.host.agents_in(p.root) ?? []
             let typing: Vec<Waiting> = []
-            loop {
+            let gone = false
+            while !gone {
                 if !look.is_empty() {
                     wait = p.empty(look, main, longest, wait, mut newest, act)
                     if wait == 0 { look.clear() }
@@ -214,7 +217,8 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
                 loop {
                     let came = line.next(until) catch { _ => .Gone }
                     match came {
-                        .Gone => { return }
+                        // It is being restarted, most likely. What it says after that has to go out too.
+                        .Gone => { gone = true; break }
                         .Nothing => break
                         .Told(v) => {
                             let agent = harness.own.text(v, "out")
@@ -228,8 +232,10 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
                             for t in mut typing { t.until = until }
                             let key = harness.own.text(v, "kept")
                             if key.starts_with("${p.name}:") {
-                                let gap = key.find(" ") ?? key.len()
-                                let to = key[p.name.len() + 1..gap].clone()
+                                // `telegram:7 m12`, or `telegram:7 -45/3 m12` for what was said where several are.
+                                let gap = key.rfind(" ") ?? key.len()
+                                let first = key.find(" ") ?? gap
+                                let to = key[(if first < gap { first } else { p.name.len() }) + 1..gap].clone()
                                 newest = std.num.max<i64>(newest, number_in(key[gap..]))
                                 typing.retain { t => t.to != to }
                                 typing.push(.{ to, until })
@@ -239,6 +245,7 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
                     }
                 }
             }
+            std.sys.Clock.sleep(std.time.seconds(1))
         }
     }
 }

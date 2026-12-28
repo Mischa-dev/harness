@@ -2,7 +2,7 @@
 ///
 /// - It can write in the work area, or the part of it that the policy says, and in a `/tmp` of its own.
 /// - Protected paths can't be changed, and paths with credentials are covered up, at any depth.
-/// - It sees the machine's own programs, read-only, and no homes, processes or network.
+/// - It sees the machine's own programs, read-only, and no homes, processes or network. `harness-reach` can let it get to some hosts.
 /// - It has no privileges, no environment but `PATH`, `HOME` and `LANG`, and no terminal.
 /// - When it ends, or its time does, or the owner says stop, everything it started ends with it.
 ///
@@ -21,7 +21,7 @@ const MOST_CHECKED: u64 = 200_000
 /// Bubblewrap takes no more than 9,000 arguments, with the program's own.
 const MOST_ARGUMENTS: u64 = 9_000
 /// Sets limits for what it starts. It comes with util-linux, which nearly every Linux has.
-const PRLIMIT: str = "/usr/bin/prlimit"
+const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
 
 /// Whoever started this program may have left files open in it, and every program it starts would get
 /// them too, past any sandbox. From here on they end here.
@@ -34,18 +34,28 @@ pub fn keep_files_here() needs { std.sys.Fs, std.os.Libc } {
     }
 }
 
-fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Option<i64>) -> str
+fn Hands.command(h: Hands, program: str, args: Vec<str>, dir: str, seconds: Option<i64>, mut out: harness.policy.Output) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     if program == "" { fail problem("`program` is empty") }
     let start = h.place(dir, false)?
     let line: Vec<str> = [program.clone()]
     line.append_cloned(args)
-    h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600))?
+    let through = h.through.clone()
+    // New each time, and nothing in the sandbox can see it.
+    let word: Option<Vec<u8>> = if through.is_empty() { .None } else { try std.sys.Fs.read("/proc/sys/kernel/random/uuid") }
+    let seal = std.text.from_utf8_lossy(word ?? []).trim()
+    if seal != "" { through = [h.through[0].clone(), "run", "--seal", seal.clone()]; for each in h.through[2..] { through.push(each.clone()) } }
+    let text = h.boxed(line, [], inside(h.walls.root, start.path), within_reach(seconds, 120, 600), through)?
+    // Somebody else's words may be in there, unless `harness-reach` says at the very end that nobody was reached. The program could keep it from
+    // saying the opposite, and one that was ended before its time couldn't.
+    let alone = "\n[Reached nobody $seal]\n"
+    out.outside = !h.through.is_empty() && !(seal != "" && text.starts_with("[exit ") && text.ends_with(alone))
+    if h.through.is_empty() || out.outside { text } else { text[..text.len() - alone.len()].clone() }
 }
 
-/// Runs `command` in the sandbox, with `mounts` on top of the usual ones.
-fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u64) -> str
+/// Runs `command` in the sandbox, with `mounts` on top of the usual ones, and `through` in front of it.
+fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u64, through: [str]) -> str
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
     fails { std.os.Errno, harness.policy.ToolFailed } {
     if command.any({ a => a.contains("\0") }) { fail problem("a program and its arguments can't have NUL in them") }
@@ -57,27 +67,33 @@ fn Hands.boxed(h: Hands, command: Vec<str>, mounts: Vec<str>, dir: str, limit: u
     line.append_move(limits())
     line.append_cloned(command)
     if line.len() > MOST_ARGUMENTS { fail problem("nothing was run: too many arguments, or too many files with credentials to cover up") }
-    let run = h.start(line, limit, HEAD)?
+    let run = h.start(line, limit, HEAD, through)?
     if run.dropped == 0 { return "[${run.ending}]\n${std.text.from_utf8_lossy(run.out)}" }
     "[${run.ending}]\n${std.text.from_utf8_lossy(run.out.view_range(0, HEAD))}\n[${run.dropped} bytes left out]\n${std.text.from_utf8_lossy(run.out.view_range(HEAD, run.out.len()))}"
 }
 
 /// 4 GB for each process, and 1,024 processes.
 fn limits() -> Vec<str> needs { std.sys.Fs } {
-    if std.sys.Fs.exists(PRLIMIT) ?? false { [PRLIMIT.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"] } else { [] }
+    for p in PRLIMIT { if std.sys.Fs.exists(p) ?? false { return [p.clone(), "--data=4294967296", "--nproc=1024", "--core=0", "--nofile=1024:", "--"] } }
+    []
 }
 
 /// A program that is over: how it ended, and the start and the end of what it said.
 struct Ran { ending: str, out: std.bytes.Bytes, dropped: u64 }
 
 /// Runs the sandbox with these arguments to its end, or kills it.
-fn Hands.start(h: Hands, line: Vec<str>, limit: u64, head: u64) -> Ran
+fn Hands.start(h: Hands, line: Vec<str>, limit: u64, head: u64, through: [str]) -> Ran
     needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
     if !(std.sys.Fs.exists(h.bwrap) ?? false) {
         fail problem("nothing was run: programs only run in a sandbox, and bubblewrap isn't installed at `${h.bwrap}`")
     }
     keep_files_here()
-    let cmd = std.sys.Command { args: line.clone(), env: .Some([]), ..std.sys.command(h.bwrap) }
+    let args = through.to_vec()
+    if !args.is_empty() { args.push(h.bwrap.clone()) }
+    args.append_cloned(line)
+    // Only what stands in front may see what is set here, such as the owner's proxy. The sandbox gets nothing of it.
+    let cmd = std.sys.Command { env: if through.is_empty() { .Some([]) } else { .None }, ..std.sys.command(if through.is_empty() { h.bwrap } else { args.try_remove(0) ?? "" }) }
+    cmd.args = args
     let options = std.sys.SpawnOptions { stdin: .Null, stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() }
     let child = try { std.sys.spawn_io(cmd, options)? } catch {
         std.sys.IoError { kind, .. } => fail problem("nothing was run: the sandbox can't start: ${kind.message()}")
@@ -125,11 +141,13 @@ struct Sandbox {
 priv fn Hands.sandbox(h: Hands) -> Sandbox needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let root = h.walls.root
     if root == "/" || h.system.any({ s => within(s, root) }) { fail problem("nothing was run: the work area can't have the machine's own folders in it") }
+    if h.refusal(.ReadPath(root.clone())) is .Some(why) { fail problem("nothing was run: $why") }
     let args = h.bare()
     // Python takes a compiled file for current if the source has the same size and second, and an agent
     // changes a `-` to a `+` and tries again within one.
     args.append_move(["--setenv", "PYTHONDONTWRITEBYTECODE", "1"])
     if h.skills != "" { args.append_move(["--ro-bind-try", h.skills.clone(), SKILLS]) }
+    if h.came != "" { args.append_move(["--ro-bind-try", h.came.clone(), "${SKILLS}_came"]) }
     // The work area has the same path inside, so a path in an error message works in every tool.
     args.append_move([if h.walls.only_change is .None { "--bind" } else { "--ro-bind" }, root.clone(), root.clone()])
 

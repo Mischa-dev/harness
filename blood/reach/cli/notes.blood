@@ -1,0 +1,86 @@
+/// What came of it: a line for the program's output, which the agent reads, and lines in a file for the owner.
+///
+/// Whoever is in the sandbox may be hostile and ask for thousands of names, so of everything only so much is written down.
+namespace harness.reach_cli
+
+struct Met { where: str, reached: bool, why: str, sent: u64 = 0, got: u64 = 0, next: u64 = 1_000_000 }
+
+struct Notes { log: str, seal: str, what: str, met: Vec<Met> = [], more: u64 = 0, told: bool = false }
+
+/// So many that were refused are written down, and so many are named to the agent. Those that were reached always are: the owner named them, so they are few.
+const MOST_MET: u64 = 64
+const MOST_TOLD: u64 = 8
+/// The file is cut to its newer half when it is longer.
+const MOST_KEPT: u64 = 262_144
+
+fn Notes.new(o: Order) -> Notes { Notes { log: o.log.clone(), seal: o.seal.clone(), what: o.what() } }
+
+priv fn at(host: str, port: u64) -> str { if host == "" { "" } else if port == 443 || port == 0 { host.clone() } else { "$host:$port" } }
+
+fn Notes.reached(mut n: Notes, p: harness.reach.Place) needs { std.sys.Clock, std.sys.Fs, std.os.Libc } {
+    let where = at(p.host, p.port)
+    if n.met.any({ m => m.reached && m.where == where }) { return }
+    n.write("reached", where, "")
+    n.met.push(.{ where, reached: true, why: "" })
+}
+
+/// `asked` is for what the owner could change. Otherwise the host just wasn't there.
+fn Notes.refused(mut n: Notes, host: str, port: u64, why: str, asked: bool) needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
+    let where = at(host, port)
+    if n.met.any({ m => !m.reached && m.where == where && m.why == why }) { return }
+    if n.met.len() >= MOST_MET { n.more += 1; return }
+    n.write(if asked { "refused" } else { "missed" }, where, why)
+    n.met.push(.{ where: where.clone(), reached: false, why: why.clone() })
+    let told: u64 = 0
+    for m in n.met { if !m.reached { told += 1 } }
+    if told > MOST_TOLD { return }
+    // Right away, because a program that waits for it in vain may be ended before it is over.
+    let help = if why == NOT_NAMED { ". If it is needed, ask for the setting `reach ${harness.reach.line_for(host, port)}`" } else { "" }
+    let _ = try std.sys.Stdio.write_out("\n[Not reached: ${if where == "" { "somebody" } else { where }}: $why$help]\n")
+}
+
+/// Counts what went there. A file that holds more than usual is told at once, since the program may never come to its end.
+fn Notes.count(mut n: Notes, p: harness.reach.Place, sent: u64, got: u64) needs { std.sys.Clock, std.sys.Fs, std.os.Libc } {
+    if sent + got == 0 || p.host == "" { return }
+    let where = at(p.host, p.port)
+    let .Some(i) = n.met.find_index({ m => m.reached && m.where == where }) else { return }
+    n.met[i].sent += sent
+    n.met[i].got += got
+    if n.met[i].sent < n.met[i].next { return }
+    while n.met[i].next <= n.met[i].sent { n.met[i].next *= 10 }
+    n.write("sending", where, "${n.met[i].sent} bytes so far")
+}
+
+/// The program is over. This line says whether it has words of others in it. Its output may be full, or what it left behind may write on for
+/// a moment, so whoever has to be sure goes by the other line, see [[alone]].
+fn Notes.end(mut n: Notes) needs { std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
+    let reached: Vec<str> = []
+    for m in n.met.clone() { if m.reached { n.write("sent", m.where, "${m.sent} bytes, and got ${m.got}"); reached.push(m.where.clone()) } }
+    if n.more > 0 { n.write("refused", "", "${n.more} more hosts") }
+    if reached.is_empty() { alone(n.seal); return }
+    let others = reached.len().saturating_sub(MOST_TOLD)
+    let _ = try std.sys.Stdio.write_out("\n$REACHED${std.text.join(reached[..reached.len() - others].to_vec(), ", ")}${if others > 0 { " and $others more" } else { "" }}]\n")
+}
+const REACHED: str = "[Reached: "
+
+/// Says that nobody was reached, with a word that the program in there can't know. `hands/command.blood` believes nothing else, and takes this away again.
+fn alone(seal: str) needs { std.sys.Stdio } { if seal != "" { let _ = try std.sys.Stdio.write_out("\n[Reached nobody $seal]\n") } }
+
+priv fn Notes.write(n: Notes, how: str, where: str, more: str) needs { std.sys.Clock, std.sys.Fs, std.os.Libc } {
+    if n.log == "" { return }
+    let line = "${std.sys.Clock.wall().ns / 1_000_000}\t$how\t${if where == "" { "-" } else { where }}\t$more\t${n.what}\n"
+    let _ = try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(n.log), .ReadWriteCreateNoFollow, 0o600)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.lock(fd, .Exclusive)?
+        let size = std.sys.Fs.size(fd)?
+        if size > MOST_KEPT {
+            let all = std.bytes.Bytes.new()
+            let _ = std.sys.Fs.read_at(fd, size - MOST_KEPT / 2, MOST_KEPT / 2, mut all)?
+            let from = (all.view_of().find_index({ b => b == '\n' }) ?? 0) + 1
+            std.sys.Fs.truncate(fd, 0)?
+            size = std.sys.Fs.write_at(fd, 0, all.view_range(std.num.min<u64>(from, all.len()), all.len()))?
+        }
+        let _ = std.sys.Fs.write_at(fd, size, std.bytes.of_str(line))?
+    }
+}

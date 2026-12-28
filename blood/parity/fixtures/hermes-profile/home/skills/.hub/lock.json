@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "installed": {
+    "plants": {
+      "source": "github",
+      "identifier": "example/skills/home/plants",
+      "trust_level": "community",
+      "scan_verdict": "safe",
+      "content_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "install_path": "home/plants",
+      "files": ["SKILL.md"],
+      "metadata": {},
+      "scan_provenance": {},
+      "installed_at": "2026-12-01T09:00:00+00:00",
+      "updated_at": "2026-12-01T09:00:00+00:00"
+    }
+  }
+}

@@ -430,13 +430,13 @@ pub fn Machine.new_pattern(mut m: Machine) -> Val fails { Fault } {
     let known = flags.skip_bytes(0) { c => c is 'g' | 'i' | 'm' | 's' | 'u' }
     if known < flags.len() { fail wrong(source, "Invalid flags '$flags'") }
     let key = m.heap.name("/$source/$flags")?
-    if m.pattern_rows.get_view(key.id) is .None {
+    if m.pattern_rows.get_view(.Text(key)) is .None {
         m.heap.charge(source.len() * 64)?
         m.patterns.push(Pattern.compile(source, flags)?)
-        m.pattern_rows.insert(key.id, (m.patterns.len() - 1).to_u32())
+        m.pattern_rows.insert(.Text(key), (m.patterns.len() - 1).to_u32())
     }
     let id = m.heap.new_object(.Pattern)?
-    let row = m.pattern_rows.get(key.id) ?? 0
+    let row = m.pattern_rows.get(.Text(key)) ?? 0
     m.heap.put(id, .Null, .Num(row.to_f64()))?
     for field in [("source", source.clone()), ("flags", flags.clone())] {
         m.heap.put(id, .Text(m.heap.name(field.0)?), m.heap.store(field.1.clone())?)?

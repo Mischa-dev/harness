@@ -17,7 +17,7 @@
 /// `"by":"telegram:123"` says that someone wrote from elsewhere, and `carry.blood` what that changes.
 ///
 /// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
-/// gets the lines of everyone whose name begins like that.
+/// gets the lines of everyone whose name begins like that, and `{"watch":"*"}` those of all agents.
 namespace harness.host
 
 /// A client that is this far behind and has taken nothing for `STUCK` milliseconds is cut off, so a stuck one can't fill the
@@ -86,7 +86,7 @@ fn Client.say(mut c: Client, name: str, line: str) {
 
 /// Whether lines about `name` are for it. Those of a worker go to whoever watches its boss.
 fn Client.hears(c: Client, name: str) -> bool {
-    c.watching == name || c.kin != "" && name.starts_with(c.kin) || c.watching != "" && name.starts_with("${c.watching}/")
+    c.watching == name || c.kin != "" && name.starts_with(c.kin) || c.kin == "*" && !name.starts_with("#") || c.watching != "" && name.starts_with("${c.watching}/")
 }
 
 /// Sends what it can without waiting for the client.
@@ -138,26 +138,19 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     let .Some(ask) = parsed else { c.say("", "{\"trouble\":\"that isn't JSON\"}"); return true }
     if harness.agent.is_true(ask, "quit") { return false }
     if harness.agent.is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
-    if harness.own.text(ask, "show") != "" || harness.own.text(ask, "change") != "" {
+    if harness.own.text(ask, "show") != "" || harness.own.text(ask, "change") != "" || harness.own.text(ask, "remove") != "" {
         if !Office.wonder(c.token, ask) { c.say("", "{\"trouble\":\"too many questions are waiting\"}") }
         return true
     }
     let kin = harness.own.text(ask, "watch")
     if kin != "" { c.kin = kin; c.say("", "{\"kept\":\"watch\"}"); return true }
-    if names_in(ask, "new") is .Some(names) { c.say("", "{\"new\":${Office.add_all(names)}}"); return true }
+    if names_in(ask, "new") is .Some(names) { c.say("", "{\"new\":${Office.add_all(names, false)}}"); return true }
     c.sent += 1
     let key = "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}"
     if names_in(ask, "to") is .Some(names) {
         if ask.get_view("files") is .Some(_) { c.say("", "{\"trouble\":\"files go to one agent at a time\"}"); return true }
-        let count: u64 = 0
-        for e in harness.agent.events_in(ask, key) { count = Office.post(names, e) }
-        c.say("", "{\"sent\":$count}")
-        return true
-    }
-    let gone = harness.own.text(ask, "remove")
-    if gone != "" {
-        let why = Office.remove(gone)
-        c.say(gone, if why == "" { "{\"removed\":true}" } else { "{\"trouble\":${std.json.encode(why)}}" })
+        let all = harness.agent.events_in(ask, key)
+        c.say("", "{\"sent\":${if all.is_empty() { 0 } else { Office.post(names, all) }}}")
         return true
     }
     let sleeper = harness.own.text(ask, "wake")
@@ -166,7 +159,7 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     if new != "" { Office.add(new) }
     let name = if new != "" { new } else { harness.own.text(ask, "to") }
     let missing = Office.missing(name)
-    if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}}"); return true }
+    if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}${key_of(ask)}}"); return true }
     c.watching = name.clone()
     let by = harness.own.text(ask, "by")
     if by != "" { c.carry(ask, name, by); return true }
@@ -174,7 +167,7 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     if ask.get_view("files") is .Some(list) {
         let (all, trouble) = Office.keep(name, list, c.same_user, tells)
         // Without its files the message may mean something else, so it doesn't go either.
-        if trouble != "" { c.say(name, "{\"trouble\":${std.json.encode(trouble)},\"key\":${std.json.encode(harness.own.text(ask, "key"))}}"); return true }
+        if trouble != "" { c.say(name, "{\"trouble\":${std.json.encode(trouble)}${key_of(ask)}}"); return true }
         files = all
     }
     for e in harness.agent.events_in(ask, key, harness.kept.lines(files)) {
@@ -183,6 +176,9 @@ fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock }
     }
     true
 }
+
+/// So that whoever sent several lines knows which one something is about. For the end of an answer.
+fn key_of(ask: std.json.Value) -> str { let key = harness.own.text(ask, "key"); if key == "" { "" } else { ",\"key\":${std.json.encode(key)}" } }
 
 priv fn names_in(ask: std.json.Value, what: str) -> Option<Vec<str>> {
     let .Some(list) = ask.get_view(what) else { return .None }

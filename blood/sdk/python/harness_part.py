@@ -23,7 +23,7 @@ os.dup2(2, 1)
 sys.stdout = sys.stderr
 with open(os.devnull) as _nothing: os.dup2(_nothing.fileno(), 0)
 
-MOMENTS = ("arrive", "turn", "ask", "call", "result", "settle")
+MOMENTS = ("arrive", "turn", "ask", "call", "result", "settle", "forget")
 _me = {"about": {}, "sections": [], "tools": {}, "commands": {}, "routines": {}, "on": {}, "recall": None, "loop": None}
 
 
@@ -71,7 +71,7 @@ def recall(run): return _later(lambda f: _me.update(recall=f), run)
 def loop(run): return _later(lambda f: _me.update(loop=f), run)
 
 def on(moment, run=None):
-    _need(moment in MOMENTS, f"there is no moment called `{moment}`. There are arrive, turn, ask, call, result and settle")
+    _need(moment in MOMENTS, f"there is no moment called `{moment}`. There are arrive, turn, ask, call, result, settle and forget")
     return _later(lambda f: _me["on"].setdefault(moment, []).append(f), run)
 
 def _schema(tool, inputs):
@@ -142,6 +142,9 @@ class Host:
     def wake(self, text): self._ask("wake", text=str(text))
     def recall(self, words): return self.call("recall", {"words": words})
     def file(self, id): return self._ask("file", id=id)
+    def give(self, data): return self._ask("give", data=data)
+    def beside(self, id): self._ask("beside", id=id)
+    def paid(self, cost): self._ask("paid", cost=cost)
     def look(self, what, most=20): return self._ask("look", what=what, most=most)
     def sleep(self, minutes): self.until(self.now() + minutes * 60_000)
     def until(self, at): self._ask("until", at=int(at))
@@ -182,7 +185,8 @@ def _play(what, name, input):
     if what == "tool": return _call(_me["tools"][name]["run"], input, host)
     if what == "asks":
         ask = _me["tools"][name]["ask"]
-        return _text(_call(ask, input, host) if callable(ask) else ask)
+        why = _call(ask, input, host) if callable(ask) else ask
+        return why if isinstance(why, list) else _text(why)
     if what in ("command", "every") and name not in _me["commands" if what == "command" else "routines"]: raise Failed(f"`{name}` isn't on any more")
     if what == "command": return _call(_me["commands"][name][1], input, host)
     if what == "every": return _call(_me["routines"][name][1], host)

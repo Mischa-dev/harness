@@ -1,0 +1,113 @@
+/// The folder an agent works in, to look at. It is opened one step at a time and no link is followed, so nothing outside of it can be
+/// reached, whatever the agent puts there while somebody looks.
+namespace harness.desk
+
+const MOST_FILES: u64 = 2_000
+/// A text up to this size is shown, and a picture. `whole` gets anything up to the second size, to keep it.
+const SHOWN: u64 = 1_048_576
+const LARGEST: u64 = 12_000_000
+
+fn files_of(root: str, of: str, path: str, kept: bool, all: bool) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Wrong, std.sys.IoError } {
+    if of == "" { fail no("say whose") }
+    let me = try { agent_here(home_here(root)?, of)? } catch { harness.settings.Problem { file, line, what } => fail no("$file:$line: $what") }
+    let own = "$root/agents/${harness.core.kind_of(of)}"
+    let top = if kept { "$own/kept" } else { me.policy.root.clone() }
+    // Its folder can be anywhere, and only what belongs to the harness is shown.
+    if !"$top/".starts_with("$own/") || "$top/".contains("/../") { return "{\"elsewhere\":${std.json.encode(top)}}" }
+    let steps = [s.clone() for s in path.split("/") if s != ""]
+    for s in steps { if s == "." || s == ".." || !is_named(s) { fail no("there is no such file") } }
+    let policy = if kept { harness.policy.Policy.conservative(top) } else { me.policy }
+    if steps.is_empty() && !std.sys.Fs.exists(top)? { return "{\"path\":\"\",\"entries\":[]}" }
+    if hidden(policy, top, std.text.join(steps, "/")) { fail no("$of can't read this either: its settings call it a secret") }
+    try {
+        let folder = open_folder(top, if steps.is_empty() { [] } else { steps.slice(0, steps.len() - 1) })?
+        defer std.os.DirFd.close_quiet(move folder)
+        if steps.is_empty() { return entries_of(folder, policy, top, "")? }
+        let name = steps[steps.len() - 1]
+        let st = folder.fstatat_bytes(std.bytes.of_str(name), std.os.AT_SYMLINK_NOFOLLOW)?
+        match std.sys.stat_meta(st).kind {
+            .Dir => {
+                let below = folder.open_dir_at_nofollow(name)?
+                defer std.os.DirFd.close_quiet(move below)
+                entries_of(below, policy, top, std.text.join(steps, "/"))?
+            }
+            .File => one_file(folder, name, std.text.join(steps, "/"), all)?
+            .Symlink => fail no("this is a link, and those aren't followed")
+            _ => fail no("this isn't a file or a folder")
+        }
+    } catch {
+        std.os.Errno { code } => fail no(if code == std.os.ENOENT { "it isn't there any more" } else if code == std.os.ELOOP || code == std.os.ENOTDIR { "there is a link on the way, and those aren't followed" } else { "it can't be opened (error $code)" })
+        Wrong { why } => fail no(why)
+    }
+}
+
+/// Whether the walls keep the agent from it. They judge the words of the path, since there is no link in it.
+priv fn hidden(p: harness.policy.Policy, top: str, path: str) -> bool needs { std.sys.Fs } {
+    provide { std.sys.Fs.AsWritten } { p.check(.ReadPath(if path == "" { top.clone() } else { "$top/$path" })) is .Deny(_) }
+}
+
+/// The disk as it looks to a path without links.
+layer std.sys.Fs.AsWritten: std.sys.Fs needs { std.sys.Fs } {
+    fn resolve(path: str) -> str fails { std.sys.IoError } { path.clone() }
+    ..
+}
+
+priv fn is_named(name: str) -> bool { for b in std.bytes.of_str(name) { if b == 0 { return false } } ; true }
+
+priv fn open_folder(top: str, below: Vec<str>) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    let at = std.os.DirFd.open_dir("/")?
+    for name in top.split("/") { if name != "" { at = into(move at, name)? } }
+    for name in below { at = into(move at, name)? }
+    at
+}
+
+priv fn into(move from: std.os.DirFd, name: str) -> std.os.DirFd needs { std.os.Libc } fails { std.os.Errno } {
+    defer std.os.DirFd.close_quiet(move from)
+    from.open_dir_at_nofollow(name)?
+}
+
+priv fn entries_of(folder: std.os.DirFd, p: harness.policy.Policy, top: str, path: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    let out: Vec<(str, str)> = []
+    let cursor = std.os.DirCursor.new()
+    let buffer = std.bytes.Bytes.new()
+    let more = loop {
+        let .Some(e) = cursor.next(folder, mut buffer, 32_768)? else { break false }
+        if out.len() == MOST_FILES { break true }
+        let raw = buffer.view_range(e.name_off, e.name_off + e.name_len).to_vec()
+        let st: Option<std.sys.CStat> = try folder.fstatat_bytes(raw, std.os.AT_SYMLINK_NOFOLLOW)
+        let .Some(st) = st else { continue }
+        let meta = std.sys.stat_meta(st)
+        let name = std.text.from_utf8_lossy(raw)
+        let kind = match meta.kind { .Dir => "folder", .File => "file", .Symlink => "link", _ => "other" }
+        let shut = hidden(p, top, if path == "" { name.clone() } else { "$path/$name" })
+        out.push((name.clone(), "{\"name\":${std.json.encode(name)},\"kind\":\"$kind\",\"size\":${std.sys.stat_size(st)},\"at\":${meta.modified.ns / 1_000_000}${if shut { ",\"hidden\":true" } else { "" }}}"))
+    }
+    harness.small.sort(mut out) { a, b => a.0 < b.0 }
+    "{\"path\":${std.json.encode(path)},\"entries\":[${std.text.join([o.1.clone() for o in out], ",")}],\"more\":$more}"
+}
+
+priv fn one_file(folder: std.os.DirFd, name: str, path: str, all: bool) -> str needs { std.os.Libc } fails { std.os.Errno, Wrong } {
+    let file = folder.open_at_bytes(std.bytes.of_str(name), std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.o_nofollow(), 0)?
+    defer std.os.close_quiet(move file)
+    let st = file.fstat()?
+    if !(std.sys.stat_meta(st).kind is .File) { fail no("this isn't a file any more") }
+    // A file with a second name may be one of the owner's from somewhere else.
+    if std.sys.stat_nlink(st) > 1 { fail no("this file has other names (hard links), so it isn't opened") }
+    let size = std.sys.stat_size(st).to_u64()
+    let start = "{\"path\":${std.json.encode(path)},\"size\":$size"
+    let most = if all { LARGEST } else { SHOWN }
+    let kind = picture_kind(name)
+    if size > (if kind != "" { LARGEST } else { most }) { return "$start,\"large\":true}" }
+    let bytes = std.bytes.Bytes.with_capacity(size + 1)
+    while bytes.len() <= LARGEST { if bytes.read_from_fd_upto(file, LARGEST + 1 - bytes.len())? == 0 { break } }
+    if all || kind != "" { return "$start,\"type\":\"$kind\",\"data\":\"${std.enc.base64_str(bytes.view_of(), .Standard)}\"}" }
+    let text: Option<str> = try bytes.to_str()
+    if text is .Some(t) && !t.contains("\0") { "$start,\"text\":${std.json.encode(t)}}" } else { "$start,\"binary\":true}" }
+}
+
+/// Pictures that a browser only draws. One made of SVG can hold more than that, and is shown as text.
+priv fn picture_kind(name: str) -> str {
+    let n = name.lower()
+    for (end, kind) in [(".png", "image/png"), (".jpg", "image/jpeg"), (".jpeg", "image/jpeg"), (".gif", "image/gif"), (".webp", "image/webp")] { if n.ends_with(end) { return kind.clone() } }
+    ""
+}

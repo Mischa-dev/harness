@@ -86,6 +86,34 @@ test "a letter is taken once, whenever the crash comes" {
             assert harness.store.Shelf.due(std.u64.MAX / 65_536, 5)?.0 == ["a"]
             let again = Agent.open("a")?
             assert again.letters()? == [heard(2)]
+            // What belongs together is one letter, and all of it is there or nothing. One alone has the bytes it always had.
+            let old = std.buf.new<u8>()
+            bind.Pack.pack(heard(3), mut old)
+            assert letter([heard(3)]).view_of() == old.view_of() && unpack_events(old.view_of())? == [heard(3)]
+            assert harness.store.Shelf.leave_all(["a"], 9, letter([heard(3), .Halted, heard(4)]))? == 1
+            assert harness.store.Shelf.letters(again.last.head.key, again.took)?.len() == 1
+            assert again.letters()? == [heard(3), .Halted, heard(4)]
+        }
+    }
+}
+
+test "a letter from a newer version stays where it is, and so do those around it" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let a = Agent.open("a")?
+            a.rest(0)?
+            assert send("a", heard(1))?
+            // A kind of event that isn't there yet.
+            assert harness.store.Shelf.leave("a", 1, [0xf0, 0x0f, 1, 2])?
+            assert send("a", heard(2))?
+            let none: Option<Vec<harness.core.Event>> = try a.letters()
+            assert none is .None
+            // Whoever goes on nevertheless has taken none of them.
+            a.note(heard(9))
+            a.rest(0)?
+            assert harness.store.Shelf.letters(a.last.head.key, a.took)?.len() == 3
         }
     }
 }
@@ -105,7 +133,7 @@ test "an agent from before there was a store moves in with all of its life" {
                 log.append(b)?
             }
         }
-        std.sys.Fs.write("/old/mail/1-2.mail", letter(heard(99)).view_of().to_vec())?
+        std.sys.Fs.write("/old/mail/1-2.mail", letter([heard(99)]).view_of().to_vec())?
         let store = harness.store.take_out("/s")?
         defer harness.store.put_away(move store)
         provide { harness.store.Shelf.Open(store) } {
@@ -153,6 +181,14 @@ test "the bytes of every kind of event never change" {
     out.clear()
     bind.Pack.pack(Record.Entry(.{ at: 1, event: .Parted { from: "f" } }), mut out)
     assert std.enc.hex_str(out.view_of()) == "0002320166"
+    out.clear()
+    let first = harness.core.Cron.read("0 9 1 * *") ?? { assert false; return }
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Planned { due: .{ key: "k", text: "t", at: 4, repeat: .Cron(first) } } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Clocked { offset: -60 } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Suspended { key: "k", yes: true } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Laid { due: .{ key: "k", text: "t", at: 5 } } }), mut out)
+    bind.Pack.pack(Record.Entry(.{ at: 1, event: .Shortened }), mut out)
+    assert std.enc.hex_str(out.view_of()) == "00020a016b0174080501800402fe3f7f000000023b7700023c016b0100023d016b01740a00000000023f"
 }
 
 test "a copy has the life up to a quiet moment, and the first one doesn't notice" {

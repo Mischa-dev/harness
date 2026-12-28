@@ -1,0 +1,625 @@
+{
+ "fixed": "fbd3f19",
+ "commit": "13da031",
+ "exact": [
+  {
+   "name": "turn_instructions",
+   "fixed": 260670.22,
+   "since": 256759.605,
+   "last": 256696.345,
+   "now": 238234.84,
+   "ratio": 0.9139319405185602,
+   "allowed": 265883.62440000003,
+   "verdict": "ok"
+  },
+  {
+   "name": "turn_written_bytes",
+   "fixed": 2012.165,
+   "since": 2012.48,
+   "last": 2012.5,
+   "now": 2024.39,
+   "ratio": 1.0060755454945296,
+   "allowed": 2032.28665,
+   "verdict": "ok"
+  },
+  {
+   "name": "turn_calls",
+   "fixed": 18.045,
+   "since": 18.045,
+   "last": 18.045,
+   "now": 18.045,
+   "ratio": 1.0,
+   "allowed": 18.275450000000003,
+   "verdict": "ok"
+  },
+  {
+   "name": "turn_kept_bytes",
+   "fixed": 1356.805,
+   "since": 1357.12,
+   "last": 1357.14,
+   "now": 1369.03,
+   "ratio": 1.0090101377869332,
+   "allowed": 1370.3730500000001,
+   "verdict": "ok"
+  },
+  {
+   "name": "late_turn_instructions",
+   "fixed": 292276.6,
+   "since": 287799.8,
+   "last": 287777.41,
+   "now": 255101.23,
+   "ratio": 0.872807573373989,
+   "allowed": 298122.132,
+   "verdict": "ok"
+  },
+  {
+   "name": "late_turn_written_bytes",
+   "fixed": 744.39,
+   "since": 744.92,
+   "last": 744.38,
+   "now": 744.47,
+   "ratio": 1.0001074705463535,
+   "allowed": 751.8339,
+   "verdict": "ok"
+  },
+  {
+   "name": "late_turn_calls",
+   "fixed": 18.4,
+   "since": 18.4,
+   "last": 18.4,
+   "now": 18.4,
+   "ratio": 1.0,
+   "allowed": 18.634,
+   "verdict": "ok"
+  },
+  {
+   "name": "late_turn_kept_bytes",
+   "fixed": 744.39,
+   "since": 744.92,
+   "last": 744.38,
+   "now": 744.47,
+   "ratio": 1.0001074705463535,
+   "allowed": 751.8339,
+   "verdict": "ok"
+  },
+  {
+   "name": "new_agent_instructions",
+   "fixed": 11669.949,
+   "since": 11902.871,
+   "last": 11926.861,
+   "now": 11395.978,
+   "ratio": 0.9765233764089285,
+   "allowed": 12020.047470000001,
+   "verdict": "ok"
+  },
+  {
+   "name": "new_agent_written_bytes",
+   "fixed": 136.036,
+   "since": 136.036,
+   "last": 136.036,
+   "now": 136.036,
+   "ratio": 1.0,
+   "allowed": 137.036,
+   "verdict": "ok"
+  },
+  {
+   "name": "new_agent_calls",
+   "fixed": 3.015,
+   "since": 3.015,
+   "last": 3.015,
+   "now": 3.015,
+   "ratio": 1.0,
+   "allowed": 3.065,
+   "verdict": "ok"
+  },
+  {
+   "name": "new_agent_kept_bytes",
+   "fixed": 70.5,
+   "since": 70.5,
+   "last": 70.5,
+   "now": 70.5,
+   "ratio": 1.0,
+   "allowed": 71.5,
+   "verdict": "ok"
+  },
+  {
+   "name": "open_agent_instructions",
+   "fixed": 45886842.59,
+   "since": 45408127.76,
+   "last": 45553034.25,
+   "now": 41791861.59,
+   "ratio": 0.9107591464379289,
+   "allowed": 46804579.441800006,
+   "verdict": "ok"
+  },
+  {
+   "name": "find_instructions",
+   "fixed": 6939179.08,
+   "since": 6891791.14,
+   "last": 6891392.18,
+   "now": 2649745.14,
+   "ratio": 0.38185282573799784,
+   "allowed": 7077962.6616,
+   "verdict": "ok"
+  },
+  {
+   "name": "tiny_start_instructions",
+   "fixed": 808048,
+   "since": 802051,
+   "last": 789297,
+   "now": 825647,
+   "ratio": 1.0217796467536582,
+   "allowed": 816128.48,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "first_request_bytes",
+   "fixed": 6616,
+   "since": 7658,
+   "last": 7658,
+   "now": 7951,
+   "ratio": 1.201783555018138,
+   "allowed": 7674.5599999999995,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "request_40_bytes",
+   "fixed": 16854,
+   "since": 17896,
+   "last": 17896,
+   "now": 18260,
+   "ratio": 1.0834223329773347,
+   "allowed": 17949.51,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "tiny_bytes",
+   "fixed": 741240,
+   "since": 872504,
+   "last": 873480,
+   "now": 978016,
+   "ratio": 1.3194323026280288,
+   "allowed": 878369.4,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "harness_bytes",
+   "fixed": 1950712,
+   "since": 2456312,
+   "last": 2454776,
+   "now": 2463312,
+   "ratio": 1.2627758479980642,
+   "allowed": 2457897.12,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "broker_bytes",
+   "fixed": 171784,
+   "since": 180608,
+   "last": 180576,
+   "now": 191656,
+   "ratio": 1.115680156475574,
+   "allowed": 182091.04,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "library_bytes",
+   "fixed": 854024,
+   "since": 997496,
+   "last": 1001336,
+   "now": 1025400,
+   "ratio": 1.2006688336627542,
+   "allowed": 1007748.32,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "chat_bytes",
+   "fixed": null,
+   "since": 871536,
+   "last": 871888,
+   "now": 846552,
+   "ratio": null,
+   "allowed": 880000,
+   "verdict": "ok"
+  },
+  {
+   "name": "web_bytes",
+   "fixed": null,
+   "since": 345016,
+   "last": 345016,
+   "now": 370576,
+   "ratio": null,
+   "allowed": 350000,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "harness_part_bytes",
+   "fixed": null,
+   "since": 1678032,
+   "last": 1677664,
+   "now": 1711872,
+   "ratio": null,
+   "allowed": 1700000,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "harness_keep_bytes",
+   "fixed": null,
+   "since": null,
+   "last": null,
+   "now": 1470600,
+   "ratio": null,
+   "allowed": 1236998,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "harness_shelf_bytes",
+   "fixed": null,
+   "since": null,
+   "last": null,
+   "now": 905536,
+   "ratio": null,
+   "allowed": 860000,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "telegram_bytes",
+   "fixed": null,
+   "since": 488136,
+   "last": 490144,
+   "now": 509736,
+   "ratio": null,
+   "allowed": 510000,
+   "verdict": "WORSE THAN LAST TIME"
+  },
+  {
+   "name": "webhook_bytes",
+   "fixed": null,
+   "since": 499976,
+   "last": 500136,
+   "now": 509352,
+   "ratio": null,
+   "allowed": 510000,
+   "verdict": "WORSE THAN LAST TIME"
+  },
+  {
+   "name": "installed_bytes",
+   "fixed": null,
+   "since": 6519616,
+   "last": 6520200,
+   "now": 12509296,
+   "ratio": null,
+   "allowed": 6550000,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "harness_desk_bytes",
+   "fixed": null,
+   "since": null,
+   "last": null,
+   "now": 778560,
+   "ratio": null,
+   "allowed": 780000,
+   "verdict": "ok"
+  },
+  {
+   "name": "harness_start_instructions",
+   "fixed": 1074681,
+   "since": 1065012,
+   "last": 1052267,
+   "now": 1095786,
+   "ratio": 1.0196383857163196,
+   "allowed": 1106921.43,
+   "verdict": "WORSE THAN LAST TIME"
+  },
+  {
+   "name": "harness_turn_instructions",
+   "fixed": 2065390.18,
+   "since": 1448208.55,
+   "last": 1442057.63,
+   "now": 1298396.91,
+   "ratio": 0.6286448548912923,
+   "allowed": 1466427.0277999998,
+   "verdict": "ok"
+  },
+  {
+   "name": "rest_own_kb",
+   "fixed": 1312,
+   "since": 964,
+   "last": 1004,
+   "now": 1136,
+   "ratio": 0.8658536585365854,
+   "allowed": 1399.3600000000001,
+   "verdict": "WORSE THAN LAST TIME"
+  },
+  {
+   "name": "rest_pss_kb",
+   "fixed": 3618,
+   "since": 3633,
+   "last": 3725,
+   "now": 3808,
+   "ratio": 1.0525152017689332,
+   "allowed": 4148.16,
+   "verdict": "ok"
+  },
+  {
+   "name": "peak_rss_kb",
+   "fixed": 6524,
+   "since": 6564,
+   "last": 6676,
+   "now": 7000,
+   "ratio": 1.0729613733905579,
+   "allowed": 7272.400000000001,
+   "verdict": "WORSE THAN LAST TIME"
+  },
+  {
+   "name": "programs",
+   "fixed": 2,
+   "since": 2,
+   "last": 2,
+   "now": 2,
+   "ratio": 1.0,
+   "allowed": 2.0,
+   "verdict": "ok"
+  },
+  {
+   "name": "rest_wakeups_in_5s",
+   "fixed": 0,
+   "since": 0,
+   "last": 0,
+   "now": 0,
+   "ratio": null,
+   "allowed": 0.0,
+   "verdict": "ok"
+  },
+  {
+   "name": "rest_cpu_ticks_in_5s",
+   "fixed": 0,
+   "since": 0,
+   "last": 0,
+   "now": 0,
+   "ratio": null,
+   "allowed": 0.0,
+   "verdict": "ok"
+  },
+  {
+   "name": "one_part_adds_instructions",
+   "fixed": null,
+   "since": 310504.59999999986,
+   "last": 285113.2999999998,
+   "now": 117551.57499999995,
+   "ratio": null,
+   "allowed": 400000,
+   "verdict": "ok"
+  },
+  {
+   "name": "own_loop_adds_instructions",
+   "fixed": null,
+   "since": 821801.325,
+   "last": 784885.125,
+   "now": 488563.44999999995,
+   "ratio": null,
+   "allowed": 900000,
+   "verdict": "ok"
+  },
+  {
+   "name": "five_parts_adds_instructions",
+   "fixed": null,
+   "since": 12048911.875,
+   "last": 11980402.675,
+   "now": 11395688.15,
+   "ratio": null,
+   "allowed": 12700000,
+   "verdict": "ok"
+  },
+  {
+   "name": "assistant_adds_instructions",
+   "fixed": null,
+   "since": 3246116.7250000006,
+   "last": 1698588.4,
+   "now": 1445123.1,
+   "ratio": null,
+   "allowed": 2000000,
+   "verdict": "ok"
+  },
+  {
+   "name": "five_parts_rest_own_kb",
+   "fixed": null,
+   "since": 1732,
+   "last": 1760,
+   "now": 1588,
+   "ratio": null,
+   "allowed": 4096,
+   "verdict": "ok"
+  },
+  {
+   "name": "five_parts_rest_pss_kb",
+   "fixed": null,
+   "since": 4441,
+   "last": 4489,
+   "now": 4264,
+   "ratio": null,
+   "allowed": 7168,
+   "verdict": "ok"
+  },
+  {
+   "name": "five_parts_rest_wakeups_in_5s",
+   "fixed": null,
+   "since": 0,
+   "last": 0,
+   "now": 0,
+   "ratio": null,
+   "allowed": 0,
+   "verdict": "ok"
+  },
+  {
+   "name": "five_parts_rest_cpu_ticks_in_5s",
+   "fixed": null,
+   "since": 0,
+   "last": 0,
+   "now": 0,
+   "ratio": null,
+   "allowed": 0,
+   "verdict": "ok"
+  },
+  {
+   "name": "assistant_rest_own_kb",
+   "fixed": null,
+   "since": 1760,
+   "last": 1516,
+   "now": 1508,
+   "ratio": null,
+   "allowed": 3072,
+   "verdict": "ok"
+  },
+  {
+   "name": "assistant_rest_pss_kb",
+   "fixed": null,
+   "since": 4465,
+   "last": 4229,
+   "now": 4187,
+   "ratio": null,
+   "allowed": 6144,
+   "verdict": "ok"
+  },
+  {
+   "name": "assistant_rest_wakeups_in_5s",
+   "fixed": null,
+   "since": 0,
+   "last": 0,
+   "now": 0,
+   "ratio": null,
+   "allowed": 0,
+   "verdict": "ok"
+  },
+  {
+   "name": "assistant_rest_cpu_ticks_in_5s",
+   "fixed": null,
+   "since": 0,
+   "last": 0,
+   "now": 0,
+   "ratio": null,
+   "allowed": 0,
+   "verdict": "ok"
+  },
+  {
+   "name": "pasted_kb_instructions",
+   "fixed": null,
+   "since": 1609519.47125,
+   "last": 1599068.55625,
+   "now": 502281.16875,
+   "ratio": null,
+   "allowed": 1650000,
+   "verdict": "ok"
+  },
+  {
+   "name": "old_turn_instructions",
+   "fixed": null,
+   "since": 47938960.55,
+   "last": 48823223.95,
+   "now": 14932226.15,
+   "ratio": null,
+   "allowed": 49500000,
+   "verdict": "ok"
+  },
+  {
+   "name": "note_adds_instructions",
+   "fixed": null,
+   "since": 23203.18475,
+   "last": 23170.757999999998,
+   "now": 22522.077999999998,
+   "ratio": null,
+   "allowed": 24000,
+   "verdict": "ok"
+  },
+  {
+   "name": "streamed_piece_instructions",
+   "fixed": null,
+   "since": 63680.928,
+   "last": 63118.1835,
+   "now": 61691.609,
+   "ratio": null,
+   "allowed": 65500,
+   "verdict": "ok"
+  },
+  {
+   "name": "kept_bytes_for_a_byte_said",
+   "fixed": null,
+   "since": 16.364180873466882,
+   "last": 16.34157698127983,
+   "now": 16.52741356868472,
+   "ratio": null,
+   "allowed": 17.2,
+   "verdict": "WORSE THAN LAST TIME"
+  },
+  {
+   "name": "old_rest_own_kb",
+   "fixed": null,
+   "since": 2372,
+   "last": 2408,
+   "now": 1688,
+   "ratio": null,
+   "allowed": 2900,
+   "verdict": "ok"
+  }
+ ],
+ "without_budget": {
+  "harness_beside_bytes": 719248,
+  "harness_prove_bytes": 703216,
+  "harness_agent_bytes": 893840,
+  "harness_sign_bytes": 711224,
+  "harness_reach_bytes": 502576
+ },
+ "timed": [
+  {
+   "name": "turn_seconds",
+   "fixed_ms": 0.051153197509847814,
+   "now_ms": 0.05306210623530205,
+   "ratio": 1.0373174858734244,
+   "low": 0.985131577494755,
+   "high": 1.1101417082747138,
+   "allowed": 1.03,
+   "verdict": "not settled"
+  },
+  {
+   "name": "start_seconds",
+   "fixed_ms": 2.673137503734324,
+   "now_ms": 2.64741600403795,
+   "ratio": 0.9903777865297084,
+   "low": 0.9435754813353159,
+   "high": 1.0411680758017239,
+   "allowed": 1.05,
+   "verdict": "ok"
+  },
+  {
+   "name": "first_answer_seconds",
+   "fixed_ms": 7.1531294961459935,
+   "now_ms": 7.339010000578128,
+   "ratio": 1.0259858995328246,
+   "low": 1.0069477948606649,
+   "high": 1.0790816705929334,
+   "allowed": 1.05,
+   "verdict": "not settled"
+  },
+  {
+   "name": "reply_p50_seconds",
+   "fixed_ms": 0.717433009413071,
+   "now_ms": 0.8166005063685589,
+   "ratio": 1.1382254449605216,
+   "low": 1.0814131455382285,
+   "high": 1.1932769165646953,
+   "allowed": 1.05,
+   "verdict": "PAST ITS BUDGET"
+  },
+  {
+   "name": "reply_p95_seconds",
+   "fixed_ms": 1.1995189997833222,
+   "now_ms": 1.233135502843652,
+   "ratio": 1.0280249859038515,
+   "low": 0.9903139775642413,
+   "high": 1.076481883350311,
+   "allowed": 1.1,
+   "verdict": "ok"
+  }
+ ]
+}

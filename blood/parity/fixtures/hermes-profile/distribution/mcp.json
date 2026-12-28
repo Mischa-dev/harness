@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "papers": { "command": "papers-mcp", "args": [], "env": { "PAPERS_API_KEY": "${PAPERS_API_KEY}" } }
+  }
+}

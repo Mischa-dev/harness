@@ -1,105 +1,9 @@
-/// What the page does. It says and hears lines of the same protocol as every other client.
+/// What the page does, after what every page has (`front/words.blood`). It says and hears lines of the same protocol as every other client.
 namespace harness.web
 
-const SCRIPT: str = r##""use strict";
-const $ = id => document.getElementById(id);
-const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
+const SCRIPT: str = r##"// ---- What is known ----
 
-// ---- Words from others ----
-
-// Marks that nobody sees, or that turn text around. In what someone has to say yes to they are spelled out.
-const TRICKS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu;
-const clean = text => String(text).replace(/\r\n/g, "\n").replace(TRICKS, c => c === "\u200d" ? c : "");
-const spelled = text => String(text).replace(TRICKS, c => "\\u{" + c.codePointAt(0).toString(16).padStart(4, "0") + "}");
-const brief = (text, most) => { const line = clean(text).replace(/\s+/g, " ").trim(); return line.length > most ? line.slice(0, most - 1) + "\u2026" : line; };
-
-const sentence = text => { const t = clean(text); return t.charAt(0).toUpperCase() + t.slice(1); };
-
-// **bold**, *leaning*, `code` and [links](https://...), as elements.
-const INLINE = /(`+)(.+?)\1(?!`)|\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])|(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
-function inline(text) {
-  const out = []; let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at) out.push(text.slice(at, m.index));
-    if (m[2] !== undefined) out.push(make("code", {textContent: m[2]}));
-    else if (m[3] !== undefined) out.push(make("strong", {}, ...inline(m[3])));
-    else if (m[4] !== undefined || m[5] !== undefined) out.push(make("em", {}, ...inline(m[4] ?? m[5])));
-    else out.push(...link(m[7] ?? m[8], m[6] ?? m[8]));
-    at = m.index + m[0].length;
-  }
-  if (at < text.length) out.push(text.slice(at));
-  return out;
-}
-// Where a link goes is always there to read.
-function link(to, words) {
-  let host; try { host = new URL(to).host; } catch { return [words]; }
-  const a = make("a", {href: to, target: "_blank", rel: "noopener noreferrer", textContent: words});
-  return words.includes(host) ? [a] : [a, ` (${host})`];
-}
-
-function markdown(text) {
-  const out = make("div", {className: "words"}), lines = clean(text).split("\n");
-  let i = 0;
-  const is = (l, how) => how.test(l ?? "");
-  const starts = l => is(l, /^\s*(```|~~~|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)|^\s*$|^\s*([-*_])(\s*\2){2,}\s*$/) || is(l, /^\s*\|/);
-  while (i < lines.length) {
-    const l = lines[i]; let m;
-    if (!l.trim()) { i++; continue; }
-    if (m = l.match(/^\s*(```+|~~~+)/)) {
-      const code = []; i++;
-      while (i < lines.length && !lines[i].trim().startsWith(m[1])) code.push(lines[i++]);
-      i++;
-      out.append(make("pre", {tabIndex: 0}, make("code", {textContent: code.join("\n")})));
-    } else if (m = l.match(/^\s*(#{1,6})\s+(.*?)\s*#*$/)) { out.append(make(m[1].length < 3 ? "h2" : m[1].length < 4 ? "h3" : "h4", {}, ...inline(m[2]))); i++; }
-    else if (is(l, /^\s*([-*_])(\s*\1){2,}\s*$/)) { out.append(make("hr")); i++; }
-    else if (is(l, /^\s*>/)) {
-      const said = []; while (is(lines[i], /^\s*>/)) said.push(lines[i++].replace(/^\s*>\s?/, ""));
-      out.append(make("blockquote", {}, ...paragraph(said)));
-    } else if (is(l, /^\s*\|/) && is(lines[i + 1], /^\s*\|?[\s:|-]+$/) && lines[i + 1].includes("-")) {
-      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
-      const body = make("tbody"), table = make("table", {}, make("thead", {}, make("tr", {}, ...cells(l).map(c => make("th", {}, ...inline(c)))))); i += 2;
-      while (is(lines[i], /^\s*\|/)) body.append(make("tr", {}, ...cells(lines[i++]).map(c => make("td", {}, ...inline(c)))));
-      table.append(body); out.append(make("div", {className: "table"}, table));
-    } else if (is(l, /^\s*([-*+]|\d+[.)])\s/)) { const [list, next] = listed(lines, i); out.append(list); i = next; }
-    else { const said = [lines[i++]]; while (i < lines.length && !starts(lines[i])) said.push(lines[i++]); out.append(make("p", {}, ...paragraph(said))); }
-  }
-  return out;
-}
-const paragraph = lines => lines.flatMap((l, i) => i ? [make("br"), ...inline(l)] : inline(l));
-function listed(lines, i) {
-  const deep = l => l.match(/^\s*/)[0].length, mark = /^\s*([-*+]|(\d+)[.)])\s+/;
-  const first = lines[i].match(mark), depth = deep(lines[i]), list = make(first[2] ? "ol" : "ul");
-  if (first[2] && first[2] !== "1") list.start = Number(first[2]);
-  let item = null;
-  while (i < lines.length) {
-    const l = lines[i], m = l.match(mark);
-    if (m && deep(l) > depth + 1 && item) { const [inner, next] = listed(lines, i); item.append(inner); i = next; }
-    else if (m && deep(l) >= depth) { item = make("li", {}, ...inline(l.slice(m[0].length))); list.append(item); i++; }
-    else if (l.trim() && deep(l) > depth && item && !m) { item.append(" ", ...inline(l.trim())); i++; }
-    else if (!l.trim() && lines[i + 1]?.match(mark) && deep(lines[i + 1]) >= depth) i++;
-    else break;
-  }
-  return [list, i];
-}
-
-// What a call is about: the program and its arguments, the file, or whatever comes first.
-function gist(tool, args) {
-  let a; try { a = JSON.parse(args); } catch { return brief(tool, 40); }
-  const words = v => Array.isArray(v) ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") : typeof v === "string" ? v : "";
-  let about = "";
-  for (const [k, v] of Object.entries(a ?? {})) { const w = words(v); if (w && !about) about = w; else if (w && k === "args") about += " " + w; }
-  return `${brief(tool, 40)} ${brief(about, 90)}`.trim();
-}
-const money = n => "$" + (Math.max(0, n || 0) / 1e6).toFixed(2);
-const tokens = n => n < 1000 ? String(n) : n < 1e6 ? (n / 1000).toFixed(n < 1e5 ? 1 : 0) + "k" : (n / 1e6).toFixed(1) + "M";
-let offset = 0;
-const here = at => new Date(at + offset * 60000);
-const clock = at => here(at).toISOString().slice(11, 16);
-const day = at => here(at).toLocaleDateString(undefined, {weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC"});
-
-// ---- What is known ----
-
-let me = "", agents = [], models = [], about = null, commands = [], first = 0, next = 0, past = false;
+let me = "", told = "", agents = [], models = [], about = null, commands = [], first = 0, next = 0, past = false;
 let busy = false, since = 0, watch = "", lost = false, view = "talk", stopping = false;
 const mine = new Map(), asks = new Map();
 
@@ -151,7 +55,7 @@ function hear(v) {
   const worker = v.from?.startsWith(me + "/") ? v.from.slice(me.length + 1) : "";
   if (v.from !== me && !worker) return;
   if ("words" in v) { if (!worker) stream(v.words); }
-  else if ("said" in v) { if (!worker) { reply(v.said); for (const f of v.files ?? []) note(`${f.name} is at ${f.path}`); } }
+  else if ("said" in v) { if (!worker && (!v.key || told !== me + v.key)) { told = me + v.key; reply(v.said); for (const f of v.files ?? []) note(`${f.name} is at ${f.path}`); } }
   else if ("heard" in v) { if (!worker) { start(); heard(v); } }
   else if ("thinking" in v) { if (!worker) start(); }
   else if ("calling" in v) { start(); if (v.calling === "say" && /"owner"/.test(v.with)) return; settle(); step({call: v.call, tool: v.calling, args: v.with, who: worker}); }
@@ -208,7 +112,7 @@ function go(name) {
   if (name === me) return open("talk");
   me = name; history.replaceState(null, "", "#" + encodeURIComponent(name));
   asks.clear(); mine.clear(); busy = false; past = false; about = agents.find(a => a.name === me) ?? null; commands = [];
-  $("log").replaceChildren(); live = null; steps = null; questions(); trouble(""); list(); standing(); begin();
+  $("log").replaceChildren(); $("memory").replaceChildren(); live = null; steps = null; questions(); trouble(""); list(); standing(); begin();
 }
 
 // ---- The conversation ----
@@ -254,7 +158,8 @@ function reply(words) {
   steps = null; if (words.trim()) add(said(me, words, Date.now()));
 }
 function heard(v) {
-  if (past || mine.has(v.key)) return;
+  if (unsure && unsure.key === v.key) { if (say.value.trim() === unsure.words) { say.value = ""; grow(); files = []; goes(); trouble(""); } unsure = null; }
+  if (mine.has(v.key)) came = v.key; if (past || mine.has(v.key)) return;
   settle(); steps = null;
   if (v.outside) note(`${brief(v.by, 60)} wrote from outside. A reader looks at it first.`);
   else add(said(v.by, v.heard, Date.now(), v.by === "you" ? "from elsewhere" : ""));
@@ -276,8 +181,6 @@ function fill(g) {
     g.e.append(one);
   }
 }
-const pretty = args => { let a; try { a = JSON.parse(args); } catch { return spelled(args); }
-  return a && typeof a === "object" ? Object.entries(a).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).map(l => spelled(l).replaceAll("\\u{000a}", "\n")).join("\n") : spelled(args); };
 function title(g) {
   const one = g.all.length === 1 ? g.all[0] : null, bad = g.all.filter(s => s.failed).length, open = g.all.filter(s => s.open).length;
   const names = new Map(); for (const s of g.all) { const n = (s.who ? `worker ${s.who}: ` : "") + brief(s.tool, 40); names.set(n, (names.get(n) ?? 0) + 1); }
@@ -285,6 +188,8 @@ function title(g) {
   const s = g.e.firstChild; s.replaceChildren(words);
   if (bad) s.append(make("span", {className: "failed", textContent: one ? "  failed" : `  ${bad} failed`}));
   else if (open) s.append(" \u2026");
+  // What a model says of a time and what it set aren't always the same, so its owner sees what was set.
+  for (const t of g.all) if (t.tool === "remind" && t.gave && !t.failed) s.append(make("span", {className: "set", textContent: brief(clean(t.gave), 200)}));
 }
 function step(s) {
   if (past) return;
@@ -406,13 +311,15 @@ async function send() {
   if (note_) { const key = note_[1] ?? note_[2].replace(/[.,;:!?"()]/g, "").trim().split(/\s+/).reduce((a, w) => (a + " " + w).trim().length > 40 ? a : (a + " " + w).trim(), ""); say.value = ""; grow(); if (await tell({change: "note", of: me, key: key || "note", text: note_[2]})) note(`Noted as ${key || "note"}.`); return; }
   if (/^\/[^\s/]*(\s|$)/.test(words) && !commands.some(c => "/" + c.name === words.split(/\s/)[0])) { trouble(`There is no command ${brief(words.split(/\s/)[0], 40)}. Type / to see what there is.`); return; }
   if (past) { past = false; await wants("life", {last: 60}, "newest"); }
-  const key = `web ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`;
+  // What may have arrived although nobody said so keeps its number, and the harness takes a number once.
+  const u = unsure, key = u?.of === me && u.words === words && u.files.length === files.length && u.files.every((f, i) => f === files[i]) ? u.key : `web ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`;
   const along = files; files = []; goes();
   if (words) written.push(words); back = written.length; say.value = ""; grow(); suggest();
   settle(); steps = null; mine.set(key, {words}); trouble("");
   add(said("you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); bottom(); start();
-  if (!await tell({to: me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}})) { files = along; goes(); trouble("That didn't arrive. It is still here to send again."); say.value = words; grow(); $("log").lastChild?.remove(); busy = false; standing(); }
+  if (!await tell({to: me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}}) && came !== key) { unsure = {of: me, words, files: along, key}; mine.delete(key); files = along; goes(); trouble("Nobody said that this arrived. It is still here to send again."); say.value = words; grow(); $("log").lastChild?.remove(); busy = false; standing(); } else unsure = null;
 }
+let unsure = null, came = "";
 function halt() { stopping = true; tell({to: me, stop: true}); }
 $("compose").onsubmit = e => { e.preventDefault(); send(); };
 $("stop").onclick = halt;
@@ -510,8 +417,13 @@ function forgets(key) {
   b.onclick = () => { if (b.textContent !== "Forget") return tell({change: "forget", of: me, key}); b.textContent = "Really forget it"; b.className = "failed"; setTimeout(() => { b.textContent = "Forget"; b.className = ""; }, 4000); };
   return b;
 }
+function pauses(d) {
+  const b = make("button", {textContent: d.paused ? "Go on" : "Pause"}); b.setAttribute("aria-label", `${b.textContent} ${d.key}`);
+  b.onclick = () => tell({change: d.paused ? "resume" : "pause", of: me, key: d.key}); return b;
+}
 function memory(v) {
-  const box = $("memory"); if (box.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") return;
+  // Whoever is writing something keeps it, also when they look elsewhere for a moment.
+  const box = $("memory"); if (box.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) || [...box.querySelectorAll("form")].some(f => f.unsaved())) return;
   const notes = v.notes.map(n => {
     const e = make("div", {className: "entry"}, ...(n.text.startsWith(n.key) ? [] : [make("h3", {textContent: clean(n.key)})]), make("p", {textContent: clean(n.text)}));
     const change = make("button", {textContent: "Change"}), forget = forgets(n.key);
@@ -519,7 +431,7 @@ function memory(v) {
     change.onclick = () => { const f = noteForm(n.key, n.text); e.replaceChildren(f); f.querySelector("textarea").focus(); };
     e.append(make("div", {className: "row"}, change, forget)); return e;
   });
-  const due = v.due.map(d => make("div", {className: "entry"}, make("p", {textContent: clean(d.text)}), make("small", {textContent: `${d.at ? `${day(d.at)}, ${clock(d.at)}` : "When it happens"}${d.again ? ", again and again" : ""}`}), make("div", {className: "row"}, forgets(d.key))));
+  const due = v.due.map(d => make("div", {className: "entry"}, make("p", {textContent: clean(d.text)}), make("small", {textContent: `${d.paused ? "Paused" : d.at ? `${day(d.at)}, ${clock(d.at)}` : "When it happens"}${d.again ? ", again and again" : ""}`}), make("div", {className: "row"}, pauses(d), forgets(d.key))));
   box.replaceChildren(
     make("section", {}, make("h2", {textContent: "Notes"}), ...(notes.length ? notes : [none("It has noted nothing yet. It does that by itself when something is worth it.")])),
     make("section", {}, make("h2", {textContent: "Something it should know"}), noteForm()),
@@ -528,7 +440,11 @@ function memory(v) {
 function noteForm(key = "", text = "") {
   const f = make("form"), name = make("input", {value: key, required: true, readOnly: !!key, autocomplete: "off"}), words = make("textarea", {value: text, required: true});
   f.append(make("label", {}, "Name", name), make("label", {}, "Text", words), make("div", {className: "row"}, make("button", {className: "yes", textContent: "Save"})));
-  f.onsubmit = e => { e.preventDefault(); words.blur(); tell({change: "note", of: me, key: name.value, text: words.value}); };
+  const both = () => JSON.stringify([name.value, words.value]); let saved = both(); f.unsaved = () => both() !== saved;
+  f.onsubmit = async e => {
+    e.preventDefault(); document.activeElement.blur(); const was = saved; saved = both();
+    if (!await tell({change: "note", of: me, key: name.value, text: words.value})) saved = was;
+  };
   return f;
 }
 function partsOf(v) {
@@ -542,7 +458,7 @@ function partsOf(v) {
 function usageOf(v) {
   const sum = key => { const all = new Map(); for (const r of v.rows) { const k = key(r), s = all.get(k) ?? {calls: 0, input: 0, cached: 0, output: 0, cost: 0};
     all.set(k, {calls: s.calls + r.calls, input: s.input + r.input + r.cache_write, cached: s.cached + r.cache_read, output: s.output + r.output, cost: s.cost + r.cost}); } return [...all]; };
-  const table = (title, rows, all) => make("section", {}, make("h2", {textContent: `By ${title.toLowerCase()}`}), make("div", {className: "table"}, make("table", {},
+  const table = (title, rows, all) => make("section", {}, make("h2", {textContent: `By ${title.toLowerCase()}`}), make("div", {className: "table", tabIndex: 0, role: "region", ariaLabel: `By ${title.toLowerCase()}`}, make("table", {},
     make("thead", {}, make("tr", {}, make("th", {textContent: title}), ...["Calls", "Input", "Cached", "Output", "Cost"].map(h => make("th", {className: "number", textContent: h})))),
     make("tbody", {}, ...rows.map(([k, s], i) => make("tr", {className: all && i === rows.length - 1 ? "total" : ""}, make("td", {textContent: clean(k)}), ...[s.calls, tokens(s.input), tokens(s.cached), tokens(s.output), money(s.cost)].map(x => make("td", {className: "number", textContent: x}))))))));
   if (!v.rows.length) return $("usage").replaceChildren(none("No model was asked yet."));

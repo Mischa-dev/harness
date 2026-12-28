@@ -13,7 +13,7 @@ import { basename, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const me = { about: {}, sections: [], tools: {}, commands: {}, routines: {}, on: {}, recall: null, loop: null };
-const MOMENTS = ["arrive", "turn", "ask", "call", "result", "settle"];
+const MOMENTS = ["arrive", "turn", "ask", "call", "result", "settle", "forget"];
 const need = (ok, what) => { if (!ok) throw new TypeError(what) };
 
 // The lines to the harness go to the output, and nothing else may.
@@ -40,7 +40,7 @@ export const tool = (name, description, inputs, run, more) => {
 export const command = (name, about, run) => { need(typeof run === "function", "command() takes a name, what it is for, and a function"); need(!me.commands[name], `there are two commands called \`${name}\``); me.commands[name] = { about, run } };
 export const every = (when, name, run) => { need(typeof run === "function", "every() takes a time, a name and a function: every(\"08:00\", \"greeting\", host => ...)"); me.routines[name] = { when: String(when), run } };
 export const on = (moment, run) => {
-  need(MOMENTS.includes(moment), `there is no moment called \`${moment}\`. There are arrive, turn, ask, call, result and settle`);
+  need(MOMENTS.includes(moment), `there is no moment called \`${moment}\`. There are arrive, turn, ask, call, result, settle and forget`);
   need(typeof run === "function", "on() takes a moment and a function");
   (me.on[moment] ??= []).push(run);
 };
@@ -109,6 +109,7 @@ export const host = {
   wake: text => { ask("wake", { text: String(text) }) },
   recall: words => host.call("recall", { words }),
   file: id => ask("file", { id }),
+  give: data => ask("give", { data }), beside: id => { ask("beside", { id }) }, paid: cost => { ask("paid", { cost }) },
   look: (what, most) => ask("look", { what, most: most ?? 20 }),
   sleep: minutes => { host.until(host.now() + minutes * 60_000) }, until: at => { ask("until", { at: Math.trunc(Number(at)) }) },
   start: (task, more) => ask("start", { task, changes: more?.changes ?? [] }), wait: worker => ask("wait", { worker }), waitAny: workers => ask("wait", { any: workers }),
@@ -128,7 +129,7 @@ const describe = () => ({
 const play = async (what, name, input) => {
   if (what === "describe") return describe();
   if (what === "tool") return me.tools[name].run(input, host);
-  if (what === "asks") { const a = me.tools[name].more.ask; return text(typeof a === "function" ? await a(input, host) : a) }
+  if (what === "asks") { const a = me.tools[name].more.ask; const why = typeof a === "function" ? await a(input, host) : a; return Array.isArray(why) ? why : text(why) }
   if (what === "command" && !me.commands[name] || what === "every" && !me.routines[name]) throw new Failed(`\`${name}\` isn't on any more`);
   if (what === "command") return me.commands[name].run(input, host);
   if (what === "every") return me.routines[name].run(host);

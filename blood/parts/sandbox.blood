@@ -20,16 +20,18 @@ const SECOND: u64 = 1_000_000_000
 /// How long it has to take a line, and to end a play it was told to.
 const TAKES: u64 = 5_000_000_000
 const ENDS: u64 = 250_000_000
+/// What one that works with files may say: the largest fits in a line, as base64 and with some words around it.
+const MOST_WITH_FILES: u64 = MOST_FILE * 4 / 3 + 1_048_576
 /// The most that is kept of what a part complained about. Half of it goes when it is more.
 const MOST_NOTED: u64 = 131_072
 
 /// What a program sees of the machine. The last file says where libraries are, and nothing else is shown of what `/etc` says
 /// about this machine.
-const SYSTEM: str = "/usr:/bin:/sbin:/lib:/lib32:/lib64:/nix/store:/run/current-system:/etc/alternatives:/etc/ld.so.cache"
+pub const SYSTEM: str = "/usr:/bin:/sbin:/lib:/lib32:/lib64:/nix/store:/run/current-system:/etc/alternatives:/etc/ld.so.cache"
 const PLACES: str = "/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin"
 const WALLS: str = "--die-with-parent --new-session --unshare-all --cap-drop ALL --clearenv --setenv HOME /tmp --setenv LANG C.UTF-8 --dev /dev --remount-ro /dev --proc /proc --remount-ro /proc --size 67108864 --tmpfs /tmp --setenv PATH"
 /// Sets limits for what it starts. It comes with util-linux, which nearly every Linux has.
-const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
+pub const PRLIMIT: [str; 2] = ["/usr/bin/prlimit", "/run/current-system/sw/bin/prlimit"]
 
 /// A program that has nothing to do.
 linear struct Resting { whose: str, talk: harness.child.Talk, since: u64 }
@@ -42,10 +44,32 @@ priv fn end_all(move rest: Shared<Mutex<Vec<Resting>>>) needs { std.sys.Process 
 
 priv fn Resting.drop(move r: Resting) needs { std.sys.Process } { let Resting { talk, .. } = move r; talk.drop() }
 
+/// Scripts that ran before. Each agent with the same part starts from the same one.
+struct Loaded { whose: str, room: u64, does: harness.script.Loaded }
+priv const MOST_LOADED: u64 = 67_108_864
+
+priv fn loaded(all: Shared<Mutex<Vec<Loaded>>>, p: Part) -> harness.script.Loaded fails { Broken } {
+    let whose = "${p.name} ${p.mark}"
+    let found: Option<harness.script.Loaded> = all.with_mutex { mut l => if l.find_index({ x => x.whose == whose }) is .Some(i) { .Some(l[i].does.clone()) } else { .None } }
+    if move found is .Some(does) { return does }
+    let does = p.loaded()?
+    let one = Loaded { whose, room: p.source.len() + 65_536, does: does.clone() }
+    all.with_mutex { mut l =>
+        // An older version of it isn't asked for again. If there are too many, the newest goes, as with the parts themselves.
+        l.retain { x => !x.whose.starts_with("${p.name} ") }
+        let held = one.room
+        for x in l { held += x.room }
+        while held > MOST_LOADED && l.try_pop() is .Some(x) { held -= x.room }
+        l.push(one.clone())
+    }
+    does
+}
+
 /// `root` is where notes go: `parts/NAME.log`.
 pub layer Programs.Sandbox(root: str): Programs needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let rest: Shared<Mutex<Vec<Resting>>> = nobody_rests()
     let running: Shared<Atomic<u64>> = Shared.new_atomic<u64>(0)
+    let scripts: Shared<Mutex<Vec<Loaded>>> = Shared.new_mutex<Vec<Loaded>>([])
     defer end_all(move rest)
 
     fn play(p: Part, first: str, hear: |Option<str>| -> Next) -> Played {
@@ -62,6 +86,7 @@ pub layer Programs.Sandbox(root: str): Programs needs { std.sys.Clock, std.sys.F
         put(rest, whose, move t)
         done
     }
+    fn loaded(p: Part) -> harness.script.Loaded fails { Broken } { loaded(scripts, p)? }
     fn note(part: str, what: str, said: str, why: str) { let _ = try note("$root/parts/$part.log", "$what\n${"$said\n$why".trim()}") }
     fn tidy(all: bool) { tidy(rest, if all { 0 } else { REST }) }
 }
@@ -107,6 +132,7 @@ priv fn harness.child.Talk.do_play(mut t: harness.child.Talk, p: Part, first: st
     let lost = ""
     if !t.runs() { lost = start(mut t, g) catch { Broken { why, .. } => why.clone() } }
     if lost != "" { return Played { lost } }
+    t.most = if p.shape.needs.files || p.shape.needs.voice || !p.shape.needs.secrets.is_empty() || p.shape.needs.beside { MOST_WITH_FILES } else { harness.child.MOST }
     let keep: Result<bool, harness.child.Lost> = try t.run_play(g, first, hear)
     // What it wrote last may still be on its way when it has ended.
     let ended = keep is .Err(.Ended | .Gone)
@@ -150,26 +176,34 @@ priv fn harness.child.Talk.run_play(mut t: harness.child.Talk, g: Program, first
 priv fn within(path: str, folder: str) -> bool { path == folder || path.starts_with("$folder/") }
 
 priv fn start(mut t: harness.child.Talk, g: Program) -> str needs { std.sys.Fs, std.sys.Process } fails { Broken } {
-    if !(std.sys.Fs.exists(g.fence.bwrap) ?? false) {
-        fail Broken { why: "it is a program, and programs only run in a sandbox. Bubblewrap isn't installed at `${g.fence.bwrap}`" }
+    let args = cage(g.fence, g.run, g.megabytes, "it is a program", [])?
+    // The owner agreed to what was there then.
+    if Found.in_folder(g.folder, true)?.seen != g.stamp { fail Broken { why: "its files were changed just now" } }
+    t.start(g.fence.bwrap, args, [], g.folder, true) catch { std.sys.IoError { kind, .. } => fail Broken { why: "the sandbox can't start: ${kind.message()}" } }
+    ""
+}
+
+/// What bubblewrap is told for a program in the folder that it is started in. `more` is what this one gets besides, before the rest of what it sees
+/// can't be changed any more.
+pub fn cage(fence: Fence, run: Vec<str>, megabytes: u64, what: str, move more: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    if !(std.sys.Fs.exists(fence.bwrap) ?? false) {
+        fail Broken { why: "$what, and programs only run in a sandbox. Bubblewrap isn't installed at `${fence.bwrap}`" }
     }
     let limit = ""
     for p in PRLIMIT { if limit == "" && (std.sys.Fs.exists(p) ?? false) { limit = p.clone() } }
-    if limit == "" { fail Broken { why: "it is a program, and those only run with limits. `prlimit` from util-linux isn't installed" } }
-    // The owner agreed to what was there then.
-    if Found.in_folder(g.folder, true)?.seen != g.stamp { fail Broken { why: "its files were changed just now" } }
+    if limit == "" { fail Broken { why: "$what, and those only run with limits. `prlimit` from util-linux isn't installed" } }
     let places = PLACES.clone()
     let seen = SYSTEM.split(":")
-    for s in g.fence.shows.split(":") { if s != "" { seen.push(s.clone()); places.push(":$s/bin:$s") } }
-    if !g.run[0].contains("/") { find_program(g.run[0], places, seen)? }
+    for s in fence.shows.split(":") { if s != "" { seen.push(s.clone()); places.push(":$s/bin:$s") } }
+    if !run[0].contains("/") { find_program(run[0], places, seen)? }
     let args = WALLS.split(" ")
     args.push(places)
     for s in seen { args.append_move(["--ro-bind-try", s.clone(), s.clone()]) }
+    args.append_move(move more)
     // Its first process shows how it was started. So where the owner has things isn't said there.
-    args.append_move("--ro-bind . /part --remount-ro / --chdir /part -- $limit --data=${g.megabytes << 20} --nproc=1024 --core=0 --nofile=256: --".split(" "))
-    args.append_cloned(g.run)
-    t.start(g.fence.bwrap, args, [], g.folder, true) catch { std.sys.IoError { kind, .. } => fail Broken { why: "the sandbox can't start: ${kind.message()}" } }
-    ""
+    args.append_move("--ro-bind . /part --remount-ro / --chdir /part -- $limit --data=${megabytes << 20} --nproc=1024 --core=0 --nofile=256: --".split(" "))
+    args.append_cloned(run)
+    args
 }
 
 /// It has to be where a part can see it, and not only a link that leads out of there.

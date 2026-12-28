@@ -1,0 +1,36 @@
+/// The first program in the sandbox, before the one that is meant. It makes the sockets that only somebody in there can make, hands them out, and
+/// becomes that program. So nothing of this stays in there that a program could talk to, stop or take over.
+namespace harness.reach_cli
+
+/// Where programs in there find the way out, on their own loopback. Nobody else is there yet, so it is always free.
+const DOOR: u16 = 3128
+/// Where this program is in there.
+const INSIDE: str = "/.reach"
+/// How many may come in at once.
+const SLOTS: u64 = 64
+
+fn inside(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.Unsafe, Calls } {
+    let given: Option<u64> = if args.len() >= 4 { try args[0].parse_u64() } else { .None }
+    let .Some(to) = given else { return 2 }
+    let files: Vec<i32> = []
+    try {
+        if args[1] == "yes" { files.push(std.os.into_raw(std.os.tcp_listen_with(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127, 0, 0, 1]), DOOR), .{})?)) }
+        if args[2] == "yes" {
+            for _ in 0..SLOTS { files.push(std.os.socket_of(std.os.SOCK_STREAM)?) }
+            // Many servers only listen on `::1`. A machine without IPv6 has none of these.
+            try { for _ in 0..SLOTS { files.push(std.os.socket_of_v6(std.os.SOCK_STREAM)?) } } catch { std.os.Errno { .. } => {} }
+        }
+    } catch { std.os.Errno { code } => { std.sys.Stdio.eprintln("nothing was run: the sandbox has no loopback (${std.os.Errno { code }.message()})"); return 125 } }
+    if !hand_over(to.to_i32(), files) { std.sys.Stdio.eprintln("nothing was run: the way out of the sandbox can't be opened"); return 125 }
+    for f in files { shut(f) }
+    shut(to.to_i32())
+    let line = args[3..].to_vec()
+    let why = std.os.ENOENT
+    let folders = if line[0].contains("/") { "" } else { std.sys.Env.var("PATH") ?? "/usr/bin:/bin" }
+    for at in folders.split(":") {
+        let e: Result<(), std.os.Errno> = provide { std.sys.ProcSys } { try std.sys.exec_replace(if at == "" { line[0].clone() } else { "$at/${line[0]}" }, line, std.sys.Env.snapshot()) }
+        if e is .Err(e) && e.code != std.os.ENOENT { why = e.code }
+    }
+    std.sys.Stdio.eprintln("${plain(line[0], 80)} can't be started: ${std.os.Errno { code: why }.message()}")
+    if why == std.os.ENOENT { 127 } else { 126 }
+}

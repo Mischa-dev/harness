@@ -1,0 +1,32 @@
+name: agent-bench
+
+on:
+  push:
+    branches: [main]
+    paths: ["agent-bench/**", ".github/workflows/agent-bench.yml"]
+  pull_request:
+    paths: ["agent-bench/**", ".github/workflows/agent-bench.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow a sandbox
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Is it still what was locked?
+        run: agent-bench/bench check-lock
+      - name: Test
+        run: agent-bench/bench test
+      # What was published follows from its raw record, and a record with one word changed doesn't pass.
+      - name: Check what was published
+        run: |
+          python3 agent-bench/published/check.py
+          cp -r agent-bench/published /tmp/published && sed -i '100s/true/false/' /tmp/published/pilot/raw.jsonl
+          ! python3 /tmp/published/check.py

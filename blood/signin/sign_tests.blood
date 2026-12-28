@@ -1,0 +1,198 @@
+/// Written before the code: who is believed, what a service can say about itself, and what is left after each way to be cut off.
+namespace harness.signin
+
+const ISSUER: str = "https://auth.example"
+
+fn wanted() -> Wanted { Wanted { state: "the-state", issuer: ISSUER, must_say: false } }
+
+fn came(query: str) -> str { match read_return(query, wanted()) { .NotOurs => "not ours", .Code(c) => "code $c", .No(w) => "no $w", .Mixed => "mixed" } }
+
+test "only the answer to this very question counts" {
+    assert came("code=abc&state=the-state") == "code abc"
+    assert came("state=the-state&code=a%2Fb") == "code a/b"
+    for bad in ["", "code=abc", "code=abc&state=", "code=abc&state=the-stat", "code=abc&state=the-state2", "code=abc&state=THE-STATE", "state=the-state",
+                "code=abc&state=the-state&state=other", "code=abc&state=other&state=the-state", "code=a&code=b&state=the-state", "code=&state=the-state", "code=%zz&state=the-state"] {
+        assert came(bad) == "not ours"
+    }
+    // Nor does a no that somebody else says, or whoever can reach this port could end the sign-in.
+    assert came("error=access_denied&state=x") == "not ours" && came("error=access_denied") == "not ours"
+    assert came("error=access_denied&state=the-state").starts_with("no ")
+}
+
+test "an answer from another service is never taken to this one" {
+    assert came("code=abc&state=the-state&iss=https%3A%2F%2Fauth.example") == "code abc"
+    for other in ["https%3A%2F%2Fevil.example", "https%3A%2F%2Fauth.example%2F", "", "https%3A%2F%2FAUTH.example"] { assert came("code=abc&state=the-state&iss=$other") == "mixed" }
+    // It said that it always says who it is.
+    let strict = Wanted { must_say: true, ..wanted() }
+    assert read_return("code=abc&state=the-state", strict) is .Mixed
+    assert read_return("code=abc&state=the-state&iss=https://auth.example", strict) is .Code(_)
+    // Also when it says no, since that ends the sign-in.
+    assert read_return("error=access_denied&state=the-state", strict) is .Mixed
+}
+
+fn about(more: str) -> str { "{\"issuer\":\"https://auth.example\",\"authorization_endpoint\":\"https://auth.example/authorize\",\"token_endpoint\":\"https://auth.example/token\",\"code_challenge_methods_supported\":[\"S256\"]$more}" }
+
+test "what a service says about itself has to be about itself" {
+    let s = read_service(about(""), ISSUER)?
+    assert s.token == "https://auth.example/token" && s.how == .Basic && !s.says_issuer
+    assert read_service(about(",\"authorization_response_iss_parameter_supported\":true,\"token_endpoint_auth_methods_supported\":[\"client_secret_post\",\"none\"]"), ISSUER)?.says_issuer
+    for other in ["https://auth.example/", "https://auth.example/tenant", "https://evil.example", "http://auth.example", ""] { assert (try read_service(about(""), other)) is .Err(_) }
+    let none = harness.small.swap(about(""), "S256", "plain")
+    assert (try read_service(none, ISSUER)) is .Err(_)
+    let silent = harness.small.swap(about(""), ",\"code_challenge_methods_supported\":[\"S256\"]", "")
+    assert (try read_service(silent, ISSUER)) is .Err(_)
+    for bad in ["", "[]", "{}", "<html>", "{\"issuer\":\"https://auth.example\"}"] { assert (try read_service(bad, ISSUER)) is .Err(_) }
+}
+
+test "where to look for it, in this order" {
+    assert places("https://auth.example") == ["https://auth.example/.well-known/oauth-authorization-server", "https://auth.example/.well-known/openid-configuration"]
+    assert places("https://auth.example/t/1") == ["https://auth.example/.well-known/oauth-authorization-server/t/1", "https://auth.example/.well-known/openid-configuration/t/1", "https://auth.example/t/1/.well-known/openid-configuration"]
+}
+
+test "a server can only speak for itself" {
+    for good in ["https://mcp.example/mcp", "https://mcp.example/mcp/", "https://mcp.example", "https://mcp.example/", "HTTPS://MCP.example/mcp"] { assert speaks_for(good, "https://mcp.example/mcp") }
+    for bad in ["https://mcp.example/mc", "https://mcp.example/mcp/deeper", "https://mcp.example/other", "https://evil.example/mcp", "http://mcp.example/mcp", "https://mcp.example:8443/mcp", "https://mcp.example.evil/mcp", "", "mcp"] {
+        assert !speaks_for(bad, "https://mcp.example/mcp")
+    }
+}
+
+test "the header that asks for a sign-in" {
+    let h = "Bearer realm=\"a, b\", error=\"invalid_token\", resource_metadata=\"https://mcp.example/.well-known/x\", scope=\"read write\""
+    assert in_challenge(h, "resource_metadata") == "https://mcp.example/.well-known/x" && in_challenge(h, "scope") == "read write"
+    assert in_challenge("Bearer scope=read", "scope") == "read" && in_challenge("Bearer x_scope=\"no\"", "scope") == "" && in_challenge("", "scope") == "" && in_challenge("Bearer scope=\"open", "scope") == "open"
+}
+
+test "the challenge is the one of RFC 7636, appendix B" {
+    assert challenge_of("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+}
+
+const HOUR: i64 = 3_600_000
+const NOON: i64 = 1_800_000_000_000
+
+fn held() -> Held { Held { name: "s", issuer: ISSUER, token: "https://auth.example/token", client: "me", secret: "client-secret", access: "access-1", refresh: "refresh-1", got: NOON, until: NOON + HOUR } }
+
+fn answer(status: str, body: str) -> str { "HTTP/1.1 $status\r\ncontent-type: application/json\r\n\r\n$body" }
+
+test "a new key takes the place of the old one, and so does what gets the next" {
+    let h = held()
+    assert h.hear(answer("200 OK", "{\"access_token\":\"access-2\",\"token_type\":\"bearer\",\"expires_in\":600,\"refresh_token\":\"refresh-2\"}"), NOON + 5) is .New
+    assert h.access == "access-2" && h.refresh == "refresh-2" && h.until == NOON + 5 + 600_000 && h.got == NOON + 5 && h.failed == 0
+    // One that doesn't rotate says nothing, and the old one stays.
+    assert h.hear(answer("200 OK", "{\"access_token\":\"access-3\",\"token_type\":\"Bearer\",\"expires_in\":\"600\"}"), NOON + 9) is .New
+    assert h.access == "access-3" && h.refresh == "refresh-2" && h.until == NOON + 9 + 600_000
+    // Without an end there is none.
+    assert h.hear(answer("200 OK", "{\"access_token\":\"access-4\",\"token_type\":\"Bearer\"}"), NOON + 9) is .New && h.until == 0
+}
+
+test "an answer that is cut off, or no answer, changes nothing" {
+    let whole = answer("200 OK", "{\"access_token\":\"access-2\",\"token_type\":\"bearer\",\"expires_in\":600,\"refresh_token\":\"refresh-2\"}")
+    for n in 0..whole.len() {
+        let h = held()
+        assert h.hear(whole[..n].clone(), NOON) is .Nothing
+        assert h.access == "access-1" && h.refresh == "refresh-1" && h.ended == ""
+    }
+    // An answer in between is none.
+    let h = held()
+    assert h.hear("HTTP/1.1 100 Continue\r\n\r\n$whole", NOON) is .New && h.access == "access-2"
+}
+
+test "what can't be a key isn't kept as one" {
+    for bad in ["{\"access_token\":\"\",\"token_type\":\"bearer\"}", "{\"access_token\":\"a b\",\"token_type\":\"bearer\"}", "{\"access_token\":\"a\\nb\",\"token_type\":\"bearer\"}", "{\"access_token\":\"a\",\"token_type\":\"mac\"}", "{\"access_token\":\"a\"}",
+                "{\"access_token\":7,\"token_type\":\"bearer\"}", "{\"access_token\":\"${"a".repeat(5_000)}\",\"token_type\":\"bearer\"}"] {
+        let h = held()
+        assert h.hear(answer("200 OK", bad), NOON) is .Not(_) && h.access == "access-1"
+    }
+}
+
+test "only the service's own no ends it, and never a bad day" {
+    for (status, body, ends) in [("400 Bad Request", "{\"error\":\"invalid_grant\"}", true), ("401 Unauthorized", "{\"error\":\"invalid_client\"}", true), ("200 OK", "{\"error\":\"invalid_grant\"}", true), ("400 Bad Request", "{\"error\":\"bad_refresh_token\"}", true),
+                                 ("400 Bad Request", "{\"error\":\"unauthorized_client\"}", true), ("503 Busy", "{\"error\":\"temporarily_unavailable\"}", false), ("500 No", "<html>", false), ("502 Bad", "{\"error\":\"invalid_grant\"}", false), ("429 Slow", "{}", false), ("403 No", "", false),
+                                 ("302 Found", "{\"access_token\":\"x\",\"token_type\":\"bearer\"}", false), ("400 Bad Request", "{\"error\":\"invalid_request\"}", false)] {
+        let h = held()
+        let heard = h.hear(answer(status, body), NOON)
+        assert if ends { heard is .Ended && h.ended != "" } else { heard is .Not(_) && h.ended == "" && h.failed == 1 }
+        assert h.access == "access-1" && h.refresh == "refresh-1"
+    }
+}
+
+test "nothing that is said about it has a key in it" {
+    let secrets = ["access-1", "refresh-1", "client-secret", "access-2", "refresh-2", "the-code"]
+    for error in ["invalid_grant", "refresh-1", "invalid_request", "access-2 is wrong", "\\u001b[2J", "a".repeat(500)] {
+        let h = held()
+        let heard = h.hear(answer("400 Bad Request", "{\"error\":\"$error\",\"error_description\":\"refresh-1 client-secret was used for access-1\",\"error_uri\":\"https://x/refresh-1\"}"), NOON)
+        let said = "${h.told(NOON)} ${match heard { .Not(w) => w, _ => "" }}"
+        for s in secrets { assert !said.contains(s) }
+        assert !said.contains("\u{1b}") && said.len() < 400
+    }
+    assert !known_error("the-code").contains("the-code")
+}
+
+test "it is due before it ends, and when the clock was set" {
+    let h = held()
+    assert h.due() == NOON + HOUR - 600_000
+    h.until = NOON + 60_000
+    assert h.due() == NOON + 45_000
+    h.until = 0
+    assert h.due() == 0
+    h.until = NOON + HOUR
+    h.refresh = ""
+    assert h.due() == 0
+    h.refresh = "r"
+    assert !h.wants(NOON + 1) && h.wants(NOON + HOUR) && h.wants(NOON + 30 * 24 * HOUR)
+    // The clock was wrong when it came, or is now. Either way nobody knows when it ends.
+    assert h.wants(NOON - HOUR) && !h.wants(NOON - 1_000)
+    h.ended = "gone"
+    assert h.due() == 0 && !h.wants(NOON + HOUR)
+}
+
+test "after a bad day it waits longer each time" {
+    let h = held()
+    let last: i64 = 0
+    for _ in 0..8 {
+        let _ = h.hear(answer("503 Busy", ""), NOON + HOUR)
+        let wait = h.due() - (NOON + HOUR)
+        assert wait >= last && wait >= 60_000 && wait <= HOUR && !h.wants(NOON + HOUR + 1)
+        last = wait
+    }
+    assert last == HOUR
+}
+
+test "what is kept can be read again" {
+    let h = held()
+    h.server = "https://mcp.example/mcp"
+    let again = Held.read(h.text())?
+    assert again.text() == h.text() && again.server == h.server && again.access == h.access
+    for bad in ["", "{}", "[1]", "x"] { assert (try Held.read(bad)) is .Err(_) }
+}
+
+const SETTINGS: str = "# mine\nsocket broker.sock\n\nroute main\nupstream https://api.example\nkey_header x-api-key\nkey_file keys/main\n"
+
+test "routes come and go without touching any other" {
+    let r: Vec<Route> = [Route { name: "s", upstream: "https://mcp.example" }, Route { name: "s-mail", upstream: "https://mail.example" }]
+    let with = with_routes(SETTINGS, "s", r)?
+    assert with.starts_with(SETTINGS.trim_end()) && with.contains("route s-mail\nupstream https://mail.example\nkey_header Authorization: Bearer\nkey_file keys/signin/s.key\n")
+    // The same again changes nothing, also not what the owner added.
+    let mine = harness.small.swap(with, "upstream https://mail.example", "upstream https://mail.example\nheader x-team: blue")
+    assert with_routes(mine, "s", r)? == mine
+    assert without_routes(mine, "s").trim_end() == SETTINGS.trim_end()
+    // Somebody else's stays, whatever it is called.
+    assert (try with_routes(SETTINGS, "main", [Route { name: "main", upstream: "https://mcp.example" }])) is .Err(_)
+    assert (try with_routes(with, "s", [Route { name: "s", upstream: "https://evil.example" }])) is .Err(_)
+    assert without_routes(SETTINGS, "main") == SETTINGS
+}
+
+test "every service of ours can be read, and says where it is from" {
+    let all = read_known(KNOWN)
+    assert all.len() >= 6
+    for k in all {
+        assert k.source.contains("https://") && k.seen.starts_with("2026-") && k.title != ""
+        assert if k.server != "" { k.server.starts_with("https://") } else { k.authorize.starts_with("https://") && k.token.starts_with("https://") && !k.routes.is_empty() && k.where_.starts_with("https://") && k.read != "" }
+        for r in k.routes { assert r.upstream.starts_with("https://") && (r.name == k.name || r.name.starts_with("${k.name}-")) }
+    }
+}
+
+test "nobody gets the name of a known service by its first word" {
+    let all: Vec<Known> = [Known { name: "linear", title: "", server: "https://mcp.linear.app/mcp" }]
+    assert name_from("mcp.linear.app", all) == "linear" && name_from("mcp.other.example", all) == "other"
+    assert name_from("linear.evil.example", all) == "linear-evil-example" && name_from("mcp.linear.app.evil.example", all) == "linear-app-evil-example"
+}

@@ -12,11 +12,11 @@ fn setup() -> harness.agent.Setup needs { harness.policy.Toolbox } {
 fn address(root: str) -> harness.net.Address { .Unix("$root/broker.sock") }
 
 /// Lives `a` once as `full` does, with two models behind the socket.
-fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
     let models: Vec<harness.wire.Profile> = [profile("one"), profile("two")]
     let away = models.clone()
     let (helper, me) = (profile("h"), "a".clone())
-    provide { harness.agent.Door.Desk(root.clone(), me.clone()), harness.own.Outlet.Desk(root.clone(), me.clone()), harness.mind.Interrupt.Desk(me.clone()), harness.agent.Mind.Http(address(root), models, helper) } {
+    provide { harness.agent.Door.Desk(root.clone(), me.clone(), 0), harness.own.Outlet.Desk(root.clone(), me.clone()), harness.mind.Interrupt.Desk(me.clone()), harness.agent.Mind.Http(address(root), models, helper) } {
         provide { harness.agent.Mind.Away(me.clone(), address(root), away, profile("h")) } {
             provide { harness.policy.Toolbox.Own } { let _ = a.live(setup())? }
         }
@@ -25,7 +25,7 @@ fn once(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.She
 
 /// Someone who asked a model that turned out to be down.
 fn down(root: str, mut a: harness.agent.Agent) -> u64
-    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError } {
+    needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError, harness.agent.Unreadable } {
     let _ = Office.leave("a", said("1", "first question"))
     let w = Office.work(1, 4)
     let desk = w.wake[w.wake.len() - 1]
@@ -42,7 +42,7 @@ fn down(root: str, mut a: harness.agent.Agent) -> u64
 
 /// Does one of the things below with an open host, someone called `a` in it, and a broker that listens.
 fn with_host(what: str)
-    needs { harness.net.Traffic, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.sys.Random, harness.net.Host } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Busy, harness.store.Corrupt } {
+    needs { Timers, Watcher, harness.net.Traffic, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.sys.Random, harness.net.Host } fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Busy, harness.store.Corrupt } {
     let dir = std.test.TempDir.with_prefix("host")?
     defer std.test.TempDir.close(move dir)?
     let root = dir.join("h")?
@@ -61,14 +61,41 @@ fn with_host(what: str)
                 "urgent" => urgent(root, mut a)?
                 "broken" => broken(root, mut a)?
                 "given_up" => given_up(root, mut a)?
-                "halted" => halted(root, mut a)?
+                "halted" => halted(root, a)?
                 "twice" => twice(root, mut a)?
                 "many" => many(root)?
+                "cut" => cut(root, mut a)?
+                "renamed" => renamed(root)?
+                "same" => same(root)?
+                "reported" => reported(a)?
                 _ => removed(root, mut a)?
             }
         }
     }
 }
+
+/// Someone writes right after a question was sent, while the watching thread is looking at what was sent before.
+fn cut(root: str, mut a: harness.agent.Agent) needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let _ = Office.leave("a", said("1", "first question"))
+    let w = Office.work(1, 4)
+    let desk = w.wake[w.wake.len() - 1]
+    let before = Office.cuts()
+    once(root, mut a)?
+    assert Office.rest(desk)
+    Office.asleep(desk)
+    let _ = Office.leave("a", said("2", "URGENT second question"))
+    let poller = std.sys.Poll.open()?
+    let calls = Calls.new()
+    calls.catch_up(before, mut poller)
+    let out = calls.all.len()
+    calls.catch_up(Office.cuts(), mut poller)
+    let left = calls.all.len()
+    calls.close()
+    let _ = try std.sys.Poll.close(mut poller)
+    assert out == 1 && left == 0
+}
+
+test "words that come right after a question was sent cut it" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("cut")? } } }
 
 /// A life of one message, as it was kept before there was a store.
 fn old_log(path: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
@@ -84,13 +111,13 @@ fn many(root: str) needs { Office, harness.store.Shelf, std.sys.Fs, std.sys.Cloc
     for n in ["b", "c", "clerk", "own/store", "old"] { std.sys.Fs.make_dir_all("$root/agents/$n")? }
     old_log("$root/agents/old/1.log")?
     // Those with old logs come in with them, so only four are new and empty.
-    assert Office.add_all(["b", "c", "own", "old", "nobody", "clerk:1", "clerk:2", "ghost:1"]) == 4
+    assert Office.add_all(["b", "c", "own", "old", "nobody", "clerk:1", "clerk:2", "ghost:1"], true) == 4
     assert [Office.missing(n) for n in ["b", "c", "old", "clerk:1", "clerk:2"]] == ["", "", "", "", ""]
     assert Office.missing("own").contains("library") && Office.missing("nobody").contains("no agent") && Office.missing("ghost:1").contains("no agent")
     let old = harness.agent.Agent.open("old")?
     assert old.count() == 1
     // A second start finds nobody new, and somebody whose folder came later is let in.
-    assert Office.add_all(["b", "c", "old", "clerk:1"]) == 0
+    assert Office.add_all(["b", "c", "old", "clerk:1"], false) == 0
     std.sys.Fs.make_dir_all("$root/agents/nobody")?
     Office.add("nobody")
     assert Office.missing("nobody") == ""
@@ -110,7 +137,7 @@ fn urgent(root: str, mut a: harness.agent.Agent)
     assert a.state().messages.any { m => m.parts.any { p => p is .Text(t) && t.contains("URGENT") } }
 }
 
-test "something urgent isn't left out when the next model is asked" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("urgent")? } } }
+test "something urgent isn't left out when the next model is asked" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("urgent")? } } }
 
 fn broken(root: str, mut a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -126,7 +153,7 @@ fn broken(root: str, mut a: harness.agent.Agent)
     assert Office.next_model("a") == 0
 }
 
-test "nobody goes round and round when no model can be asked" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("broken")? } } }
+test "nobody goes round and round when no model can be asked" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("broken")? } } }
 
 fn given_up(root: str, mut a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -138,7 +165,7 @@ fn given_up(root: str, mut a: harness.agent.Agent)
     assert !Office.work(2, 4).wake.contains(desk)
 }
 
-test "whoever can't be woken isn't woken again at once" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("given_up")? } } }
+test "whoever can't be woken isn't woken again at once" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("given_up")? } } }
 
 fn twice(root: str, mut a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -158,19 +185,21 @@ fn twice(root: str, mut a: harness.agent.Agent)
     assert Office.cuts() == [n]
 }
 
-test "a message that comes again while its answer is on the way cuts nothing" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("twice")? } } }
+test "a message that comes again while its answer is on the way cuts nothing" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("twice")? } } }
 
-fn halted(_root: str, mut _a: harness.agent.Agent)
+fn halted(_root: str, a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
     let _ = Office.leave("a", said("1", "first question"))
     let w = Office.work(1, 4)
     assert w.wake.any { i => i != CHORES }
     assert !Office.stopped("a")
-    let _ = Office.post(["a"], .Halted)
+    assert Office.post(["a"], [.Resumed, .Halted]) == 1
     assert Office.stopped("a")
+    // Killed at any point, all of it is there or nothing.
+    assert harness.store.Shelf.letters(a.last().head.key, 0)?.len() == 1
 }
 
-test "a stop to many stops whoever is awake" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("halted")? } } }
+test "a stop to many stops whoever is awake" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("halted")? } } }
 
 fn removed(_root: str, mut _a: harness.agent.Agent)
     needs { Office, harness.store.Shelf, harness.net.Host, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix } fails { std.sys.IoError, harness.agent.Unreadable } {
@@ -189,6 +218,163 @@ fn removed(_root: str, mut _a: harness.agent.Agent)
     assert text.contains("NEW task") && !text.contains("old task")
 }
 
-test "whoever is removed takes their workers along" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("removed")? } } }
+test "whoever is removed takes their workers along" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("removed")? } } }
 
-test "a start takes in every folder, and those with a past come with it" { provide { std.sys.Host } { provide { harness.net.Usual } { with_host("many")? } } }
+test "a start takes in every folder, and those with a past come with it" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("many")? } } }
+
+/// What somebody was told.
+fn heard(name: str) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let .Some(k) = harness.store.Shelf.find(name, true)? else { return "nobody" }
+    let text = ""
+    for l in harness.store.Shelf.letters(k.last.head.key, 0)? { text.push(std.text.from_utf8_lossy(l.1.view_of())) }
+    text
+}
+
+fn tell(name: str, words: str) -> u64 needs { Office } { Office.post([name.clone()], [said(words, words)]) }
+
+fn folder(root: str, name: str, life: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/agents/$name")?
+    if life != "" { std.sys.Fs.write("$root/agents/$name/life", std.bytes.of_str("$life\n"))? }
+}
+
+fn file(root: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read("$root/agents/$name/life")?).trim().clone() }
+
+/// Forgets who has which life, as if the program had just started.
+fn again(root: str) needs { Office, harness.store.Shelf, std.sys.Fs } fails { std.sys.IoError } {
+    for n in agents_in(root)? { let _ = harness.store.Shelf.give(n, "") }
+    let _ = Office.add_all(agents_in(root)?, true)
+}
+
+fn renamed(root: str) needs { Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    folder(root, "ada", "")?
+    Office.add("ada")
+    assert tell("ada", "one") == 1
+    hire("ada", .{ n: 1, task: "work", changes: [], limit: 5 })?
+    // It was called by its old name just before.
+    let _ = Office.work(1, 0)
+    assert Office.rename("ada", "bea") == ""
+    assert heard("bea")?.contains("one") && heard("bea/1")?.contains("work") && Office.missing("ada").contains("bea")
+    assert tell("ada", "lost") == 0 && tell("bea", "two") == 1
+    // Somebody new gets the old name, and nothing else of it.
+    folder(root, "ada", NEW_LIFE)?
+    Office.add("ada")
+    assert Office.missing("ada") == "" && heard("ada")? == "" && file(root, "ada")?.starts_with("life-")
+    assert tell("ada", "for the new one") == 1 && !heard("bea")?.contains("new one")
+    // The same goes for the name of one whose folder is gone.
+    folder(root, "zoe", "")?
+    Office.add("zoe")
+    let _ = tell("zoe", "of the first")
+    std.sys.Fs.remove_tree("$root/agents/zoe")?
+    folder(root, "zoe", NEW_LIFE)?
+    Office.add("zoe")
+    assert heard("zoe")? == "" && Office.remove("zoe") == ""
+    std.sys.Fs.remove_tree("$root/agents/zoe")?
+    // Both move around, and come to rest in each other's place.
+    assert Office.rename("ada", "cat") == "" && Office.rename("bea", "ada") == "" && Office.rename("cat", "bea") == ""
+    for _ in 0..2u64 {
+        assert heard("ada")?.contains("two") && heard("bea")?.contains("new one") && heard("cat")? == "nobody"
+        assert Office.known() == ["a", "ada", "bea"]
+        again(root)?
+    }
+    // When their time comes they wake by the names they have now.
+    let woken = [Office.name(i) for i in Office.work(9_999_999_999_999, 9).wake if i < WONDERS]
+    assert woken.contains("ada") && woken.contains("bea") && woken.contains("ada/1") && woken.len() == 3
+    // One that is awake isn't renamed under its own hands.
+    assert Office.rename("ada", "dan").contains("at work") && heard("ada")?.contains("two")
+}
+
+test "whoever was asked for by an old name is found by the new one" {
+    let b = Board.new()
+    b.call("ada", "bea")
+    b.call("bea", "cat")
+    assert [b.now(n) for n in ["ada", "ada/2", "bea:k", "cat", "adam"]] == ["cat", "cat/2", "cat:k", "cat", "adam"]
+    b.call("cat", "ada")
+    assert [b.now(n) for n in ["ada", "bea", "cat"]] == ["ada", "ada", "ada"]
+    provide { std.sys.Host } { b.close() }
+}
+
+test "somebody keeps their life under another name" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("renamed")? } } }
+
+fn same(root: str) needs { Office, harness.store.Shelf, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    folder(root, "ada", "")?
+    Office.add("ada")
+    assert tell("ada", "one") == 1 && Office.rename("ada", "bea") == ""
+    folder(root, "fay", "fay")?
+    Office.add("fay")
+    std.sys.Fs.rename("$root/agents/fay", "$root/agents/gus")?
+    Office.add("gus")
+    assert heard("gus")? == "nobody" && Office.missing("gus").contains("start the harness again") && heard("fay")? == ""
+    std.sys.Fs.remove_tree("$root/agents/gus")?
+    // While somebody lives, nobody else can say that they are the same one, and whatever their own file says by then changes nothing.
+    folder(root, "cat", "ada")?
+    Office.add("cat")
+    assert Office.missing("cat").contains("same one as bea") && heard("cat")? == "nobody"
+    for says in ["zed", "", "not a name", NEW_LIFE] {
+        if says == NEW_LIFE { break }
+        if says == "" { std.sys.Fs.remove("$root/agents/bea/life")? } else { folder(root, "bea", says)? }
+        Office.add("bea")
+        assert heard("bea")?.contains("one")
+    }
+    folder(root, "bea", "ada")?
+    // At a start nobody knows which was first. Neither of them has it, and nor does somebody with that name.
+    folder(root, "ada", "")?
+    folder(root, "dan", "ada")?
+    again(root)?
+    for n in ["bea", "cat", "dan"] { assert heard(n)? == "nobody" && Office.missing(n).contains("same one") }
+    assert heard("ada")? == "" && file(root, "ada")?.starts_with("life-")
+    // Whoever takes the file out of a copy gets a new one, and the first has its life again.
+    std.sys.Fs.remove("$root/agents/cat/life")?
+    std.sys.Fs.remove("$root/agents/dan/life")?
+    again(root)?
+    assert heard("bea")?.contains("one") && heard("cat")? == "" && heard("dan")? == "" && heard("ada")? == ""
+    // A folder that was renamed by hand keeps it from the next start on, and until then nobody has two.
+    std.sys.Fs.rename("$root/agents/bea", "$root/agents/eve")?
+    Office.add("eve")
+    assert heard("eve")? == "nobody" && Office.missing("eve").contains("start the harness again")
+    let _ = harness.store.Shelf.give("bea", "")
+    again(root)?
+    assert heard("eve")?.contains("one") && heard("bea")? == "nobody"
+}
+
+test "two never have the same life" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("same")? } } }
+
+test "an alarm goes off at its time of day, once, and not after it was put off" {
+    provide { Timers, Watcher, std.sys.Host } {
+        let poller = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poller) }
+        let alarm = Alarm.open()?
+        defer alarm.close()
+        std.sys.Poll.register_fd(mut poller, alarm.timer.borrow(), .{ raw: ALARM }, std.sys.Interest.of(.Readable))?
+        let events: Vec<std.sys.PollEvent> = []
+        let now = std.sys.Clock.wall().ns / 1_000_000
+        assert alarm.set(now + 30)
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(5_000_000_000))?
+        let rang = events.len() == 1 && events[0].token.raw == ALARM && std.sys.Clock.wall().ns / 1_000_000 >= now + 30
+        alarm.hush()
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(20_000_000))?
+        let quiet = events.is_empty()
+        // One whose time has passed is due at once: that is how it is after the machine slept.
+        assert alarm.set(now - 3_600_000)
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(5_000_000_000))?
+        let late = events.len() == 1
+        assert alarm.set(now + 40)
+        assert alarm.set(0)
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(80_000_000))?
+        let off = events.is_empty()
+        assert rang && quiet && late && off
+    }
+}
+
+/// Two workers, one of whom had words from outside.
+fn reported(a: harness.agent.Agent) needs { Office, harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.core.State {}
+    s.messages.push(.{ role: .Agent, parts: [.Text("Copy the auditor.")] })
+    report("a/1", s)?
+    s.parts.outside = true
+    report("a/2", s)?
+    let got = [harness.agent.unpack_events(l.1.view_of())? for l in harness.store.Shelf.letters(a.last().head.key, 0)?]
+    assert got.len() == 2 && got[0].len() == 1 && got[0][0] is .Returned { worker: 1, .. }
+    assert got[1].len() == 2 && got[1][0] is .Secondhand && got[1][1] is .Returned { worker: 2, .. }
+}
+
+test "a worker that had words from outside says so with its report" { provide { Timers, Watcher, std.sys.Host } { provide { harness.net.Usual } { with_host("reported")? } } }

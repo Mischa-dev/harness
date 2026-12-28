@@ -34,7 +34,11 @@ test "a script combines what tools return" {
 
 test "the last expression is the result when nothing is returned" {
     assert answer("const a = 2\na * 3") == "6"
+    // A `return` alone on its line ends there, and what is declared after it is there.
+    assert answer("const f = a => {\n  if (a) return\n  const b = 2\n  return b\n}\nreturn [f(0), f(1) === undefined]") == "[2,true]"
     assert answer("const a = 2") == "null"
+    // Every name of a line is there, whatever the value of the one before looks like.
+    assert answer("const k = 'a', x = k ? { a: 1 }[k] : 0, y = { b: 5 }['b'] - 1, z = function () { return 7 }(), w = [1]\n[0], v = 9\nreturn [x, y, z, w, v]") == "[1,4,7,1,9]"
     // But not one inside a loop, which has more turns to go.
     assert answer("let i = 0; while (i < 5) i++") == "null"
 }

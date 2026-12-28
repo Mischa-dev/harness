@@ -1,0 +1,62 @@
+/// `harness skill`: takes one that somebody wrote, also for another agent. What it would lack here `harness-part` says before: full/needs_script.blood.
+namespace harness.shelves
+
+const SKILL_USAGE: str = """
+harness skill check PLACE [AGENT]   what it needs, and what of that isn't here. Nothing of it runs
+harness skill add PLACE [AGENT]     the same with all its words, and then you are asked. With --anyway also one that would get stuck
+harness skill remove NAME
+
+PLACE is a folder with a SKILL.md, https://HOST/REPOSITORY//FOLDER at REVISION, or the address of that folder on GitHub.
+"""
+
+@inline(never)
+fn skill(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let anyway = args.contains("--anyway")
+    let words = [a.clone() for a in args if a != "--anyway"]
+    let what = if words.is_empty() { "" } else { words[0].clone() }
+    if what == "remove" && words.len() == 2 { return remove(root, words)? }
+    if what != "check" && what != "add" || words.len() < 2 || words.len() > 3 || words[1].starts_with("-") { std.sys.Stdio.eprintln(SKILL_USAGE.trim()); return 2 }
+    let agents = agents_in(root)
+    if agents.is_empty() { fail wrong("there is no agent yet. `harness init` makes a first one") }
+    let agent = if words.len() == 3 { words[2].clone() } else { agents[0].clone() }
+    if !agents.contains(agent) { fail wrong("there is no agent called $agent") }
+    let (files, from, last) = if repository(address(words[1]))? is .Some(r) {
+        let (all, commit) = r.all()?
+        (all, "${r.from}//${r.folder} at $commit", if r.folder == "" { last_of(r.from) } else { last_of(r.folder) })
+    } else {
+        let at = std.sys.Fs.resolve(words[1]) catch { _ => fail wrong("there is no folder ${words[1]}") }
+        if !std.sys.Fs.exists("$at/SKILL.md")? { fail wrong("there is no SKILL.md in $at") }
+        (files_in(at, true)?, at.clone(), last_of(at))
+    }
+    let name = harness.small.swap(last.lower(), ".git", "")
+    if name == "" || name.len() > 64 || !std.bytes.of_str(name).all({ c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' }) { fail wrong("the folder of a skill has a name with small letters, digits and -, and not `$last`") }
+    let draft = "${cache()}/.new-${std.sys.Process.pid()}"
+    std.sys.Fs.remove_tree(draft)?
+    defer { let _ = try std.sys.Fs.remove_tree(draft) }
+    let copy: Vec<harness.pack.File> = [harness.pack.File { path: "$name/${f.path}", runs: f.runs, bytes: f.bytes.clone() } for f in files]
+    put(copy.view_of(), draft)?
+    let lacks: Vec<str> = ["needs", "$draft/$name", agent.clone(), name.clone()]
+    if what == "check" { return hand_over(lacks)? }
+    let about = [harness.skills.about(std.text.from_utf8_lossy(f.bytes.view_of())) for f in files if f.path == "SKILL.md"]
+    let p = Package { name: name.clone(), kind: "skill", about: if about.is_empty() { "" } else { about[0].clone() } }
+    tell(draft, p)?
+    let how = hand_over(lacks)?
+    if how != 0 && !anyway { std.sys.Stdio.eprintln("\nNothing was changed. To give it to $agent all the same: harness skill add PLACE $agent --anyway"); return how }
+    if !agreed("Give the skill $name to $agent?", (Thing { kind: "skill", name: name.clone(), path: "$draft/$name" }).mark()) { std.sys.Stdio.eprintln("Nothing was changed."); return 1 }
+    place(root, there(root, "skill", name, agent), Thing { kind: "skill", name: name.clone(), agent: agent.clone(), path: "$root/agents/$agent/skills/$name" }, "$draft/$name", from, p)?
+    say("$agent has the skill $name now.\n")
+    0
+}
+
+/// `https://github.com/OWNER/NAME/tree/REVISION/FOLDER`, as it is copied from a browser, the way that everything else here is written.
+fn address(text: str) -> str {
+    let t = text.trim().clone()
+    if !t.starts_with("https://github.com/") || t.contains(" ") { return if t.starts_with("https://") && !t.contains(" at ") { "$t at HEAD" } else { t } }
+    let w = [x.clone() for x in t[19..].clone().split("/") if x != ""]
+    if t[19..].contains("//") || w.len() < 2 { return "$t at HEAD" }
+    let from = "https://github.com/${w[0]}/${w[1]}"
+    if w.len() < 4 { return "$from at HEAD" }
+    let folder = std.text.join(w[4..].to_vec(), "/")
+    if folder.ends_with("SKILL.md") { folder = folder[..folder.rfind("/") ?? 0].clone() }
+    "$from//$folder at ${w[3]}"
+}

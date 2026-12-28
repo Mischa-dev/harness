@@ -1,0 +1,40 @@
+# From the commits of a version to notes that are out. Copy it, and put in your own agents, files and checks.
+about    What changed in a version, checked, read by a person, and sent after your yes
+takes    version version
+limit    2
+
+job collect
+  by      writer
+  changes notes/raw
+  must    raw file notes/raw/{version}.md
+  say     Read the history since the version before {version} and list in notes/raw/{version}.md what changed, one line for each change with its commit.
+
+job notes
+  by      writer
+  after   collect
+  changes notes/{version}.md
+  must    notes file notes/{version}.md
+  say
+    Write notes/{version}.md for people who use this, from notes/raw/{version}.md.
+    What breaks something for them comes first.
+
+job whole
+  by      checker
+  after   collect notes
+  changes notes/{version}.md
+  must    all before
+  say     Look for each line of notes/raw/{version}.md in notes/{version}.md. Put in what is missing, and say what you left out and why.
+
+job read
+  by      person You
+  after   whole
+  within  2d
+  say     Read notes/{version}.md. What is wrong in it?
+
+job send
+  by      writer
+  after   read
+  yes
+  tries   1
+  changes nothing
+  say     Send notes/{version}.md to the people who asked for it.

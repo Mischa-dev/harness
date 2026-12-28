@@ -198,6 +198,29 @@ test "where the bytes are cut never matters" {
     }
 }
 
+/// The same answer from a server that is newer than this program: a field in each thing that nobody here knows, and events
+/// and comments between the others.
+fn from_a_newer_server(format: Format, text: str) -> str {
+    let new = "\"zz_new\":{\"usage\":[1,null,\"}\"]},"
+    let out = text.clone()
+    for place in ["data: {", "\"usage\":{", "\"delta\":{", "\"message\":{", "\"response\":{", "\"choices\":[{"] { out = out.replace(place, "$place$new") }
+    out = out.replace("$new}", "${new[..new.len() - 1]}}")
+    if !out.contains("data: {") { return "{$new${out[(out.find("{") ?? 0) + 1..]}" }
+    if format is .OpenAi { return out.replace("data: {", ": a comment\n\nid: 7\nretry: 10\ndata: {") }
+    out.replace("data: {", "data: {\"type\":\"zz_new\",\"index\":0,\"delta\":{\"type\":\"zz\",\"text\":\"no\"}}\n\ndata: {")
+}
+
+test "what a newer provider adds, and nobody here knows, changes nothing" {
+    provide { std.sys.SystemFs } {
+        for (format, path) in fixtures() {
+            let text = std.sys.Fs.read_text(path)?
+            // Events begin with a line of their own, which has nothing that the data doesn't have.
+            let newer = from_a_newer_server(format, std.text.join([l.clone() for l in text.split("\n") if !l.starts_with("event:")], "\n"))
+            assert newer.contains("zz_new") && answer(format, newer, []) == answer(format, text, [])
+        }
+    }
+}
+
 test "an answer that stops early is a failure, wherever it stops" {
     provide { std.sys.SystemFs } {
         for (format, path) in fixtures() {
@@ -301,6 +324,23 @@ test "an error inside a stream says what kind it is" {
     assert failure(.Responses, sse([r#"{"type":"error","code":"server_error","message":"sk-123","param":null}"#])) == .Unavailable("server_error")
     assert failure(.Responses, sse([r#"{"type":"error","error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#])) == .Rejected { status: 400, code: "context_length_exceeded", said: "" }
     for status in ["cancelled", "in_progress", "failed"] { assert failure(.Responses, "{\"status\":\"$status\",\"error\":null}") == .Unavailable("") }
+}
+
+/// Some say it with the number for too many requests, some with that for a wrong one, and some begin an answer and say it there.
+test "an account without money is told apart from a busy provider, however it is said" {
+    let gone = r#"{"error":{"message":"Your organization has reached its configured enforced spend limit.","type":"insufficient_quota","param":null,"code":"organization_spend_limit_exceeded"}}"#
+    let want: Failure = .Rejected { status: 402, code: "organization_spend_limit_exceeded", said: "Your organization has reached its configured enforced spend limit." }
+    assert Failure.of(429, .Some(3), gone) == want
+    assert failure(.Responses, sse(["{\"type\":\"error\",${gone[1..]}"])) == want && failure(.OpenAi, gone) == want
+    assert failure(.Responses, sse(["{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",${gone[1..gone.len() - 1]}}}"])) == want
+    for (status, code, said) in [(429u64, "insufficient_quota", "You exceeded your current quota"), (400, "billing_hard_limit_reached", "Billing hard limit has been reached"),
+        (400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API."), (400, "invalid_request_error", "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.")] {
+        let body = "{\"type\":\"error\",\"error\":{\"type\":\"$code\",\"message\":\"$said\"}}"
+        assert Failure.of(status, .None, body) == .Rejected { status: 402, code: code.clone(), said: said.clone() }
+        assert failure(.Anthropic, sse([body])) == .Rejected { status: 402, code: code.clone(), said: said.clone() }
+    }
+    // What is only too fast is tried again, also by an account that has little.
+    assert Failure.of(429, .Some(3), r#"{"error":{"type":"rate_limit_error","message":"This request would exceed your organization's rate limit of 50,000 input tokens per minute."}}"#) == .RateLimited(.Some(3))
 }
 
 test "an HTTP status becomes the failure the runtime acts on" {

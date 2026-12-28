@@ -2,17 +2,6 @@
 /// the browser is told to refuse HTML from the script altogether.
 namespace harness.web
 
-/// What the one-time address shows. It isn't a redirect: a browser that came here from another page would
-/// follow that without the new cookie.
-const OPENED: str = """
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=/PLACE/">
-<title>Harness</title>
-<p><a href="/PLACE/">Go on</a></p>
-"""
-
 const PAGE: str = r##"<!doctype html>
 <html lang="en">
 <head>
@@ -41,7 +30,8 @@ const PAGE: str = r##"<!doctype html>
       <button role="tab" id="tab-search" aria-controls="search" aria-selected="false" tabindex="-1">Search</button>
     </div>
   </header>
-  <main id="talk" role="tabpanel" aria-labelledby="tab-talk">
+  <main>
+  <div id="talk" role="tabpanel" aria-labelledby="tab-talk">
     <div id="scroll" tabindex="0" role="region" aria-label="What was said">
       <button id="earlier" class="quiet" hidden>Show what was before</button>
       <div id="log" role="log" aria-live="polite" aria-relevant="additions"></div>
@@ -62,16 +52,17 @@ const PAGE: str = r##"<!doctype html>
       </form>
       <p id="hint"></p>
     </div>
-  </main>
-  <main id="memory" class="sheet" role="tabpanel" aria-labelledby="tab-memory" hidden></main>
-  <main id="parts" class="sheet" role="tabpanel" aria-labelledby="tab-parts" hidden></main>
-  <main id="usage" class="sheet" role="tabpanel" aria-labelledby="tab-usage" hidden></main>
-  <main id="search" class="sheet" role="tabpanel" aria-labelledby="tab-search" hidden>
+  </div>
+  <div id="memory" class="sheet" role="tabpanel" aria-labelledby="tab-memory" hidden></div>
+  <div id="parts" class="sheet" role="tabpanel" aria-labelledby="tab-parts" hidden></div>
+  <div id="usage" class="sheet" role="tabpanel" aria-labelledby="tab-usage" hidden></div>
+  <div id="search" class="sheet" role="tabpanel" aria-labelledby="tab-search" hidden>
     <form id="look" role="search">
       <label for="words">Words that were said or done</label>
       <div class="row"><input id="words" type="search" autocomplete="off"><button>Search</button></div>
     </form>
     <div id="found" aria-live="polite"></div>
+  </div>
   </main>
 </div>
 </body>

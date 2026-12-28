@@ -18,13 +18,31 @@ pub struct Price {
     pub output: u64 = 0
     pub cache_read: u64 = 0
     pub cache_write: u64 = 0
+    /// Some ask for more when a request reads more tokens than this, cached ones too, and then for all of it. 0 if it doesn't matter.
+    pub over: u64 = 0
+    /// How many times as much what it reads and what it writes cost then, in millionths. Never less than one.
+    pub more_in: u64 = 1_000_000
+    pub more_out: u64 = 1_000_000
 }
+
+/// What a request that reads `tokens` is billed by.
+pub fn Price.at(p: Price, tokens: u64) -> Price {
+    if p.over == 0 || tokens <= p.over { return p }
+    Price { input: times(p.input, p.more_in), output: times(p.output, p.more_out), cache_read: times(p.cache_read, p.more_in), cache_write: times(p.cache_write, p.more_in) }
+}
+
+priv fn times(price: u64, more: u64) -> u64 { price.saturating_mul(more).saturating_add(999_999) / 1_000_000 }
+
+/// The most that a token can cost that it reads.
+pub fn Price.dearest(p: Price) -> u64 { std.num.max<u64>(p.input, std.num.max<u64>(p.cache_read, p.cache_write)) }
 
 @derive(Eq)
 pub struct Profile {
     pub format: Format
     /// Where to post on the broker, such as `/anthropic/v1/messages`.
     pub path: str
+    /// The socket of a program that answers in the place of the broker, or empty.
+    pub at: str = ""
     pub model: str
     pub max_output: u64
     /// What the provider calls the limit on the output. In Responses it has only one name.
@@ -56,9 +74,10 @@ fn Profile.sends(p: Profile, name: str) -> bool { p.extra.contains(",\"$name\":"
 
 /// What `u` cost in micro-dollars, rounded up so that a budget is never underspent on paper.
 pub fn Profile.cost(p: Profile, u: harness.core.Usage) -> u64 {
-    let total = u.input.saturating_mul(p.price.input)
-        .saturating_add(u.output.saturating_mul(p.price.output))
-        .saturating_add(u.cache_read.saturating_mul(p.price.cache_read))
-        .saturating_add(u.cache_write.saturating_mul(p.price.cache_write))
+    let price = p.price.at(u.input.saturating_add(u.cache_read).saturating_add(u.cache_write))
+    let total = u.input.saturating_mul(price.input)
+        .saturating_add(u.output.saturating_mul(price.output))
+        .saturating_add(u.cache_read.saturating_mul(price.cache_read))
+        .saturating_add(u.cache_write.saturating_mul(price.cache_write))
     total / 1_000_000 + if total % 1_000_000 == 0 { 0 } else { 1 }
 }

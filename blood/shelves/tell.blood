@@ -1,0 +1,110 @@
+/// What would be different, and what is here and wrong. Neither changes anything.
+namespace harness.shelves
+
+@inline(never)
+fn differs(root: str, text: str) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let n = named(text)?
+    let all = [t.clone() for t in things_in(root) if t.name == n.name]
+    let Option.Some(t) = all.try_remove(0) else { fail wrong("there is no ${n.name} here to compare with. harness part show $text shows the one on the shelf") }
+    if n.shelf == "" && t.came() is .Some(c) { n.shelf = c.shelf.clone() }
+    let (stock, p) = found(root, n)?
+    if p.kind != t.kind { fail wrong("${n.name} here is a ${t.kind}, and the one on the shelf is a ${p.kind}") }
+    let folder = take(stock.shelf, p)?
+    let from = if t.came() is .Some(c) { c.version.text() } else { "yours" }
+    say("${n.name}, $from and ${p.version.text()} of the shelf ${stock.shelf.name}\n\n")
+    if t.agent == "" {
+        let (new, same) = (if stays(t.kind) { (stayer_in(folder, p.name)?).0.noted(p.name) } else { lines_of(part_in(folder, p.name)?) }, true)
+        for l in new { if !t.lines.contains(l) { same = false; say("new      ${shown(l)}\n") } }
+        for l in t.lines { if l != "" && !new.contains(l) { same = false; say("no more  ${shown(l)}\n") } }
+        if same { say("What it adds, sees and may do is the same.\n") }
+    }
+    let new = "$folder/${last_of(t.path)}"
+    if !std.sys.Fs.exists(new)? { say("One is a script and the other a folder, so all of it is another.\n"); return 0 }
+    // The languages differ in what they would show of a file, so this is left to a program that everybody knows.
+    let ran = run("env", ["LC_ALL=C", "diff", "-r", "-u", "-N", "--no-dereference", "--", t.path.clone(), new.clone()], 60)?
+    if ran.exit > 1 { fail wrong("diff says: ${harness.line.brief_in(ran.said, 300)}") }
+    let said = std.text.from_utf8_lossy(ran.out.view_of())
+    // Where it lies says nothing, and which version it is does.
+    said = harness.small.swap(harness.small.swap(said, t.path, "$from/${last_of(t.path)}"), new, "${p.version.text()}/${last_of(t.path)}")
+    say(if said == "" { "\nNot one byte of its files is another.\n" } else { "\n${harness.line.spelled(said)}" })
+    0
+}
+
+/// Everything that is here, with what is wrong about it. `doctor` also has each part say what it is, in its sandbox.
+@inline(never)
+fn audit(root: str, deep: bool) -> u8 needs { Machine } fails { Wrong, std.sys.IoError } {
+    let book = Book.read(root)?
+    let (all, agents) = (things_in(root), agents_in(root))
+    let routes = [s.value.clone() for s in harness.settings.read("", text_of("$root/broker.settings")) if s.name == "route"]
+    let (stocks, wrong): (Vec<Stock>, u64) = ([], 0)
+    for s in book.shelves {
+        // Nobody asks a shelf that nothing here is from.
+        if !all.any({ t => t.came() is .Some(c) && c.shelf == s.name }) { continue }
+        stocks.push(stock_of(root, s) catch { Wrong { why, away } => {
+            if away { say("The shelf ${s.name} doesn't answer, so nobody knows if there is anything newer. ${harness.line.one_line(why)}\n\n") } else { wrong += 1; say("WRONG  the shelf ${s.name}: ${harness.line.plain(why)}\n\n") }
+            continue
+        } })
+    }
+    for t in all {
+        let (bad, news): (Vec<str>, Vec<str>) = ([], [])
+        let mark = t.mark()
+        let who: Vec<str> = []
+        if t.agent != "" { who.push(t.agent.clone()) }
+        if t.kind == "part" {
+            for a in agents { if mark_in(root, a, t.name) is .Some(m) {
+                who.push(if m.starts_with("off") { "$a (off)" } else { a.clone() })
+                if m == "any" { bad.push("$a takes it whatever is in it, because its settings say `part ${t.name} any`") }
+                else if m == "" { bad.push("nobody agreed to it for $a. harness part add ${t.name} $a shows it and asks") }
+                else if !m.starts_with("off") && !m.split(" ").any({ x => harness.parts.alike(x, mark) }) { bad.push("its files aren't what you agreed to for $a. ${what_then(root, t, mark)}") }
+            } }
+            if who.is_empty() { news.push("Nobody has it. harness part remove ${t.name} takes it away") }
+            for l in t.lines { let tab = l.find("\t") ?? continue; if harness.parts.key_in(l[tab + 1..].clone()) is .Some(k) && !routes.contains(k) { bad.push("it needs a key called `${harness.line.one_line(k)}`, and $root/broker.settings has no such route. docs/parts.md shows how to write one") } }
+        } else if stays(t.kind) {
+            let of = harness.beside.Place { root: root.clone(), name: t.name.clone() }
+            let line = of.line()
+            who.push(match line { .Some(l) => if l.off { "off" } else { "on" }, .None => "not switched on" })
+            if line is .Some(l) && !l.mark.split(" ").contains(mark) { bad.push("its files aren't what you agreed to. ${what_then(root, t, mark)}") }
+            if line is .None { news.push("harness part add ${t.name} shows it and asks, and harness part remove ${t.name} takes it away") }
+            let lacks: Result<Vec<str>, Wrong> = try { of.lacks((stayer_in("$root/beside", t.name)?).0) }
+            match lacks { .Ok(all) => for x in all { bad.push("it still needs: $x") }, .Err(e) => bad.push(e.why) }
+        } else {
+            let now = marks_of(t.path) catch { Wrong { why, .. } => { bad.push(why); [] } }
+            for l in t.lines { if !now.contains(l) { bad.push("its file ${harness.line.one_line(path_in(l))} isn't as it came") } }
+        }
+        let from = "not from a shelf"
+        if t.came() is .Some(c) {
+            from = "${c.version.text()}, from the shelf ${c.shelf}"
+            if t.agent == "" && !harness.parts.alike(c.mark, mark) && bad.is_empty() { bad.push("its files aren't those that came. ${what_then(root, t, mark)}") }
+            if stocks.find_index({ s => s.shelf.name == c.shelf }) is .Some(i) {
+                if stocks[i].old != "" { news.push("The shelf ${c.shelf} doesn't answer, so there may be a newer one") }
+                if find(stocks[i].all, t.name, c.version) is .None { news.push("Its shelf has this version no more. Its author may have had a reason") }
+                let behind = [p.version for p in stocks[i].all if p.name == t.name && p.version > c.version && p.odd == ""]
+                if !behind.is_empty() { harness.small.sort(mut behind) { a, b => a < b }; news.push("${behind.len()} newer, the last is ${behind[behind.len() - 1].text()}. harness part diff ${t.name}@${behind[behind.len() - 1].text()} shows what is different") }
+            } else if book.shelf(c.shelf) is .None { news.push("You don't have that shelf any more, so nobody looks for newer ones") }
+        } else if t.note != "" { from = "from ${t.note}" }
+        if book.pins.contains(t.name) { news.push("It is pinned") }
+        if deep && t.kind == "part" && bad.is_empty() {
+            // It says what is wrong in words for whoever has to put it right.
+            let ran = run(harness.line.beside("harness-part")?, ["show", t.name.clone()], 120)?
+            if ran.exit != 0 { bad.push("it can't say what it is: ${harness.line.brief_in(ran.said, 600)}") }
+        }
+        say("${harness.line.one_line(t.called())}  ${harness.line.one_line(from)}  [${if who.is_empty() { "nobody" } else { std.text.join(who, ", ") }}]\n")
+        for l in t.lines { if t.agent == "" && !l.starts_with("It adds\t") && !l.starts_with("You can set\t") && l != "" { say("  ${shown(l)}\n") } }
+        for b in bad { say("  WRONG  $b.\n") }
+        for x in news { say("  $x.\n") }
+        say("\n")
+        wrong += bad.len()
+    }
+    if all.is_empty() { say("There is nothing here.\n") } else if wrong == 0 { say("Nothing is wrong.\n") } else { say("$wrong wrong.\n") }
+    if wrong == 0 { 0 } else { 1 }
+}
+
+/// What to do about files that nobody agreed to.
+priv fn what_then(root: str, t: Thing, mark: str) -> str needs { std.sys.Fs } {
+    if mark == "" { return "They can't even be read. harness part check ${t.path} says why" }
+    let agreed_to = if t.came() is .Some(c) { earlier(root, t.key()).any({ e => e.mark == c.mark }) } else { false }
+    "If it was you, harness part add ${t.name} shows it and asks. If not, ${if agreed_to { "harness part rollback ${t.name}" } else if t.came() is .Some(c) { "harness part remove ${t.name} and harness part add ${c.shelf}/${t.name}@${c.version.text()}" } else { "harness part remove ${t.name}" }}"
+}
+
+/// `It may: read from a.example`
+priv fn shown(line: str) -> str { harness.line.one_line(harness.small.swap(line, "\t", ": ")) }

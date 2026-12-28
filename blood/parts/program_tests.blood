@@ -220,6 +220,7 @@ test "what part.json may say" {
         std.sys.Fs.make_dir_all(at)?
         provide { harness.parts.Programs.None } {
             for c in [("{", "isn't JSON"), ("[]", "isn't an object"), ("{\"run\":[\"sh\"]}", "needs `\"api\": 1`"), ("{\"api\":2,\"run\":[\"sh\"]}", "is for version 2"),
+                ("{\"api\":1.5,\"run\":[\"sh\"]}", "needs `\"api\": 1`"), ("{\"api\":\"1\",\"run\":[\"sh\"]}", "needs `\"api\": 1`"), ("{\"api\":18446744073709551617,\"run\":[\"sh\"]}", "needs `\"api\": 1`"),
                 ("{\"api\":1}", "needs `run`"), ("{\"api\":1,\"run\":[\"\"]}", "needs `run`"), ("{\"api\":1,\"run\":[\"sh\"],\"net\":true}", "not `net`")] {
                 std.sys.Fs.write("$at/part.json", std.bytes.of_str(c.0))?
                 let p = try read_program(dir.path())

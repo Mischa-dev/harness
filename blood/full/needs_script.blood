@@ -1,0 +1,205 @@
+/// What a skill needs that somebody wrote for another agent, and what of it one here doesn't have. It is read out of its words and programs, and
+/// nothing of it runs. `harness-shelf` starts this for `harness skill`, as a script for the reason that server_script.blood gives.
+///
+/// Words can be read wrongly. So each need says where it was found, and `sure` whether the skill gets stuck without it, or only some of what it can
+/// do is missing. What its words say once in an example isn't sure. What it says at its top is, and what it is about or comes back to, and what a
+/// program needs that its words name. The lists: words of a shell and small programs that an agent has tools of its own for, programs and packages
+/// that are of no use without other machines, other agents, what comes with Python and Node, and what tools are called elsewhere that need something
+/// here: `run`, a part, or `-` for nothing like it.
+///
+/// - `has`: One that leads out of what a sandbox shows isn't there for it.
+/// - `begun`: With one package for Python here, the others are for more of what it can do.
+/// - in `python`: A package that is only tried, or only used in one of its ways, is indented.
+/// - in `command`: To install something is a way to get what is asked for somewhere else.
+/// - in `command`: It has a tool of its own, which can do most of this and goes nowhere. A program doesn't even see the history.
+/// - in `shell`: With prompts in it, the other lines are what was answered.
+/// - in `known`: Whatever stands in no language could be anything, so only what is known as a command counts, and in a sentence only with more words.
+/// - in `needsOf`: How to install it comes after what it requires, with the same words.
+/// - in `needsOf`: What its words say comes first, because that is where it says what matters. A README is for people.
+/// - in `needsOf`: `scripts/lib/a.py` is also spoken of as `scripts.lib.a`.
+/// - in `needsOf`, last: Keys, tools, places and blanks, by the names that others gave them.
+namespace harness.full
+
+const NEEDS_SCRIPT: str = r#"const TOP = "SKILL.md", set = words => new Set(words.split(" "));
+const SHELL = set("cd echo export set source read test for while done fi if then else elif do case esac return exit break continue eval local printf true false trap wait shift exec unset alias shopt umask disown printenv pushd popd type command function declare readonly in select until let . : [ [[ cat ls find grep egrep head tail mkdir touch cp mv rm rmdir ln wc sort uniq cut tr tee pwd date sleep which basename dirname realpath readlink seq xargs chmod kill ps diff stat du df id uname whoami mktemp less more man clear history bash sh zsh rg sed awk brew apt apt-get dnf yum pacman winget choco scoop python");
+const ONLINE = set("curl wget gh glab ssh scp rsync sftp aws gcloud gsutil bq az docker kubectl helm terraform vercel netlify fly flyctl heroku wrangler firebase supabase hf huggingface-cli npx bunx uvx pnpx ngrok himalaya twilio stripe yt-dlp nc nmap dig host ping modal requests httpx aiohttp urllib3 websockets websocket openai anthropic boto3 huggingface_hub google paramiko slack_sdk smtplib imaplib ftplib urllib.request http.client");
+const OTHERS = set("claude codex gemini openclaw clawhub hermes opencode cursor copilot");
+const PYTHON = set("__future__ _thread abc argparse ast asyncio atexit base64 bisect builtins bz2 calendar cmath codecs collections concurrent configparser contextlib copy csv ctypes curses dataclasses datetime decimal difflib dis email enum errno fcntl filecmp fnmatch fractions ftplib functools gc getpass gettext glob graphlib grp gzip hashlib heapq hmac html http imaplib importlib inspect io ipaddress itertools json keyword linecache locale logging lzma math mimetypes mmap msvcrt multiprocessing numbers operator optparse os pathlib pickle pkgutil platform plistlib pprint pstats pty posixpath pwd queue random re readline resource runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 ssl stat statistics string struct subprocess sys sysconfig tarfile tempfile termios textwrap threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser xml zipfile zlib zoneinfo cProfile");
+const NODE = set("assert buffer child_process cluster crypto dns events fs http https module net os path perf_hooks process readline stream string_decoder timers tls tty url util v8 vm worker_threads zlib");
+const TOOLS = { run: "Bash execute_code", page: "WebFetch web_fetch web_extract", search: "WebSearch web_search", browser: "browser_navigate browser_snapshot", "-": "NotebookEdit LSP Monitor Workflow image_generate imagegen image_gen video_generate text_to_speech vision_analyze computer_use" };
+const OURS = new Map(Object.entries(TOOLS).flatMap(([o, all]) => all.split(" ").map(t => [t, o])));
+const isKey = w => /^[A-Z][A-Z0-9_]*_(KEY|TOKEN|SECRET|PASSWORD|PAT|KEY_ID|CREDENTIALS)$/.test(w);
+
+function commands(text) {
+	let t = text.replace(/\\\n/g, " ").replace(/(^|\s)#.*/gm, "$1").replace(/\$?\(\(.*?\)\)/g, "0").replace(/"\$\(/g, " $(").replace(/\)"/g, ") ");
+	for (let h; h = /<<-?\s*['"]?([A-Za-z_]\w*)['"]?(.*)\n/.exec(t);) {
+		const end = t.indexOf(`\n${h[1]}`, h.index + h[0].length - 1);
+		t = t.slice(0, h.index) + h[2] + (end < 0 ? "" : t.slice(end + 1 + h[1].length));
+	}
+	t = t.replace(/'[^']*'|"(?:\\[^]|[^"\\])*"/g, s => s.slice(1, -1).replace(/[\s;|&()#`<>]/g, "_")).replace(/^[ \t]*[^\s()]+\)/gm, "");
+	return t.split(/[\n;|&()`]/).map(l => l.trim().split(/\s+/)).filter(l => l[0]);
+}
+
+function needsOf(files) {
+	const all = [], own = new Set(files.flatMap(f => f.path.split("/").map(w => w.split(".")[0])));
+	const words = files.find(f => f.path === TOP)?.text ?? "", head = /^---(\n[^]*?)\n---/.exec(words)?.[1] ?? "";
+	let from, sure;
+	const need = (sort, name, is = sure) => {
+		const n = all.find(n => n.sort === sort && n.name === name);
+		if (!n) all.push({ sort, name, from, sure: is, times: 1 });
+		else { n.times++; if (is && !n.sure) { n.sure = true; n.from = from } }
+	};
+	const program = w => { if (OTHERS.has(w)) return need("agent", w); need("program", w); if (ONLINE.has(w)) need("network", w) };
+	const tool = w => { if (w.startsWith("mcp__")) { if (/^mcp__[^_]/.test(w)) need("server", w.split("__")[1], false) } else if (OURS.has(w)) need("tool", w, false) };
+	const listed = (text, key) => (new RegExp(`${key}"?:\\s*(\\[[^\\]]*\\]|(?:\\s*-.*)+|.*)`).exec(text)?.[1].match(/\w[\w.+-]*/g) ?? []).filter(w => w !== "name");
+	const python = text => {
+		for (const [, gap, a, b] of text.matchAll(/^([ \t]*)(?:import ([\w., ]+)|from ([\w.]+) import )/gm)) for (const x of (a ?? b).split(",")) {
+			const name = x.trim().split(" ")[0], top = name.split(".")[0];
+			if (ONLINE.has(name) || ONLINE.has(top)) need("network", name);
+			if (top && !own.has(top) && !PYTHON.has(top)) need("python", top, sure && !gap);
+		}
+	};
+	const installs = line => { if (!/ -r |--target/.test(line)) for (const w of line.replace(/^.*?\b(install|add)\b/, "").split(" ")) { const p = /^\w[\w.-]*/.exec(w)?.[0]; if (p && !/[\/$<]|\.txt$/.test(w) && p !== "pip") need("python", p, false) } };
+	const command = line => {
+		while (line.length && (/^(sudo|env|time|exec|then|do|else|if|while|!|\{|nohup)$/.test(line[0]) || /^[^-=][^=]*=/.test(line[0]))) line = line.slice(1);
+		const [w, ...rest] = line, first = rest.find(r => r[0] !== "-") ?? "", words = from.endsWith(".md");
+		if (!w) return;
+		if (/^python3?$/.test(w)) { need("program", "python3"); if (rest[0] === "-m" && rest[1]) { if (rest[1] === "pip") installs(line.join(" ")); else if (!PYTHON.has(rest[1]) && !own.has(rest[1].split(".")[0])) need("python", rest[1]) } }
+		else if (w === "bash" || w === "sh") need("program", w);
+		else if (/^pip3?$/.test(w) || w === "uv" && /^(pip|add|sync|venv|tool)$/.test(first)) installs(line.join(" "));
+		else if (/^(npm|pnpm|yarn|bun|cargo|go)$/.test(w) && /^(install|add|i|ci|get|create)$/.test(first)) { if (!words) need("network", `${w} ${first}`) }
+		else if (w === "git") {
+			if (words) need("git", "");
+			if (/^(push|pull|fetch|clone|ls-remote)$/.test(first)) need("network", `git ${first}`, false);
+			else if (!words || /^(worktree|stash|rebase|reset|cherry-pick|bisect|blame|tag|init|revert|config|remote|restore|rm|mv|apply)$/.test(first)) need("git", `git ${first}`);
+		}
+		else if (!SHELL.has(w) && !own.has(w) && /^[a-z0-9][a-z0-9_-]{1,28}(\.sh)?$/.test(w) && /[a-z]/.test(w)) program(w);
+	};
+	const shell = text => {
+		if (/^\$ /m.test(text)) text = text.split("\n").filter(l => l.startsWith("$ ")).map(l => l.slice(2)).join("\n");
+		for (const f of text.matchAll(/^\s*(?:function\s+)?([\w-]+)\s*\(\)/gm)) own.add(f[1]);
+		commands(text).forEach(command);
+	};
+	const known = (line, more) => { const [w, x] = line.trim().replace(/^\$ /, "").split(" "); if (x && (ONLINE.has(w) || OTHERS.has(w) || w === "git" || more.test(w))) shell(line.trim().replace(/^\$ /, "")) };
+	const markdown = text => {
+		const rest = text.replace(/^[ \t]*(```|~~~)[`~]*[ \t]*([^\n]*)\n([^]*?)\n?[ \t]*\1[`~]*[ \t]*$/gm, (_, mark, lang, code) => {
+			if (/^(bash|sh|shell|zsh|console|terminal)$/i.test(lang.trim())) shell(code);
+			else if (/^(python3?|py)$/i.test(lang.trim())) { need("program", "python3"); python(code) }
+			else if (!lang.trim()) for (const l of code.split("\n")) known(l, /^(python3?|node|uv)$/);
+			return "";
+		});
+		for (const [, c] of rest.matchAll(/`([^`\n]+)`/g)) known(c, /^$/);
+	};
+	from = TOP; sure = true;
+	const asks = /"requires"[^}]*/.exec(head)?.[0] ?? "", before = head.includes("\nprerequisites:");
+	for (const w of [...listed(asks, '"bins'), ...(before ? listed(head, " commands") : [])]) program(w);
+	const any = listed(asks, '"anyBins');
+	if (any.length) need("program", any.join("|"));
+	for (const w of [...listed(asks, '"env'), ...(before ? listed(head, " env_vars") : [])]) need("key", w);
+	for (const w of listed(asks, '"config')) need("system", `OpenClaw with ${w}`);
+	const on = [...listed(head, "\nplatforms"), ...listed(head, '"os')];
+	if (on.length && !on.includes("linux")) need("system", on.join(" or "));
+	for (const w of (/^allowed-tools:(.*(?:\n[ -].*)*)/m.exec(head)?.[1] ?? "").replace(/\([^)]*\)/g, " ").match(/\w+/g) ?? []) tool(w);
+	for (const f of [...files.filter(f => f.path === TOP), ...files.filter(f => f.path !== TOP && f.path !== "README.md")]) {
+		const { path, text } = f, kind = /\.(\w+)$/.exec(path)?.[1] ?? "";
+		from = path;
+		const named = words.includes(path.slice(Math.max(path.lastIndexOf("/"), 0))) || path.includes("/") && words.includes(path.slice(0, -kind.length - 1).replaceAll("/", "."));
+		sure = named && kind !== "md";
+		if (kind === "md") markdown(text);
+		else if (kind === "py") { need("program", "python3"); python(text) }
+		else if (/^(ba)?sh$/.test(kind)) { need("program", "bash"); shell(text) }
+		else {
+			need("program", "node");
+			if (/^(?!\s*(\/\/|\*)).*fetch\(/m.test(text)) need("network", "fetch");
+			for (const [, a, b] of text.matchAll(/require\(["']([\w@][\w@.\/-]*)["']|^\s*(?:import |\} from ).*?["']([\w@][\w@.\/-]*)["']/gm)) {
+				const top = (a ?? b).split("/").slice(0, (a ?? b)[0] === "@" ? 2 : 1).join("/");
+				if (top !== "@" && !NODE.has(top)) need("node", top);
+			}
+		}
+		for (const [w, b, name, e] of text.matchAll(/([$"'`.{]?)\b([A-Z][A-Z0-9_]+)\b(=?)/g)) if ((b || e) && isKey(name)) need("key", name, (sure || path === TOP) && (/[${]/.test(b) || !!e));
+		if (kind !== "md") continue;
+		for (const [, a, b, c] of text.matchAll(/`([\w-]+)[`(]|\b([A-Z]\w+) tool|\b(mcp__\w+)/g)) tool(a ?? b ?? c);
+		for (const [, a] of text.matchAll(/`([A-Z]\w+):[a-z]+-/g)) need("server", a.toLowerCase(), false);
+		for (const l of text.split("\n")) if (/skill/i.test(l)) for (const [w] of l.matchAll(/(?<![\w:\/.-])[a-z][a-z0-9-]+:[a-z]+-[a-z0-9-]+(?![\w:\/=])/g)) need("skill", w, false);
+		for (const p of ["~/.claude/", "~/.codex/", "~/.openclaw/", "~/.hermes/", "~/Library/", "/Applications/"]) if (text.includes(p)) need("path", p, false);
+		for (const p of ["${CLAUDE_PLUGIN_ROOT}", "${CODEX_PLUGIN_ROOT}", "$ARGUMENTS", "!`"]) if (text.includes(p)) need("blank", p, false);
+	}
+	from = TOP;
+	for (let [, to] of words.matchAll(/\]\(([^)\s#:{]+\.[^)\s#:{]*|[^)\s#:{]*\/)(?:#[^)]*)?\)/g)) {
+		to = to.replace(/^\.\//, "");
+		if (to[0] !== "/" && !files.some(f => f.path === to || f.path.startsWith(to.replace(/\/?$/, "/")))) need("file", to, false);
+	}
+	const about = `${listed(head, "name")} ${/\ndescription:([^]*?)(\n\w[\w-]*:|$)/.exec(head)?.[1] ?? ""}`.match(/\w[\w-]*/g) ?? [], lost = all.filter(n => n.sort === "file").length;
+	for (const n of all) if (n.from === TOP && !(n.sort === "network" && n.name.startsWith("git "))) {
+		const main = /^(program|agent|network|python)$/.test(n.sort);
+		if (main && about.includes(n.name) || (main || /^(git|server)$/.test(n.sort)) && n.times > 2 || n.sort === "tool" && n.times > 1 && n.name !== "Bash" || n.sort === "file" && lost > 2) n.sure = true;
+	}
+	return all;
+}
+
+// Doing
+const is = path => resolve({ path }) !== null, ls = path => list({ path });
+const [, [root], , , , [, folder, agent, name]] = about({}), mine = `${root}/agents/${agent}`;
+const lines = path => (read({ path }) ?? "").split("\n").map(l => l.trim().split(/\s+/)), of = key => lines(`${mine}/settings`).filter(l => l[0] === key).map(l => l[1]);
+const more = lines(`${root}/settings`).filter(l => l[0] === "programs").map(l => l[1]);
+const bins = ["/run/current-system/sw/bin", "/usr/local/bin", "/usr/bin", "/bin", ...more.flatMap(p => [`${p}/bin`, p])];
+const python = ["/usr/lib", "/usr/local/lib", ...more.map(p => `${p}/lib`)].flatMap(l => ls(l).filter(n => n.startsWith("python3")).flatMap(n => ["dist-packages", "site-packages"].flatMap(e => ls(`${l}/${n}/${e}`)))).map(n => n.toLowerCase().replaceAll("-", "_"));
+const runs = of("run"), servers = of("server"), parts = of("part"), git = of("git").includes("yes");
+const has = w => bins.some(b => { const at = resolve({ path: `${b}/${w}` }); return at && (/^\/(usr|bin|etc|nix\/store)\//.test(at) || more.some(p => at.startsWith(`${p}/`))) });
+const mayRun = w => runs.includes(w) || runs.includes("*") && !/^(ba|z|da|fi)?sh$/.test(w);
+const hasPython = w => { const n = w.toLowerCase().replaceAll("-", "_"); return python.some(p => p === n || p.startsWith(`${n}.`) || p.startsWith(`${n}_`) && p.endsWith(".dist_info") && /^_\d/.test(p.slice(n.length))) };
+const placed = text => ["${CLAUDE_SKILL_DIR}", "$CLAUDE_SKILL_DIR", "${HERMES_SKILL_DIR}", "{baseDir}", ...["${CLAUDE_PLUGIN_ROOT}", "~/.claude", "~/.codex", "~/.agents", "~/.openclaw", "~/.hermes"].map(p => `${p}/skills/${name}`)].reduce((t, p) => t.replaceAll(`${p}/`, ""), text);
+const skills = below => ls(below).flatMap(n => is(`${below}/${n}/SKILL.md`) ? [n] : skills(`${below}/${n}`));
+
+function filesOf(below) {
+	return ls(`${folder}/${below}`).flatMap(n => {
+		const path = below + n;
+		if (n[0] === "." || n === "__pycache__" || n === "node_modules") return [];
+		if (!/\.\w+$/.test(n)) return filesOf(`${path}/`);
+		if (!/\.(md|py|sh|bash|[mc]?js|ts)$/.test(n)) return [];
+		const text = read({ path: `${folder}/${path}` });
+		return text === null ? filesOf(`${path}/`) : text.length > 1000000 ? [] : [{ path, text: placed(text.replaceAll("\r", "")) }];
+	});
+}
+
+const OUT = "`harness server` or a part can: docs/servers.md";
+function lacks({ sort, name, sure, needed }) {
+	if (sort === "program") {
+		const one = name.split("|").find(has);
+		if (!one) return "isn't on this machine, or not where a sandbox sees it";
+		if (mayRun(one)) here.add(one); else if (sure || !runs.length) gives.add(`run ${one}`);
+	}
+	if (sort === "python") { if (!hasPython(name)) return "for Python isn't installed for the whole machine"; here.add(name) }
+	if (sort === "node") return "for Node doesn't come with it, and nothing is fetched";
+	if (sort === "network") return name.startsWith("git ") ? "asks other machines. The tool `git` stays on this one, and pushing is yours to do" : `asks other machines, and nothing that ${agent} starts reaches any. ${OUT}`;
+	if (sort === "key") return isKey(name) ? `is a key, and nothing that ${agent} starts gets one. ${OUT}` : `has to be set for it, and what ${agent} starts is told nothing like that`;
+	if (sort === "agent") return "is the program of another agent, with settings and keys of its own";
+	if (sort === "server") { if (!servers.includes(name)) return `is a server that ${agent} doesn't have: harness server add ${name}`; here.add(name) }
+	if (sort === "skill" && !had.includes(name.split(":")[1])) return "is another skill";
+	if (sort === "git") { if (name) return "isn't among what the tool `git` does here"; if (!git) gives.add("git yes") }
+	if (sort === "file") return "is a file that didn't come with it";
+	if (sort === "path") return "is a folder of another program";
+	if (sort === "blank") return "is filled in by another agent, and stays as it is here";
+	if (sort === "system") return "is what it is made for, and this is something else";
+	if (sort === "tool") {
+		const ours = OURS.get(name);
+		if (ours === "-") return "is a tool that there is nothing like here";
+		if (ours === "run") starts = true; else if (!parts.includes(ours)) return `is a tool of another agent. The part \`${ours}\` does that here: harness part add ${ours}`;
+	}
+}
+
+let starts = false;
+const here = new Set(), gives = new Set(), had = [name, ...skills(`${mine}/skills`)], all = needsOf(filesOf(""));
+const begun = all.some(n => n.sort === "python" && n.from === TOP && hasPython(n.name));
+const groups = [new Map(), new Map()];
+for (const n of all) {
+	const why = lacks(n), to = groups[n.sure && !(begun && n.sort === "python" && n.from === TOP) ? 0 : 1];
+	if (why) to.set(why, [...to.get(why) ?? [], `${n.name} (${n.from})`]);
+}
+if (starts && !runs.length && !gives.size) gives.add("run PROGRAM");
+const shown = (title, rows) => rows.length ? `\n${title}\n${rows.map(r => `  ${r}\n`).join("")}` : "";
+const group = (title, g) => shown(title, [...g].flatMap(([why, names]) => [names.slice(0, 6).join(", ") + (names.length > 6 ? ` and ${names.length - 6} more` : ""), `  ${why}`]));
+say({ text: shown("It needs this, and that is here", here.size ? [[...here].join(", ")] : []) + shown(`It needs this in agents/${agent}/settings`, [...gives]) + group("Without this it gets stuck", groups[0]) + group("Its words speak of this too, and that isn't here. Some of it may not work", groups[1])
+	+ (groups[0].size + groups[1].size ? "" : `\nNothing${gives.size ? " else" : ""} is missing here, as far as its words say.\n`) });
+return groups[0].size ? 1 : 0;
+"#

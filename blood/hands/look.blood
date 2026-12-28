@@ -18,23 +18,29 @@ fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, bare: 
     if kind_of(folder.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)?) is .Dir {
         let within = folder.open_dir_at_nofollow(place.name)?
         defer std.os.DirFd.close_quiet(move within)
-        return h.listing(within, place.path)?
+        return h.listing(within, place.path, bare)?
     }
     let file = open_file(folder, place.name)?
     defer std.os.close_quiet(move file)
     if bare { return as_it_is(file, from, lines)? }
-    a_page(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
+    // Several are often read at once, and one that only says "pine.md" could be any of them. With this line a small model got 32 of
+    // 40 questions about papers right that contradict each other, and 16 without.
+    let text = a_page(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
+    if text.starts_with(NOT_TEXT) { text } else { "[${harness.small.swap(path, "\n", " ")}]\n$text" }
 }
 
-priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+/// For whoever reads it each name comes with its folder, because it is what they will ask for next, and tell a worker. With names
+/// alone a small model asked for `pine.md` instead of `reports/pine.md` 119 times in 420 runs. A program gets the names.
+priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str, bare: bool) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
     let (all, more) = h.entries(folder, path, 10_000)?
     let out = ""
     let left: u64 = 0
     let hidden: u64 = 0
     for e in all {
         if e.hidden { hidden += 1; continue }
-        if left > 0 || out.len() + e.raw.len() > ROOM { left += 1; continue }
-        out.push("${clean(e.raw)}${match e.kind { .Dir => "/", .Symlink => "@", .File => "", .Other => "|" }}\n")
+        let name = if bare { clean(e.raw) } else { e.path.clone() }
+        if left > 0 || out.len() + name.len() > ROOM { left += 1; continue }
+        out.push("$name${match e.kind { .Dir => "/", .Symlink => "@", .File => "", .Other => "|" }}\n")
     }
     if left > 0 || more { out.push("[$left${if more { "+" } else { "" }} more]\n") }
     if hidden > 0 { out.push("[$hidden you may not see]\n") }
@@ -58,8 +64,12 @@ priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str 
 /// The most a reader goes through at once.
 const FOR_READER: u64 = 200_000
 
-/// For a reader, who sees much more than fits in the conversation.
-fn Hands.look_through(h: Hands, path: str, from: Option<i64>, lines: Option<i64>) -> str
+/// What is as short as this isn't worth a reader: one more request, and what it leaves out is gone. If `look` would show only some of its
+/// lines, it is worth one.
+const SHORT: u64 = 4_096
+
+/// For a reader, who sees much more than fits in the conversation. Nothing if whoever asks can as well read it.
+fn Hands.look_through(h: Hands, path: str, from: Option<i64>, lines: Option<i64>) -> Option<str>
     needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
     let place = h.place(path, false)?
     let folder = h.folder(place.folders, false)?
@@ -78,7 +88,8 @@ fn Hands.look_through(h: Hands, path: str, from: Option<i64>, lines: Option<i64>
     }
     let whole = !page.full
     let text = page.done(read)
-    if whole { text } else { "$text\n[This isn't all of the file. End your answer with: `I read up to line ${page.number - 1}`.]" }
+    if whole && text.len() <= SHORT && page.number - 1 < page.from + within_reach(lines, 400, 2_000) && !text.split("\n").any({ l => l.len() > LINE }) { return .None }
+    .Some(if whole { text } else { "$text\n[This isn't all of the file. End your answer with: `I read up to line ${page.number - 1}`.]" })
 }
 
 /// Lines `from` and on, as they are in the file. There are no numbers before them, as small models copy those into other files.

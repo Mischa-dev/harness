@@ -12,6 +12,15 @@ pub fn look_at(folder: str) -> Shared<Mutex<Store>> needs { std.sys.Fs } fails {
 
 pub fn put_away(move store: Shared<Mutex<Store>>) needs { std.sys.Fs } { store.release_with { move m => m.into_inner().close() } }
 
+/// Up to `room` names of those whose time came before `until`, for whoever only looks.
+pub fn late_in(store: Shared<Mutex<Store>>, until: u64, room: u64) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    store.with_mutex({ mut s =>
+        let names: Vec<str> = []
+        for key in s.due(until, room)? { let name = s.name_of(key)?; if name != "" { names.push(name) } }
+        s.lives.those(names)
+    })
+}
+
 /// An agent as it is taken off the shelf.
 pub struct Kept {
     pub last: Last
@@ -27,6 +36,8 @@ pub shareable service Shelf {
     fn has(name: str) -> bool fails { std.sys.IoError }
     /// Everything it takes to go on with a life. With `whole`, all that ever happened comes back.
     fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError }
+    /// Only the newest record of a life, for whoever reads on from there.
+    fn last(name: str) -> Option<Last> fails { std.sys.IoError }
     /// Someone new, with what is known of their life already and with letters, all of it or nothing.
     /// False if the name is taken.
     fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError }
@@ -68,16 +79,21 @@ pub shareable service Shelf {
     fn agents() -> u64
     /// Up to `most` names, in no order.
     fn names(most: u64) -> Vec<str> fails { std.sys.IoError }
+    /// Says which life is whose. See [[Lives.give]]. It is kept nowhere, so whoever opens the store says it again.
+    fn give(_name: str, _life: str) -> str { "" }
+    /// The name of the life that somebody has. For somebody who has none it begins with [[NO_LIFE]].
+    fn life(name: str) -> str { name.clone() }
 }
 
 /// One record of a life: its body, and how many things had happened before it.
 pub struct Past { pub before: u32, pub body: std.bytes.Bytes }
 
 pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
-    fn has(name: str) -> bool fails { std.sys.IoError } { store.with_mutex({ mut s => s.head_place(s.key_of(name))? }) != 0 }
-    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError } { store.with_mutex({ mut s => s.found(s.key_of(name), whole)? }) }
+    fn has(name: str) -> bool fails { std.sys.IoError } { store.with_mutex({ mut s => s.head_place(s.key_for(name))? }) != 0 }
+    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError } { store.with_mutex({ mut s => s.found(s.key_for(name), whole)? }) }
+    fn last(name: str) -> Option<Last> fails { std.sys.IoError } { store.with_mutex({ mut s => s.last(s.key_for(name))? }) }
     fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError } {
-        let at = store.with_mutex({ mut s => s.born_with(name, due, life, letters)? })
+        let at = store.with_mutex({ mut s => s.born_with(s.lives.of(name), due, life, letters)? })
         if at != 0 { settle(store, at)? }
         at != 0
     }
@@ -114,15 +130,15 @@ pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
     }
     fn keep_state(last: Last, body: [u8]) fails { std.sys.IoError } { store.with_mutex({ mut s => s.keep_state(last.head.key, last.at, body)? }) }
     fn leave(name: str, now: u64, body: [u8]) -> bool fails { std.sys.IoError } {
-        let at = store.with_mutex({ mut s => if s.leave(s.key_of(name), now, body)? { s.newest() } else { 0 } })
+        let at = store.with_mutex({ mut s => if s.leave(s.key_for(name), now, body)? { s.newest() } else { 0 } })
         if at == 0 { return false }
         settle(store, at)?
         true
     }
     fn letters(key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> fails { std.sys.IoError } { store.with_mutex({ mut s => s.letters(key, took)? }) }
-    fn expect(name: str, took: u64, due: u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.expect(s.key_of(name), took, due)? }) }
-    fn park(name: str, took: u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.park(s.key_of(name), took)? }) }
-    fn wish_again(name: str) fails { std.sys.IoError } { store.with_mutex({ mut s => s.wish_again(s.key_of(name))? }) }
+    fn expect(name: str, took: u64, due: u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.expect(s.key_for(name), took, due)? }) }
+    fn park(name: str, took: u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.park(s.key_for(name), took)? }) }
+    fn wish_again(name: str) fails { std.sys.IoError } { store.with_mutex({ mut s => s.wish_again(s.key_for(name))? }) }
     fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError } { store.with_mutex({ mut s => s.places(last.at, from)? }) }
     fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError } { store.with_mutex({ mut s => s.read(places)? }) }
     fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError } { store.with_mutex({ mut s => s.read_own(last.head.key, place)? }) }
@@ -139,7 +155,7 @@ pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
         write_marks(folder, last.head.key, at, bytes)?
     }
     fn remove(name: str) fails { std.sys.IoError } {
-        let .Some(gone) = store.with_mutex({ mut s => s.say_gone(s.key_of(name))? }) else { return }
+        let .Some(gone) = store.with_mutex({ mut s => s.say_gone(s.key_for(name))? }) else { return }
         settle(store, gone.at)?
         store.with_mutex({ mut s => s.erase_gone(gone, true)? })
     }
@@ -152,9 +168,11 @@ pub layer Shelf.Open(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
         }
         while store.with_mutex({ mut s => s.squeeze(64)? }) {}
     }
-    fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.mended()?; s.due_names(now, room)? }) }
+    fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError } { store.with_mutex({ mut s => s.mended()?; let (names, next) = s.due_names(now, room)?; (s.lives.those(names), next) }) }
     fn agents() -> u64 { store.with_mutex { mut s => s.agents() } }
-    fn names(most: u64) -> Vec<str> fails { std.sys.IoError } { store.with_mutex({ mut s => s.names(most)? }) }
+    fn names(most: u64) -> Vec<str> fails { std.sys.IoError } { store.with_mutex({ mut s => s.lives.those(s.names(most)?) }) }
+    fn life(name: str) -> str { store.with_mutex { mut s => s.lives.of(name) } }
+    fn give(name: str, life: str) -> str { store.with_mutex { mut s => s.lives.give(name, life) } }
 }
 
 /// Begins a life that may have a past. Answers a place that has to be on disk before it counts, or 0
@@ -175,14 +193,14 @@ const FULL: u64 = 8_388_608
 /// took, and what has to be on disk before that counts.
 fn Store.all_born(mut s: Store, names: [str]) -> (u64, u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let (count, i) = (0u64, 0u64)
-    while i < names.len && (i == 0 || s.frame.len() < FULL) { if s.born(names[i], 0)? is .Some(_) { count += 1 }; i += 1 }
+    while i < names.len && (i == 0 || s.frame.len() < FULL) { if s.born(s.lives.of(names[i]), 0)? is .Some(_) { count += 1 }; i += 1 }
     (count, i, s.newest())
 }
 
 /// The same for a letter.
 fn Store.left_with_all(mut s: Store, names: [str], now: u64, body: [u8]) -> (u64, u64, u64) needs { std.sys.Fs } fails { std.sys.IoError } {
     let (count, i) = (0u64, 0u64)
-    while i < names.len && (i == 0 || s.frame.len() < FULL) { if s.leave(s.key_of(names[i]), now, body)? { count += 1 }; i += 1 }
+    while i < names.len && (i == 0 || s.frame.len() < FULL) { if s.leave(s.key_for(names[i]), now, body)? { count += 1 }; i += 1 }
     (count, i, s.newest())
 }
 
@@ -253,6 +271,9 @@ fn Store.names(s: Store, most: u64) -> Vec<str> needs { std.sys.Fs } fails { std
     out
 }
 
+/// The key of the life that `name` has.
+fn Store.key_for(s: Store, name: str) -> u64 { if s.lives.is_plain() { s.key_of(name) } else { s.key_of(s.lives.of(name)) } }
+
 fn Store.head_place(s: Store, key: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } { if s.find(key)? is .Some(p) { p.head } else { 0 } }
 
 /// The place after everything that was added.
@@ -263,6 +284,10 @@ fn Store.start_if_untidy(mut s: Store, resting: bool) -> Option<Tidying> needs {
     if !s.is_untidy(resting) || s.pen is .None { return .None }
     s.save()?
     .Some(s.begin_tidying())
+}
+
+fn Store.last(s: Store, key: u64) -> Option<Last> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if s.find(key)? is .Some(p) { .Some(Last { at: p.head, head: s.head_of(p.head)? }) } else { .None }
 }
 
 /// What it takes to wake someone.

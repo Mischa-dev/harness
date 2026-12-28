@@ -45,10 +45,11 @@ priv fn send(line: Shared<Line>, p: harness.mcp.Post, hear: |harness.mcp.Head, [
 
 /// The request's head, or `.None` if something in it could end a header early.
 priv fn head_of(line: Shared<Line>, p: harness.mcp.Post) -> Option<Vec<u8>> {
-    let out = "POST ${p.url} HTTP/1.1\r\nhost: localhost\r\ncontent-length: ${p.body.len()}\r\n"
+    // No server says a key back to us: the broker takes it out of the answer.
+    let out = "POST ${p.url} HTTP/1.1\r\nhost: localhost\r\nx-harness-for: *\r\ncontent-length: ${p.body.len()}\r\n"
     for (name, value) in p.headers { out.push("$name: $value\r\n") }
     line.with { l => for (name, value) in l.headers { out.push("$name: $value\r\n") } }
-    let lines = 3 + p.headers.len() + line.with { l => l.headers.len() }
+    let lines = 4 + p.headers.len() + line.with { l => l.headers.len() }
     for c in p.url.chars() { if c <= ' ' || c > '~' { return .None } }
     if !p.url.starts_with("/") || out.count("\n") != lines || out.count("\r") != lines { return .None }
     .Some(std.bytes.of_str("$out\r\n"))

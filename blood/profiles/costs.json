@@ -1,0 +1,64 @@
+{
+ "on": "2026-12-28",
+ "profiles": {
+  "complete": {
+   "rest": "3 processes with 21.6 MB together, woken 1 times in 10 s",
+   "turn": "21,908 bytes to the model for `Hello`, 16,741 of them for 35 tools. Four bytes are about one token"
+  },
+  "developer": {
+   "rest": "3 processes with 21.1 MB together, woken 1 times in 10 s",
+   "turn": "15,849 bytes to the model for `Hello`, 12,656 of them for 29 tools. Four bytes are about one token"
+  },
+  "minimal": {
+   "rest": "2 processes with 3.6 MB together, woken 1 times in 10 s",
+   "turn": "8,277 bytes to the model for `Hello`, 6,151 of them for 16 tools. Four bytes are about one token"
+  },
+  "personal": {
+   "rest": "2 processes with 4.3 MB together, woken 1 times in 10 s",
+   "turn": "15,135 bytes to the model for `Hello`, 10,965 of them for 24 tools. Four bytes are about one token"
+  },
+  "server": {
+   "rest": "2 processes with 3.9 MB together, woken 1 times in 10 s",
+   "turn": "10,050 bytes to the model for `Hello`, 7,924 of them for 20 tools. Four bytes are about one token"
+  }
+ },
+ "archived": "2026-12-28",
+ "archives": {
+  "complete": {
+   "packed": 9916283,
+   "programs": 16541829,
+   "unpacked": 19091780,
+   "files": 348
+  },
+  "developer": {
+   "packed": 5440394,
+   "programs": 9494848,
+   "unpacked": 10168339,
+   "files": 89
+  },
+  "embedded": {
+   "packed": 698088,
+   "programs": 1218869,
+   "unpacked": 1296714,
+   "files": 16
+  },
+  "minimal": {
+   "packed": 3710544,
+   "programs": 6683992,
+   "unpacked": 6821682,
+   "files": 17
+  },
+  "personal": {
+   "packed": 5194031,
+   "programs": 8778104,
+   "unpacked": 9873448,
+   "files": 130
+  },
+  "server": {
+   "packed": 5277451,
+   "programs": 9099496,
+   "unpacked": 9892486,
+   "files": 93
+  }
+ }
+}

@@ -2,13 +2,15 @@
 // it runs the repository's own checks, and somebody who hasn't seen the work reads the change.
 //
 //   part coder any
-//   set coder check python3 -m unittest      the command that has to pass. Without it, one is looked for
+//   must tests run python3 -m unittest       in the agent's settings: what has to hold. Then the harness itself checks it, on a
+//                                            copy, and what it says goes. This is the only way to an answer that is `verified`
+//   set coder check python3 -m unittest      without that, the command that has to pass. Without this too, one is looked for
 //   set coder deep NAME                      a model of its owner that thinks harder. It reviews, and takes over
 //                                            when the checks fail. It has to be in the agent's settings: `also NAME`
 //   set coder reviews 2                      how often a change is read again after a remark. 0 for never
 part({
   about: "Programs with checks and a review before it is done",
-  needs: { model: true, look: true, tools: ["look", "find", "write", "edit", "move", "run", "git", "code", "remember", "recall", "more", "skill"] },
+  needs: { model: true, look: true, tools: ["checks", "look", "find", "write", "edit", "move", "run", "git", "code", "remember", "recall", "more", "skill"] },
 });
 
 const REVIEWER = `You review a change to a program. Somebody else wrote it, and you see what was asked for, what changed, and what the checks say.
@@ -56,7 +58,8 @@ loop((turn, host) => {
   const before = {};                 // each file it touched, as it was
   let answer = "";                   // what it said before the review
   const deep = String(host.config.deep || "");
-  let failed = 0, check = checkOf(host, top), stale = false, unread = false, reviews = 0, rounds = 0, report = "";
+  // What the owner said has to hold is checked by the harness. It isn't for this loop to say what counts as passed.
+  let failed = 0, check = checkOf(host, top), unproven = "", stale = false, unread = false, reviews = 0, rounds = 0, report = "";
   const most = host.config.reviews === undefined ? 2 : Number(host.config.reviews);
 
   for (;;) {
@@ -83,17 +86,25 @@ loop((turn, host) => {
     if (r.text === "" && !r.calls.length && rounds++ < 2) { talk.push("Go on, or say what you did."); continue }
 
     // It says that it is done.
-    if (stale && check && rounds < 8) {
+    const owners = stale && tryTo(() => host.call("checks", {}), null);   // There is no such tool without a `must`.
+    if (stale && (owners || check)) {
       stale = false;
-      const said = tryTo(() => String(host.call("run", { program: check[0], args: check.slice(1), seconds: 300 })), null);
-      if (said === null) check = null;   // It may not run that here.
-      else {
-        report = `$ ${check.join(" ")}\n${said.slice(0, 200)}\n${said.slice(-2500)}`;
-        if (!said.startsWith("[exit 0]") && !/no tests ran|Ran 0 tests/i.test(said)) {
-          rounds++; failed++;
-          talk.push(r, `You aren't done: the checks fail.\n\n${report}\n\nIf that was so before your change and has nothing to do with it, say so.`);
-          continue;
-        }
+      let bad = false;
+      if (owners) {
+        const v = owners;
+        bad = v.verdict === "failed";
+        report = v.checks.map(c => `${c.name}: ${c.outcome}\n${c.said}`).join("\n\n");
+      } else {
+        const said = tryTo(() => String(host.call("run", { program: check[0], args: check.slice(1), seconds: 300 })), null);
+        const none = said !== null && /no tests ran|Ran 0 tests|^# tests 0$/im.test(said);
+        bad = said !== null && !none && !said.startsWith("[exit 0]");
+        report = said === null ? `\`${check.join(" ")}\` can't be run here.` : `$ ${check.join(" ")}\n${said.slice(0, 200)}\n${said.slice(-2500)}`;
+        unproven = said === null ? `\`${check.join(" ")}\` couldn't be run, so nothing here is tested.` : none ? `\`${check.join(" ")}\` found no tests, so nothing here is tested.` : bad ? `\`${check.join(" ")}\` still fails.` : "";
+      }
+      if (bad && rounds < 8) {
+        rounds++; failed++;
+        talk.push(r, `You aren't done: the checks fail.\n\n${report}\n\nIf that was so before your change and has nothing to do with it, say so.`);
+        continue;
       }
     }
     if (unread && reviews < most) {
@@ -104,7 +115,7 @@ loop((turn, host) => {
         return before[path] === null ? `New file ${path}:\n${now}` : now === null ? `Deleted: ${path}` : difference(path, String(before[path]), String(now));
       }).filter(Boolean).join("\n\n");
       if (change) {
-        const v = host.ask({ model: deep, system: REVIEWER, messages: [`What was asked for:\n${asked.join("\n\n")}\n\nWhat changed:\n${change.slice(0, 60000)}\n\nThe checks:\n${report || "There are none."}\n\nWhat its author says:\n${r.text}`] });
+        const v = host.ask({ model: deep, system: REVIEWER, messages: [`What was asked for:\n${asked.join("\n\n")}\n\nWhat changed:\n${change.slice(0, 60000)}\n\nThe checks:\n${report || "There are none."}`] });
         if (v.stop !== "news" && v.text.trim() && !/^\W*APPROVED/.test(v.text)) {
           answer = r.text;
           talk.push(r, `Somebody read your change and says:\n\n${v.text}\n\nLook into each point. Put right what is really wrong, and leave the rest.`);
@@ -112,10 +123,12 @@ loop((turn, host) => {
         }
       }
     }
-    if (!answer) return r.text;
+    // Whatever the model makes of it, this loop saw what it saw. With the owner's checks the harness adds what is so.
+    const seal = text => unproven ? `${text}\n\n(${unproven})` : text;
+    if (!answer) return seal(r.text);
     // Whoever asked for this knows nothing of a review.
     const last = host.ask({ messages: [`You were asked:\n${asked.join("\n\n")}\n\nYou did it, and wrote:\n${answer}\n\nThen a colleague had remarks, and after those you wrote:\n${r.text}\n\nWrite the one message for whoever asked: what was wrong, what you changed, how you know that it works, and what is left. Say nothing about the review.`] });
-    return last.text || r.text;
+    return seal(last.text || r.text);
   }
 });
 

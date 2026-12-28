@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stands in for the C compiler of a build, and keeps what Blood hands it of the functions that Compiled.lean is
+# about. `../tools/small-clang` still does the work, so what comes out is what is shipped. Blood wants `clang` in the name.
+if [ "$1" = -c ]; then
+    for last; do :; done
+    case $last in *.ll)
+        awk '/^define .*@"?blood\$(core_harness\.core\.|std\.u64\.)/ { p = 1 } p { print } /^}/ { p = 0 }' "$last" > "$CATCH/$$.ll" ;;
+    esac
+fi
+exec "$(dirname "$0")/../tools/small-clang" "$@"

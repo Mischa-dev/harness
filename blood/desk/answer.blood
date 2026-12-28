@@ -1,0 +1,86 @@
+/// What the page can ask this program for, besides the harness. Each is one JSON object, `{"do":WHAT,...}`, and so is each answer.
+/// If something can't be done, it is `{"wrong":"why"}`.
+namespace harness.desk
+
+/// Either the answer, or what has to run for it.
+enum Then {
+    Now(str)
+    Start(Run)
+}
+
+fn wrong(why: str) -> str { "{\"wrong\":${std.json.encode(why)}}" }
+
+fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+fn answer(root: str, body: str) -> Then needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(body)
+    let .Some(ask) = parsed else { return .Now(wrong("that isn't JSON")) }
+    let (of, file) = (text_of(ask, "of"), text_of(ask, "file"))
+    if of != "" && !harness.core.is_agent(of) { return .Now(wrong("there is no agent called that")) }
+    let known = of == "" || (std.sys.Fs.exists("$root/agents/${harness.core.kind_of(of)}") catch { _ => false })
+    if !known { return .Now(wrong("there is no agent called that")) }
+    try {
+        match text_of(ask, "do") {
+            "home" => .Now(home_now(root))
+            "text" => .Now(shown_text(root, file)?)
+            "try" => .Now(tried(root, file, text_of(ask, "text"))?)
+            "save" => .Now(saved(root, file, text_of(ask, "text"), text_of(ask, "mark"))?)
+            "old" => .Now(old_text(root, file, text_of(ask, "at"))?)
+            "skills" => .Now(skills_of(root, of))
+            "files" => .Now(files_of(root, of, text_of(ask, "path"), text_of(ask, "in") == "kept", text_of(ask, "whole") == "yes")?)
+            "git" => { allowed_file(file)?; .Start(git_of(root, file, text_of(ask, "at"))?) }
+            "run" => {
+                let what = text_of(ask, "what")
+                if brought(root, what, of, ask)? is .Some(r) { return .Start(r) }
+                .Start(run_of(root, what, of, text_of(ask, "part"), text_of(ask, "agree"))?)
+            }
+            _ => .Now(wrong("the program doesn't know that. Is the page from another version?"))
+        }
+    } catch {
+        Wrong { why } => .Now(wrong(why))
+        std.sys.IoError { path, kind } => .Now(wrong("$path: ${kind.message()}"))
+    }
+}
+
+/// Why something isn't done, in words for a person.
+struct Wrong { why: str }
+
+fn no(why: str) -> Wrong { Wrong { why: why.clone() } }
+
+/// How things are, for when the harness itself can't say it.
+priv fn home_now(root: str) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    let agents: Vec<str> = []
+    let home: Result<harness.home.Home, harness.settings.Problem> = try home_here(root)
+    let entries = std.sys.Fs.list("$root/agents") catch { _ => [] }
+    let names = [e.name.clone() for e in entries if e.kind is .Dir && harness.core.is_agent(e.name)]
+    harness.small.sort_names(mut names)
+    for n in names {
+        let why: Option<Finding> = if home is .Ok(h) { wrong_here(root, h, n) } else { .None }
+        agents.push(if why is .Some(f) { "{\"name\":${std.json.encode(n)},\"wrong\":${f.line_of()}}" } else { "{\"name\":${std.json.encode(n)}}" })
+    }
+    let main = if home is .Err(p) { ",\"wrong\":${Finding.of(root, p).line_of()}" } else { "" }
+    let backup: Option<Vec<u8>> = try std.sys.Fs.read("$root/harness.backup")
+    let last = ""
+    if backup is .Some(b) {
+        let v: Option<std.json.Value> = try std.json.Value.parse(std.text.from_utf8_lossy(b))
+        if v is .Some(v) && v.get_view("at") is .Some(at) { last = ",\"backup\":{\"at\":${std.json.encode(at)},\"to\":${std.json.encode(text_of(v, "to"))},\"there\":${std.sys.Fs.exists(text_of(v, "to")) catch { _ => false }}}" }
+    }
+    let running = harness.line.answers("$root/harness.sock")
+    "{\"root\":${std.json.encode(root)},\"now\":${now()},\"running\":$running,\"broker\":${harness.line.answers("$root/broker.sock")},\"agents\":[${std.text.join(agents, ",")}],\"log\":${std.json.encode(end_of("$root/harness.log"))}$main$last}"
+}
+
+fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+/// The last lines of a log, which can be long.
+priv fn end_of(path: str) -> str needs { std.sys.Fs } {
+    let bytes: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded_nofollow(path, 64_000_000)
+    let .Some(b) = bytes else { return "" }
+    let text = std.text.from_utf8_lossy(b.view_range(b.len().saturating_sub(12_000), b.len()))
+    let lines = text.lines()
+    std.text.join([l.clone() for l in lines.slice(lines.len().saturating_sub(40), lines.len())], "\n")
+}
+
+priv fn skills_of(root: str, of: str) -> str needs { std.sys.Fs } {
+    let all = [("{\"name\":${std.json.encode(s.name)},\"about\":${std.json.encode(s.about)},\"path\":${std.json.encode(s.path)},\"own\":${s.own}}") for s in harness.skills.all_in("$root/agents/${harness.core.kind_of(of)}/skills")]
+    "{\"skills\":[${std.text.join(all, ",")}]}"
+}

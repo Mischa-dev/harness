@@ -1,11 +1,26 @@
 /// The words the runtime itself puts in front of the model.
 namespace harness.core
 
+/// Comes before what is only for the owner in the reason why something needs a yes. It is what exactly would happen, and
+/// may have words of strangers in it.
+pub const SHOWS: str = "\n\nThis is what it is about. Your agent doesn't get to see it:\n"
+
+/// Why something needs a yes, as far as the agent may read it.
+pub fn unshown(why: str) -> str { why[..why.find(SHOWS) ?? why.len()].clone() }
+
 /// The start of every turn: the time, and the runtime's own records. It has counts and the agent's
 /// own words, never anyone else's.
 priv fn situation(s: State, local: i64) -> str {
     let out = "Now: ${clock_text(local)} (your owner's time)."
     let opens = s.messages.len() == 0 || s.fresh
+    // Told on a Monday "on Thursday", models took a day two weeks off. This is short, and nobody has to count.
+    if opens || (s.messages[s.messages.len() - 1].at + (local - s.at)) / DAY != local / DAY {
+        out.push(" The next days:")
+        for i in 1..8i64 { let day = clock_text(local + i * DAY); out.push("${if i > 1 { "," } else { "" }} ${day[..4]}${day[12..14]}") }
+        out.push(".")
+    }
+    // Without this a model sees the time and nothing else, and greets somebody who isn't there.
+    if s.inbox.is_empty() { out.push("\n\nNobody wrote. You look around by yourself: is there something to do, or news that somebody should have now? Nobody gets what you answer here, so `say` it to them. Mostly there is nothing, and then you leave it.") }
     if opens && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
     if opens && s.notes.len() > 0 {
         out.push("\n\nYour notes:")
@@ -25,9 +40,13 @@ priv fn situation(s: State, local: i64) -> str {
         out.push("\n\nComing up. You will wake for each at its time, so do none of it before:")
         harness.small.sort(mut due) { a, b => a.at < b.at }
         for d in due.slice(0, std.num.min<u64>(due.len(), 5)) {
-            out.push("\n- ${clock_text(d.at + (local - s.at))}${d.repeat.words()}: ${brief(d.text)} [${d.key}]")
+            out.push("\n- ${clock_text(d.at + (local - s.at))}${d.goes_on(((local - s.at) / 60_000).to_i32())}: ${brief(d.text)} [${d.key}]")
         }
         if due.len() > 5 { out.push("\n(${due.len() - 5} more)") }
+    }
+    if !s.parts.paused.is_empty() {
+        out.push("\n\nPaused by your owner, so it doesn't come:")
+        for d in s.parts.paused { out.push("\n- ${brief(d.text)} [${d.key}]") }
     }
     if s.workers.len() > 0 {
         out.push("\n\nYour workers:")
@@ -85,6 +104,21 @@ priv fn view(text: str, call: u64) -> str {
     "${text[0..head]}\n[... ${tail - head} bytes left out. Read them with more(call: $call, from: $head).$odd]\n${text[tail..text.len()]}"
 }
 
+/// A message that is longer isn't shown whole, whatever the model could take. It is as much as a whole conversation may be.
+const LONG_MESSAGE: u64 = 262_144
+
+/// How `more` finds a message again, by its words as the model sees them. No call gets that far.
+pub fn id_of_words(words: str) -> i64 { 1_000_000_000 + (std.hash.xxh64(words, 0) % 1_000_000_000).to_i64() }
+
+/// Something that was heard, as in [[shown]], by its start and end if it is longer than `most`.
+fn in_view(text: str, most: u64) -> str {
+    let at = (text.find("\n") catch { std.NotFound => return text.clone() }) + 1
+    if text.len() - at <= std.num.max<u64>(most, VIEW) || !text[at..].starts_with("> ") { return text.clone() }
+    let words = text[at..].clone()
+    let short = view(words, id_of_words(words).to_u64())
+    "${text[..at]}$short"
+}
+
 /// One short line.
 pub fn brief(text: str) -> str {
     let line = harness.small.swap(harness.small.swap(text, "\n", " "), "\r", " ")
@@ -122,29 +156,33 @@ const GONE: str = "[wiped]"
 /// The text without these words, in large letters or small.
 fn without(text: str, words: str) -> str {
     let (low, what) = (text.lower(), words.lower())
-    if what == "" || !low.contains(what) { return text.clone() }
+    // The harness's own line is looked for in another way.
+    let seal = words == SEAL
     // Some letters are longer in small, and then there is no telling where the words are.
-    if low.len() != text.len() || what.len() != words.len() { return GONE.clone() }
-    let out = ""
-    let at: u64 = 0
-    loop {
-        let found: Option<u64> = try low[at..].find(what)
-        let .Some(i) = found else { break }
-        out.push(text[at..at + i])
+    if low.len() != text.len() && !seal && low.contains(what) { return GONE.clone() }
+    let (out, at, met) = ("", 0u64, 0u64)
+    while words != "" {
+        let (from, to) = if seal { seal_in(text, at, mut met) } else { let i = low.find_from(what, at) catch { _ => break }; (i, i + what.len()) }
+        if to == 0 { break }
+        out.push(text[at..from])
         out.push(GONE)
-        at += i + what.len()
+        at = to
+        met = 0
     }
     out.push(text[at..])
     out
 }
+
+priv fn wipe_due(mut all: Vec<Due>, words: str) { for d in mut all { d.text = without(d.text, words); d.key = without(d.key, words) } }
 
 /// Takes the words out of whatever comes up by itself. The conversation goes as a whole, before the
 /// next turn, and what is in the log is struck by its number.
 fn State.wipe(mut s: State, words: str) {
     for a in mut s.inbox { a.text = without(a.text, words) }
     s.wipe_parts(words)
-    for d in mut s.due { d.text = without(d.text, words); d.key = without(d.key, words) }
+    wipe_due(mut s.due, words)
+    wipe_due(mut s.parts.paused, words)
     for w in mut s.workers { w.task = without(w.task, words) }
     s.handoff = without(s.handoff, words)
-    s.edit_turn { mut t => if t.owed is .Some(a) { t.owed = .Some(Arrival { text: without(a.text, words), ..a.clone() }) } }
+    s.edit_turn { mut t => for a in mut t.owed { a.text = without(a.text, words) } }
 }

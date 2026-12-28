@@ -62,6 +62,10 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `kept` | The files of a conversation, and what is said about them | files |
 | `channel` | What every way in from elsewhere needs: a line to the harness, pairing, and sending each thing once | clock, files, network, programs |
 | `channel/telegram`, `channel/webhook` | Two of them, each a program of its own | clock, files, network, programs |
+| `beside` | Looks after channels and models that somebody packed. A program of its own, `harness-beside`, started only in a home that has one | clock, files, network, programs |
+| `signin` | Gets a key by a sign-in in the browser, and the next one before it ends. A program of its own, `harness-sign`, started for that and never staying | clock, files, network, programs, `curl` |
+| `reach` | Which hosts programs in the sandbox may reach, and how it is seen what one of them really asks for | nothing |
+| `reach/cli` | Holds them to it, and lets people get to a port in there. A program of its own, `harness-reach`, that stands in front of bubblewrap while a program runs whose owner named hosts or ports | clock, files, network, programs, C's lookup of names |
 | `hook` | Signed webhooks, in a process of its own but the same file: `harness hook` | files, network |
 | `page` | Reads public web pages, as an MCP server of its own in the same file: `harness page` | network, `curl` |
 | `index` | An earlier way to search a million messages. It ranks whole messages, no program uses it, and it stays to compare with. [The journal](docs/journal.md) says why | files |
@@ -69,6 +73,29 @@ Each part is a Blood package. Its `caps` say what it may touch, and the compiler
 | `embed` | The small agent as a C library, with the tools of the program that loads it | Clock, files, network, calling the address it was given |
 
 `tiny` and `full` are the same system with different parts. What a program leaves out isn't in it: `tiny` has no MCP, no sandbox, no interpreter and no threads.
+
+## A way out of the sandbox
+
+A program that an agent runs has no network. Where the owner wrote a line `reach`, `harness-reach` starts the sandbox in place of the harness, and stands outside of it until it ends.
+
+The sandbox still has no network but a loopback of its own. The first program in there is `harness-reach` too. It makes a socket that listens on 127.0.0.1:3128, hands it out to the one outside, closes all that it has, and becomes the program that is meant. A socket belongs to the network that it was made in, whoever holds it. So what connects to that port in there talks to a program out here, and there is nothing of ours inside to talk to, stop or take over, and no socket file that another agent could find. In the other direction it hands out sockets that aren't connected yet: outside they are connected to a port in there when somebody comes to 127.0.0.1 here.
+
+Outside, each connection has to begin with `CONNECT HOST:443`. The host has to be one of the owner's, letter by letter. Otherwise its name isn't even looked up, because a question for a name carries a message too. All of its addresses have to be public ones and none of this machine's, and the connection goes to the very address that was looked at. Then the program has to greet that host by TLS, and the name in the greeting has to be the same. A greeting that hides its name or has two is refused, and so is a second one that differs, where the server asked for a second. After that the bytes go through as they are.
+
+What a program wrote is taken for its own only if nobody was reached. The program shares its output with `harness-reach`, and can fill it, empty it or write on for a moment after its end. So a line that says that somebody was reached can be kept away. The harness gives `harness-reach` a word that is new each time, and believes only the opposite, with that word, at the very end.
+
+What else we looked at:
+
+| | Why not |
+| --- | --- |
+| a socket file in the sandbox, and a small program in there that listens and passes on | It works, and `packs/execution/servers/inside.py` does it. But our program would live beside a hostile one, which can stop it and take its place, and it needs Python or a second program in there |
+| a network of its own with an address filter (`slirp4netns`, `pasta`, `nftables`) | It knows addresses and no names, and the registries sit behind addresses that thousands of others share. One more thing to install |
+| a proxy that breaks TLS open | It could tell a download from an upload. But it would see every key, each program would have to trust its certificate, and a mistake in it would be one in all of them |
+| only `HTTPS_PROXY`, in the network of the machine | Whoever ignores the variable is out |
+
+## Programs that stay
+
+A channel or a way to a model that somebody packed is a program that runs all day, for the whole home. `harness-beside` starts each one in the sandbox of parts, with a broker of its own that knows its hosts and its keys, and starts it again when it ends. The program sees one socket. For a channel, `beside/judge.blood` stands behind that socket: it reads each line, holds it against a short list, and writes it anew for `harness.sock`, so what it doesn't know can't get through. What agents say to people there goes the other way over the same socket, and stays on the disk until the channel says that it arrived. For a model, the harness sends its call to the program's socket in place of the broker's, and nothing else about a turn is different. `harness` knows two things of all this: to start `harness-beside` if the settings have a line `beside`, and where a model's socket is. That costs it 3.5 KB, and a home without such a line has no process, no thread and no wake-up more.
 
 ## What can be replaced
 
@@ -133,7 +160,7 @@ Everyone shares one folder, `store/`:
 
 - **A passage** is at most 420 bytes of what somebody said or a tool answered. Its mark holds the numbers of its words, its length, where its record is, and 128 bits that tell if two passages say nearly the same.
 - **A search** reads marks, scores each passage by how rare the words are that it shares with the question (BM25), and reads only the texts it will show.
-- **In long lives the marks are sorted by word,** in pieces made from 256 KB of them. A search then reads the lists of its own words. A million messages take about 5 ms, or some 70 if a word of the question is in every one of them.
+- **In long lives the marks are sorted by word,** in pieces made from 256 KB of them. Pieces that follow on each other become one, up to 2 MB, so there is one for each 2 MB and a few small ones. A search then reads the lists of its own words. A million messages take about 3 ms, or some 9 if a word of the question is in every one of them.
 - **It is exact.** Marks, sorted marks and a full read give the same answer, character for character. A test compares them over random lives with things wiped, and with marks that are damaged, missing or somebody else's. Every block has a checksum. Whatever is wrong is made again from the history.
 
 ## Decisions and why

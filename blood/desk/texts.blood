@@ -1,0 +1,176 @@
+/// Changing a file of the owner's: it is shown, judged by the same code that the harness reads it with, and only then written, in
+/// one step. What it was before is kept. Nothing else of a home can be read or written this way.
+namespace harness.desk
+
+/// More than anyone writes by hand.
+const LONGEST: u64 = 1_048_576
+/// So many of its earlier versions are kept.
+const KEPT: u64 = 40
+
+/// Something wrong with a text. `line` is 0 if it is about all of it.
+struct Finding { line: u64, what: str, who: str = "", file: str = "" }
+
+fn Finding.of(root: str, p: harness.settings.Problem) -> Finding {
+    Finding { line: p.line, what: p.what.clone(), file: if p.file.starts_with("$root/") { p.file[root.len() + 1..].clone() } else { p.file.clone() } }
+}
+
+fn Finding.line_of(f: Finding) -> str { "{\"line\":${f.line},\"what\":${std.json.encode(f.what)},\"who\":${std.json.encode(f.who)},\"file\":${std.json.encode(f.file)}}" }
+
+/// The disk, but one file has another text.
+layer std.sys.Fs.Instead(path: str, text: str): std.sys.Fs needs { std.sys.Fs } {
+    fn read(p: str) -> Vec<u8> fails { std.sys.IoError } { if p == path { std.bytes.of_str(text) } else { std.sys.Fs.read(p)? } }
+    ..
+}
+
+/// The kinds of files that can be changed here. Keys, `servers`, `broker.settings` and channels aren't among them, because there can
+/// be secrets in them.
+fn allowed_file(file: str) fails { Wrong } {
+    let p = file.split("/")
+    let good = file == "settings" || p.len() == 3 && p[0] == "agents" && harness.core.is_agent(p[1]) && (p[2] == "settings" || p[2] == "agent.md")
+        || p.len() > 4 && p.len() < 9 && p[0] == "agents" && harness.core.is_agent(p[1]) && p[2] == "skills" && p[p.len() - 1] == "SKILL.md" && p[3..p.len() - 1].all({ n => is_plain(n) })
+    if !good { fail no("this file can't be shown or changed here") }
+}
+
+/// A name that is only a name.
+fn is_plain(name: str) -> bool { name != "" && !name.starts_with(".") && !name.contains("/") && has_no_controls(name) }
+
+priv fn has_no_controls(s: str) -> bool { for b in std.bytes.of_str(s) { if b < ' ' || b == 127 { return false } } ; true }
+
+/// Each letter of `text` is one of these.
+fn is_only(text: str, letters: str) -> bool {
+    let known = std.bytes.of_str(letters)
+    for b in std.bytes.of_str(text) { if !known.contains(b) { return false } }
+    true
+}
+
+/// What is there now. One that may be missing is empty then.
+priv fn now_in(root: str, file: str) -> str needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    allowed_file(file)?
+    // No link on the way, so this is that file and no other.
+    let at = root.clone()
+    for name in file.split("/") {
+        at = "$at/$name"
+        let is: Option<std.sys.Stat> = try std.sys.Fs.lstat(at)
+        if is is .Some(s) && s.kind is .Symlink { fail no("$at is a link, and those aren't followed") }
+    }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(at, LONGEST) catch {
+        std.sys.IoError { kind: .NotFound, .. } if file.starts_with("agents/") && !file.contains("/skills/") => {
+            if !std.sys.Fs.exists(at[..at.rfind("/") ?? 0])? { fail no("there is no such agent") }
+            return ""
+        }
+        e => fail e
+    }
+    bytes.to_str() catch { _ => fail no("$at isn't text, so it can't be changed here") }
+}
+
+fn mark_of(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text)))[..32].clone() }
+
+fn shown_text(root: str, file: str) -> str needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    let text = now_in(root, file)?
+    let kept = kept_of(root, file)
+    kept.reverse()
+    "{\"file\":${std.json.encode(file)},\"text\":${std.json.encode(text)},\"mark\":\"${mark_of(text)}\",\"before\":[${std.text.join(kept, ",")}]}"
+}
+
+/// Where the earlier versions of a file are, each named by the moment it was replaced.
+priv fn place_for(root: str, file: str) -> str { "$root/$OWN/before/${harness.small.swap(file, "/", "~")}" }
+
+priv fn kept_of(root: str, file: str) -> Vec<str> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(place_for(root, file)) catch { _ => [] }
+    let all = [e.name.clone() for e in entries if e.kind is .File && e.name.len() == 13 && is_only(e.name, "0123456789")]
+    harness.small.sort_names(mut all)
+    all
+}
+
+fn old_text(root: str, file: str, at: str) -> str needs { std.sys.Fs } fails { Wrong, std.sys.IoError } {
+    allowed_file(file)?
+    if !kept_of(root, file).contains(at) { fail no("that version isn't there any more") }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow("${place_for(root, file)}/$at", LONGEST)?
+    "{\"text\":${std.json.encode(std.text.from_utf8_lossy(bytes.view_of()))}}"
+}
+
+/// Reads a home or an agent as it is. It goes the same way as a text that is only tried, with nothing in the place of anything. Otherwise the
+/// reader of all settings would be in this program twice, which is a twentieth of it.
+fn home_here(root: str) -> harness.home.Home needs { std.sys.Fs } fails { harness.settings.Problem } { provide { std.sys.Fs.Instead("", "") } { harness.home.Home.read(root)? } }
+
+fn agent_here(home: harness.home.Home, name: str) -> harness.home.Agent needs { std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem } { provide { std.sys.Fs.Instead("", "") } { home.agent(name, now())? } }
+
+fn wrong_here(root: str, home: harness.home.Home, name: str) -> Option<Finding> needs { std.sys.Fs, std.sys.Clock } { provide { std.sys.Fs.Instead("", "") } { found_in(root, home, name) } }
+
+/// What the harness would say if it read this agent.
+fn found_in(root: str, home: harness.home.Home, name: str) -> Option<Finding> needs { std.sys.Fs, std.sys.Clock } {
+    try { let _ = harness.home.rules_of(home.agent(name, now())?)?; .None } catch { p => .Some(Finding.of(root, p)) }
+}
+
+/// What is wrong with this file if it had this text.
+fn judged(root: str, file: str, text: str) -> Vec<Finding> needs { std.sys.Fs, std.sys.Clock } {
+    if text.len() > LONGEST { return [Finding { line: 0, what: "it is longer than 1 MB" }] }
+    for b in std.bytes.of_str(text) { if b == 0 { return [Finding { line: 0, what: "it has a zero byte in it, so it isn't text" }] } }
+    let p = file.split("/")
+    if file.ends_with("/SKILL.md") {
+        return if harness.skills.about(text) == "" { [Finding { line: 1, what: "it doesn't say what it is for, so nobody knows when to read it. It begins with a line of `---`, then `description: …`, then `---`" }] } else { [] }
+    }
+    if file.ends_with("/agent.md") { return [] }
+    let out: Vec<Finding> = []
+    provide { std.sys.Fs.Instead("$root/$file", text.clone()) } {
+        let home: Result<harness.home.Home, harness.settings.Problem> = try harness.home.Home.read(root)
+        let .Ok(home) = move home else {
+            let why = harness.home.Home.read(root) catch { p => { out.push(Finding.of(root, p)); return out } }
+            let _ = why
+            return out
+        }
+        if p.len() == 3 { if found_in(root, home, p[1]) is .Some(f) { out.push(f) }; return out }
+        // The models of everyone. An agent that names one that is gone could only stop.
+        for e in std.sys.Fs.list("$root/agents") catch { _ => [] } {
+            if !(e.kind is .Dir) || !harness.core.is_agent(e.name) { continue }
+            if found_in(root, home, e.name) is .Some(f) { out.push(Finding { who: e.name.clone(), ..f }) }
+        }
+    }
+    out
+}
+
+/// Only those that this text brings with it. What was wrong before is no reason not to put another thing right.
+priv fn new_in(root: str, file: str, text: str) -> Vec<Finding> needs { std.sys.Fs, std.sys.Clock } {
+    let all = judged(root, file, text)
+    if file != "settings" || all.is_empty() { return all }
+    let before = judged(root, file, now_in(root, file) catch { _ => "" })
+    [Finding { line: f.line, what: f.what.clone(), who: f.who.clone(), file: f.file.clone() } for f in all if f.who == "" || !before.any({ b => b.who == f.who && b.what == f.what })]
+}
+
+priv fn listed(all: Vec<Finding>) -> str { std.text.join([f.line_of() for f in all], ",") }
+
+fn tried(root: str, file: str, text: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { Wrong, std.sys.IoError } {
+    let there = now_in(root, file)?
+    "{\"now\":${std.json.encode(there)},\"mark\":\"${mark_of(there)}\",\"found\":[${listed(new_in(root, file, text))}]}"
+}
+
+/// Writes it, if it is right and if nobody else changed the file since `mark` was given out.
+fn saved(root: str, file: str, text: str, mark: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Wrong, std.sys.IoError } {
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
+    let there = now_in(root, file)?
+    if mark_of(there) != mark { return "{\"moved\":true,\"now\":${std.json.encode(there)},\"mark\":\"${mark_of(there)}\"}" }
+    let found = new_in(root, file, text)
+    if !found.is_empty() { return "{\"found\":[${listed(found)}]}" }
+    let folder = place_for(root, file)
+    std.sys.Fs.make_dir_all(folder)?
+    let kept = kept_of(root, file)
+    let last: Option<Vec<u8>> = if kept.is_empty() { .None } else { try std.sys.Fs.read("$folder/${kept[kept.len() - 1]}") }
+    if there != "" && last != .Some(std.bytes.of_str(there)) {
+        // Two in the same millisecond would have one name.
+        let newest: Option<u64> = if kept.is_empty() { .None } else { try kept[kept.len() - 1].parse_u64() }
+        harness.line.put_secret("$folder/${std.num.max<u64>(now().to_u64(), (newest ?? 0) + 1)}", there)?
+        for old in kept[..(kept.len() + 1).saturating_sub(KEPT)] { let _ = try std.sys.Fs.remove("$folder/$old") }
+    }
+    harness.line.put("$root/$file", text)?
+    if file.starts_with("agents/") { wake(root, file.split("/")[1]) }
+    let after = now_in(root, file)?
+    "{\"saved\":true,\"text\":${std.json.encode(after)},\"mark\":\"${mark_of(after)}\"}"
+}
+
+/// One that stopped because of a mistake looks again now.
+priv fn wake(root: str, name: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+    let line = harness.line.Line.open("$root/harness.sock") catch { _ => return }
+    defer line.close()
+    let _ = try line.send("{\"wake\":${std.json.encode(name)}}")
+}

@@ -92,6 +92,7 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .GaveUp => "gave up"
         .Gathered { fresh, text, .. } => "${if fresh { "a new conversation starts. " } else { "" }}${text.len()} bytes from before"
         .Trimmed => "older results are put away"
+        .Shortened => "new results are put away, for there isn't the money to read them"
         .Faded { entries } => "${entries.len()} things won't come up unasked"
         .Wiped { .. } => "what the owner wanted wiped is taken out of what it carries around"
         .Did { what, .. } => "did $what"
@@ -127,6 +128,16 @@ pub fn told(entry: harness.core.Entry, hash: u64, offset: i32) -> str {
         .Refused { said } => said.clone()
         .Parted { from } => "from here on it is a copy of $from"
         .Cut { cost } => "that call was cut short, and cost ${dollars(cost)} at most"
+        .Wants { wants, .. } => "${wants.len()} things have to hold"
+        .Checked { found, .. } => "${found.name} was checked: ${found.outcome}"
+        .Looked { subject, .. } => "the work is $subject"
+        .Required { lines } => "it has to hold: ${std.text.join(lines, ", ")}"
+        .Judged { check, yes, .. } => "the owner says ${if yes { "yes" } else { "no" }} to $check"
+        .Accepted { why } => "the owner takes it as it is: $why"
+        .Clocked { offset } => "the owner's clock is $offset minutes east"
+        .Suspended { key, yes } => if yes { "[$key] is paused" } else { "[$key] goes on" }
+        .Secondhand => "what comes next may rest on words from outside"
+        .Laid { due } => "planned and paused: ${due.text} [${due.key}]"
         .Acts { call, held_back, .. } => if held_back { "call $call would do again what was done before, so it is held back" } else { "call $call does something outside" }
     }
     let mark = std.buf.new<u8>()

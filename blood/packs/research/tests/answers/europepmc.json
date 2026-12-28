@@ -1,0 +1,23 @@
+{
+ "version": "6.9",
+ "hitCount": 1,
+ "resultList": {
+  "result": [
+   {
+    "id": "99999999",
+    "source": "MED",
+    "pmid": "99999999",
+    "doi": "10.5555/made.up.med.1",
+    "title": "Warm rooms and sleep.",
+    "authorString": "Exemplo A, Muster J.",
+    "journalInfo": {
+     "journal": {
+      "title": "Invented Medicine"
+     }
+    },
+    "pubYear": "2023",
+    "abstractText": "<h4>Results</h4>Sleep was 12 minutes longer."
+   }
+  ]
+ }
+}

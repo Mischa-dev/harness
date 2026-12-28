@@ -21,6 +21,28 @@ def files(h, **texts):
     for name, text in texts.items():
         p = pathlib.Path(h.agent, "files", name.replace("__", ".")); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
 
+def test_a_long_answer_goes_on_where_it_stopped():
+    """A channel that splits what is long is killed between two pieces. Nothing that arrived comes again."""
+    sys.path.insert(0, str(HERE.parent / "sdk/python"))
+    from harness_channel import Channel
+    h = Home(lambda a: say("A" * 50 + "B" * 50 + "C" * 20)); arrived, ids = [], []
+    class Killed(BaseException): pass
+    def channel(dies):
+        ch = Channel("pigeon", home=h.path, pieces=lambda t: [t[i:i + 50] for i in range(0, len(t), 50)])
+        def send(m):
+            ids.append((m.id, m.again, m.since > 0))
+            if dies and len(arrived) == 2: raise Killed
+            arrived.append(m.text)
+        ch.speaks(send); return ch
+    try:
+        h.start(); os.makedirs(h.path + "/channels/pigeon", 0o700); open(h.path + "/people", "w").write("person owner\naccount pigeon:7\n")
+        ch = channel(True); ch.bring("7", "1", "hi"); until(lambda: any(f.endswith(".json") for f in os.listdir(h.agent + "/out")))
+        try: ch.empty(); raise AssertionError("it wasn't killed")
+        except Killed: pass
+        channel(False).empty(); assert arrived == ["A" * 50, "B" * 50, "C" * 20], arrived
+        assert len({i for i, *_ in ids}) == 3 and [a for _, a, _ in ids] == [False, False, False, True] and all(s for *_, s in ids), ids
+    finally: h.close()
+
 def test_the_coder_is_not_done_before_the_checks_pass():
     def brain(a):
         r, last = results(a), newest(a)
@@ -37,6 +59,33 @@ def test_the_coder_is_not_done_before_the_checks_pass():
         review = [a for a in h.provider.asked if not a.tools][-1].all
         assert "+def add(a, b): return a + b" in review and "[exit 0]" in review, review
     finally: h.close()
+
+SUMS = dict(sums__py="def add(a, b): return 0\n", test_sums__py="import unittest, sums\nclass T(unittest.TestCase):\n    def test_add(self): self.assertEqual(sums.add(2, 1), 3)\n")
+
+def test_the_harness_has_the_last_word_on_a_coder():
+    """With a `must` the coder asks the harness, and what goes out is what the harness found."""
+    for new, last in (("a + b", "verified"), ("a - b", "failed")):
+        def brain(a):
+            if not a.tools: return say("APPROVED")
+            assert "checks" not in a.tools, a.tools
+            return say("All tests pass.") if results(a) or "aren't done" in newest(a) else call("edit", path="sums.py", old="0", new=new)
+        h = Home(brain)
+        try:
+            take(h, "coder", "must tests run python3 -m unittest"); files(h, **SUMS); c = h.start()
+            r = c.ask("make add work"); got = [l["proof"] for l in c.seen if "proof" in l]
+            assert got == [last] and ("harness: verified" in r) == (last == "verified"), (r, got)
+            back = [a for a in h.provider.asked if "aren't done" in a.all]
+            assert bool(back) == (last == "failed") and ("tests: failed" in str([a.all for a in back])) == bool(back)
+        finally: h.close()
+
+def test_the_coder_says_so_when_nothing_was_tested():
+    for check, words in (("no-such-checker", "couldn't be run"), ("python3 -m unittest empty", "found no tests"), ("python3 -m unittest", "still fails")):
+        def brain(a): return say("APPROVED") if not a.tools else say("All tests pass.") if results(a) or "aren't done" in newest(a) else call("edit", path="sums.py", old="0", new="a - b")
+        h = Home(brain)
+        try:
+            take(h, "coder", f"set coder check {check}"); files(h, empty__py="", **SUMS)
+            r = h.start().ask("make add work"); assert words in r, (check, r)
+        finally: h.close()
 
 def test_the_coder_remembers_what_was_said_before():
     h = Home(lambda a: say("the port is 4711" if "which port" in newest(a) else "I know 4711" if "4711" in a.all else "I don't know"))
@@ -305,12 +354,12 @@ def test_the_assistant_brings_its_parts_and_each_is_agreed_to_by_itself():
             path = f"{pack}/parts/{name}.js"; text = open(path).read()
             for host in ("calendar.google.com", "api.search.brave.com"): text = text.replace(f'"{host}"', f'"http://{place}"').replace(f"https://{host}/", f"http://{place}/")
             open(path, "w").write(text.replace("`https://${host.config.host", "`http://${host.config.host").replace(f'|| "http://{place}"}}/', f'|| "{place}"}}/'))
-        out = h.run("new", "bea", pack); assert out.returncode == 0 and out.stdout.count("harness part add") == 3, out.stdout + out.stderr
+        out = h.run("new", "bea", pack); assert out.returncode == 0 and out.stdout.count("harness part add") == 5, out.stdout + out.stderr
         assert not re.search("(?m)^part ", open(h.path + "/agents/bea/settings").read())
         # In a terminal it asks, once for each. This owner wants no search yet.
         h.run("remove", "bea"); shutil.rmtree(h.path + "/agents/bea", ignore_errors=True)
         said = in_a_terminal([e2e.BIN + "/harness", "new", "bea", pack], h.env, lambda text: "no" if "search" in text.split("Type yes:")[-2] else "yes")
-        has = re.findall("(?m)^part (\\S+)", open(h.path + "/agents/bea/settings").read()); assert sorted(has) == ["calendar", "goals"], (has, said)
+        has = re.findall("(?m)^part (\\S+)", open(h.path + "/agents/bea/settings").read()); assert sorted(has) == ["calendar", "followup", "goals", "urgent"], (has, said)
         assert h.run("part", "add", pack + "/parts/search.js", "bea", stdin="yes\n").returncode == 0
         for name, key in (("calendar", "private-0123"), ("search", "sesame-1")):
             with open(os.open(f"{h.path}/keys/{name}", os.O_CREAT | os.O_WRONLY, 0o600), "w") as f: f.write(key + "\n")

@@ -129,6 +129,9 @@ pub struct Message {
     /// Someone else's words, that they only pass on.
     pub passed_on: bool = false
     pub files: Vec<Brings> = []
+    /// Where several are: the address an answer goes to, and what she is told of the place.
+    pub at: str = ""
+    pub place: str = ""
 }
 
 pub struct Brings {
@@ -136,12 +139,15 @@ pub struct Brings {
     /// A file the harness may copy, unless it was `lost`, which says why.
     pub path: str = ""
     pub lost: str = ""
+    /// A voice note, and not a recording from somewhere else.
+    pub spoken: bool = false
 }
 
 pub fn Message.line(m: Message, to: str) -> str {
     let out = "{\"to\":${std.json.encode(to)},\"by\":${std.json.encode(m.by)},\"key\":${std.json.encode(m.key)},\"name\":${std.json.encode(m.name)},\"${if m.passed_on { "news" } else { "say" }}\":${std.json.encode(m.text)}"
+    if m.at != "" { out.push(",\"at\":${std.json.encode(m.at)},\"in\":${std.json.encode(m.place)}") }
     if !m.files.is_empty() {
-        let all = ["{\"name\":${std.json.encode(f.name)},${if f.lost == "" { "\"path\":${std.json.encode(f.path)}" } else { "\"lost\":${std.json.encode(f.lost)}" }}}" for f in m.files]
+        let all = ["{\"name\":${std.json.encode(f.name)},${if f.lost == "" { "\"path\":${std.json.encode(f.path)}" } else { "\"lost\":${std.json.encode(f.lost)}" }}${if f.spoken { ",\"spoken\":true" } else { "" }}}" for f in m.files]
         out.push(",\"files\":[${std.text.join(all, ",")}]")
     }
     out.push("}")

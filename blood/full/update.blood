@@ -1,0 +1,30 @@
+/// `harness update`: newer programs in the place of these, and back. The script that put them there does it, since it also has to work
+/// where there are no programs yet. Here is what a script can't do.
+namespace harness.full
+
+/// In glibc, for what `Fs.rename` doesn't offer.
+pub extern service Folders { priv fn renameat2(at: i32, from: std.ffi.CStr, to_at: i32, to: std.ffi.CStr, how: u32) -> i32 = "renameat2"; }
+
+const HERE: i32 = -100
+const CHANGE_PLACES: u32 = 2
+
+/// Two folders change places in one step: whoever looks, and whatever stops in the middle, finds one or the other at each name.
+fn exchange(a: str, b: str) needs { Folders, std.sys.Fs } fails { std.sys.IoError, Oops } {
+    let done = provide { std.mem.Arena } {
+        let (x, y): (Option<std.ffi.CStr>, Option<std.ffi.CStr>) = (try std.ffi.CStr.from_str(a), try std.ffi.CStr.from_str(b))
+        if x is .Some(x) { if y is .Some(y) { Folders.renameat2(HERE, x, HERE, y, CHANGE_PLACES) == 0 } else { false } } else { false }
+    }
+    if !done { fail oops("$a and $b can't change places in one step here.") }
+    for p in [a.clone(), b.clone()] { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder_of(p)))? }
+}
+
+/// Goes on as the script, in this same process.
+fn update(what: str) needs { Plain } fails { std.sys.IoError, Oops } {
+    let bin = beside("harness-keep")?
+    let place = folder_of(folder_of(bin))
+    let script = "$place/install.sh"
+    if !std.sys.Fs.exists("$place/FILES")? || !std.sys.Fs.exists(script)? { fail oops("These programs didn't come from an archive, so there is nothing to bring up to date in $place.") }
+    let words: Vec<str> = if what == "back" { ["sh", script.clone(), "--back"] } else { ["sh", script.clone(), what.clone(), place.clone()] }
+    let _: Result<(), std.os.Errno> = provide { std.sys.ProcSys } { try std.sys.exec_replace("/bin/sh", words, std.sys.Env.snapshot()) }
+    fail oops("/bin/sh can't be started.")
+}

@@ -66,8 +66,12 @@ pub struct Needs {
     pub look: bool = false
     /// Reading the files that come with messages, with `host.file`.
     pub files: bool = false
-    /// Reading recordings among them, and what is said there counts as said by whoever sent it.
+    /// Reading recordings among them. What somebody said into their phone for the very message it came with counts as said by them.
     pub voice: bool = false
+    /// Hosts that files which came with messages may go to, whoever sent them. What they answer about a voice note is what was said in it.
+    pub hear: Vec<str> = []
+    /// Sending a file it made to whoever the agent has just said something to.
+    pub beside: bool = false
 }
 
 /// The part can't be used. The text is for whoever wrote it.
@@ -80,6 +84,9 @@ pub struct Broken {
 
 /// With the line, if there is one.
 fn Broken.told(b: Broken) -> str { if b.line > 0 { "line ${b.line}: ${b.why}" } else { b.why.clone() } }
+
+/// Stands where it says which version a part is, for the one that is in the home already, whatever lies in the folder somebody is in.
+pub const AS_HERE: str = "the one that is here"
 
 /// Its name decides what its tools are filed under, so it is as plain as an agent's.
 pub fn is_name(name: str) -> bool {
@@ -97,38 +104,89 @@ pub fn Part.of(name: str, f: Found, mark: str, fence: Fence, agent: str) -> Part
     let program = f.program(fence, mut source)?
     let p = Part { name: name.clone(), source, mark: mark.clone(), agent: agent.clone(), shape: Shape { needs: Needs {} }, program: .Some(program) }
     p.shape = shape_of(std.json.Value.parse(p.told()?) ?? .Null)?
-    p.agreed = "$mark-${p.said()}"
+    p.agreed = "$mark-${p.shape.said()}"
     p
 }
 
+/// The same part as its author wrote it down in `NAME.says`, so that it needn't run before somebody agreed to it.
+pub fn Part.written(name: str, f: Found, mark: str, fence: Fence, says: str) -> Part needs { std.sys.Fs } fails { Broken } {
+    let source = ""
+    let program: Option<Program> = if f.folder == "" { .None } else { .Some(f.program(fence, mut source)?) }
+    Part { source: if f.folder == "" { f.seen.clone() } else { source }, ..Part.noted(name, mark, move program, says)? }
+}
+
+/// The same for whoever has its files and no disk. It can't be played.
+pub fn Part.noted(name: str, mark: str, move program: Option<Program>, says: str) -> Part fails { Broken } {
+    let v = std.json.Value.parse(says) ?? .Null
+    if !agrees(harness.own.text(v, "mark"), mark) { fail Broken { why: "$name.says is about another version of it. Make it anew with `harness part check PART --write`" } }
+    if !is_name(name) { fail Broken { why: BAD_NAME } }
+    let shape = shape_of(if v.get_view("says") is .Some(s) { s.to_owned() } else { .Null })?
+    let agreed = if program is .Some(_) { "$mark-${shape.said()}" } else { mark.clone() }
+    Part { name: name.clone(), source: "", mark: mark.clone(), agreed, shape, program }
+}
+
+/// What an author writes down.
+pub fn Part.says(p: Part) -> str needs { Programs } fails { Broken } { "{\"mark\":\"${p.mark}\",\"says\":${p.words()?}}" }
+
+priv fn Part.words(p: Part) -> str needs { Programs } fails { Broken } {
+    if p.program is .Some(_) { p.told()? } else { p.described()? }
+}
+
+priv fn Part.described(p: Part) -> str fails { Broken } {
+    let s = p.loaded()?.call(p.words_for("describe", "", "null"), LOOK)
+    let _ = s.next()
+    ended(s.end())?
+}
+
+/// Has it say what it is, now that somebody agreed. Gives that if it isn't what its author wrote down.
+pub fn Part.breaks_its_word(p: Part) -> Option<Shape> needs { Programs } fails { Broken } {
+    let real = shape_of(std.json.Value.parse(if p.program is .Some(_) { p.told()? } else { Part.read(p.name, p.source)?.described()? }) ?? .Null)?
+    if real.said() == p.shape.said() { .None } else { .Some(real) }
+}
+
 /// Tells what it says about itself from anything else it could say, in whichever order it does.
-priv fn Part.said(p: Part) -> str {
+priv fn Shape.said(s: Shape) -> str {
     let all: Vec<str> = []
-    for (heading, lines) in p.consent() { for l in lines { all.push("$heading $l") } }
-    for t in p.shape.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
+    for (heading, lines) in s.consent() { for l in lines { all.push("$heading $l") } }
+    for t in s.tools { all.push("${t.spec.name} ${t.reads} ${t.asks} ${t.replaces} ${t.spec.parameters}") }
     harness.small.sort_names(mut all)
-    mark_of(std.text.join(all, "\0"))[..12].clone()
+    mark_of(std.text.join(all, "\0"))
 }
 
 priv const BAD_NAME: str = "a part's name has small letters, digits, - and _"
 
 pub fn Part.read(name: str, source: str) -> Part fails { Broken } {
     if !is_name(name) { fail Broken { why: BAD_NAME } }
-    let ready = harness.script.load("$PRELUDE$source\n})();\nreturn __go", ["__host"], harness.script.Limits { before: lines_before(), ..LOOK }, EARLY) catch {
-        harness.script.Problem { message, line } => fail Broken { why: message, line }
-    }
-    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), agreed: mark_of(source), shape: Shape { needs: Needs {} }, ready: .Some(move ready) }
-    let s = p.script("describe", "", "null", LOOK)
-    let _ = s.next()
-    let told = ended(s.end())?
-    p.shape = shape_of(std.json.Value.parse(told) ?? .Null)?
+    let p = Part { name: name.clone(), source: source.clone(), mark: mark_of(source), agreed: mark_of(source), shape: Shape { needs: Needs {} } }
+    p.ready = .Some(p.loaded()?)
+    p.shape = shape_of(std.json.Value.parse(p.described()?) ?? .Null)?
     p
 }
 
 /// Whether what was found now is still this.
 pub fn Part.is_still(p: Part, seen: str) -> bool { if p.program is .Some(g) { g.stamp == seen } else { p.source == seen } }
 
-pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source)))[..24].clone() }
+/// Whether both were read from the same files, untouched in between.
+pub fn Part.is_same(p: Part, q: Part) -> bool { p.name == q.name && p.mark == q.mark && p.is_still(if q.program is .Some(g) { g.stamp } else { q.source }) }
+
+pub fn mark_of(source: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(source))) }
+
+/// Whether an owner who agreed to `old` agreed to this. Marks were shorter once, 24 letters for the files and 12 for what it says,
+/// and those still count.
+pub fn agrees(old: str, now: str) -> bool {
+    let (a, b) = (old.split("-"), now.split("-"))
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] && !(a[i].len() == (if i == 0 { 24 } else { 12 }) && b[i].starts_with(a[i])) { return false } }
+    true
+}
+
+/// Whether two marks are about the same files, and about the same words of them if both know any.
+pub fn alike(a: str, b: str) -> bool {
+    if a == "" || b == "" { return false }
+    let (x, y) = (a.split("-"), b.split("-"))
+    if x.len() != y.len() { return alike(x[0], y[0]) }
+    agrees(a, b) || agrees(b, a)
+}
 
 /// Nothing may be asked for while it only says what it is.
 const EARLY: str = "`host` works only inside the functions of a part, not while its file is read"
@@ -138,10 +196,19 @@ priv const LOOK: harness.script.Limits = harness.script.Limits { steps: 2_000_00
 pub const RUN: harness.script.Limits = harness.script.Limits { source: MOST_SOURCE + 16_384 }
 pub const MOST_SOURCE: u64 = 262_144
 
-/// One of its functions, ready to run.
-fn Part.script(p: Part, what: str, name: str, input: str, limits: harness.script.Limits) -> harness.script.Script {
-    if p.ready is .Some(ready) { ready.call([std.json.encode(what), std.json.encode(name), input.clone(), p.config.clone()], limits) } else { harness.script.start("", [], limits) }
+/// Its file, run once and ready for one of its functions.
+pub fn Part.loaded(p: Part) -> harness.script.Loaded fails { Broken } {
+    if p.ready is .Some(ready) { return ready.clone() }
+    harness.script.load("$PRELUDE${p.source}\n})();\nreturn __go", ["__host"], harness.script.Limits { before: lines_before(), ..LOOK }, EARLY) catch {
+        harness.script.Problem { message, line } => fail Broken { why: message, line }
+    }
 }
+
+/// Which of its functions, and what with.
+fn Part.words_for(p: Part, what: str, name: str, input: str) -> Vec<str> { [std.json.encode(what), std.json.encode(name), input.clone(), p.config.clone()].to_vec() }
+
+/// Without what it takes most room for. `Programs.loaded` has that when it is needed.
+pub fn Part.light(move p: Part) -> Part { p.ready = .None; p }
 
 /// The JSON it returned.
 fn ended(done: harness.script.Outcome) -> str fails { Broken } {
@@ -153,7 +220,11 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
     let s = Shape { needs: Needs {} }
     if v.get_view("about") is .Some(about) {
         s.about = harness.own.text(about, "about")
-        if harness.own.number(about, "api") is .Some(n) && n != API.to_i64() { fail Broken { why: "it is written for version $n of parts, and this program has $API" } }
+        if about.get_view("api") is .Some(said) {
+            // As it was written, since what isn't a number may well be meant for another version too.
+            let api = std.json.encode(said.to_owned())
+            if api != "$API" { fail Broken { why: "it is written for version ${harness.line.brief(api)} of parts, and this program has $API" } }
+        }
         if about.get_view("needs") is .Some(needs) { s.needs = needs_of(needs)? }
     }
     s.sections = strings(v, "sections")
@@ -177,27 +248,35 @@ priv fn shape_of(v: std.json.Value) -> Shape fails { Broken } {
     }
     for each in items(v, "routines") {
         let when = harness.own.text(each, "when")
-        if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\" or a number of minutes" } }
+        if Clockwork.read(when) is .None { fail Broken { why: "`$when` isn't a time I know. Write \"08:00\", \"weekdays 08:00\", \"monday 08:00\", a number of minutes or a cron line" } }
         s.routines.push((harness.own.text(each, "name"), when))
     }
+    let all: u64 = 0
+    for (_, lines) in s.consent() { for l in lines { all += l.len(); if l.len() > MOST_LINE || all > MOST_LINES { fail Broken { why: "what it says about itself is too long to be read by whoever has to agree to it: up to $MOST_LINE bytes in a line and $MOST_LINES in all, and this line isn't: ${harness.core.brief(l)}" } } } }
     s
 }
 
+/// The most that an owner is asked to read before a yes.
+const MOST_LINE: u64 = 2_000
+const MOST_LINES: u64 = 40_000
+
 priv fn needs_of(v: std.json.Value) -> Needs fails { Broken } {
-    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice") }
+    let n = Needs { tools: strings(v, "tools"), secrets: strings(v, "secrets"), model: truth(v, "model"), look: truth(v, "look"), files: truth(v, "files"), voice: truth(v, "voice"), beside: truth(v, "beside") }
     if v is .Object { keys, .. } {
-        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look", "files", "voice"]
-        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model, look, files and voice, and not `${keys.get(i)}`" } } }
+        let known: Vec<str> = ["tools", "reach", "secrets", "model", "look", "files", "voice", "beside"]
+        for i in 0..keys.len() { if !known.contains(keys.get(i)) { fail Broken { why: "`needs` has tools, reach, secrets, model, look, files, voice and beside, and not `${keys.get(i)}`" } } }
     }
     for r in strings(v, "reach") {
         let talk = r.starts_with("talk ")
-        let (host, write) = if r.starts_with("write ") { (r[6..].trim(), true) } else if talk { (r[5..].trim(), true) } else { (r.trim(), false) }
+        let hear = r.starts_with("hear ")
+        let (host, write) = if hear { (r[5..].trim(), true) } else if r.starts_with("write ") { (r[6..].trim(), true) } else if talk { (r[5..].trim(), true) } else { (r.trim(), false) }
         let bare = if host.starts_with("http://") { host[7..].clone() } else { host.clone() }
-        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there, and \"talk api.example.com\" to do so after reading there" } }
-        if talk && host == "*" { fail Broken { why: "`talk` is for one host by its name" } }
+        if bare == "" || bare.contains("/") || bare.contains(" ") { fail Broken { why: "`reach` takes names of hosts, such as \"api.example.com\", or \"write api.example.com\" to change things there, and \"talk api.example.com\" to do so after reading there, and \"hear api.example.com\" to send it files that came with messages, such as a voice note to write down" } }
+        if (talk || hear) && host == "*" { fail Broken { why: "`talk` and `hear` are for one host by its name" } }
         n.read.push(host.clone())
         if write { n.write.push(host.clone()) }
         if talk { n.talk.push(host.clone()) }
+        if hear { n.hear.push(host.clone()) }
     }
     n
 }
@@ -210,6 +289,7 @@ priv const DAYS: [str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursd
 pub fn Clockwork.read(when: str) -> Option<Clockwork> {
     let parsed: Option<u64> = try when.trim().parse_u64()
     if parsed is .Some(m) { return if m < 5 { .None } else { .Some(.{ repeat: .Every { ms: m * 60_000 }, minute: 0 }) } }
+    if harness.core.Cron.read(when) is .Some(c) { return .Some(.{ repeat: .Cron(c), minute: 0 }) }
     let words = [w.clone() for w in when.trim().lower().split(" ") if w != ""]
     if words.is_empty() || words.len() > 2 { return .None }
     let time = words[words.len() - 1].split(":")
@@ -236,6 +316,7 @@ priv fn day_of(word: str) -> Option<i64> {
 /// The first time after `now`. `offset` is the owner's, in minutes.
 pub fn Clockwork.first(c: Clockwork, now: i64, offset: i32) -> i64 {
     if c.repeat is .Every { ms } { return now + ms.to_i64() }
+    if c.repeat is .Cron(line) { return line.after(now, offset) ?? harness.core.NEWS }
     let local = now + offset.to_i64() * 60_000
     let at = local / harness.core.DAY * harness.core.DAY + c.minute * 60_000
     loop {

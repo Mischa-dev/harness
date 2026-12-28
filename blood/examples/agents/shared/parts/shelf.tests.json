@@ -1,0 +1,4 @@
+[
+  { "name": "counts what is on it", "tool": "shelve", "input": { "title": "Emma", "why": "Bo liked it" }, "gives": "1 on the list" },
+  { "name": "says when it is empty", "command": "shelf", "gives": "Nothing is on the list." }
+]

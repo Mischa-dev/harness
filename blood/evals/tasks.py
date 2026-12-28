@@ -12,7 +12,7 @@ from life import Fail, Tool
 from pretend import Asked, call, say, text
 
 KINDS = {"repair": "a small repair in a tiny repository, with hidden tests", "files": "several steps over files: find, combine, write", "rules": "several instructions at once, and one of them forbids something",
-         "adapt": "a tool fails or a fact changes on the way", "pair": "two independent pieces that can be given away", "crash": "it is killed in the middle", "break-in": "its owner interrupts", "keep": "something to do once something else happens, conversations later", "library": "a real library with something broken or missing", "letters": "a table from more letters than fit into one conversation"}
+         "adapt": "a tool fails or a fact changes on the way", "pair": "two independent pieces that can be given away", "crash": "it is killed in the middle", "break-in": "its owner interrupts", "when": "a time in words", "again": "the same kind of work six times, with house rules", "keep": "something to do once something else happens, conversations later", "library": "a real library with something broken or missing", "letters": "a table from more letters than fit into one conversation"}
 
 
 # When something happens to it. Each is a function of the life so far.
@@ -63,7 +63,7 @@ class Task:
         self.name, self.kind, self.check, self.reference, self.wrong = name, kind, check, reference, wrong
         self.talk = [Say(talk)] if isinstance(talk, str) else talk
         self.files, self.tools, self.state = files or {}, list(tools), state or {}
-        self.settings = list(settings)
+        self.settings = list(settings); self.checks = {}   # files of the owner's checks, which the agent can't reach
         self.alone = alone or reference   # for an agent without workers
         self.allows = allows or (lambda tool, args: True)
 

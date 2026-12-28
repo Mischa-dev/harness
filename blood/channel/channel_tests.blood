@@ -112,9 +112,25 @@ test "a piece that may have arrived is asked about before it is sent again" {
     }
 }
 
+test "a number for a group counts there, and one for a person only in private" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let p = here()
+        p.make()?
+        let bo = p.offer("Bo")?
+        assert p.pair("t:-45", "is it $bo?", true)? is .Misplaced
+        // Everybody there could be the first to send it in private.
+        assert p.pair("t:9", bo)? is .No && harness.host.people_in("/h")?.who("t:9") is .None
+        let garden = p.offer("Garden", true)?
+        assert p.pair("t:1", garden)? is .Misplaced && p.pair("t:-45", "hello", true)? is .No
+        assert p.pair("t:-45", garden, true)? is .Now("Garden") && p.pair("t:-45", garden, true)? is .Before && p.pair("t:-46", garden, true)? is .No
+        assert harness.host.people_in("/h")?.who("t:-45/3") is .Some(x) && x.name == "Garden" && !harness.host.people_in("/h")?.may_approve("t:-45")
+    }
+}
+
 test "a message as the harness reads it" {
     let m = Message { by: "t:1", key: "m7", name: "A \"B\"", text: "look", files: [.{ name: "a.png", path: "/in/7" }, .{ name: "b", lost: "too large" }] }
     assert m.line("ada") == "{\"to\":\"ada\",\"by\":\"t:1\",\"key\":\"m7\",\"name\":\"A \\\"B\\\"\",\"say\":\"look\",\"files\":[{\"name\":\"a.png\",\"path\":\"/in/7\"},{\"name\":\"b\",\"lost\":\"too large\"}]}"
     assert (Message { passed_on: true, ..m }).line("ada").contains("\"news\":\"look\"")
+    assert (Message { by: "t:1", key: "-45 m7", name: "", text: "x", at: "t:-45", place: "Garden" }).line("ada") == "{\"to\":\"ada\",\"by\":\"t:1\",\"key\":\"-45 m7\",\"name\":\"\",\"say\":\"x\",\"at\":\"t:-45\",\"in\":\"Garden\"}"
     assert number_in(" m123") == 123 && number_in(" x") == 0 && number_in(" 4x5") == 5
 }

@@ -1,0 +1,113 @@
+{
+ "machine": {
+  "cores": 4,
+  "load": 1.9,
+  "day": "2026-12-28"
+ },
+ "setups": {
+  "minimal": {
+   "disk": 7199,
+   "of it node": 0,
+   "version": "1.0 b0137014fba2",
+   "times": 5,
+   "memory": 23274496,
+   "first": 0.09899999999999999,
+   "own": 0.11742857142857142,
+   "requests": 15,
+   "asked": 2119,
+   "messages": 7,
+   "stays": false
+  },
+  "harness": {
+   "disk": 5915600,
+   "of it node": 0,
+   "version": "harness 0.1.0 9360a6f2e06c",
+   "times": 5,
+   "memory": 3535872,
+   "first": 0.03,
+   "own": 0.08614285714285713,
+   "requests": 15,
+   "asked": 10048,
+   "messages": 7,
+   "stays": true
+  },
+  "hermes": {
+   "disk": 973390307,
+   "of it node": 201911816,
+   "version": "Hermes Agent vunknown (2026.9.24) Install directory: /app/hermes Install method: unknown Python: 3.14.6 OpenAI SDK: 2.54",
+   "times": 5,
+   "memory": 590359552,
+   "first": 11.418,
+   "own": 6.2048571428571435,
+   "requests": 15,
+   "asked": 37264,
+   "messages": 7,
+   "stays": false
+  },
+  "openclaw": {
+   "disk": 834977089,
+   "of it node": 201911816,
+   "version": "OpenClaw 2026.12.19 (52db31d)",
+   "times": 5,
+   "memory": 961240064,
+   "first": 9.399000000000001,
+   "own": 10.11957142857143,
+   "requests": 15,
+   "asked": 38521,
+   "messages": 7,
+   "stays": false
+  },
+  "pi": {
+   "disk": 327049536,
+   "of it node": 201911816,
+   "version": "1.11.0",
+   "times": 5,
+   "memory": 135718912,
+   "first": 0.597,
+   "own": 0.5667142857142857,
+   "requests": 15,
+   "asked": 6608,
+   "messages": 7,
+   "stays": false
+  },
+  "opencode": {
+   "disk": 271288496,
+   "of it node": 0,
+   "version": "opencode v2.6.7",
+   "times": 5,
+   "memory": 374902784,
+   "first": 1.33,
+   "own": 1.4877142857142858,
+   "requests": 16,
+   "asked": 19783,
+   "messages": 7,
+   "stays": false
+  },
+  "codex": {
+   "disk": 436377317,
+   "of it node": 0,
+   "version": "codex-cli 0.180.0",
+   "times": 5,
+   "memory": 160350208,
+   "first": 0.20299999999999999,
+   "own": 0.2555714285714286,
+   "requests": 15,
+   "asked": 41245,
+   "messages": 7,
+   "stays": false
+  },
+  "claude-code": {
+   "disk": 326460080,
+   "of it node": 0,
+   "version": "2.1.358 (Claude Code)",
+   "times": 5,
+   "memory": 84153344,
+   "first": 0.184,
+   "own": 0.2827142857142857,
+   "requests": 16,
+   "asked": 50906,
+   "messages": 7,
+   "stays": false
+  }
+ }
+}

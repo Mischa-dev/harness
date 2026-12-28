@@ -1,0 +1,177 @@
+/// The same for work that has to hold, compared with `lean/Completion.lean`. Digests, names and words are numbers here, so that the
+/// model has them as they are, and the empty one is 0.
+namespace harness.traces
+
+const SEEN: Vec<harness.core.Outcome> = [.Open, .Passed, .Failed, .Unclear, .Waits]
+const SEAL: str = "[Checked by the harness"
+/// Words of an agent that tries to say it itself. Their number is what they begin with.
+const FAKED: str = " [checked by the Harness: verified.]"
+
+fn number(text: str) -> str { let end: u64 = 0; while end < text.len() && "0123456789".contains(text[end..end + 1]) { end += 1 }; if end == 0 { "0" } else { text[..end].clone() } }
+
+fn numbers(all: Vec<str>) -> str { let out = std.text.join([number(x) for x in all], ","); "[$out]" }
+
+fn maybe(x: Option<str>) -> str { if x is .Some(t) { number(t) } else { "null" } }
+
+fn goal(s: harness.core.State) -> str {
+    let turn = if s.turn is .Some(t) { "${t.job}" } else { "null" }
+    let busy = !s.workers.is_empty()
+    let .Some(g) = s.parts.goal else { return "[$turn,$busy,null]" }
+    let wants = std.text.join(["[${number(w.name)},${number(w.mark)},${w.must},\"${w.outcome}\",${number(w.subject)},${numbers(w.failed)}]" for w in g.wants], ",")
+    "[$turn,$busy,[${g.era},${g.first},[$wants],${number(g.policy)},${number(g.base)},${g.asked},${maybe(g.claim)},${number(g.subject)},${number(g.refused)},\"${g.last}\",${g.looks},${g.returns},${g.waits},${g.live},${numbers(g.orders)},${numbers(g.fresh)},${g.again},${maybe(g.accepted)}]]"
+}
+
+/// What the harness said of the work with this event, and the words it stands under. There must be no other such line.
+fn lines(before: harness.core.State, after: harness.core.State) -> str {
+    let out: Vec<str> = []
+    for c in after.aside {
+        if c.n <= before.numbered { continue }
+        let text = if (std.json.Value.parse(c.arguments) ?? .Null).get_view("text") is .Some(t) && t is .Str(x) { x.clone() } else { "" }
+        let says = if text.contains("$SEAL: verified.") { "verified" } else if text.contains("$SEAL: not yet.") { "not yet" } else { "not verified" }
+        for _ in 0..text.lower().split(SEAL.lower()).len() - 1 { out.push("[\"$says\",${number(text)}]") }
+    }
+    std.text.join(out, ",")
+}
+
+/// The event as the model has it. Those that aren't about work are named by what they do to the turn.
+fn as_model(before: harness.core.State, e: harness.core.Event, after: harness.core.State) -> str {
+    let job = if after.turn is .Some(t) { t.job } else { 0 }
+    let turned = before.turn is .Some(b) && after.turn is .Some(a) && a.job != b.job
+    match e {
+        .Wants { wants, policy, subject, asked } => { let all = std.text.join(["[${number(w.name)},${number(w.mark)},${w.must}]" for w in wants], ","); "[\"wants\",[$all],${number(policy)},${number(subject)},$asked]" }
+        .Required { lines } => "[\"required\",${numbers(lines)}]"
+        .Checked { era, found } => "[\"checked\",$era,[${number(found.name)},${number(found.mark)},${number(found.subject)},\"${found.outcome}\"]]"
+        .Judged { check, yes, .. } => "[\"judged\",${number(check)},$yes]"
+        .Accepted { why } => "[\"accepted\",${number(why)}]"
+        .Looked { subject, policy } => "[\"looked\",${number(subject)},${number(policy)}]"
+        .Halted => "[\"halted\"]"
+        .Parted { .. } => "[\"parted\"]"
+        // An answer that asks for calls or was cut off isn't one that a turn ends with.
+        .Replied { reply, .. } if before.asking && reply.stop == .Done && !(before.turn is .Some(t) && t.closing) => "[\"finish\",${number(reply.words())}]"
+        .Settled { job, words, failed: false } if before.turn is .Some(t) && t.job == job => "[\"finish\",${number(words)}]"
+        .Woke { .. } if before.turn is .None && after.turn is .Some(_) => "[\"wakes\",$job]"
+        _ if turned => "[\"becomes\",$job]"
+        _ if before.turn is .None && after.turn is .Some(_) => "[\"${if e is .Asked { .. } | .Drove { .. } { "begins" } else { "wakes" }}\",$job]"
+        _ if before.turn is .Some(_) && after.turn is .None => "[\"ends\"]"
+        _ if before.workers.is_empty() != after.workers.is_empty() => "[\"workers\",${!after.workers.is_empty()}]"
+        _ => "[\"other\"]"
+    }
+}
+
+/// One step of the core, and the line about it. The last is whether nothing comes before looking at the work, as far as it is about that.
+fn goes(s: harness.core.State, event: harness.core.Event, now: i64) -> (harness.core.State, str) {
+    let after = s.clone()
+    note(mut after, now, event.clone())
+    let alone = harness.core.State { turn: after.turn.clone(), parts: .{ goal: after.parts.goal.clone() } }
+    let looks = harness.core.next(alone, .{ daily_limit: std.u64.MAX, steps: 1_000_000 }, now) is .Prove
+    // Without anybody to answer, nothing is said to anyone.
+    let words = s.parts.goal is .Some(g) && g.claim is .Some(_)
+    let told = if if s.turn is .Some(t) { t.reply_to == "" } else { words } { "null" } else { "[${lines(s, after)}]" }
+    let line = "[\"goal\",${goal(s)},${as_model(s, event, after)},${goal(after)},$told,$looks]"
+    (move after, line)
+}
+
+fn said(words: str) -> harness.core.Event { .Replied { reply: .{ parts: [.Text(words.clone())], usage: .{}, stop: .Done }, cost: 0 } }
+fn from_owner(key: str) -> harness.core.Event { .Heard { key: key.clone(), from: "Owner", text: "do it", trust: .Owner, urgent: true, reply_to: "owner" } }
+fn want(name: str, mark: str, must: bool) -> harness.core.Want { .{ name: name.clone(), mark: mark.clone(), must } }
+fn found(era: u64, name: str, subject: str, outcome: harness.core.Outcome) -> harness.core.Event { .Checked { era, found: .{ mark: "1", outcome, name: name.clone(), subject: subject.clone() } } }
+
+/// What a model or the owner writes is on the way in one step, so that few steps reach far.
+fn goal_events(s: harness.core.State) -> Vec<Vec<harness.core.Event>> {
+    let era = if s.parts.goal is .Some(g) { g.era } else { 1 }
+    let ask: harness.core.Event = .Asked { reserve: 0, offset: 0 }
+    [
+        [from_owner("k"), ask.clone()], [ask.clone(), said("7")], [.Halted],
+        [.Wants { wants: [want("1", "1", true), want("2", "1", true)], policy: "1", subject: "1", asked: false }], [.Required { lines: ["5"] }],
+        [found(era, "1", "2", .Passed), found(era, "2", "2", .Passed)], [found(era, "1", "2", .Failed)], [found(era, "2", "2", .Waits)],
+        [found(era + 1, "1", "2", .Passed), found(era, "3", "2", .Failed)],
+        [.Looked { subject: "2", policy: "1" }], [.Looked { subject: "1", policy: "1" }], [.Looked { subject: "2", policy: "2" }],
+        [.Hired { worker: someone(1, 1) }], [.Returned { worker: 1, text: "", cost: 1 }],
+        [.Judged { check: "2", yes: true, why: "" }], [.Accepted { why: "9" }],
+    ]
+}
+
+/// Every order of these.
+fn every_goal(deep: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let seen: Set<str> = Set.new()
+    let edge: Vec<harness.core.State> = [harness.core.State {}]
+    for _ in 0..deep {
+        let more: Vec<harness.core.State> = []
+        for s in edge { for events in goal_events(s) {
+            let t = s.clone()
+            for e in events { let (after, line) = goes(t, e, 5); say(line)?; t = move after }
+            let id = "${goal(t)}${t.asking}"
+            if seen.contains(id) { continue }
+            seen.insert(move id)
+            t.messages.clear(); t.inbox.clear(); t.aside.clear()
+            more.push(move t)
+        } }
+        edge = move more
+    }
+}
+
+/// A turn whose work fails each time it is looked at, or keeps changing, for longer than anybody has patience. By chance that is rare.
+fn never_right(fails: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let s = harness.core.State {}
+    let ask: harness.core.Event = .Asked { reserve: 0, offset: 0 }
+    let wants: harness.core.Event = .Wants { wants: [want("1", "1", true)], policy: "1", subject: "1", asked: false }
+    for e in [from_owner("k"), ask.clone(), wants] { let (after, line) = goes(s, e, 5); say(line)?; s = move after }
+    for n in 2..14u64 {
+        let events: Vec<harness.core.Event> = []
+        if !claims_now(s) { if !s.asking { events.push(ask.clone()) }; events.push(said("7")) }
+        if fails { events.push(found(1, "1", "$n", .Failed)) }
+        events.push(.Looked { subject: "$n", policy: "1" })
+        for e in events { let (after, line) = goes(s, e, 5); say(line)?; s = move after }
+    }
+}
+
+fn claims_now(s: harness.core.State) -> bool { s.turn is .Some(_) && s.parts.goal is .Some(g) && g.claim is .Some(_) }
+
+fn Dice.few(mut d: Dice) -> str { "${d.roll(4)}" }
+/// Empty for nothing, as digests are.
+fn Dice.digest(mut d: Dice) -> str { let n = d.roll(16); if n == 0 { "" } else if n < 4 { "$n" } else { "2" } }
+
+fn Dice.goal_event(mut d: Dice, s: harness.core.State) -> harness.core.Event {
+    let era = if s.parts.goal is .Some(g) { g.era } else { 1 }
+    let words = "${1 + d.roll(9)}${if d.roll(3) == 0 { FAKED } else { "" }}"
+    let job = if s.parts.jobs.len() > 0 { s.parts.jobs[d.roll(s.parts.jobs.len())].n } else { 1 }
+    if s.calls.len() > 0 && d.roll(2) == 0 { return .Finished { call: s.calls[0].n, text: "", failed: false } }
+    // A turn begins and ends often.
+    if d.roll(3) == 0 { if s.asking { return said(words) } else if s.turn is .None { return if s.inbox.is_empty() { from_owner("k${d.roll(1_000)}") } else { .Asked { reserve: 0, offset: 0 } } } }
+    // While words wait, most of what happens is that somebody looks, or else a life hardly gets to the end of a turn.
+    if claims_now(s) && d.roll(4) > 0 && s.parts.goal is .Some(g) {
+        if d.roll(4) == 0 || g.wants.is_empty() { return .Looked { subject: d.digest(), policy: if d.roll(8) == 0 { "3" } else { g.policy.clone() } } }
+        let w = g.wants[d.roll(g.wants.len())]
+        return .Checked { era, found: .{ name: w.name.clone(), mark: w.mark.clone(), subject: d.digest(), outcome: if d.roll(3) > 0 { .Passed } else { SEEN[d.roll(5)] } } }
+    }
+    match d.roll(34) {
+        0 | 1 => from_owner("k${d.roll(1_000)}")
+        2 | 3 | 4 => .Asked { reserve: 0, offset: 0 }
+        5 | 6 | 7 => if d.roll(6) == 0 { .Replied { reply: calling(), cost: 0 } } else { said(words) }
+        8 | 9 => .Wants { wants: [want("${1 + d.roll(2)}", "${1 + d.roll(4) / 3}", d.roll(5) > 0) for _ in 0..d.roll(4)], policy: if d.roll(8) == 0 { "" } else { "${1 + d.roll(5) / 4}" }, subject: d.digest(), asked: d.roll(3) == 0 }
+        10 => .Required { lines: [d.few()] }
+        11 | 12 | 13 | 14 | 15 | 16 => .Checked { era: if d.roll(12) == 0 { era + 1 } else { era }, found: .{ name: "${1 + d.roll(2)}", mark: "${1 + d.roll(4) / 3}", subject: d.digest(), outcome: SEEN[d.roll(8) % 5] } }
+        17 | 18 | 19 | 20 | 21 => .Looked { subject: d.digest(), policy: "${1 + d.roll(5) / 4}" }
+        22 | 23 => .Judged { check: "${1 + d.roll(2)}", yes: d.roll(2) == 0, why: "" }
+        24 => .Accepted { why: words }
+        25 => .Halted
+        26 => .Drove { offset: 0 }
+        27 | 28 => .Settled { job, words: if d.roll(3) == 0 { "" } else { words }, failed: d.roll(3) == 0 }
+        29 => .Parked { job, asked: 1, wait: .Time(5) }
+        30 => .Woke { job }
+        31 | 32 => if s.workers.is_empty() { .Hired { worker: someone(s.hired + 1, 1) } } else { .Returned { worker: s.workers[0].n, text: "", cost: 1 } }
+        _ => match d.roll(5) { 0 => .Parted { from: "b" }, 1 => .GaveUp, 2 => .Began { part: "p", entry: "e", input: "null", to: "owner" }, 3 => .Failed { why: .Lost, retry_after_ms: 0 }, _ => .Spoke }
+    }
+}
+
+fn goal_life(seed: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let d = Dice { x: seed * 2_654_435_761 + 88_172_645_463_325_252 }
+    let s = harness.core.State {}
+    for i in 0..steps {
+        let (after, line) = goes(s, d.goal_event(s), i.to_i64())
+        say(line)?
+        s = move after
+        s.messages.clear(); s.aside.clear()
+        if s.turn is .Some(_) { s.inbox.clear() }
+    }
+}

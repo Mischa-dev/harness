@@ -1,0 +1,45 @@
+/// When things came last, read out of a life.
+namespace harness.full
+
+priv fn ends(events: Vec<harness.core.Event>) -> str {
+    let s = harness.core.State {}
+    let (ran, at): (Vec<Ran>, i64) = ([], 0)
+    for e in events { at += 1; follow(mut s, mut ran, .{ at, event: e.clone() }) }
+    std.text.join(["${r.key} ${r.at}-${r.ended} ${r.how}" for r in ran], ", ")
+}
+
+priv fn planned(key: str, tell: str) -> harness.core.Event { .Planned { due: .{ key: key.clone(), text: "t", at: 5, repeat: .Daily, tell: tell.clone() } } }
+
+const IT_IS_TIME: harness.core.Event = harness.core.Event.Fired { key: "k", next: .Some(9) }
+
+test "a reminder is over when its turn is, and says how that ended" {
+    let begun: Vec<harness.core.Event> = [planned("k", ""), IT_IS_TIME.clone(), .Asked { reserve: 0, offset: 0 }]
+    assert ends([planned("k", "")]) == "" && ends(begun[..2].to_vec()) == "k 2-0 " && ends(begun) == "k 2-0 "
+    let nothing: harness.core.Event = .Replied { reply: .{ parts: [], usage: .{}, stop: .Done }, cost: 0 }
+    let all = begun.clone()
+    all.push(nothing)
+    assert ends(all) == "k 2-4 done"
+    for (e, how) in [(harness.core.Event.Halted, "you stopped it"), (.GaveUp, "it gave up: too many steps")] {
+        all = begun.clone()
+        all.push(.Failed { why: .Lost, retry_after_ms: 0 })
+        all.push(e.clone())
+        assert ends(all) == "k 2-5 $how"
+    }
+    // The next time takes the place of this one.
+    all.push(IT_IS_TIME.clone())
+    assert ends(all) == "k 6-0 "
+}
+
+test "what goes straight to somebody, and a routine of a part" {
+    let sent: Vec<harness.core.Event> = [planned("k", "owner"), IT_IS_TIME.clone(), .Started { call: 1, messages: 1 }]
+    assert ends(sent) == "k 2-0 "
+    sent.push(.Finished { call: 1, text: "no line", failed: true })
+    assert ends(sent) == "k 2-4 failed: no line"
+    let routine: Vec<harness.core.Event> = [planned("k", "part:p"), IT_IS_TIME.clone()]
+    assert ends(routine) == "k 2-0 "
+    let once_more = routine.clone()
+    once_more.push(IT_IS_TIME.clone())
+    assert ends(once_more) == "k 3-3 the time before wasn't over yet"
+    routine.push(.Settled { job: 1, words: "", failed: false })
+    assert ends(routine) == "k 2-3 done"
+}

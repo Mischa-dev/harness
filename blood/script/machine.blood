@@ -43,10 +43,10 @@ pub struct Machine {
     waits_for: u32 = 0
     /// What a method name means for each kind of value, once looked up.
     methods: Map<u64, Native> = Map.new()
-    /// The function object of each library row that has been used.
-    library: Map<u32, u32> = Map.new()
+    /// The function object of each library row that has been used, plus one.
+    library: Vec<u32> = []
     pub patterns: Vec<Pattern> = []
-    pub pattern_rows: Map<u32, u32> = Map.new()
+    pub pattern_rows: Map<Val, u32> = Map.new()
 }
 
 /// Slots the stack may have in all.
@@ -113,7 +113,8 @@ pub fn Machine.line(m: Machine) -> u32 {
     let next = m.next
     let i = m.frames.len()
     loop {
-        let line = if next > 0 && next <= m.program.lines.len() { m.program.lines[next - 1] } else { 0 }
+        let line: u32 = 0
+        for l in m.program.lines { if l.0.to_u64() < next { line = l.1 } }
         if line > m.limits.before || i == 0 { return line }
         i -= 1
         next = m.frames[i].next
@@ -464,12 +465,33 @@ pub fn Machine.argument(m: Machine, i: u64) -> Val {
 
 /// The function a library row defines, compiled the first time it is used.
 priv fn Machine.library_function(mut m: Machine, row: u16) -> u32 fails { Fault } {
-    if m.library.lookup(row.to_u32()) is .Some(id) { return id }
+    let at = row.to_u64()
+    if at < m.library.len() && m.library[at] > 0 { return m.library[at] - 1 }
     let id = m.heap.new_object(.Function)?
-    let function = m.compile(LIBRARY[row.to_u64()].1, true)?
+    let function = m.compile(LIBRARY[at].1, true)?
     m.heap.objects[id.to_u64()].link = function
-    m.library.insert(row.to_u32(), id)
+    while m.library.len() <= at { m.library.push(0) }
+    m.library[at] = id + 1
     id
+}
+
+/// Compiles the library rows that this program names, and those that they name, before it is copied for each call. Otherwise every
+/// call that sorts a list would compile sorting again, and copy the whole program to have a place for it.
+pub fn Machine.make_ready(mut m: Machine) {
+    let (op, constant): (u64, u64) = (0, 0)
+    while op < m.program.ops.len() || constant < m.program.constants.len() {
+        // A row that can't be compiled now says so where it is used.
+        if constant < m.program.constants.len() {
+            if m.program.constants[constant] is .Native(.Library(row)) { let _ = try m.library_function(row) }
+            constant += 1
+            continue
+        }
+        if m.program.ops[op] is .Invoke { name, .. } {
+            let end = ".${m.heap.texts[name.to_u64()].text}"
+            for i in 0..LIBRARY.len() { if LIBRARY[i].0.ends_with(end) { let _ = try m.library_function(i.to_u16()) } }
+        }
+        op += 1
+    }
 }
 
 /// Compiles source into this machine's program.

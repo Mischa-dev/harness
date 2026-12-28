@@ -1,0 +1,170 @@
+/// Where a shelf lies, and how a file is read from there: a folder, an https address, or a repository at a revision.
+namespace harness.shelves
+
+struct Shelf { name: str, place: str }
+
+/// A repository, a folder in it, and the revision.
+struct Repository { from: str, folder: str, revision: str }
+
+/// `https://example.org/team/parts.git//shelf at v2`. `.None` if it isn't about a revision.
+fn repository(place: str) -> Option<Repository> fails { Wrong } {
+    let at = place.find(" at ") ?? return .None
+    let (all, revision) = (place[..at].trim().clone(), place[at + 4..].trim().clone())
+    let ways: [str; 3] = ["https://", "ssh://", "/"]
+    let start: Option<u64> = .None
+    for w in ways { if start is .None && all.starts_with(w) { start = .Some(w.len()) } }
+    let Option.Some(start) = start else { fail wrong("a repository is https://…, ssh://… or the full path of one on this machine") }
+    let cut = all.find_from("//", start) ?? all.len()
+    let folder = if cut < all.len() { all[cut + 2..].clone() } else { "" }
+    let from = all[..cut].clone()
+    // `git` takes a word that begins with `-` for something else, also as the name of a machine.
+    let odd = from.contains("/-") || from.contains("@-") || from.contains("::") || !std.bytes.of_str(from).all({ c => c > ' ' && c < 127 })
+    let known = std.bytes.of_str(revision).all({ c => c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '/' || c == '-' })
+    if odd || revision == "" || !known || revision.starts_with("-") || revision.contains("..") || folder != "" && !harness.pack.is_path(folder) { fail wrong("this address or its revision has signs in it that don't belong there") }
+    .Some(Repository { from, folder, revision })
+}
+
+/// The address as it is written down. What is wrong with it is said now and not when it is used.
+fn place_of(text: str) -> str needs { std.sys.Fs } fails { Wrong } {
+    let t = text.trim().clone()
+    if t.contains("\n") || t.contains("\0") { fail wrong("an address is one line") }
+    if repository(t)? is .Some(_) { return t }
+    if t.starts_with("https://") {
+        let bare = if t.ends_with("/") { t[..t.len() - 1].clone() } else { t.clone() }
+        if bare.ends_with(".git") { fail wrong("say which revision: $bare at TAG, or a branch, or a commit") }
+        return bare
+    }
+    if t.contains("://") { fail wrong("a shelf is a folder, https://…, or a repository as https://….git//FOLDER at REVISION") }
+    std.sys.Fs.resolve(t) catch { _ => fail wrong("there is no folder $t") }
+}
+
+/// So much comes at a time from an https address. `harness page` reads no more than 5 MB of one.
+const PIECE: u64 = 4_000_000
+
+/// One of its files, if it is no larger than `most`.
+fn Shelf.read(s: Shelf, file: str, most: u64) -> std.bytes.Bytes needs { Machine } fails { Wrong } {
+    if repository(s.place)? is .Some(r) { return r.read(file, most)? }
+    if s.place.starts_with("https://") { return from_web("${s.place}/$file", most)? }
+    let path = "${s.place}/$file"
+    std.sys.Fs.read_regular_bounded(path, most) catch { std.sys.IoError { kind, .. } => fail wrong("$path can't be read: ${kind.message()}") }
+}
+
+priv fn from_web(address: str, most: u64) -> std.bytes.Bytes needs { Machine } fails { Wrong } {
+    let setup = harness.page.Setup.of([])
+    let out = std.bytes.Bytes.new()
+    loop {
+        // An index is read in one piece. More of a package is only asked for once there is no end to the first.
+        let ask = if most <= PIECE { harness.page.Ask {} } else { harness.page.Ask { headers: ["Range: bytes=${out.len()}-${out.len() + PIECE - 1}", "Accept-Encoding: identity"] } }
+        let got = harness.page.fetch(address, ask, setup) catch { harness.page.NotThere { why } => fail wrong(why) }
+        if got.status >= 300 && got.status < 400 { fail wrong("$address leads to `${got.location}`. Nothing is taken from there. If that is the shelf, add that address") }
+        // It has been given all there is.
+        if got.status == 416 && out.len() > 0 { return out }
+        if got.status != 200 && got.status != 206 { fail wrong("$address answers with status ${got.status}") }
+        out.push_bytes(got.body.view_of())
+        if got.status == 200 && got.body.len() > PIECE && most > PIECE { fail wrong("$address is large, and its server doesn't give it in pieces") }
+        if out.len() > most { fail wrong("$address is larger than it may be") }
+        if got.status == 200 || got.body.len() < PIECE { return out }
+    }
+}
+
+/// Its copy here, with nothing in it that a stranger could have it do.
+priv fn Repository.home(r: Repository) -> str needs { Machine } { "${cache()}/git-${short_sum(r.from)}" }
+
+/// No shelf is so large. It holds for one fetch, and for all that is kept of a repository.
+const MOST_GIT: u64 = 1_073_741_824
+
+/// Brings what the revision is now. Nothing is ever checked out, so no link, filter or hook of theirs has a place to work in.
+fn Repository.fetch(r: Repository) needs { Machine } fails { Wrong } {
+    let at = r.home()
+    // Where it may connect to. For ssh:// only its owner's own settings say what a name means.
+    let way = if r.from.starts_with("https://") { harness.page.way_to(r.from, harness.page.Setup.of([])) catch { harness.page.NotThere { why } => fail wrong(why) } } else { "" }
+    slim(at)?
+    if !(std.sys.Fs.exists("$at/HEAD") ?? false) {
+        std.sys.Fs.make_dir_all(cache()) catch { _ => fail wrong("${cache()} can't be made") }
+        let _ = git(["init", "--quiet", "--bare", "--template=", at.clone()], 60)?
+    }
+    let _ = git(["-c", "http.curloptResolve=$way", "--git-dir=$at", "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--force", "--no-write-fetch-head", "--", r.from.clone(), "${r.revision}:refs/shelf/${short_sum(r.revision)}"], 120) catch { e => { slim(at)?; fail e } }
+}
+
+/// Begins anew where a repository has become too large, or tried to.
+priv fn slim(at: str) needs { std.sys.Fs } fails { Wrong } {
+    let size = 0u64
+    for f in std.sys.Fs.list("$at/objects/pack") catch { _ => [] } { size += (std.sys.Fs.stat("$at/objects/pack/${f.name}") catch { _ => continue }).len }
+    if size >= MOST_GIT { std.sys.Fs.remove_tree(at) catch { _ => fail wrong("$at is too large, and can't be taken away") } }
+}
+
+priv fn Repository.read(r: Repository, file: str, most: u64) -> std.bytes.Bytes needs { Machine } fails { Wrong } {
+    let what = "refs/shelf/${short_sum(r.revision)}^{commit}:${if r.folder == "" { "" } else { "${r.folder}/" }}$file"
+    let size = std.text.from_utf8_lossy(git(["--git-dir=${r.home()}", "cat-file", "-s", what.clone()], 60)?.view_of()).trim().parse_u64() catch { _ => 0 }
+    if size > most { fail wrong("$file in ${r.from} is larger than it may be") }
+    git(["--git-dir=${r.home()}", "cat-file", "blob", what], 60)?
+}
+
+/// The folder it stands for with all in it, and the whole name of its commit.
+fn Repository.all(r: Repository) -> (Vec<harness.pack.File>, str) needs { Machine } fails { Wrong } {
+    r.fetch()?
+    let (at, commit) = ("--git-dir=${r.home()}", "refs/shelf/${short_sum(r.revision)}^{commit}")
+    let sum = std.text.from_utf8_lossy(git([at.clone(), "rev-parse", commit.clone()], 60)?.view_of()).trim().clone()
+    let paths = std.text.from_utf8_lossy(git([at.clone(), "ls-tree", "-r", "-z", "--name-only", commit.clone()], 60)?.view_of())
+    let skills = [p[..p.len() - 9].clone() for p in paths.split("\0") if p.ends_with("/SKILL.md")]
+    if !skills.contains(r.folder) {
+        let near = [s.clone() for s in skills if r.folder == "" || s.starts_with("${r.folder}/") || s.ends_with("/${r.folder}")]
+        fail wrong(if near.is_empty() { "there is no skill ${r.folder} in ${r.from}. It would be a folder with a SKILL.md" } else { "say which of these: ${r.from}//FOLDER at ${r.revision}\n${std.text.join(["\n  $s" for s in near], "")}" })
+    }
+    let files: Vec<harness.pack.File> = []
+    let size = 0u64
+    for l in std.text.from_utf8_lossy(git([at.clone(), "ls-tree", "-r", "-z", if r.folder == "" { commit.clone() } else { "$commit:${r.folder}" }], 60)?.view_of()).split("\0") {
+        let tab = l.find("\t") ?? continue
+        let (w, path) = (l[..tab].clone().split(" "), l[tab + 1..].clone())
+        if w.len() != 3 || !w[0].starts_with("100") { fail wrong("${r.folder} can't be taken: `$path` is a link or another repository") }
+        let bytes = git([at.clone(), "cat-file", "blob", w[2].clone()], 60)?
+        size += bytes.len()
+        if files.len() >= 1_000 || size > harness.pack.MOST_BYTES { fail wrong("${r.folder} can't be taken: it is too large") }
+        files.push(harness.pack.File { path, runs: w[0] == "100755", bytes: bytes.view_of().to_vec() })
+    }
+    harness.pack.judge(files.view_of()) catch { harness.pack.Refused { why } => fail wrong("${r.folder} can't be taken: $why") }
+    (files, sum)
+}
+
+/// Git goes nowhere but to the address it was given, takes no setting of a server's, and writes no file larger than a repository may be.
+priv fn git(args: Vec<str>, seconds: u64) -> std.bytes.Bytes needs { Machine } fails { Wrong } {
+    let words = "GIT_ALLOW_PROTOCOL=https:ssh:file GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=0 NO_PROXY= no_proxy=".split(" ")
+    // The way out that the address was looked at for, whichever of its names it has. It isn't among the words that others on this machine can see.
+    for a in ["https_proxy=${harness.page.Setup.of([]).proxy}", "sh", "-c", "ulimit -f \"$$0\" 2>/dev/null; exec git \"$$@\"", "${MOST_GIT / 512}"] { words.push(a.clone()) }
+    for a in ["core.hooksPath=/dev/null", "core.fsmonitor=false", "protocol.ext.allow=never", "http.followRedirects=false", "transfer.bundleURI=false", "fetch.uriProtocols=", "fetch.unpackLimit=1"] { words.push("-c"); words.push(a.clone()) }
+    for a in args { words.push(a.clone()) }
+    let ran = run("env", words, seconds)?
+    if ran.exit != 0 { fail wrong("git says: ${harness.line.brief_in(ran.said, 300)}") }
+    ran.out
+}
+
+struct Ran { exit: u64, out: std.bytes.Bytes, said: str }
+
+/// Runs a program and takes what it says. It ends with this one, and after so many seconds.
+fn run(program: str, args: Vec<str>, seconds: u64) -> Ran needs { Machine } fails { Wrong } {
+    let command = std.sys.command(program)
+    for a in args { std.sys.arg(mut command, a) }
+    let options = std.sys.SpawnOptions.piped()
+    options.stdin = .Null
+    let child = std.sys.spawn_io(command, options) catch { _ => fail wrong("$program can't be started. Is it installed?") }
+    defer std.sys.IoChild.abort(move child)
+    let (out, said) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let until = std.sys.Clock.now() + seconds * 1_000_000_000
+    loop {
+        let left = until.saturating_sub(std.sys.Clock.now())
+        if left == 0 { fail wrong("$program took more than $seconds seconds") }
+        if out.len() > harness.pack.MOST_TAR || said.len() > 1_048_576 { fail wrong("$program says more than it may") }
+        let got: Result<u64, std.sys.IoError> = try child.read_stdout_within(mut out, std.num.min<u64>(left, 200_000_000))
+        // Its complaints could fill their pipe and stop it.
+        let _ = child.read_stderr_within(mut said, 0) catch { _ => 0 }
+        match got { .Ok(0) => break, .Ok(_) => {}, .Err(e) => if !(e.kind is .TimedOut) { break } }
+    }
+    let how = child.wait_within(until.saturating_sub(std.sys.Clock.now())) catch { _ => .None }
+    while (child.read_stderr_within(mut said, 0) catch { _ => 0 }) > 0 {}
+    Ran { exit: if how is .Some(.Code(n)) { n.to_u64() } else { 255 }, out, said: std.text.from_utf8_lossy(said.view_of()) }
+}
+
+fn short_sum(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text)))[..24].clone() }
+
+/// What can be fetched again.
+fn cache() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "/root"}/.cache/harness/shelf" }

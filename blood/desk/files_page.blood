@@ -1,0 +1,31 @@
+/// The folder an agent works in, and what was sent and handed over. Only to look at.
+namespace harness.desk
+
+const FILES: str = r##"
+// ---- Files ----
+
+PAGES["agent files"] = {
+  title: "Files", alone: true,
+  async draw(box, {agent: me, q}) {
+    const path = q.get("path") ?? "", kept = q.get("in") === "kept", place = p => to("files", me, {...kept ? {in: "kept"} : {}, ...p ? {path: p} : {}}), more = {do: "files", of: me, ...kept ? {in: "kept"} : {}};
+    const pick = make("nav", {className: "row"}, leads(to("files", me), "Its folder", {className: "pill"}), leads(to("files", me, {in: "kept"}), "What was sent and handed over", {className: "pill"})); pick.children[kept ? 1 : 0].setAttribute("aria-current", "page"); pick.setAttribute("aria-label", "Folders");
+    const parts = path.split("/").filter(Boolean), trail = make("nav", {className: "trail"}, ...parts.length ? [leads(place(""), kept ? "Kept" : "Its folder")] : [], ...parts.flatMap((p, i) => [" / ", i === parts.length - 1 ? make("b", {textContent: clean(p)}) : leads(place(parts.slice(0, i + 1).join("/")), clean(p))])); trail.setAttribute("aria-label", "Where this is");
+    box.append(pick, trail);
+    const v = await ours({...more, path});
+    if (v.elsewhere) return box.append(make("p", {textContent: `It works in ${clean(v.elsewhere)}. That is outside of the harness, so it isn't shown here.`}), none("Look at it with what you usually use for that folder."));
+    if (v.entries) {
+      const all = v.entries.sort((a, b) => (b.kind === "folder") - (a.kind === "folder") || a.name.localeCompare(b.name));
+      if (!all.length) return box.append(none(kept ? "Nothing was sent or handed over yet." : "There is nothing in this folder."));
+      box.append(wide("Files", make("table", {}, make("thead", {}, make("tr", {}, make("th", {scope: "col", textContent: "Name"}), make("th", {scope: "col", className: "number", textContent: "Size"}), make("th", {scope: "col", textContent: "Changed"}))), make("tbody", {}, ...all.map(e => make("tr", {}, make("th", {scope: "row"}, ...e.hidden ? [clean(e.name), " ", small("a secret, so it stays shut")] : e.kind === "link" || e.kind === "other" ? [clean(e.name), " ", small(e.kind === "link" ? "a link, not followed" : "not a file")] : [leads(place([...parts, e.name].join("/")), clean(e.name) + (e.kind === "folder" ? "/" : ""))]), make("td", {className: "number", textContent: e.kind === "file" ? bytes(e.size) : ""}), make("td", {textContent: when(e.at)}))))), ...v.more ? [small("There is more in it than is shown.")] : []));
+      return;
+    }
+    const save = button("Save a copy", async () => { const w = await ours({...more, path, whole: "yes"}); if (w.large) throw new Error("It is larger than 12 MB. Copy it in a terminal."); const url = URL.createObjectURL(blob(w.data, "application/octet-stream")), a = make("a", {href: url, download: parts[parts.length - 1]}); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); });
+    box.append(row(small(bytes(v.size)), save, small("The agent wrote this, or somebody sent it. Nothing in it is run here.")));
+    if (v.type) { const url = URL.createObjectURL(blob(v.data, v.type)), i = make("img", {src: url, alt: `The picture ${clean(parts[parts.length - 1])}`}); i.onload = () => URL.revokeObjectURL(url); i.onerror = () => i.replaceWith(none("This isn't a picture that can be shown.")); box.append(i); }
+    else if (v.text !== undefined) box.append(make("pre", {tabIndex: 0, className: "file", textContent: v.text.split("\n").map(spelled).join("\n") || "(empty)"}));
+    else box.append(none(v.large ? "It is too large to be shown." : "This isn't text."));
+  },
+  hear(v, name) { if (name === at.agent && "resting" in v) fresh(); },
+};
+const blob = (data, type) => new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], {type});
+"##

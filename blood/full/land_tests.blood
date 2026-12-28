@@ -1,0 +1,172 @@
+/// What an update leaves behind when it ends in the middle.
+namespace harness.full
+
+/// A disk whose machine dies at one of its writes. That one is half done, and none comes after it.
+layer std.sys.Fs.Dying(left: Shared<Atomic<u64>>): std.sys.Fs needs { std.sys.Fs } {
+    fn write(path: str, bytes: Vec<u8>) fails { std.sys.IoError } { if !lives(left) { if just_died(left) { std.sys.Fs.write(path, bytes.slice(0, bytes.len() / 2))? }; fail dead(path) }; std.sys.Fs.write(path, bytes)? }
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } { if !lives(left) { if just_died(left) { std.sys.Fs.write_all(fd, bytes[..bytes.len / 2])? }; fail dead("") }; std.sys.Fs.write_all(fd, bytes)? }
+    fn remove(path: str) fails { std.sys.IoError } { if !lives(left) { fail dead(path) }; std.sys.Fs.remove(path)? }
+    fn rename(from: str, to: str) fails { std.sys.IoError } { if !lives(left) { fail dead(from) }; std.sys.Fs.rename(from, to)? }
+    fn rename_os(from: std.path.OsPath, to: std.path.OsPath) fails { std.sys.IoError } { if !lives(left) { fail dead("") }; std.sys.Fs.rename_os(from, to)? }
+    fn remove_os(path: std.path.OsPath) fails { std.sys.IoError } { if !lives(left) { fail dead("") }; std.sys.Fs.remove_os(path)? }
+    fn exchange(from: str, to: str) fails { std.sys.IoError } { if !lives(left) { fail dead(from) }; std.sys.Fs.exchange(from, to)? }
+    fn create_dir_mode(path: str, mode: u32) fails { std.sys.IoError } { if !lives(left) { fail dead(path) }; std.sys.Fs.create_dir_mode(path, mode)? }
+    fn make_dir_all(path: str) fails { std.sys.IoError } { if !lives(left) { fail dead(path) }; std.sys.Fs.make_dir_all(path)? }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } { if !(how is .Read) && !lives(left) { fail dead("") }; std.sys.Fs.open_mode_os(path, how, mode)? }
+    /// A folder goes file by file.
+    fn remove_tree(path: str) fails { std.sys.IoError } {
+        for f in std.sys.Fs.list(path) catch { _ => [] } { if !lives(left) { fail dead(path) }; std.sys.Fs.remove_tree("$path/${f.name}")? }
+        if !lives(left) { fail dead(path) }
+        std.sys.Fs.remove_tree(path)?
+    }
+    ..
+}
+
+/// The disk in memory doesn't sort what is in a folder once two were exchanged. A real one does.
+layer std.sys.Fs.InOrder: std.sys.Fs needs { std.sys.Fs } {
+    fn list_lossless(dir: str) -> std.os.DirListing fails { std.sys.IoError } { let l = std.sys.Fs.list_lossless(dir)?; harness.small.sort(mut l.entries) { a, b => a.name < b.name }; l }
+    ..
+}
+
+/// 1 is a write that is half done, and 0 is after it.
+priv fn lives(left: Shared<Atomic<u64>>) -> bool { let n = left.with({ a => a.load(.Acquire) }); if n > 1 { left.with({ a => a.store(n - 1, .Release) }) }; n > 1 }
+priv fn just_died(left: Shared<Atomic<u64>>) -> bool { let n = left.with({ a => a.load(.Acquire) }); left.with({ a => a.store(0, .Release) }); n == 1 }
+priv fn dead(path: str) -> std.sys.IoError { std.sys.IoError { path: path.clone(), kind: .Denied } }
+
+/// A program that says what stands in its folder.
+layer harness.parts.Programs.Honest: harness.parts.Programs {
+    fn play(p: harness.parts.Part, _first: str, hear: |Option<str>| -> harness.parts.Next) -> harness.parts.Played {
+        let _ = hear(.Some("{\"done\":{\"about\":{\"about\":${std.json.encode(harness.small.swap(p.source, "\n", " "))}}}}"))
+        harness.parts.Played {}
+    }
+    fn loaded(p: harness.parts.Part) -> harness.script.Loaded fails { harness.parts.Broken } { p.loaded()? }
+    fn note(_part: str, _what: str, _said: str, _why: str) {}
+    fn tidy(_all: bool) {}
+}
+
+priv const HOME: str = "broker 8787\nmodel main\n  format anthropic\n  path /a\n  id x\n  context 100000\n"
+
+/// Version `n` of a part at `path`, as a folder with files or as a script.
+priv fn write_version(path: str, n: u64, folder: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if folder {
+        std.sys.Fs.make_dir_all("$path/lib")?
+        std.sys.Fs.write("$path/part.json", std.bytes.of_str("{\"api\":1,\"run\":[\"python3\",\"main.py\"]}"))?
+        for f in ["main.py", "lib/a.py", if n == 1 { "lib/old.py" } else { "lib/new.py" }] { std.sys.Fs.write("$path/$f", std.bytes.of_str("version $n of $f"))? }
+    } else {
+        std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0].clone())?
+        std.sys.Fs.write("$path.js", std.bytes.of_str("part({ about: \"version $n\" })"))?
+    }
+}
+
+priv fn read_version(path: str) -> harness.parts.Part needs { std.sys.Fs, harness.parts.Programs } fails { harness.parts.Broken } {
+    let f = harness.parts.Found.at(path, true)?
+    harness.parts.Part.of("dice", f, f.mark()?, harness.parts.Fence {}, "")?
+}
+
+/// Which version an agent has when it wakes: 1 or 2, or 0 if it can't.
+priv fn wakes(name: str) -> u64 needs { std.sys.Fs, harness.parts.Programs } {
+    let known = no_parts_yet()
+    defer Shared.release_mutex(move known)
+    let all: Result<Vec<harness.parts.Part>, harness.settings.Problem> = try { let h = harness.home.Home.read("/h")?; parts_of(h, h.agent(name, 1_766_000_000_000)?, known)? }
+    if all is .Ok(parts) && parts.len() == 1 {
+        let (one, two) = (parts[0].source.contains("version 1"), parts[0].source.contains("version 2"))
+        if one != two { return if one { 1 } else { 2 } }
+    }
+    0
+}
+
+/// Goes from version 1 to version 2 on a disk that dies at one of its writes, and gives how far it got: 1, 2, or 3 if nothing died.
+priv fn update_dying(left: Shared<Atomic<u64>>, was: bool, is: bool) -> u64 needs { harness.parts.Programs, std.sys.Fs } fails { std.sys.IoError, Oops, harness.parts.Broken } {
+    for d in ["/h", "/h/parts", "/h/parts/.new-1", "/h/agents", "/h/agents/ada", "/h/agents/bo", "/h/agents/cy"] { std.sys.Fs.create_dir_mode(d, 448)? }
+    std.sys.Fs.write("/h/settings", std.bytes.of_str(HOME))?
+    write_version("/h/parts/dice", 1, was)?
+    let old = read_version(if was { "/h/parts/dice" } else { "/h/parts/dice.js" })?
+    for a in ["ada", "bo"] { std.sys.Fs.write("/h/agents/$a/settings", std.bytes.of_str("quiet 22:00-07:00\npart dice ${old.agreed}\nset dice sides 6\n"))? }
+    std.sys.Fs.write("/h/agents/cy/settings", std.bytes.of_str("part dice off ${old.agreed}\n"))?
+    std.sys.Fs.write("/h/parts/dice.agreed", std.bytes.of_str("/before\nIt adds\tnothing\n"))?
+    write_version("/h/parts/.new-1/dice", 2, is)?
+    let new = read_version(if is { "/h/parts/.new-1/dice" } else { "/h/parts/.new-1/dice.js" })?
+    let done: Result<(), std.sys.IoError> = provide { std.sys.Fs.Dying(left) } { try { land("/h", "/h/parts/.new-1", new, "/after", ["ada", "bo"]) catch { std.sys.IoError { path, kind } => fail std.sys.IoError { path: path.clone(), kind }, Oops { .. } => fail dead("oops") } } }
+    let (ada, bo) = (wakes("ada"), wakes("bo"))
+    assert ada != 0 && ada == bo
+    // Where it came from and what was agreed is about the one that is here, and what cy agreed to stays known.
+    let notes = noted("/h", "dice")
+    assert harness.parts.agreed_here(notes, mark_here("/h", "dice")).from == if ada == 1 { "/before" } else { "/after" }
+    // A file from before there were marks in it knows only the one of the files.
+    assert notes.any({ n => harness.parts.alike(n.mark, old.agreed) && n.from == "/before" && n.lines == ["It adds\tnothing"] })
+    for a in ["ada", "bo"] { let s = std.text.from_utf8_lossy(std.sys.Fs.read("/h/agents/$a/settings")?); assert s.starts_with("quiet 22:00-07:00\npart dice ") && s.ends_with("\nset dice sides 6\n") }
+    assert std.sys.Fs.read("/h/agents/cy/settings")? == std.bytes.of_str("part dice off ${old.agreed}\n")
+    if done is .Ok(_) {
+        assert std.sys.Fs.read("/h/agents/ada/settings")? == std.bytes.of_str("quiet 22:00-07:00\npart dice ${new.agreed}\nset dice sides 6\n")
+        return 3
+    }
+    // Whoever says it again gets there.
+    std.sys.Fs.remove_tree("/h/parts/.new-1")?
+    write_version("/h/parts/.new-1/dice", 2, is)?
+    land("/h", "/h/parts/.new-1", read_version(if is { "/h/parts/.new-1/dice" } else { "/h/parts/.new-1/dice.js" })?, "/after", ["ada", "bo"])?
+    assert wakes("ada") == 2 && wakes("bo") == 2 && std.sys.Fs.read("/h/agents/bo/settings")? == std.bytes.of_str("quiet 22:00-07:00\npart dice ${new.agreed}\nset dice sides 6\n")
+    ada
+}
+
+/// The same for one that is new here. Gives whether all of it was done.
+priv fn add_dying(left: Shared<Atomic<u64>>, folder: bool) -> bool needs { harness.parts.Programs, std.sys.Fs } fails { std.sys.IoError, Oops, harness.parts.Broken } {
+    for d in ["/h", "/h/parts", "/h/parts/.new-1", "/h/agents", "/h/agents/ada"] { std.sys.Fs.create_dir_mode(d, 448)? }
+    std.sys.Fs.write("/h/settings", std.bytes.of_str(HOME))?
+    std.sys.Fs.write("/h/agents/ada/settings", std.bytes.of_str("quiet 22:00-07:00\n"))?
+    write_version("/h/parts/.new-1/dice", 2, folder)?
+    let new = read_version(if folder { "/h/parts/.new-1/dice" } else { "/h/parts/.new-1/dice.js" })?
+    let done: Result<(), Oops> = provide { std.sys.Fs.Dying(left) } { try { land("/h", "/h/parts/.new-1", new, "/after", ["ada"]) catch { _ => fail oops("dead") } } }
+    // Whoever says it again finds it here, and hears where it came from.
+    let here = mark_here("/h", "dice")
+    if harness.parts.alike(new.agreed, here) { assert harness.parts.agreed_here(noted("/h", "dice"), here).from == "/after" }
+    done is .Ok(_) && wakes("ada") == 2
+}
+
+test "a part that was cut off while it was added is known to be from where it came" {
+    provide { harness.parts.Programs.Honest } {
+        let left = Shared.new_atomic<u64>(0)
+        defer left.release()
+        for folder in [false, true] {
+            let at = 1u64
+            loop {
+                left.with { a => a.store(at, .Release) }
+                if provide { std.sys.MemFs } { provide { std.sys.Fs.InOrder } { add_dying(left, folder)? } } { break }
+                at += 1
+            }
+            assert at > 4
+        }
+    }
+}
+
+test "two marks become the one of what is here, and nobody else's line is touched" {
+    provide { std.sys.MemFs, harness.parts.Programs.Honest } {
+        for d in ["/h", "/h/parts", "/h/agents", "/h/agents/ada", "/h/agents/bo", "/h/agents/cy", "/h/agents/di"] { std.sys.Fs.create_dir_mode(d, 448)? }
+        write_version("/h/parts/dice", 2, false)?
+        let here = mark_here("/h", "dice")
+        for (a, line, after) in [("ada", "part dice aaa $here", "part dice $here"), ("bo", "part dice off $here bbb", "part dice off $here"), ("cy", "part dice aaa bbb", "part dice aaa bbb"), ("di", "part dice off aaa", "part dice off aaa")] {
+            std.sys.Fs.write("/h/agents/$a/settings", std.bytes.of_str("$line\nset dice sides 6\n"))?
+            mend("/h", "dice")?
+            assert std.sys.Fs.read("/h/agents/$a/settings")? == std.bytes.of_str("$after\nset dice sides 6\n")
+        }
+    }
+}
+
+test "whatever ends an update in the middle, everyone has the old part or the new one" {
+    provide { harness.parts.Programs.Honest } {
+        let left = Shared.new_atomic<u64>(0)
+        defer left.release()
+        for was in [false, true] { for is in [false, true] {
+            let (at, before) = (1u64, 0u64)
+            loop {
+                left.with { a => a.store(at, .Release) }
+                let got = provide { std.sys.MemFs } { provide { std.sys.Fs.InOrder } { update_dying(left, was, is)? } }
+                // There is one moment at which it changes, and none at which it goes back.
+                assert got >= before
+                if got == 3 { break }
+                before = got
+                at += 1
+            }
+            assert before == 2 && at > 8
+        } }
+    }
+}

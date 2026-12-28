@@ -1,0 +1,101 @@
+/// A channel that means no good, and what comes of it.
+namespace harness.beside
+
+fn asked(line: str) -> Word { judge("loft", ["ada", "bo"], std.bytes.of_str(line)) }
+fn brought(line: str) -> str { match asked(line) { .Bring { line, .. } => line, .Refused { why, .. } => "no: $why", _ => "something else" } }
+fn why_not(line: str) -> str { match asked(line) { .Refused { why, .. } => why, .Bring { line, .. } => "BROUGHT $line", _ => "LET THROUGH" } }
+
+test "words go on, written anew" {
+    assert brought("{ \"key\":\"9\", \"by\":\"loft:sam\" ,\"say\":\"hello\"}") == "{\"to\":\"ada\",\"by\":\"loft:sam\",\"key\":\"9\",\"say\":\"hello\"}"
+    assert brought("{\"by\":\"loft:sam\",\"to\":\"bo\",\"at\":\"loft:room/7\",\"in\":\"The room\",\"name\":\"Sam\",\"key\":\"9\",\"news\":\"n\",\"optional\":true,\"urgent\":false}") ==
+        "{\"to\":\"bo\",\"by\":\"loft:sam\",\"at\":\"loft:room/7\",\"key\":\"9\",\"name\":\"Sam\",\"in\":\"The room\",\"news\":\"n\",\"optional\":true}"
+    assert brought("{\"by\":\"loft:sam\",\"key\":\"9\",\"say\":\"\",\"files\":[{\"name\":\"a\",\"data\":\"aGk=\",\"spoken\":true},{\"name\":\"b\",\"lost\":\"too large\"}]}") ==
+        "{\"to\":\"ada\",\"by\":\"loft:sam\",\"key\":\"9\",\"say\":\"\",\"files\":[{\"name\":\"a\",\"data\":\"aGk=\",\"spoken\":true},{\"name\":\"b\",\"lost\":\"too large\"}]}"
+    assert brought("{\"by\":\"loft:sam\",\"answer\":7,\"yes\":true}") == "{\"to\":\"ada\",\"by\":\"loft:sam\",\"key\":\"answer 7\",\"answer\":7,\"yes\":true}"
+    assert brought("{\"by\":\"loft:sam\",\"key\":\"3\",\"stop\":true}") == "{\"to\":\"ada\",\"by\":\"loft:sam\",\"key\":\"3\",\"stop\":true}"
+    assert asked("{\"listen\":true}") is .Listen
+    assert asked("{\"arrived\":\"123\"}") is .Arrived { id: "123" }
+    assert asked("{\"lost\":\"123\",\"why\":\"gone\\n\"}") is .Lost { id: "123", why: "gone" }
+}
+
+test "a line can't have another one in it" {
+    let line = brought("{\"by\":\"loft:sam\",\"key\":\"9\",\"say\":\"a\\n{\\\"quit\\\":true}\\r\\u2028\",\"name\":\"x\\n{\\\"quit\\\":true}\"}")
+    assert line.starts_with("{\"to\":\"ada\"") && !line.contains("\n") && !line.contains("\r")
+}
+
+test "no other word of the harness gets through" {
+    for w in ["\"show\":\"agents\"", "\"change\":\"model\"", "\"quit\":true", "\"new\":\"eve\"", "\"new\":[\"eve\"]", "\"remove\":\"ada\"", "\"agents\":true", "\"watch\":\"*\"", "\"wake\":\"ada\"", "\"from\":\"github\"", "\"reply\":true", "\"must\":\"x\"", "\"id\":1", "\"by \":\"x\"", "\"QUIT\":true"] {
+        for line in ["{$w}", "{$w,\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"hi\"}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"hi\",$w}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"stop\":true,$w}", "{\"by\":\"loft:sam\",\"answer\":1,\"yes\":true,$w}", "{\"listen\":true,$w}", "{\"arrived\":\"1\",$w}", "{\"to\":\"ada\",$w}"] {
+            assert asked(line) is .Refused { .. }
+        }
+    }
+    // Two of its own at once are no way around it either.
+    for line in ["{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"hi\",\"stop\":true}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"hi\",\"answer\":1,\"yes\":true}", "{\"listen\":true,\"arrived\":\"1\"}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"a\",\"news\":\"b\"}"] { assert asked(line) is .Refused { .. } }
+}
+
+test "nobody is anyone of another channel, and nobody is no one" {
+    for by in ["telegram:sam", "loft", "loft:", ":sam", "", "LOFT:sam", "loft :sam", " loft:sam", "loft:sam/1", "loft:a b", "loft:sam\\n", "loft:sam\\u0000", "loftx:sam", "agent:ada", "worker:1", "owner", "owner#loft:sam", "loft:../../x"] {
+        assert asked("{\"by\":\"$by\",\"key\":\"1\",\"say\":\"hi\"}") is .Refused { .. }
+        assert asked("{\"by\":\"$by\",\"key\":\"1\",\"stop\":true}") is .Refused { .. }
+        assert asked("{\"by\":\"$by\",\"answer\":1,\"yes\":true}") is .Refused { .. }
+    }
+    for at in ["telegram:7", "owner", "agent:bo", "loft:a/b/c", "loft:"] { assert asked("{\"by\":\"loft:sam\",\"at\":\"$at\",\"key\":\"1\",\"say\":\"hi\"}") is .Refused { .. } }
+    assert why_not("{\"key\":\"1\",\"say\":\"hi\"}").contains("`by`")
+    assert why_not("{\"by\":\"loft:sam\",\"by\":\"loft:bo\",\"key\":\"1\",\"say\":\"hi\"}").contains("twice")
+    for to in ["eve", "ada/1", "*", "ada bo"] { assert asked("{\"by\":\"loft:sam\",\"to\":\"$to\",\"key\":\"1\",\"say\":\"hi\"}") is .Refused { .. } }
+    assert judge("loft", [], std.bytes.of_str("{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"hi\"}")) is .Refused { .. }
+}
+
+test "a path of the owner's is never read for it" {
+    for f in ["{\"path\":\"/etc/passwd\",\"name\":\"a\"}", "{\"name\":\"a\",\"data\":\"aGk=\",\"path\":\"/etc/passwd\"}", "\"/etc/passwd\"", "{\"name\":\"a\"}", "{\"data\":\"aGk=\"}", "[]", "null"] {
+        assert asked("{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"\",\"files\":[$f]}") is .Refused { .. }
+    }
+    assert asked("{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"\",\"files\":{\"path\":\"/etc/passwd\"}}") is .Refused { .. }
+    for id in ["../x", "", "a/b", "x.json", "A", "0123456789012345678901234567890123456789012"] { for w in ["arrived", "later", "lost"] { assert asked("{\"$w\":\"$id\"}") is .Refused { .. } } }
+}
+
+test "odd JSON is refused and nothing worse" {
+    let deep = ""
+    for _ in 0..5_000 { deep.push("[") }
+    let long = "k"
+    for _ in 0..9 { long.push(long.clone()) }
+    for line in ["", " ", "null", "true", "7", "\"quit\"", "[]", "[{\"quit\":true}]", "{", "{}", "{}{}", deep, "{\"say\":$deep", "{\"by\":7,\"key\":\"1\",\"say\":\"x\"}", "{\"by\":[\"loft:sam\"],\"key\":\"1\",\"say\":\"x\"}", "{\"by\":\"loft:sam\",\"key\":1,\"say\":\"x\"}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":null}",
+        "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":{\"quit\":true}}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"stop\":\"yes\"}", "{\"by\":\"loft:sam\",\"key\":\"1\",\"stop\":false}", "{\"by\":\"loft:sam\",\"say\":\"no key\"}", "{\"by\":\"loft:sam\",\"key\":\"$long\",\"say\":\"x\"}", "{\"by\":\"loft:sam\",\"key\":\"a\\nb\",\"say\":\"x\"}",
+        "{\"by\":\"loft:sam\",\"answer\":-1,\"yes\":true}", "{\"by\":\"loft:sam\",\"answer\":1.5,\"yes\":true}", "{\"by\":\"loft:sam\",\"answer\":\"1\",\"yes\":true}", "{\"by\":\"loft:sam\",\"answer\":1}", "{\"by\":\"loft:sam\",\"answer\":99999999999999999999,\"yes\":true}", "{\"listen\":1}"] { assert asked(line) is .Refused { .. } }
+    let many = "{\"by\":\"loft:sam\",\"key\":\"1\",\"say\":\"x\",\"files\":["
+    for _ in 0..MOST_THINGS { many.push("[") }
+    assert why_not(many).contains("so many things")
+    assert why_not("{\"later\":\"1\",\"by\":\"x\"}") != "" && asked("{\"later\":\"1\",\"why\":\"${harness.small.swap("a".repeat(9_000), "a", "\u{301}")}\"}") is .Later { why, .. } && why.len() <= 16 * MOST_NAME
+    let bytes: Vec<u8> = [255, 254, 0, 123, 125]
+    assert judge("loft", ["ada"], bytes) is .Refused { .. }
+}
+
+fn back(line: str, answer: str) -> Option<str> needs {} { passed_back(std.json.Value.parse(line) ?? .Null, "9", answer) }
+
+test "what an agent says and does isn't told to whoever brought it words" {
+    assert back("{\"from\":\"ada\",\"kept\":\"loft:sam 9\"}", "loft:sam 9") == .Some("{\"key\":\"9\",\"kept\":\"loft:sam 9\"}")
+    assert back("{\"from\":\"ada\",\"question\":7,\"open\":true}", "7") == .Some("{\"key\":\"9\",\"question\":7,\"open\":true}")
+    for line in ["{\"from\":\"ada\",\"said\":\"a secret\"}", "{\"from\":\"ada\",\"thinking\":\"x\"}", "{\"from\":\"ada\",\"kept\":\"loft:bo 8\"}", "{\"from\":\"ada\",\"question\":8,\"open\":true}", "{\"from\":\"ada\",\"needs_yes\":7}"] { assert back(line, "loft:sam 9") is .None && back(line, "7") is .None }
+    let later = back("{\"trouble\":\"/home/me/.harness/people:3: there is no setting called `secret`\",\"later\":true}", "x") ?? ""
+    assert later.contains("\"later\":true") && !later.contains("/home") && !later.contains("secret")
+    // Without a key it is about the agent, which can't wake just now, and not about what was brought.
+    let ill = back("{\"from\":\"ada\",\"trouble\":\"/home/me/.harness/agents/ada/settings:3: there is no setting called `secret`\"}", "x") ?? ""
+    assert ill.contains("\"later\":true") && !ill.contains("/home")
+    assert back("{\"from\":\"ada\",\"trouble\":\"only the owner can do that\",\"key\":\"9\"}", "x") == .Some("{\"key\":\"9\",\"trouble\":\"only the owner can do that\"}")
+}
+
+test "a flood goes on slowly" {
+    let (f, now, went) = (Flow {}, 1_000_000_000u64, 0u64)
+    for _ in 0..10_000 { if f.wait(now) == 0 { went += 1 } }
+    assert went == BURST
+    let first = f.wait(now)
+    assert first > 0 && first <= EACH
+    now += 1_000_000_000
+    went = 0
+    for _ in 0..10_000 { if f.wait(now) == 0 { went += 1 } }
+    assert went == 20
+    now += 3_600_000_000_000
+    went = 0
+    for _ in 0..10_000 { if f.wait(now) == 0 { went += 1 } }
+    assert went == BURST
+}

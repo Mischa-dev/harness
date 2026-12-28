@@ -49,6 +49,9 @@ pub linear struct Client {
     priv head: std.bytes.Bytes
 }
 
+/// Where a call to this model goes: to the broker, or to the program that is the way to it.
+pub fn Address.toward(a: Address, p: harness.wire.Profile) -> Address { if p.at == "" { a.clone() } else { .Unix(p.at.clone()) } }
+
 pub fn Client.new(move broker: Broker) -> Client needs { std.sys.Poll } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     let stop = poller.waker(WAKE)?

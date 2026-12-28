@@ -98,7 +98,7 @@ priv fn listed_at(broker: harness.net.Address, w: Way) -> Vec<str> needs { Machi
     }
     if r.status == 401 || r.status == 403 { fail oops(why_not(.Rejected { status: r.status, code: "", said: "" }, "", "its key")) }
     // The broker says this when it finds nobody at the address, and a server in between when it does.
-    if r.status == 502 || r.status == 504 { fail oops(NOT_THERE) }
+    if r.status == 502 || r.status == 504 { fail oops("$NOT_THERE${no_certificates()}") }
     let parsed: Option<std.json.Value> = if r.status == 200 { try std.json.Value.parse_bytes(body.view_of()) } else { .None }
     let .Some(v) = parsed else { fail oops("$NO_LIST Its documentation does.") }
     let .Some(data) = v.get_view("data") else { fail oops("$NO_LIST Its documentation does.") }
@@ -114,26 +114,34 @@ priv fn why_not(f: harness.wire.Failure, model: str, key: str) -> str {
         .Rejected { status: 404, .. } => "The provider has no model called `$model`, or its address is wrong (404). `harness model offers` lists what it has."
         .Rejected { said, .. } if said.contains("max_completion_tokens") => "The provider says: $said\nPut `limit_as max_completion_tokens` in this model's block in `settings`."
         .Rejected { status, code, said } => "The provider refuses the request ($status${if code == "" { "" } else { ", $code" }}).${if said == "" { "" } else { " It says: ${harness.line.plain(said)}" }}\nLook at the model's settings, or whether the account has money left."
-        .RateLimited { .. } => "The provider says there were too many requests, or that the account has no money left (429). Look at your account there, or try again in a minute."
+        .RateLimited { .. } => "The provider says there were too many requests (429). Try again in a minute, or look at your account there."
         .Unavailable { code } => "$NOT_THERE${if code == "" { "" } else { " ($code)" }} Look at the network and at the address in broker.settings, and try again."
         .Garbled => "What answers there doesn't speak the format in the settings. Look at `format` and `path`."
         .TooLarge => "The answer was too long."
     }
 }
 
+/// A system that was made as small as possible often lacks these, and then every provider looks as if it weren't there.
+priv fn no_certificates() -> str needs { std.sys.Fs } {
+    let there = ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt"].any({ p => std.sys.Fs.exists(p) ?? false })
+    if there { "" } else { " This system has no certificates to know providers by. On Debian and Ubuntu: sudo apt install ca-certificates" }
+}
+
 /// Asks a model for one word, and says how that went. This is the only call here that costs something.
 fn try_model(root: str, name: str) needs { Machine } fails { std.sys.IoError, harness.settings.Problem, Oops } {
     let home = harness.home.Home.read(root)?
     let .Some(m) = home.model(if name == "" { home.models[0].name } else { name }) else { fail no_model(home, name) }
-    let helper = broker_for(root)?
+    let helper = if m.profile.at == "" { broker_for(root)? } else { Option<std.sys.IoChild>.None }
     defer end(move helper)
-    let c = harness.net.Client.new(.{ address: address_of(home), idle: std.time.seconds(60), total: std.time.seconds(120) })?
+    let c = harness.net.Client.new(.{ address: address_of(home).toward(m.profile), idle: std.time.seconds(60), total: std.time.seconds(120) })?
     defer harness.net.Client.close(move c)
     let ask = harness.core.Request { system: "", tools: [], stable: 0, max_output: 1_000, messages: [.{ role: .User, parts: [.Text("Say hello in one word.")] }] }
     let before = std.sys.Clock.now()
     let _ = c.ask(m.profile, ask) { _ => {} } catch {
         harness.net.Cancelled {} => fail oops("it was stopped")
-        f => fail oops(why_not(f, m.profile.model, "$root/keys/main"))
+        harness.wire.Failure.Rejected { status, said, .. } if m.profile.at != "" => fail oops("It says no ($status)${if said == "" { "" } else { ": ${harness.line.plain(said)}" }}")
+        harness.wire.Failure.Unavailable { .. } if m.profile.at != "" => fail oops("It doesn't answer. `harness part` shows how it is.")
+        f => fail oops("${why_not(f, m.profile.model, "$root/keys/main")}${if f is .Unavailable { .. } { no_certificates() } else { "" }}")
     }
     say("${m.profile.model} answers, in ${(std.sys.Clock.now() - before) / 1_000_000} ms.\n")
 }
@@ -161,6 +169,7 @@ fn new_key(root: str) needs { Machine } fails { std.sys.IoError, Oops, harness.s
 
 /// What the provider of the first model has.
 priv fn offers_here(root: str, home: harness.home.Home) -> Vec<str> needs { Machine } fails { std.sys.IoError, Oops } {
+    if home.models[0].profile.at != "" { fail oops(NO_LIST) }
     let format = home.models[0].profile.format
     let w = way_to(if format is .Anthropic { "anthropic" } else if home.models[0].profile.path.contains("/v1/") { "openai" } else { "https://here" })?
     let helper = broker_for(root)?
@@ -194,7 +203,7 @@ fn model_command(root: str, args: Vec<str>) needs { Machine } fails { std.sys.Io
     match what {
         "" => for m in home.models {
             let p = m.profile.price
-            let cost = if p.output == 0 { "no price, so it counts towards no limit" } else { "${harness.line.dollars(p.input)} in, ${harness.line.dollars(p.output)} out for a million tokens" }
+            let cost = if p.output == 0 { "no price, so it counts towards no limit" } else { "${harness.line.dollars(p.input)} in, ${harness.line.dollars(p.output)} out for a million tokens${if p.over == 0 { "" } else { ", and ${harness.line.dollars(p.at(p.over + 1).input)} and ${harness.line.dollars(p.at(p.over + 1).output)} when it reads more than ${p.over}" }}" }
             say("${m.name}  ${m.profile.model}  $cost\n")
         }
         "offers" if args.len() == 1 => {
@@ -211,6 +220,7 @@ fn model_command(root: str, args: Vec<str>) needs { Machine } fails { std.sys.Io
             if home.model(args[1]) is .Some(_) { fail oops("There is already a model called ${args[1]}.") }
             if args[2].contains("\n") { fail oops("ID is what the provider calls the model.") }
             let p = home.models[0].profile
+            if p.at != "" { fail oops("Your first model comes from a package, and that one says itself which it has. Write the other one into $root/settings.") }
             let format = match p.format { .Anthropic => "anthropic", .OpenAi => "openai", .Responses => "responses" }
             let text = std.text.from_utf8_lossy(std.sys.Fs.read("$root/settings")?)
             harness.line.put("$root/settings", "${text.trim_end()}\n\n${model_block(args[1], format, p.path, args[2], price(args, 3)?)}")?
@@ -271,6 +281,8 @@ fn model_block(name: str, format: str, path: str, id: str, cost: (str, str)) -> 
 priv fn let_go(root: str, agent: str, model: str) needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
     let file = "$root/agents/$agent/settings"
     if !std.sys.Fs.exists(file)? { return }
+    let lock = harness.line.alone(root)?
+    defer std.sys.Fs.close_quiet(move lock)
     let out: Vec<str> = []
     let changed = false
     for l in std.text.from_utf8_lossy(std.sys.Fs.read(file)?).lines() {

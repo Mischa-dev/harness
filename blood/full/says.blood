@@ -1,0 +1,40 @@
+/// What `harness-agent` can't do by itself: find out what a part really is, which means that it runs.
+namespace harness.full
+
+/// `search.says` for `search.js` as well as for the folder `search`.
+fn says_file(place: str) -> str {
+    let short = if place.ends_with(".js") { 3 } else if place.ends_with("/") { 1 } else { 0 }
+    "${place[..place.len() - short]}.says"
+}
+
+/// `harness-part would NAME FROM`: whether the agent can wake if FROM is what it has from its definition. Its parts say here
+/// for the first time what they are, each in its sandbox and with nothing, and that has to be what their authors wrote.
+fn would(root: str, name: str, from: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let home = harness.home.Home.read(root)?
+    home.trial = from.clone()
+    let me = home.agent(name, now())?
+    let _ = harness.home.rules_of(me)?
+    let known = no_parts_yet()
+    defer Shared.release_mutex(move known)
+    provide { harness.parts.Programs.Sandbox(root.clone()) } {
+        let all = parts_of(home, me, known)?
+        for l in me.parts {
+            if l.at.file != from || l.mark.starts_with("off") { continue }
+            let place = place_of(me.came, l.name)
+            let real: Result<Option<harness.parts.Shape>, harness.parts.Broken> = try {
+                let found = harness.parts.Found.at(place, true)?
+                harness.parts.Part.written(l.name, found, found.mark()?, fence_of(home), text_in(says_file(place)))?.breaks_its_word()?
+            }
+            match real {
+                .Ok(.None) => {}
+                .Ok(.Some(s)) => {
+                    let more: Vec<str> = []
+                    for (heading, lines) in s.consent() { for x in lines { more.push("  $heading ${harness.line.spelled_line(x)}") } }
+                    fail oops("${l.name} says something else about itself than its author wrote down. What it says now:\n${std.text.join(more, "\n")}")
+                }
+                .Err(b) => fail broken(place, b)
+            }
+        }
+        for c in harness.parts.clashes(all, tool_names(me)) { say("$c\n") }
+    }
+}

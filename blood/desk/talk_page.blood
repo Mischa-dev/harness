@@ -1,0 +1,222 @@
+/// The conversation with one agent, as it is written.
+namespace harness.desk
+
+const TALK: str = r##"
+// ---- The conversation ----
+
+const drafts = new Map(), typed = [];
+const coarse = matchMedia("(pointer: coarse)").matches;
+let sent = 0;
+PAGES["agent talk"] = {
+  title: "Conversation", whole: true,
+  async draw(box, r) {
+    const me = r.agent, t = this.t = {me, live: null, steps: null, stuck: true, past: false, first: 0, mine: new Set(), files: [], commands: [], picked: 0, back: typed.length};
+    box.id = "talk";
+    t.log = make("div", {id: "log"}); t.log.setAttribute("role", "log"); t.log.setAttribute("aria-label", "What was said");
+    t.earlier = button("Show what was before", () => this.life({before: t.first}, "earlier"), {kind: "quiet", line: true}); t.earlier.hidden = true;
+    t.scroll = make("div", {id: "scroll", tabIndex: 0}, t.earlier, t.log); t.scroll.setAttribute("role", "region"); t.scroll.setAttribute("aria-label", "Conversation");
+    t.down = button("Go to the newest", () => { if (t.past) { t.past = false; return this.life({}, "newest"); } this.bottom(); }, {at: "down"}); t.down.id = "down"; t.down.hidden = true;
+    t.asks = make("section", {id: "questions"}); t.asks.setAttribute("aria-label", "Waiting for your yes");
+    t.menu = make("ul", {id: "commands", hidden: true}); t.menu.setAttribute("role", "listbox"); t.menu.setAttribute("aria-label", "Commands");
+    t.along = make("ul", {id: "along", hidden: true}); t.along.setAttribute("aria-label", "Goes along");
+    t.say = make("textarea", {id: "say", rows: 1, autocomplete: "off", placeholder: `Message ${me}`, value: drafts.get(me) ?? ""}); t.say.dataset.at = "say"; t.say.setAttribute("aria-label", `Message to ${me}`); t.say.setAttribute("aria-controls", "commands");
+    const pick = make("input", {type: "file", multiple: true, className: "unseen", tabIndex: -1}); pick.setAttribute("aria-label", "Files to send along"); pick.onchange = () => { this.bring([...pick.files]); pick.value = ""; };
+    t.halt = button("Stop", () => this.stop(), {line: true, at: "stop"}); t.halt.id = "stop";
+    t.send = make("button", {id: "send", className: "yes", textContent: "Send"}); t.send.dataset.line = "";
+    const form = make("form", {id: "compose"}, pick, button("+", () => pick.click(), {label: "Send files along", kind: "attach"}), t.say, t.halt, t.send);
+    form.onsubmit = e => { e.preventDefault(); this.send(); };
+    const model = make("select", {id: "model"}); model.setAttribute("aria-label", "Model"); t.model = model;
+    model.onchange = async () => { trouble(""); try { await change("model", me, {to: model.value}); told(`${me} thinks with that from its next turn on.`); look(); } catch (e) { trouble(e.message); } };
+    box.append(t.scroll, make("div", {id: "now"}, t.down, t.asks, t.menu, t.along, form, make("div", {className: "row under"}, model, small(coarse ? "" : "Enter sends. While it works, it hears that at once."))));
+    t.scroll.addEventListener("scroll", () => { const low = t.scroll.scrollHeight - t.scroll.scrollTop - t.scroll.clientHeight < 40; if (low) t.stuck = !t.past; else if (t.scroll.scrollTop < (t.was ?? 0)) t.stuck = false; t.was = t.scroll.scrollTop; if (t.stuck) t.down.hidden = true; }, {passive: true});
+    t.grown = new ResizeObserver(() => { if (t.stuck) t.scroll.scrollTop = t.scroll.scrollHeight; }); t.grown.observe(t.scroll); t.grown.observe(t.log);
+    this.typing(t, box);
+    const place = r.q.get("at");
+    const [v] = await Promise.all([want("agent", me), place ? this.life({before: Number(place) + 30, last: 80}, "place", place) : this.life({}, "newest")]);
+    offset = v.offset; t.commands = v.commands; for (const q of v.agent.questions) if (!whys.has(`${me} ${q.call}`)) whys.set(`${me} ${q.call}`, t.why?.get(q.call) ?? "");
+    this.known();
+  },
+  shown() { const t = this.t; if (!t) return; grow(t.say); if (!t.past) this.bottom(); else t.log.querySelector(".here")?.scrollIntoView({block: "center"}); if (write) this.write(); },
+  write() { if (this.t?.say.isConnected) { write = false; this.t.say.focus(); } },
+  leave() { const t = this.t; if (t) { t.grown.disconnect(); drafts.set(t.me, t.say.value); } this.t = null; },
+  back() { const t = this.t; if (t && !t.past) { this.life({}, "newest").catch(() => {}); this.known(); } },
+  lost() { const t = this.t; if (t) { this.settle(); this.known(); } },
+  known() {
+    const t = this.t, a = t && agent(t.me); if (!a || !a.models) return;
+    const there = new Set(a.questions.map(q => `${t.me} ${q.call}`));
+    for (const e of [...t.asks.children]) if (!there.has(e.dataset.key)) after(null, e);
+    for (const q of a.questions) if (![...t.asks.children].some(e => e.dataset.key === `${t.me} ${q.call}`)) t.asks.append(question(t.me, q));
+    t.halt.hidden = !lives(t.me).busy || state !== "up"; t.send.disabled = state !== "up";
+    if (document.activeElement !== t.model) t.model.replaceChildren(...models.map(m => new Option(m.id === m.name ? m.name : m.id, m.name, false, a.models[0] === m.name))); t.model.disabled = state !== "up" || models.length < 2;
+  },
+  tick() { this.known(); },
+  stop() { const t = this.t; if (t && lives(t.me).busy) { t.stopping = true; return tell({to: t.me, stop: true}).catch(e => trouble(e.message)); } },
+  bottom() { const t = this.t; t.stuck = true; t.scroll.scrollTop = t.scroll.scrollHeight; t.down.hidden = true; },
+  add(e) { const t = this.t; t.log.append(e); if (!t.stuck) t.down.hidden = false; return e; },
+  note(words, warn) { const t = this.t; if (!t || t.past) return; t.steps = null; this.add(make("p", {className: warn ? "note warn" : "note", textContent: words})); },
+
+  hear(v, name, worker) {
+    const t = this.t; if (!t || name !== t.me) return;
+    const l = lives(name);
+    if (!t.halt.hidden !== l.busy) this.known();
+    if (worker) { if ("calling" in v) this.step({call: v.call, tool: v.calling, args: v.with, who: worker}); else if ("called" in v) this.called(worker, v); return; }
+    if ("words" in v) this.stream(v.words);
+    else if ("said" in v) { this.reply(v.said); for (const f of v.files ?? []) this.gift(f); }
+    else if ("heard" in v) this.heard(v);
+    else if ("calling" in v) { if (v.calling === "say" && /"owner"/.test(v.with)) return; this.settle(); this.step({call: v.call, tool: v.calling, args: v.with, who: ""}); }
+    else if ("called" in v) this.called("", v);
+    else if ("needs_yes" in v) { this.settle(); const a = agent(name); if (a && !a.questions.some(q => q.call === v.needs_yes)) a.questions.push({call: v.needs_yes, tool: v.tool, with: v.with}); this.known(); }
+    else if ("answered" in v) this.note(`You said ${v.yes ? "yes" : "no"}.`);
+    else if ("no_answer" in v) {
+      const again = v.again > Date.now() ? ` It is asked again in ${Math.ceil((v.again - Date.now()) / 1000)} s.` : "";
+      const why = {busy: "The model can't be reached, or is busy.", refused: "The model's provider refuses the request" + (v.because ? ": " + clean(v.because) : ". The page Health can find out why."), lost: "The answer got lost on its way."}[v.no_answer];
+      if (t.live) { t.live.e.remove(); t.live = null; } if (why) this.note(why + again, true);
+    }
+    else if ("proof" in v) this.note(`The harness looked at the work: ${VERDICTS[v.proof]?.[0] ?? clean(v.proof)}.`, v.proof === "failed" || v.proof === "unclear");
+    else if ("broke" in v) this.note(`The part ${clean(v.part)} has a problem: ${clean(v.broke)}`, true);
+    else if ("paused" in v) { this.settle(); this.note(`Paused, because ${clean(v.paused)}.`, true); }
+    else if ("trouble" in v) trouble(clean(v.trouble));
+    else if ("resting" in v) { this.settle(); if (t.stopping) this.note("Stopped."); t.stopping = false; this.known(); }
+  },
+  stream(words) {
+    const t = this.t; if (t.past) return; t.steps = null;
+    if (!t.live) t.live = {text: "", e: this.add(said(t.me, t.me, "", Date.now()))};
+    t.live.text += words; t.drawing ||= requestAnimationFrame(() => { t.drawing = 0; if (t.live) t.live.e.lastChild.replaceWith(markdown(t.live.text)); });
+  },
+  settle() { const t = this.t; if (t?.live) { t.live.e.lastChild.replaceWith(markdown(t.live.text)); if (!t.live.text.trim()) t.live.e.remove(); t.live = null; } },
+  reply(words) { const t = this.t; if (t.past) return; if (t.live && t.live.text.trim() === words.trim()) return this.settle(); if (t.live) { t.live.e.remove(); t.live = null; } t.steps = null; if (words.trim()) this.add(said(t.me, t.me, words, Date.now())); },
+  heard(v) {
+    const t = this.t, u = unsure.get(t.me); if (u && u.key === v.key) { unsure.delete(t.me); if (t.say.value.trim() === u.words) { t.say.value = ""; grow(t.say); t.files = []; this.goes(); trouble(""); } }
+    if (t.mine.has(v.key)) came = v.key; if (t.past || t.mine.has(v.key)) return; this.settle(); t.steps = null; if (v.outside) this.add(stranger(v.by, v.heard, Date.now())); else this.add(said(t.me, v.by, v.heard, Date.now(), v.by === "you" ? "from elsewhere" : ""));
+  },
+  gift(f) { const name = f.path?.split("/kept/")[1]; this.add(make("p", {className: "note"}, "It hands you ", name ? leads(to("files", this.t.me, {in: "kept", path: name.split("/").slice(1).join("/") || name}), brief(f.name, 80)) : brief(f.name, 80), ` (${bytes(f.size)})`)); },
+  step(s) { const t = this.t; if (t.past) return; if (!t.steps) this.add((t.steps = group()).e); t.steps.all.push({...s, open: true}); named(t.steps); if (t.steps.e.open) fill(t.steps); },
+  called(who, v) { const g = this.t.steps, s = g?.all.find(s => s.call === v.call && s.who === who); if (!s) return; Object.assign(s, {open: false, failed: v.failed, outside: v.outside, gave: v.gave}); named(g); if (g.e.open) fill(g); },
+
+  async life(more, how, place) {
+    const t = this.t, v = await want("life", t.me, {last: 60, ...more}); if (this.t !== t) return;
+    offset = v.offset; t.why ??= new Map();
+    const inside = lived(t.me, v.things, t.why);
+    if (how === "earlier") { t.stuck = false; const from = t.scroll.scrollHeight - t.scroll.scrollTop; t.log.prepend(inside); t.scroll.scrollTop = t.scroll.scrollHeight - from; }
+    else {
+      t.live = null; t.steps = null; t.log.replaceChildren(inside);
+      if (!v.things.length) t.log.append(make("p", {className: "note", textContent: `You haven't talked with ${t.me} yet. Write something below.`}));
+      if (place) { t.past = true; t.stuck = false; t.log.querySelector(`[data-n="${Number(place)}"]`)?.classList.add("here"); t.down.hidden = false; } else if (t.scroll.isConnected) this.bottom();
+    }
+    t.first = v.first; t.earlier.hidden = v.first <= 0 || !v.things.length;
+  },
+
+  // ---- Writing ----
+  typing(t, box) {
+    const own = [{name: "stop", about: "end what it is doing"}, {name: "resume", about: "go on after a pause"}, {name: "note", about: "tell it something for good"}, {name: "undo", about: "take back what it last changed in files"}, {name: "redo", about: "do that again"}];
+    const suggest = t.suggest = keep => {
+      if (!keep) t.picked = 0;
+      const fit = /^\/\S*$/.test(t.say.value) ? [...own, ...t.commands].filter(c => ("/" + c.name).startsWith(t.say.value) && "/" + c.name !== t.say.value) : [];
+      t.menu.replaceChildren(...fit.map((c, i) => { const e = make("li", {id: "command" + i}, "/" + brief(c.name, 40), small(brief(c.about, 100))); e.setAttribute("role", "option"); e.setAttribute("aria-selected", i === t.picked); e.onclick = () => { t.say.value = `/${c.name} `; t.say.focus(); suggest(); }; return e; }));
+      t.menu.hidden = !fit.length; fit.length ? t.say.setAttribute("aria-activedescendant", "command" + t.picked) : t.say.removeAttribute("aria-activedescendant");
+    };
+    t.say.oninput = () => { grow(t.say); suggest(); };
+    t.say.onpaste = e => { const all = [...e.clipboardData.files]; if (all.length) { e.preventDefault(); this.bring(all); } };
+    t.say.onkeydown = e => {
+      if (e.isComposing) return; const all = [...t.menu.children];
+      if (all.length) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); t.picked = (t.picked + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length; return suggest(true); }
+        if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); return all[t.picked].click(); }
+        if (e.key === "Escape") { e.preventDefault(); t.menu.replaceChildren(); t.menu.hidden = true; return; }
+      }
+      if (e.key === "Enter" && !e.shiftKey && !e.altKey && !coarse) { e.preventDefault(); this.send(); }
+      else if (e.key === "ArrowUp" && !t.say.value && typed.length) { e.preventDefault(); t.say.value = typed[typed.length - 1]; grow(t.say); }
+    };
+    box.ondragover = e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); box.classList.add("over"); } };
+    box.ondragleave = e => { if (!box.contains(e.relatedTarget)) box.classList.remove("over"); };
+    box.ondrop = e => { e.preventDefault(); box.classList.remove("over"); this.bring([...e.dataTransfer.files]); };
+  },
+  async bring(list) {
+    const t = this.t; trouble("");
+    for (const f of list) {
+      let data = f, name = f.name || "picture.png";
+      if (f.size > 350000 && /^image\/(png|jpeg|webp)$/.test(f.type)) try { data = await smaller(f); name = name.replace(/\.\w+$/, "") + ".jpg"; } catch {}
+      if (t.files.length >= 10) { trouble("Ten files are the most for one message."); break; }
+      if (t.files.reduce((n, x) => n + x.data.size, data.size) > 11e6) { trouble(`${brief(name, 60)} is too large to send from here. In a terminal, harness chat takes up to 20 MB, with /file.`); continue; }
+      t.files.push({name, data});
+    }
+    this.goes(); t.say.focus();
+  },
+  goes() { const t = this.t; t.along.replaceChildren(...t.files.map(f => make("li", {}, brief(f.name, 60), button("\u00d7", () => { t.files = t.files.filter(x => x !== f); this.goes(); t.say.focus(); }, {label: "Leave out " + brief(f.name, 60)})))); t.along.hidden = !t.files.length; },
+  async send() {
+    const t = this.t, words = t.say.value.trim(); if (!words && !t.files.length || state !== "up") return; trouble("");
+    const empty = () => { t.say.value = ""; grow(t.say); t.suggest(); };
+    try {
+      if (words === "/stop") { empty(); return this.stop(); }
+      if (words === "/resume") { empty(); return await tell({to: t.me, resume: true}); }
+      if (words === "/undo" || words === "/redo") { empty(); return this.note(undone(words.slice(1), await change(words.slice(1), t.me), t.me)); }
+      const n = /^\/note\s+(?:([^.:]{1,40}): )?(.+)/s.exec(words);
+      if (n) { const key = n[1] ?? (n[2].replace(/[.,;:!?"()]/g, "").trim().split(/\s+/).reduce((a, w) => (a + " " + w).trim().length > 40 ? a : (a + " " + w).trim(), "") || "note"); await change("note", t.me, {key, text: n[2]}); empty(); return this.note(`Noted as ${key}.`); }
+      if (/^\/[^\s/]*(\s|$)/.test(words) && !t.commands.some(c => "/" + c.name === words.split(/\s/)[0])) throw new Error(`There is no command ${brief(words.split(/\s/)[0], 40)}. Type / to see what there is.`);
+    } catch (e) { return trouble(e.message); }
+    if (t.past) { t.past = false; await this.life({}, "newest").catch(() => {}); }
+    // What may have arrived although nobody said so keeps its number, and the harness takes a number once.
+    const u = unsure.get(t.me), along = t.files, key = u?.words === words && u.files.length === along.length && u.files.every((f, i) => f === along[i]) ? u.key : `desk ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`; t.files = []; this.goes();
+    if (words) typed.push(words); empty(); this.settle(); t.steps = null; t.mine.add(key); t.log.querySelector(".note:only-child")?.remove();
+    const e = this.add(said(t.me, "you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); this.bottom();
+    try { await tell({to: t.me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}}); unsure.delete(t.me); }
+    catch (x) { if (came === key) return; unsure.set(t.me, {words, files: along, key}); e.remove(); t.mine.delete(key); t.files = along; this.goes(); t.say.value = words; grow(t.say); trouble(x.message + " It is still here to send again."); }
+  },
+};
+// What was sent, by its agent, when the answer to it didn't come.
+const unsure = new Map(); let came = "";
+const undone = (what, v, me) => { const s = l => l.map(clean).join(", "); return (v.files.length ? `${what === "undo" ? "Took back" : "Did again"} what ${me} changed in ${s(v.files)}.` : "Nothing is different now.") + (v.left.length ? ` Somebody changed ${s(v.left)} since, so that stays as it is.` : ""); };
+const grow = e => { e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight + 2, innerHeight * .4) + "px"; };
+const bytes = n => n < 1000 ? `${n} bytes` : n < 1e6 ? `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)} KB` : `${(n / 1e6).toFixed(1)} MB`;
+async function smaller(f) {
+  const p = await createImageBitmap(f), by = Math.min(1, 1600 / Math.max(p.width, p.height)), c = new OffscreenCanvas(Math.max(1, Math.round(p.width * by)), Math.max(1, Math.round(p.height * by)));
+  c.getContext("2d").drawImage(p, 0, 0, c.width, c.height); return c.convertToBlob({type: "image/jpeg", quality: .85});
+}
+const packed = f => new Promise((good, bad) => { const r = new FileReader(); r.onload = () => good({name: f.name, data: r.result.slice(r.result.indexOf(",") + 1)}); r.onerror = bad; r.readAsDataURL(f.data); });
+
+// ---- What a life looks like ----
+
+function said(me, who, words, at, by) {
+  const line = make("div", {className: "by"}, make("b", {textContent: who === "you" ? "You" : brief(who, 40)})); if (by) line.append(by);
+  if (at) line.append(make("time", {textContent: clock(at), dateTime: new Date(at).toISOString()}));
+  return make("article", {className: who === me ? "said" : "said mine"}, line, who === me ? panel_of(words, me) ?? markdown(words) : make("div", {className: "words", textContent: clean(words)}));
+}
+// What somebody wrote who has nothing to say here. The agent itself never sees these words.
+function stranger(who, words, at) {
+  return make("article", {className: "said stranger"}, make("div", {className: "by"}, chip("From outside", "warn"), make("b", {textContent: brief(who, 60)}), make("time", {textContent: clock(at), dateTime: new Date(at).toISOString()})), make("div", {className: "words", textContent: clean(words)}), small("A reader without tools goes through this first. The agent never sees these words themselves."));
+}
+// Steps that follow each other are one line that opens.
+function group() { const g = {all: [], e: make("details", {className: "step"}, make("summary"))}; g.e.addEventListener("toggle", () => { if (g.e.open) fill(g); }); return g; }
+function fill(g) {
+  while (g.e.childNodes.length > 1) g.e.lastChild.remove();
+  for (const s of g.all) {
+    const one = make("div", {className: "one"}, make("h3", {textContent: (s.who ? `worker ${s.who}: ` : "") + brief(s.tool, 60)}), make("pre", {tabIndex: 0, textContent: pretty(s.args)}));
+    if (s.outside) one.append(make("p", {className: "note"}, chip("From outside", "warn"), " A reader goes through this first."));
+    if (s.gave) one.append(make("pre", {tabIndex: 0, className: s.failed ? "failed" : "", textContent: clean(s.gave)}));
+    g.e.append(one);
+  }
+}
+function named(g) {
+  const one = g.all.length === 1 ? g.all[0] : null, bad = g.all.filter(s => s.failed).length, open = g.all.some(s => s.open), names = new Map();
+  for (const s of g.all) { const n = (s.who ? `worker ${s.who}: ` : "") + brief(s.tool, 40); names.set(n, (names.get(n) ?? 0) + 1); }
+  const s = g.e.firstChild; s.replaceChildren(one ? (one.who ? `worker ${one.who}: ` : "") + gist(one.tool, one.args) : `${g.all.length} steps: ` + [...names].map(([n, c]) => c > 1 ? `${n} x${c}` : n).join(", "));
+  if (bad) s.append(make("span", {className: "failed", textContent: one ? "  failed" : `  ${bad} failed`})); else if (open) s.append(" \u2026");
+}
+function lived(me, things, why) {
+  const box = document.createDocumentFragment(); let g = null, date = "";
+  for (const t of things) {
+    if (day(t.at) !== date) { date = day(t.at); box.append(make("p", {className: "day", textContent: date})); g = null; }
+    if (t.kind === "call") { if (!g) { g = group(); g.e.dataset.n = t.n; box.append(g.e); } g.all.push({call: t.call, who: "", tool: t.tool, args: t.text}); named(g); continue; }
+    if (t.kind === "result") { const s = g?.all.find(s => s.call === t.call); if (s) { Object.assign(s, {gave: t.text, failed: t.failed, outside: t.outside}); named(g); } continue; }
+    if (t.kind === "asks") { why.set(t.call, t.text); continue; }
+    // The log keeps that there was a command, and neither its words nor what came of it.
+    if (t.kind === "said" && !t.text && !t.cut) continue;
+    g = null; let e;
+    if (t.kind === "said") { e = said(me, t.who, t.text, t.at); if (t.cut) e.append(button("Show all of it", async () => { const v = await want("entry", me, {n: t.n}), w = v.things.find(x => x.kind === "said"); if (w) e.replaceWith(said(me, w.who, w.text, w.at)); }, {kind: "quiet", line: true})); }
+    else if (t.kind === "outside") e = stranger(t.who, t.text, t.at);
+    else e = make("p", {className: "note", textContent: t.kind === "answer" ? `You said ${t.yes ? "yes" : "no"}.` : t.kind === "reader" ? `The reader says: ${brief(t.text, 300)}` : t.kind === "goal" ? `From here on its work is checked: ${clean(t.text)}` : sentence(t.text)});
+    e.dataset.n = t.n; box.append(e);
+  }
+  return box;
+}
+"##

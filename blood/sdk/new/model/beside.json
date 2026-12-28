@@ -1,0 +1,14 @@
+{
+  "api": 1,
+  "kind": "model",
+  "about": "The models of NAME",
+  "version": "1.0.0",
+  "run": ["python3", "main.py"],
+  "test": ["python3", "test.py"],
+  "hosts": {
+    "far": {"at": "https://api.example.com", "key": "token", "header": "Authorization: Bearer"}
+  },
+  "models": {
+    "NAME": {"id": "one", "context": 100000, "max_output": 8000, "input": 1, "output": 5}
+  }
+}

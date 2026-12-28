@@ -1,0 +1,195 @@
+/// What this program asks of the system by itself: sockets that go from one process to another, names, and epoll.
+namespace harness.reach_cli
+
+pub extern service Calls {
+    priv fn sendmsg(fd: i32, message: std.ffi.MutPtr<u64>, flags: i32) -> i64 = "sendmsg";
+    priv fn recvmsg(fd: i32, message: std.ffi.MutPtr<u64>, flags: i32) -> i64 = "recvmsg";
+    priv fn calloc(count: std.ffi.CSize, size: std.ffi.CSize) -> std.ffi.MutPtr<u64> = "calloc";
+    priv fn strdup(text: std.ffi.CStr) -> u64 = "strdup";
+    priv fn free(memory: u64) = "free";
+    priv fn prctl(option: i32, value: u64, a: u64, b: u64, c: u64) -> i32 = "prctl";
+    priv fn connect_raw(fd: i32, to: std.ffi.MutPtr<u64>, size: u32) -> i32 = "connect";
+    priv fn own_name(fd: i32, to: std.ffi.MutPtr<u64>, size: std.ffi.MutPtr<u64>) -> i32 = "getsockname";
+    priv fn syscall(number: i64, ...a: i64, b: i64) -> i64 = "syscall";
+    priv fn getrlimit(what: i32, mut now: Room) -> i32 = "getrlimit";
+    priv fn setrlimit(what: i32, to: Room) -> i32 = "setrlimit";
+    priv fn look_up(mode: i32, list: std.ffi.MutPtr<u64>, count: i32, notify: u64) -> i32 = "getaddrinfo_a";
+    priv fn state(request: std.ffi.MutPtr<u64>) -> i32 = "gai_error";
+    priv fn free_addresses(list: u64) = "freeaddrinfo";
+}
+
+@repr(C)
+struct Room { now: u64 = 0, most: u64 = 0 }
+
+/// As many open files as the system allows this program.
+fn open_as_many_as_possible() needs { Calls } {
+    let room = Room {}
+    if Calls.getrlimit(7, mut room) == 0 && room.now < room.most { room.now = room.most; let _ = Calls.setrlimit(7, room) }
+}
+
+/// What was open here when this started ends here, and doesn't come along into the sandbox.
+fn keep_files_here() needs { std.sys.Fs, std.os.Libc } {
+    for f in std.sys.Fs.list("/proc/self/fd") catch { _ => return } {
+        let n: Option<i64> = try f.name.parse_i64()
+        if n is .Some(n) && n > 2 { let _ = try std.os.Libc.fcntl(n.to_i32(), std.os.F_SETFD, std.os.FD_CLOEXEC) }
+    }
+}
+
+/// Ends with whoever started this, however that ends. So does the sandbox with this program.
+fn end_with_parent() needs { Calls } { let _ = Calls.prctl(1, 9, 0, 0, 0) }
+
+/// A file that can be read once this child is over.
+fn end_of(pid: u32) -> i32 needs { Calls } { Calls.syscall(434, pid.to_i64(), 0).to_i32() }
+
+/// The most that one message carries.
+const MOST_SENT: u64 = 200
+/// Words of C memory: `struct msghdr` (7), one `struct iovec` (2), a byte to send (1), `struct cmsghdr` (2), and the files.
+const FILES_AT: u64 = 12
+
+/// Memory for a message with room for `n` files.
+priv fn message(n: u64) -> std.ffi.MutPtr<u64> needs { Calls, std.Unsafe } {
+    let m = Calls.calloc(std.ffi.CSize.from_u64(FILES_AT + MOST_SENT / 2 + 1), std.ffi.CSize.from_u64(8))
+    m.write_at(2, m.add(7).raw())
+    m.write_at(3, 1)
+    m.write_at(4, m.add(10).raw())
+    m.write_at(5, 16 + 4 * n)
+    m.write_at(7, m.add(9).raw())
+    m.write_at(8, 1)
+    m
+}
+
+/// Hands these open files to whoever has the other end of `to`.
+fn hand_over(to: i32, files: Vec<i32>) -> bool needs { Calls, std.Unsafe } {
+    let m = message(files.len())
+    m.write_at(9, 1)
+    m.write_at(10, 16 + 4 * files.len())
+    // SOL_SOCKET and SCM_RIGHTS.
+    m.write_at(11, 1 << 32 | 1)
+    for i in 0..(files.len() + 1) / 2 {
+        let second = if i * 2 + 1 < files.len() { files[i * 2 + 1].to_u64() } else { 0 }
+        m.write_at(FILES_AT + i, second << 32 | files[i * 2].to_u64())
+    }
+    let sent = Calls.sendmsg(to, m, 0)
+    Calls.free(m.raw())
+    sent == 1
+}
+
+/// The files that came, each closed in whatever is started from here. None if nobody sent any.
+fn take_over(from: i32) -> Vec<i32> needs { Calls, std.Unsafe } {
+    let m = message(MOST_SENT)
+    // MSG_CMSG_CLOEXEC
+    let got = Calls.recvmsg(from, m, 0x4000_0000)
+    let files: Vec<i32> = []
+    if got == 1 && m.read_at(5) > 16 && m.read_at(11) == (1 << 32 | 1) {
+        for i in 0..(m.read_at(10) - 16) / 4 {
+            let pair = m.read_at(FILES_AT + i / 2)
+            files.push((if i % 2 == 0 { pair & 0xffff_ffff } else { pair >> 32 }).to_i32())
+        }
+    }
+    Calls.free(m.raw())
+    files
+}
+
+const DONT_WAIT: i32 = 1
+const IN_PROGRESS: i32 = -100
+/// Words of C memory: the list of one, `struct gaicb` (7), and `struct addrinfo` as hints (6).
+const REQUEST: u64 = 1
+const RESULT: u64 = 4
+const HINTS: u64 = 8
+
+/// Begins to look a name up, on a thread of the C library, so that one slow name holds up no other. Answers its memory, or 0.
+fn start_lookup(host: str) -> u64 needs { Calls, std.Unsafe } {
+    let m = Calls.calloc(std.ffi.CSize.from_u64(14), std.ffi.CSize.from_u64(8))
+    if m.is_null() { return 0 }
+    let name = provide { std.mem.Arena } { Calls.strdup(std.ffi.CStr.from_str(host) catch { _ => std.ffi.cstr_static("") }) }
+    m.write_at(0, m.add(REQUEST).raw())
+    m.write_at(REQUEST, name)
+    m.write_at(REQUEST + 2, m.add(HINTS).raw())
+    m.write_at(HINTS + 1, 1)
+    if name != 0 && Calls.look_up(DONT_WAIT, m, 1, 0) == 0 { return m.raw() }
+    Calls.free(name)
+    Calls.free(m.raw())
+    0
+}
+
+/// The addresses, once it has ended: none if the name leads nowhere. Then its memory is gone. One that is given up keeps it, since the C library may
+/// still write there.
+fn end_lookup(memory: u64, port: u16) -> Option<Vec<std.sys.SocketAddr>> needs { Calls, std.Unsafe } {
+    let m = std.ffi.MutPtr.from_raw<u64>(memory)
+    let state = Calls.state(m.add(REQUEST))
+    if state == IN_PROGRESS { return .None }
+    let found: Vec<std.sys.SocketAddr> = []
+    let first = m.read_at(RESULT)
+    let at = if state == 0 { first } else { 0 }
+    while at != 0 {
+        // struct addrinfo: flags and family, type and protocol, length, address, name, next.
+        let entry = std.ffi.Ptr.from_raw<u64>(at)
+        let address = entry.read_at(3)
+        let family = (entry.read_at(0) >> 32).to_i32()
+        if family == std.os.AF_INET { found.push(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets(std.ffi.Ptr.from_raw<[u8; 4]>(address + std.sys.SIN_ADDR_OFF).read()), port)) }
+        if family == std.os.AF_INET6 { found.push(std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(std.ffi.Ptr.from_raw<[u8; 16]>(address + std.sys.SIN6_ADDR_OFF).read()), port)) }
+        at = entry.read_at(5)
+    }
+    if first != 0 { Calls.free_addresses(first) }
+    Calls.free(m.read_at(REQUEST))
+    Calls.free(memory)
+    .Some(found)
+}
+
+const READS: u32 = 1
+const WRITES: u32 = 4
+
+/// Has `epoll` report on `fd` as `now` says, where it was `before`. With nothing to wait for it isn't there at all, or one that hung up would be reported
+/// without end.
+fn watch(epoll: i32, fd: i32, before: u32, now: u32, name: u64) needs { std.os.EpollSys } {
+    if before == now { return }
+    let what = if before == 0 { std.os.EPOLL_CTL_ADD } else if now == 0 { std.os.EPOLL_CTL_DEL } else { std.os.EPOLL_CTL_MOD }
+    let _ = std.os.ep_ctl(epoll, what, fd, std.os.ep_entry_for(std.os.host_cpu(), now, name))
+}
+
+struct Seen { name: u64, broken: bool }
+
+/// Waits until something happens or this many milliseconds have passed, for ever if it is negative.
+fn wait(epoll: i32, limit: i32, mut seen: Vec<Seen>) needs { std.os.EpollSys } {
+    seen.clear()
+    let raw = std.os.EpollEvents { words: [0; 256] }
+    let n = std.os.EpollSys.epoll_wait(epoll, mut raw, 64, limit) ?? 0
+    let layout = std.os.epoll_layout(std.os.host_cpu())
+    for i in 0..n.to_u64() {
+        let at = i * layout.stride
+        seen.push(.{ name: raw.words[at + layout.data_at + 1].to_u64() << 32 | raw.words[at + layout.data_at].to_u64(), broken: raw.words[at] & std.os.EPOLLERR != 0 })
+    }
+}
+
+fn shut(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+
+/// Lets a socket be used as if it were new, by connecting it to no kind of address. It has to be this very one, because it was made inside, and only so
+/// leads there.
+fn renew(fd: i32) needs { Calls, std.Unsafe } {
+    let nobody = Calls.calloc(std.ffi.CSize.from_u64(2), std.ffi.CSize.from_u64(8))
+    let _ = Calls.connect_raw(fd, nobody, 16)
+    Calls.free(nobody.raw())
+}
+
+/// Whether an address is one of this machine. Then what goes there also comes from there. Asked of a socket that sends nothing.
+fn is_here(there: std.sys.SocketAddr) -> bool needs { Calls, std.Unsafe, std.os.Libc } {
+    let fd = try { if there is .V4 { .. } { std.os.socket_of(std.os.SOCK_DGRAM)? } else { std.os.socket_of_v6(std.os.SOCK_DGRAM)? } } catch { std.os.Errno { .. } => return true }
+    defer shut(fd)
+    let (raw, size) = std.os.sockaddr_encode(there)
+    let _ = std.os.Libc.connect(fd, raw, size) catch { _ => return false }
+    own_address(fd) == octets(there)
+}
+
+fn octets(a: std.sys.SocketAddr) -> Vec<u8> { match a { .V4 { ip, .. } => ip.octets().to_vec(), .V6 { ip, .. } => ip.octets().to_vec() } }
+
+priv fn own_address(fd: i32) -> Vec<u8> needs { Calls, std.Unsafe } {
+    let m = Calls.calloc(std.ffi.CSize.from_u64(17), std.ffi.CSize.from_u64(8))
+    m.write_at(16, 128)
+    let ok = Calls.own_name(fd, m, m.add(16)) == 0
+    let family = (m.read_at(0) & 0xffff).to_i32()
+    let out: Vec<u8> = []
+    if ok && family == std.os.AF_INET { out.append_move(std.ffi.Ptr.from_raw<[u8; 4]>(m.raw() + std.sys.SIN_ADDR_OFF).read().to_vec()) }
+    if ok && family == std.os.AF_INET6 { out.append_move(std.ffi.Ptr.from_raw<[u8; 16]>(m.raw() + std.sys.SIN6_ADDR_OFF).read().to_vec()) }
+    Calls.free(m.raw())
+    out
+}

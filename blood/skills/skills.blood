@@ -18,12 +18,20 @@ pub struct Skill {
     pub path: str
     /// The agent wrote it, and may write it again.
     pub own: bool = false
+    /// The folder that it came in, if that isn't the agent's own.
+    pub top: str = ""
 }
 
-/// Those in `folder`, by name.
-pub fn all_in(folder: str) -> Vec<Skill> needs { std.sys.Fs } {
+/// Those in `folder`, by name, and those that `came` with the agent's definition. One of its own with the same path is
+/// what the owner wants in its place.
+pub fn all_in(folder: str, came: str = "") -> Vec<Skill> needs { std.sys.Fs } {
     let out: Vec<Skill> = []
     look_in(folder, "", DEEP, mut out)
+    if came != "" {
+        let more: Vec<Skill> = []
+        look_in(came, "", DEEP, mut more)
+        for m in more { if !out.any({ s => s.path == m.path }) { out.push(Skill { top: came.clone(), own: false, ..m.clone() }) } }
+    }
     harness.small.sort(mut out) { a, b => a.path < b.path }
     let short = [last_of(s.path) for s in out]
     for i in 0..out.len() { if short.count({ s => s == short[i] }) == 1 { out[i].name = short[i].clone() } }
@@ -79,17 +87,20 @@ priv fn head(text: str, key: str) -> str {
 
 /// What an agent gets to read about the skill `name`: how to do it, and which files belong to it. Or one of those.
 /// `seen_at` is where its programs find the folder with all skills, or nothing if it can't start any.
-pub fn read(folder: str, name: str, file: str, seen_at: str) -> Result<str, str> needs { std.sys.Fs } {
-    let all = all_in(folder)
+pub fn read(folder: str, name: str, file: str, seen_at: str, came: str = "") -> Result<str, str> needs { std.sys.Fs } {
+    let all = all_in(folder, came)
     let .Some(i) = all.find_index({ s => s.name == name || s.path == name }) else { return .Err("you have no skill called `$name`") }
+    let folder = if all[i].top == "" { folder.clone() } else { all[i].top.clone() }
+    let seen_at = if seen_at == "" || all[i].top == "" { seen_at.clone() } else { "${seen_at}_came" }
     let place = "$folder/${all[i].path}"
     if file != "" && file != FILE {
         if !files_of(place).contains(file) { return .Err("`$name` has no file `$file`") }
         let bytes = std.sys.Fs.read("$place/$file") catch { _ => return .Err("`$file` can't be read") }
-        return .Ok(std.text.from_utf8_lossy(bytes))
+        let text = std.text.from_utf8_lossy(bytes)
+        return .Ok(if file.ends_with(".md") { placed(text, all[i].path, seen_at) } else { text })
     }
     let bytes = std.sys.Fs.read("$place/$FILE") catch { _ => return .Err("`$name` can't be read") }
-    let out = std.text.from_utf8_lossy(bytes)
+    let out = placed(std.text.from_utf8_lossy(bytes), all[i].path, seen_at)
     let more = files_of(place)
     if !more.is_empty() {
         out = "${out.trim_end()}\n\n[Its files, which `skill` reads with `file`: ${std.text.join(more, ", ")}."
@@ -97,6 +108,16 @@ pub fn read(folder: str, name: str, file: str, seen_at: str) -> Result<str, str>
         out.push("]\n")
     }
     .Ok(out)
+}
+
+/// What other agents call the folder of a skill, with its name after those that end in `/`.
+const PLACES: str = "$${CLAUDE_SKILL_DIR} $$CLAUDE_SKILL_DIR $${HERMES_SKILL_DIR} {baseDir} $${CLAUDE_PLUGIN_ROOT}/skills/ ~/.claude/skills/ ~/.codex/skills/ ~/.agents/skills/ ~/.openclaw/skills/ ~/.hermes/skills/"
+
+/// With the folder that it is in here for each of those. Who can start nothing has no use of it.
+@inline(never)
+fn placed(move text: str, path: str, seen_at: str) -> str {
+    if seen_at != "" { for w in PLACES.split(" ") { text = harness.small.swap(text, if w.ends_with("/") { "$w${last_of(path)}" } else { w.clone() }, "$seen_at/$path") } }
+    text
 }
 
 /// The files that belong to a skill, but for the first.
@@ -137,11 +158,11 @@ pub fn take(from: str, to: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoEr
 }
 
 /// Writes one down for the agent itself. It never takes the place of one that somebody else wrote.
-pub fn learn(folder: str, name: str, about: str, text: str) -> Result<str, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn learn(folder: str, name: str, about: str, text: str, came: str = "") -> Result<str, str> needs { std.sys.Fs } fails { std.sys.IoError } {
     if !is_name(name) { return .Err("a skill's name has small letters, digits and -") }
     if about.trim() == "" || about.len() > LONGEST { return .Err("say in a sentence or two when it is of use") }
     if text.trim() == "" { return .Err("there is nothing in it") }
-    let there = all_in(folder)
+    let there = all_in(folder, came)
     let old = there.find_index { s => s.name == name || s.path == name }
     // A folder of this name may hold other skills, or be a link to somewhere else.
     let taken = (std.sys.Fs.list(folder) catch { _ => [] }).any({ e => e.name == name }) && !(old is .Some(i) && there[i].path == name)

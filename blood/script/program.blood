@@ -120,8 +120,8 @@ pub struct Function {
 
 pub struct Program {
     pub ops: Vec<Op> = []
-    /// The source line of each instruction. 0 in the library.
-    pub lines: Vec<u32> = []
+    /// Where the source line changes: an instruction, and the line from there on. 0 in the library.
+    pub lines: Vec<(u32, u32)> = []
     pub constants: Vec<Val> = []
     pub functions: Vec<Function> = []
 }

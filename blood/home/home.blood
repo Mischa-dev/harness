@@ -9,6 +9,7 @@
 /// agents/ada/files/     where her tools may read and write
 /// agents/ada/kept/      files she was given, named by what is in them
 /// people                whose accounts are whose, for those who write from elsewhere
+/// definitions/          what agents from Git and elsewhere were made of. `agents/ada/from` names one of these
 /// channels/             a folder for each way that they do, such as channels/telegram
 /// parts/                what was added to this program: NAME.js, or NAME/ with a program
 /// store/                everything that ever happened to anyone
@@ -27,6 +28,8 @@ pub struct Home {
     pub bwrap: str
     /// Folders with programs that parts may see and use, such as `/opt/node22`, with `:` between them.
     pub programs: str = ""
+    /// Another file to read in place of an agent's `from`, to see if it could wake with that one.
+    pub trial: str = ""
 }
 
 pub struct Model {
@@ -48,13 +51,21 @@ pub struct Agent {
     /// Reads outside words and sorts what can wait.
     pub helper: str
     pub policy: harness.policy.Policy
+    /// Of what its work area can't be around. See [[Home.agent_again]].
+    pub stamp: u64 = 0
+    /// It works in the folder that everybody has.
+    priv usual: bool = false
     pub rules: harness.core.Rules
     /// Programs it may start.
     pub programs: Vec<str>
+    /// Where these may go over https: names of lists, and hosts. `harness-reach` holds them to it.
+    pub reach: Vec<str> = []
     /// Parts it has, in the order they are asked.
     pub parts: Vec<PartLine>
     /// MCP servers whose tools it gets.
     pub servers: Vec<str>
+    /// The folder of the definition it came from, or empty.
+    pub came: str = ""
     /// Whether it can look at the history of its work area, and add to it.
     pub git: bool = false
     /// The most one piece of work it gives away may cost.
@@ -63,6 +74,8 @@ pub struct Agent {
     pub send_files: bool = false
     /// It may write skills of its own, each with a yes.
     pub learns: bool = false
+    /// The lines that say what has to hold when its work is done: `must`, `should` and `aside`.
+    pub proofs: Vec<harness.settings.Setting> = []
 }
 
 /// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
@@ -94,13 +107,22 @@ pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.setting
                 }
                 home.programs = "${home.programs}${s.value}:"
             }
+            // `harness-beside` reads these.
+            "beside" => {}
             "at_once" => { home.at_once = std.num.max<u64>(s.number(1_000)?, 1) }
             _ => fail unknown(s)
         }
     }
     while at < all.len() {
         let end = harness.settings.next_block(all, "model", at + 1)
-        home.models.push(read_model(all[at..end])?)
+        let m = read_model(all[at..end])?
+        // One from a package has a socket of its own, and the rest is the path as ever.
+        let slash = m.profile.path.find("/") ?? 0
+        if slash > 7 && m.profile.path.starts_with("beside:") {
+            m.profile.at = "$root/beside/.run/${m.profile.path[7..slash]}/model"
+            m.profile.path = m.profile.path[slash..].clone()
+        }
+        home.models.push(m)
         at = end
     }
     if home.models.is_empty() { fail harness.settings.Problem { file, line: 0, what: "there is no `model`" } }
@@ -151,6 +173,7 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
         "output" => { m.profile.price.output = s.dollars()? }
         "cache_read" => { m.profile.price.cache_read = s.dollars()? }
         "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+        "over" => { m.profile.price = longer(m.profile.price, s)? }
         "pictures" => {
             if s.value != "yes" && s.value != "no" { fail s.wrong("`pictures` is yes if this model can see them, or no") }
             m.profile.sees = s.value == "yes"
@@ -158,6 +181,22 @@ priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.set
         "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
         _ => fail unknown(s)
     }
+}
+
+/// `over 100000 5`: whatever reads more tokens than that costs five times as much. `over 200000 2 1.5` if what it writes costs less more.
+pub fn longer(p: harness.wire.Price, s: harness.settings.Setting) -> harness.wire.Price fails { harness.settings.Problem } {
+    let problem = s.wrong("`over` needs a number of tokens, and how many times as much a request costs that reads more, such as `over 100000 5`")
+    let words = [w.clone() for w in s.value.split(" ") if w != ""]
+    if words.len() < 2 || words.len() > 3 { fail problem }
+    let tokens: Option<u64> = try words[0].parse_u64()
+    let more: Vec<u64> = []
+    for w in words[1..] {
+        let n: Option<u64> = try harness.settings.Setting { file: s.file.clone(), line: s.line, name: s.name.clone(), value: w.clone() }.dollars()
+        if n is .Some(n) && n >= 1_000_000 && n <= 1_000_000_000 { more.push(n) } else { fail problem }
+    }
+    let .Some(tokens) = tokens else { fail problem }
+    if tokens == 0 || tokens > 10_000_000 { fail problem }
+    harness.wire.Price { over: tokens, more_in: more[0], more_out: more[more.len() - 1], ..p }
 }
 
 /// What the harness writes into a request itself. A second one could undo what the walls count on.
@@ -197,7 +236,10 @@ pub fn Agent.all_models(a: Agent) -> Vec<str> {
 }
 
 /// Reads one agent. `now` is in Unix milliseconds, for its time zone.
-pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
+pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } { h.agent_again(name, now, Apart {})? }
+
+/// The same for whoever still has the `stamp` and the `policy.apart` of the last time.
+pub fn Home.agent_again(h: Home, name: str, now: i64, move was: Apart) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
     if !harness.core.is_agent(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
     let folder = "${h.root}/agents/${harness.core.kind_of(name)}"
     let own_name = name[harness.core.own_part(name)..].clone()
@@ -211,21 +253,46 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     let owner = "your owner"
     let file = "$folder/settings"
     let limit: Option<harness.settings.Setting> = .None
-    for s in harness.settings.read(file, text_or_none(file)?) {
-        a.set(s, h, now, mut owner)?
+    let area = harness.settings.Setting { file: file.clone(), line: 0, name: "files", value: files }
+    let own = harness.settings.read(file, text_or_none(file)?)
+    // What came with its definition is read first, so what the owner says here wins.
+    let from = if h.trial == "" { "$folder/from" } else { h.trial.clone() }
+    let chosen = own.any({ o => o.name == "model" })
+    for s in harness.settings.read(from, text_or_none(from)?) {
+        match s.name {
+            "definition" => {
+                if s.value.len() != 64 || !std.bytes.of_str(s.value).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) { fail s.wrong("`definition` needs the 64 letters of one") }
+                a.came = "${h.root}/definitions/${s.value}"
+            }
+            "came" => {}
+            "model" if chosen => {}
+            _ => a.set(s, h, now, mut owner)?
+        }
         if s.name == "daily_limit" { limit = .Some(s.clone()) }
     }
+    for s in own {
+        a.set(s, h, now, mut owner)?
+        if s.name == "daily_limit" { limit = .Some(s.clone()) }
+        if s.name == "files" { area = s.clone() }
+    }
+    h.keep_apart(mut a, area, move was)?
     if a.models.is_empty() { a.models.push(h.models[0].name.clone()) }
     if a.helper == "" { a.helper = a.models[0].clone() }
     for m in a.all_models() {
         let .Some(model) = h.model(m) else { continue }
         // The dearest of them sets what one call may cost, and the smallest how long a conversation gets.
         let p = model.profile
-        let dearest = std.num.max<u64>(p.price.input, p.price.cache_write)
-        let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
+        let price = p.price.at(model.context + p.max_output)
+        let dearest = price.dearest()
+        let most = ((model.context + p.max_output) * dearest + p.max_output * price.output + 999_999) / 1_000_000
         a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
         a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
-        a.rules.price_out = std.num.max<u64>(a.rules.price_out, p.price.output)
+        a.rules.price_out = std.num.max<u64>(a.rules.price_out, price.output)
+        // One that reads more than that all the same is paid for as if it were as long as can be.
+        let far = p.price.at(std.u64.MAX)
+        a.rules.room = std.num.min<u64>(if a.rules.room == 0 { std.u64.MAX } else { a.rules.room }, model.context + p.max_output)
+        a.rules.far_in = std.num.max<u64>(a.rules.far_in, far.dearest())
+        a.rules.far_out = std.num.max<u64>(a.rules.far_out, p.max_output.saturating_mul(far.output) / 1_000_000 + 1)
         if !a.models.contains(m) { continue }
         a.rules.context = std.num.min<u64>(a.rules.context, model.context)
         // Its provider keeps a conversation ready for an hour, so it pays to stay with it that long.
@@ -234,59 +301,154 @@ pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fa
     if limit is .Some(s) && a.rules.daily_limit > 0 && a.rules.daily_limit < a.rules.reserve {
         fail s.wrong("one call to a model can cost up to ${a.rules.reserve / 10_000 + 1} cents, so it could never make one. Allow more, or give the model less `context`")
     }
-    a.system = system(own_name, owner, text_or_none("$folder/agent.md")?)
+    let about = text_or_none("$folder/agent.md")?
+    if a.came != "" { about = "${text_of("${a.came}/agent.md")?}\n$about" }
+    a.system = system(own_name, owner, about)
     a
+}
+
+/// Where everything is that a work area can't be around, as it was when this was looked for. To list the folders takes as long as
+/// all else that waking does, so whoever wakes someone often keeps this for the next time.
+pub struct Apart { pub who: str = "", pub stamp: u64 = 0, pub places: Vec<harness.policy.Apart> = [] }
+
+/// Fails if this work area would let the agent change what it may do.
+priv fn Home.keep_apart(h: Home, mut a: Agent, area: harness.settings.Setting, move was: Apart) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let own = "agents/${harness.core.kind_of(a.name)}"
+    // Whoever puts something else in place of the usual one changes the folder that it is in. The way to any other can change anywhere.
+    let usual = area.line == 0
+    let root = if usual { "" } else { std.sys.Fs.resolve(a.policy.root) catch { _ => fail area.wrong(LOST) } }
+    a.stamp = stamp_of(h.root, root, own)
+    a.usual = usual
+    if a.stamp != 0 && was.stamp == a.stamp { a.policy.apart = was.places; return }
+    let home = std.sys.Fs.resolve(h.root) catch { _ => fail area.wrong(LOST) }
+    if usual { root = std.sys.Fs.resolve(a.policy.root) catch { _ => fail area.wrong(LOST) } }
+    // In a home of a million, nobody can look at what each of the others has. Only a work area that isn't the usual one
+    // could have come near them.
+    let only = if root.starts_with("$home/agents/") { own } else { "" }
+    a.policy.apart.push(.{ name: "", real: home })
+    let seen: u64 = 0
+    led_to(h.root, only, "", 0, mut seen, mut a.policy.apart)
+    if a.policy.misplaced(root) {
+        fail area.wrong("`files` can't be $root. This home, or something that decides what an agent may do, is in there, and it could give itself rights. Give it a folder of its own")
+    }
+}
+
+/// Whether its work area still can't be around anything that decides what an agent may do, as far as was looked for when this was read.
+pub fn Agent.is_still_apart(a: Agent, root: str) -> bool needs { std.sys.Fs } {
+    let area: Option<str> = if a.usual { .Some("") } else { try std.sys.Fs.resolve(a.policy.root) }
+    let .Some(area) = area else { return false }
+    a.stamp != 0 && a.stamp == stamp_of(root, area, "agents/${harness.core.kind_of(a.name)}")
+}
+
+priv const LOST: str = "it can't be told where `files` leads"
+
+/// Changes when a file or a link is put into one of the folders that decide something, or taken out. 0 is
+/// for one that can't be told.
+priv fn stamp_of(root: str, area: str, own: str) -> u64 needs { std.sys.Fs } {
+    let text = area.clone()
+    for f in ["", "parts", "$own", "$own/parts", "$own/checks"] {
+        let s: Option<std.sys.Stat> = try std.sys.Fs.stat("$root/$f")
+        // What is behind a link can change without it.
+        if s is .Some(s) { if s.kind is .Symlink { return 0 }; text.push(" ${s.changed.ns}") } else { text.push(" -") }
+    }
+    std.hash.xxh64(text, 0) | 1
+}
+
+/// More folders than this aren't searched for links.
+const MOST_SEARCHED: u64 = 5_000
+
+/// Notes where this part of the home really is, unless it is in the home and not among anybody's work.
+priv fn stands_at(name: str, path: str, mut out: Vec<harness.policy.Apart>) needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) catch { _ => return }
+    if harness.policy.is_in(real, out[0].real) && !harness.policy.is_for_work(real[out[0].real.len()..]) { return }
+    out.push(.{ name: name.clone(), real })
+}
+
+/// What is part of a home and kept somewhere else, such as settings among somebody's other settings.
+/// With `only`, no other agent's folder is looked at.
+priv fn led_to(root: str, only: str, name: str, depth: u64, mut seen: u64, mut out: Vec<harness.policy.Apart>) needs { std.sys.Fs } {
+    seen += 1
+    if depth > 4 || seen > MOST_SEARCHED { return }
+    if name == "agents" && only != "" { led_to(root, "", only, depth + 1, mut seen, mut out); return }
+    for e in std.sys.Fs.list("$root/$name") catch { _ => [] } {
+        let name = if name == "" { e.name.clone() } else { "$name/${e.name}" }
+        if harness.policy.is_for_work(name) || !(e.kind is .Symlink) && (name == "store" || name == "definitions" || name == "cache") { continue }
+        // What the harness puts there grows, and decides nothing.
+        if depth == 2 && name.starts_with("agents/") && (match e.name { "kept" | "back" | "out" | "mail" | "workers" => true, _ => false }) { continue }
+        if e.kind is .Symlink { stands_at(name, "$root/$name", mut out) }
+        // Keys can be anywhere.
+        if name == "broker.settings" {
+            let text = std.sys.Fs.read("$root/$name") catch { _ => continue }
+            for l in std.text.from_utf8_lossy(text).lines() {
+                let l = l.trim()
+                if !l.starts_with("key_file ") && !l.starts_with("token_file ") { continue }
+                let at = l[l.find(" ") ?? 0..].trim()
+                stands_at("keys", if at.starts_with("/") { at.clone() } else { "$root/$at" }, mut out)
+            }
+        } else if !(e.kind is .File) { led_to(root, only, name, depth + 1, mut seen, mut out) }
+    }
 }
 
 /// Takes in one setting. It is apart from [[Home.agent]] because whoever owns an agent cleans it up at
 /// each place that can fail, and there are many here.
 priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, mut owner: str) needs { std.sys.Fs } fails { harness.settings.Problem } {
     match s.name {
+        // Whoever knows no `from` doesn't know this either, and stops here in place of waking without what is in there.
+        "format" => { if s.value != "2" { fail s.wrong("this is for a newer harness") } }
         "owner" => { owner = s.value.clone() }
-        "model" => {
-            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
-        }
-        "also" => {
-            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.also.push(m.clone()) } }
-        }
+        "model" => h.add_models(s, mut a.models)?
+        "also" => h.add_models(s, mut a.also)?
         "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
         "files" => {
             if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
             a.policy.root = s.value.clone()
         }
-        "git" => {
-            if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
-            a.git = s.value == "yes"
-        }
-        "learns" => {
-            if s.value != "yes" && s.value != "no" { fail s.wrong("`learns` is yes or no") }
-            a.learns = s.value == "yes"
-        }
-        "send_files" => {
-            if s.value != "yes" && s.value != "no" { fail s.wrong("`send_files` is yes or no") }
-            a.send_files = s.value == "yes"
-        }
-        "protect" => a.policy.protected_paths.push(s.value.clone())
+        "git" => { a.git = is_yes(s)? }
+        "learns" => { a.learns = is_yes(s)? }
+        "send_files" => { a.send_files = is_yes(s)? }
+        "protect" => add(mut a.policy.protected_paths, s)
         "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
-        "secret" => a.policy.secret_paths.push(s.value.clone())
+        "secret" => add(mut a.policy.secret_paths, s)
         "run" => {
-            a.programs.push(s.value.clone())
+            add(mut a.programs, s)
             // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
             a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
         }
+        // Only the programs that need it know what may stand there: `harness-reach`, `harness set` and `harness check`.
+        "reach" => add(mut a.reach, s)
         "forbid" => {
             let words = [w.clone() for w in s.value.split(" ") if w != ""]
             if words.is_empty() { fail s.wrong("`forbid` needs a program") }
             a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
         }
-        "ask" => a.policy.approval_required.push(s.value.clone())
+        "must" | "should" | "aside" => {
+            // What the owner wants to hold under a name is there in place of what came under that name.
+            a.proofs.retain { p => p.file == s.file || p.name == "aside" || s.name == "aside" || p.value[..p.value.find(" ") ?? 0] != s.value[..s.value.find(" ") ?? 0] }
+            a.proofs.push(s.clone())
+            if s.name != "aside" { a.rules.proves = true }
+        }
+        "ask" | "never" => {
+            // Two on one line would be the name of a tool that isn't there, and neither would be held back.
+            if s.value.contains(" ") { fail s.wrong("one at a time, and the next on a line of its own") }
+            if s.name == "ask" { add(mut a.policy.approval_required, s); return }
+            // Its answers go out through this one.
+            if s.value == harness.core.SAY { fail s.wrong("it needs `say`: without that it couldn't answer you") }
+            add(mut a.policy.never, s)
+        }
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
-        "zone" => { a.rules.offset = offset(s, now)? }
-        "server" => a.servers.push(s.value.clone())
+        "zone" => { a.rules = by_clock(a.rules, zone_of(s)?, now) }
+        "server" => add(mut a.servers, s)
         "part" => {
             let gap = s.value.find(" ") ?? s.value.len()
             let name = s.value[..gap].clone()
-            if a.parts.any({ p => p.name == name }) { fail s.wrong("this part is here twice") }
+            let old: Option<u64> = a.parts.find_index({ p => p.name == name })
+            if old is .Some(i) {
+                if a.parts[i].at.file == s.file { fail s.wrong("this part is here twice") }
+                a.parts[i].at = s.clone()
+                a.parts[i].mark = s.value[gap..].trim()
+                a.parts[i].config = ""
+                return
+            }
             a.parts.push(PartLine { at: s.clone(), name, mark: s.value[gap..].trim(), config: "" })
         }
         "set" => {
@@ -327,6 +489,20 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
         _ => fail unknown(s)
     }
+}
+
+@inline(never)
+priv fn add(mut to: Vec<str>, s: harness.settings.Setting) { to.push(s.value.clone()) }
+
+@inline(never)
+priv fn is_yes(s: harness.settings.Setting) -> bool fails { harness.settings.Problem } {
+    if s.value != "yes" && s.value != "no" { fail s.wrong("`${s.name}` is yes or no") }
+    s.value == "yes"
+}
+
+@inline(never)
+priv fn Home.add_models(h: Home, s: harness.settings.Setting, mut to: Vec<str>) fails { harness.settings.Problem } {
+    for m in s.value.split(" ") { if m != "" { h.known(s, m)?; to.push(m.clone()) } }
 }
 
 /// `TOOL`, `TOOL {...}` or `TOOL with {...}`.
@@ -373,8 +549,34 @@ priv fn minute(s: harness.settings.Setting, text: str) -> i64 fails { harness.se
     fail s.wrong("a time looks like 08:30")
 }
 
-/// Minutes east of UTC right now, so summer time is right from the next time the agent wakes.
-priv fn offset(s: harness.settings.Setting, now: i64) -> i32 needs { std.sys.Fs } fails { harness.settings.Problem } {
-    let zone = time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
-    zone.offset_at(now / 1_000).offset_secs / 60
+priv fn zone_of(s: harness.settings.Setting) -> time.TimeZone needs { std.sys.Fs } fails { harness.settings.Problem } {
+    time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
+}
+
+/// What a clock in `zone` says at this time, as `2027-03-01 09:00`. In UTC if this computer doesn't know the zone.
+pub fn wall_clock(zone: str, at: i64) -> str needs { std.sys.Fs } {
+    let known: Option<time.TimeZone> = try time.load_system(zone)
+    let by = if known is .Some(z) { east(z, at / 1_000) } else { 0i32 }
+    let written = std.time.format_rfc3339(.{ ns: (at + by.to_i64() * 60_000) * 1_000_000 })
+    "${written[..10]} ${written[11..16]}"
+}
+
+priv fn east(zone: time.TimeZone, at: i64) -> i32 { zone.offset_at(at).offset_secs / 60 }
+
+/// Minutes east of UTC right now, and when that changes next, which it does within a year if it ever does.
+fn by_clock(rules: harness.core.Rules, zone: time.TimeZone, now: i64) -> harness.core.Rules {
+    let r = rules
+    let from = now / 1_000
+    r.offset = east(zone, from)
+    r.turns_at = 0
+    for _ in 0..13u64 {
+        let to = from + 28 * 86_400
+        if east(zone, to) == r.offset { from = to; continue }
+        // The first second of the new time is between these two.
+        while to - from > 1 { let middle = (from + to) / 2; if east(zone, middle) == r.offset { from = middle } else { to = middle } }
+        r.turns_at = to * 1_000
+        r.turns_by = east(zone, to) - r.offset
+        break
+    }
+    r
 }

@@ -8,7 +8,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     let wrong: u64 = 0
     let home = harness.home.Home.read(root)?
     for m in home.models {
-        if m.profile.price.output == 0 { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit. Give them with: harness model price ${m.name} INPUT OUTPUT\n"); wrong += 1 }
+        if m.profile.price.output == 0 && !is_here(root, m.profile.path) { say("$root/settings: model ${m.name} has no prices, so what it costs doesn't count towards any limit. Give them with: harness model price ${m.name} INPUT OUTPUT\n"); wrong += 1 }
     }
     let servers_text: Option<Vec<u8>> = try std.sys.Fs.read("$root/servers")
     let problems: Vec<str> = []
@@ -21,6 +21,7 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
     for name in harness.host.agents_in(root)? {
         try {
             let me = home.agent(name, now())?
+            let _ = harness.home.rules_of(me)?
             let parts = provide { harness.parts.Programs.Sandbox(root.clone()) } { parts_of(home, me, known)? }
             for c in harness.parts.clashes(parts, tool_names(me)) { say("$name: $c.\n"); wrong += 1 }
             for p in parts { for k in p.shape.needs.secrets {
@@ -33,53 +34,51 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             let tools = tool_names(me)
             for p in parts { for t in p.shape.tools { tools.push(t.spec.name.clone()) } }
             for a in me.policy.approval_required { if !asked.contains(a) && !a.contains("__") && !tools.contains(a) { say("$name: `ask $a` does nothing, because there is no tool called that.${harness.line.did_you_mean(a, tools)}\n"); wrong += 1 } }
-            for s in harness.skills.all_in("$root/agents/${harness.core.kind_of(name)}/skills") { if s.about == "" { say("$name: the skill ${s.name} doesn't say what it is for, so it won't know when to read it. Begin its SKILL.md with `description:` between two lines of `---`.\n"); wrong += 1 } }
+            for s in servers { if me.servers.contains(s.name) { for t in s.tools { tools.push(harness.mcp.shown_name(s.name, t.name)) } } }
+            for a in me.policy.never { if !tools.contains(a) { say("$name: `never $a` does nothing, because there is no tool called that.${harness.line.did_you_mean(a, tools)}\n"); wrong += 1 } }
+            for s in harness.skills.all_in("$root/agents/${harness.core.kind_of(name)}/skills", if me.came == "" { "" } else { "${me.came}/skills" }) { if s.about == "" { say("$name: the skill ${s.name} doesn't say what it is for, so it won't know when to read it. Begin its SKILL.md with `description:` between two lines of `---`.\n"); wrong += 1 } }
             let hands = harness.hands.Hands.new(me.policy, home.bwrap)?
+            hands.see(home.programs)
             for secret in [root.clone(), "$root/keys"] {
-                if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because its files are around it. Give it other files.\n"); wrong += 1 }
+                if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because every program can see the folder of this machine that it is in. Move this home somewhere else.\n"); wrong += 1 }
             }
+            if !me.reach.is_empty() { let why = wrong_to("harness-reach", me.reach)?; for l in why.lines() { say("$name: $l\n"); wrong += 1 } }
+            if !me.reach.is_empty() && me.programs.is_empty() { say("$name has lines `reach`, and runs no programs that could use them. `harness set $name run npm` would let it.\n"); wrong += 1 }
             if !me.programs.is_empty() && !std.sys.Fs.exists(home.bwrap)? { say("$name may run programs, but there is no bubblewrap at ${home.bwrap}, so it can't.\n"); wrong += 1 }
         } catch {
             harness.settings.Problem { file, line, what } => { say("$file:$line: $what\n"); wrong += 1 }
             _ => ?
         }
     }
-    if std.sys.Fs.exists("$root/broker.settings")? {
-        let command = std.sys.command(beside("broker")?)
-        for a in ["check", "$root/broker.settings"] { std.sys.arg(mut command, a) }
-        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, ..std.sys.SpawnOptions.piped() })?
-        let out = std.sys.IoChild.close(move child)?
-        if !(out.status is .Code(0)) { say(out.stderr); wrong += 1 }
-    }
+    if std.sys.Fs.exists("$root/broker.settings")? { let why = wrong_to("broker", ["$root/broker.settings"])?; if why != "" { say(why); wrong += 1 } }
+    if !ask_beside(root, "faults")? { wrong += 1 }
+    if says_over(root) { wrong += 1 }
     if wrong == 0 { say("Everything looks right.\n") }
     wrong == 0
+}
+
+/// What another program of this harness finds wrong in what is its own, or nothing.
+@inline(never)
+fn wrong_to(program: str, args: Vec<str>) -> str needs { Machine } fails { std.sys.IoError, Oops } {
+    let words: Vec<str> = [beside(program)?, "check"]
+    words.append_cloned(args)
+    let (exit, said) = run_out(words, 60)?
+    if exit == 0 { "" } else { said }
+}
+
+/// Whether this model runs on this machine or next to it, as the broker's settings say. Nobody sends a bill for that one.
+priv fn is_here(root: str, path: str) -> bool needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$root/broker.settings") catch { _ => return false }
+    let mine = false
+    for l in std.text.from_utf8_lossy(bytes).lines() {
+        if l.trim().starts_with("route ") { mine = path.starts_with("/${l.trim()[6..].trim()}/") }
+        if mine && l.trim().starts_with("upstream http://") { return true }
+    }
+    false
 }
 
 /// The names of the broker's keys.
 priv fn routes_of(root: str) -> Vec<str> needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read("$root/broker.settings") catch { _ => return [] }
     [l.trim()[6..].trim().clone() for l in std.text.from_utf8_lossy(bytes).lines() if l.trim().starts_with("route ")]
-}
-
-/// Asks a server what it offers and writes that down. What the owner allowed stays allowed as long as
-/// the server still says the same about it.
-fn review(root: str, name: str) needs { Machine } fails { std.sys.IoError, Oops, harness.settings.Problem } {
-    let home = harness.home.Home.read(root)?
-    let servers = servers_of(root)
-    let .Some(i) = servers.find_index { s => s.name == name } else { fail oops("There is no server called $name in $root/servers. `harness check` may say why.") }
-    let values = harness.mcp.values_for(servers)
-    let tools = provide { harness.mcp.Http.Broker(address_of(home), []) } {
-        provide { harness.mcp.Servers.Live(servers.clone(), values) } {
-            harness.mcp.Servers.review(name) catch { harness.mcp.Trouble { why, .. } => fail oops("$why.") }
-        }
-    }
-    for t in mut tools {
-        let before = servers[i].tools.find_index({ b => b.name == t.name && b.seal == t.seal })
-        if before is .Some(b) { t.may = servers[i].tools[b].may }
-        let may = match t.may { .Ask => "ask ", .Act => "act ", .Read => "read" }
-        say("$may  ${t.name}  ${brief(t.description)}${if t.problem == "" { "" } else { " (can't be used: ${t.problem})" }}\n")
-    }
-    servers[i].tools = tools
-    put("$root/servers", harness.mcp.write_servers(servers))?
-    say("\nThis is in $root/servers. Change `ask` to `read` for tools that only look, or to `act` for those that need no yes.\nThen give the server to an agent with `server $name` in its settings, and restart.\n")
 }

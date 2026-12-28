@@ -74,7 +74,7 @@ fn summary(steps: Vec<Step>) -> str {
     if steps.len() == 1 {
         let s = steps[0]
         let why = harness.line.brief_in(s.gave.trim().clone(), 160)
-        return "${whose(s)}${gist(s.tool, s.with)}${if s.failed { "\n  failed: ${if why.starts_with("FAILED: ") { why[8..].clone() } else { why.clone() }}" } else { "" }}"
+        return "${whose(s)}${gist(s.tool, s.with)}${if s.failed { "\n  failed: ${if why.starts_with("FAILED: ") { why[8..].clone() } else { why.clone() }}" } else { set_for(s) }}"
     }
     let names: Vec<(str, u64)> = []
     let failed: u64 = 0
@@ -84,8 +84,11 @@ fn summary(steps: Vec<Step>) -> str {
         if names.find_index({ n => n.0 == name }) is .Some(i) { names[i].1 += 1 } else { names.push((name, 1)) }
     }
     let shown = [if n.1 == 1 { n.0.clone() } else { "${n.0} x${n.1}" } for n in names]
-    "${steps.len()} steps: ${std.text.join(shown, ", ")}${if failed == 0 { "" } else { ". $failed failed" }}"
+    "${steps.len()} steps: ${std.text.join(shown, ", ")}${if failed == 0 { "" } else { ". $failed failed" }}${std.text.join([set_for(s) for s in steps], "")}"
 }
+
+/// What a model says of a time and what it set aren't always the same, so the owner sees what was set.
+priv fn set_for(s: Step) -> str { if s.tool != "remind" || s.failed || s.gave == "" { "" } else { "\n  ${harness.line.brief_in(s.gave.trim().clone(), 160)}" } }
 
 priv fn whose(s: Step) -> str { if s.who == "" { "" } else { "${s.who}: " } }
 

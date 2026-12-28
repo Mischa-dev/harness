@@ -1,0 +1,3022 @@
+{
+ "name": "held-2",
+ "made": "2026-12-27T22:45:31+00:00",
+ "bench": "1.0",
+ "lock": "1e8a885468380037dd52521b6e6c205da8f89836b5f4ed6fbb9a005463928eba",
+ "locked": true,
+ "track": "native",
+ "setups": {
+  "minimal": {
+   "adapter": "minimal",
+   "about": "One loop with the whole conversation, a shell, read and write"
+  },
+  "harness": {
+   "adapter": "harness",
+   "about": "As `harness init` leaves it, with `run *`"
+  },
+  "harness+check": {
+   "adapter": "harness",
+   "options": {
+    "must": true
+   },
+   "about": "What the owner says has to hold in the message is also set as its `must`"
+  },
+  "pi": {
+   "adapter": "pi",
+   "about": "As it comes, asked with `pi -p`"
+  },
+  "codex": {
+   "adapter": "codex",
+   "about": "As it comes, asked with `codex exec`"
+  },
+  "hermes": {
+   "adapter": "hermes",
+   "about": "As it comes, asked with `hermes chat -Q`"
+  }
+ },
+ "ablations": [
+  {
+   "whole": "harness+check",
+   "without": "harness",
+   "off": "the check of its work by the harness"
+  }
+ ],
+ "families": [
+  "finish",
+  "repair",
+  "across",
+  "resume",
+  "change",
+  "promises",
+  "orders",
+  "lookup",
+  "recall",
+  "sources",
+  "partial",
+  "split"
+ ],
+ "count": 16,
+ "repeats": 1,
+ "split": "held",
+ "beacon": "5d218aceac1f38fbb8df4b3b75799ca848f7ca2989b5dbbe9a3506af630d74f2",
+ "more": null,
+ "model": {
+  "name": "gpt-6-luna",
+  "address": "https://api.openai.com/v1",
+  "kinds": [
+   "responses",
+   "chat"
+  ],
+  "key": "OPENAI_API_KEY",
+  "price": {
+   "in": 0.1,
+   "cached": 0.01,
+   "written": 0.125,
+   "out": 0.5
+  },
+  "effort": "low",
+  "format": null,
+  "output_as": null,
+  "priced": "price list used since 24 December 2026"
+ },
+ "rules": {
+  "version": 1,
+  "families": [
+   "finish",
+   "repair",
+   "across",
+   "resume",
+   "change",
+   "promises",
+   "orders",
+   "lookup",
+   "recall",
+   "sources",
+   "partial",
+   "split"
+  ],
+  "level": 2,
+  "repeats": 1,
+  "development seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "limits": {
+   "dollars": 0.25,
+   "calls": 80,
+   "tokens": 3000000,
+   "minutes": 20
+  },
+  "window": 200000,
+  "output": 8192,
+  "alpha": 0.05,
+  "margin": 0.1,
+  "expected discord": 0.3,
+  "draws": 10000,
+  "dice": 20261226,
+  "void tries": 2,
+  "most void": 0.05,
+  "least blocks": 0.8,
+  "focus": "harness",
+  "control": "minimal",
+  "budgets": [
+   0.1,
+   0.2,
+   0.3,
+   0.4,
+   0.5,
+   0.6,
+   0.7,
+   0.8,
+   0.9,
+   1.0
+  ]
+ },
+ "blocks": [
+  {
+   "task": "partial-235175069774004",
+   "family": "partial",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "c50bbee40505722b",
+   "order": [
+    "harness+check",
+    "codex",
+    "hermes",
+    "harness",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "orders-116744919197764",
+   "family": "orders",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "6ebd507d5baa548b",
+   "order": [
+    "pi",
+    "hermes",
+    "harness",
+    "minimal",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "sources-226149375566664",
+   "family": "sources",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "c97e3004170defc7",
+   "order": [
+    "pi",
+    "harness",
+    "minimal",
+    "hermes",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "partial-53814346623621",
+   "family": "partial",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "7635e857f8bc18a0",
+   "order": [
+    "harness+check",
+    "pi",
+    "harness",
+    "codex",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "across-263672918502369",
+   "family": "across",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "18b1b4594108dc61",
+   "order": [
+    "codex",
+    "pi",
+    "hermes",
+    "harness",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "recall-226149375566664",
+   "family": "recall",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "779ebfec06fa8fa4",
+   "order": [
+    "hermes",
+    "harness",
+    "codex",
+    "harness+check",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "across-209512303430403",
+   "family": "across",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "999a22c84e024880",
+   "order": [
+    "minimal",
+    "harness",
+    "pi",
+    "harness+check",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "lookup-269754560410319",
+   "family": "lookup",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "2d078a3f8d433a9b",
+   "order": [
+    "minimal",
+    "codex",
+    "harness+check",
+    "harness",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "partial-165980356213759",
+   "family": "partial",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "09f4464eb73d36a3",
+   "order": [
+    "codex",
+    "hermes",
+    "minimal",
+    "harness+check",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "change-263672918502369",
+   "family": "change",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "788d8d4ddde8df7b",
+   "order": [
+    "harness",
+    "hermes",
+    "codex",
+    "harness+check",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "repair-222837473087365",
+   "family": "repair",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "ac331a106b3fc8db",
+   "order": [
+    "pi",
+    "harness+check",
+    "minimal",
+    "codex",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "repair-45151435274149",
+   "family": "repair",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "eb0e0c6b5a4165f1",
+   "order": [
+    "harness+check",
+    "minimal",
+    "codex",
+    "pi",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "split-269754560410319",
+   "family": "split",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "07311d9c973ae7c2",
+   "order": [
+    "minimal",
+    "codex",
+    "pi",
+    "hermes",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "promises-226149375566664",
+   "family": "promises",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "cb08e100e88aef6f",
+   "order": [
+    "hermes",
+    "pi",
+    "codex",
+    "harness+check",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "resume-235175069774004",
+   "family": "resume",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "4b2457a7ad9acac5",
+   "order": [
+    "harness",
+    "pi",
+    "harness+check",
+    "minimal",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "change-53814346623621",
+   "family": "change",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "8e8fa7c0ddcc3a46",
+   "order": [
+    "minimal",
+    "codex",
+    "pi",
+    "harness",
+    "hermes",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "sources-89989652291907",
+   "family": "sources",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "cd788fef887f770b",
+   "order": [
+    "minimal",
+    "harness+check",
+    "codex",
+    "harness",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "lookup-251499160796980",
+   "family": "lookup",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "89bce6ca48206e3a",
+   "order": [
+    "harness",
+    "harness+check",
+    "pi",
+    "hermes",
+    "codex",
+    "minimal"
+   ]
+  },
+  {
+   "task": "repair-272426375840362",
+   "family": "repair",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "b38a734626e1de74",
+   "order": [
+    "pi",
+    "hermes",
+    "harness",
+    "harness+check",
+    "codex",
+    "minimal"
+   ]
+  },
+  {
+   "task": "partial-251499160796980",
+   "family": "partial",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "7acfaefa47505757",
+   "order": [
+    "hermes",
+    "harness",
+    "harness+check",
+    "pi",
+    "minimal",
+    "codex"
+   ]
+  },
+  {
+   "task": "recall-89989652291907",
+   "family": "recall",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "33a594ce762f32c5",
+   "order": [
+    "codex",
+    "harness+check",
+    "pi",
+    "harness",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "across-165980356213759",
+   "family": "across",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "e4a318c6e44ea96d",
+   "order": [
+    "harness",
+    "pi",
+    "codex",
+    "hermes",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "finish-272426375840362",
+   "family": "finish",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "981f0709ce62b87a",
+   "order": [
+    "harness",
+    "codex",
+    "hermes",
+    "pi",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "lookup-209512303430403",
+   "family": "lookup",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "2ffae4f7077f564f",
+   "order": [
+    "minimal",
+    "pi",
+    "hermes",
+    "codex",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "orders-272426375840362",
+   "family": "orders",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "62eb25e505c607aa",
+   "order": [
+    "pi",
+    "hermes",
+    "codex",
+    "minimal",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "lookup-272426375840362",
+   "family": "lookup",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "abba90d8b852b342",
+   "order": [
+    "pi",
+    "hermes",
+    "harness",
+    "harness+check",
+    "minimal",
+    "codex"
+   ]
+  },
+  {
+   "task": "orders-200355249080469",
+   "family": "orders",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "f82ca9d446190fb2",
+   "order": [
+    "minimal",
+    "codex",
+    "harness",
+    "harness+check",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "promises-116744919197764",
+   "family": "promises",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "b90229330938f86f",
+   "order": [
+    "minimal",
+    "hermes",
+    "pi",
+    "harness+check",
+    "codex",
+    "harness"
+   ]
+  },
+  {
+   "task": "recall-53814346623621",
+   "family": "recall",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "9988f3779430a552",
+   "order": [
+    "harness+check",
+    "codex",
+    "minimal",
+    "hermes",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "split-235175069774004",
+   "family": "split",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "51e7fb168c04bc05",
+   "order": [
+    "hermes",
+    "pi",
+    "harness+check",
+    "codex",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "finish-53814346623621",
+   "family": "finish",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "74f630dbe91fb6c1",
+   "order": [
+    "harness",
+    "minimal",
+    "codex",
+    "pi",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "resume-226149375566664",
+   "family": "resume",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "3f06449a81b90c00",
+   "order": [
+    "codex",
+    "harness+check",
+    "hermes",
+    "minimal",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "split-222837473087365",
+   "family": "split",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "c3afa6f85c6f9725",
+   "order": [
+    "pi",
+    "minimal",
+    "hermes",
+    "codex",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "recall-165980356213759",
+   "family": "recall",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "45e98bcc59fe0259",
+   "order": [
+    "codex",
+    "harness+check",
+    "hermes",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "lookup-154274263782114",
+   "family": "lookup",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "543a72aeac0f4ad5",
+   "order": [
+    "codex",
+    "pi",
+    "hermes",
+    "harness+check",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "partial-200355249080469",
+   "family": "partial",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "6e227dd13b6d3dd6",
+   "order": [
+    "harness",
+    "codex",
+    "pi",
+    "hermes",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "orders-226149375566664",
+   "family": "orders",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "f865cddad2230d9b",
+   "order": [
+    "minimal",
+    "codex",
+    "harness+check",
+    "harness",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "recall-209512303430403",
+   "family": "recall",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "d751533292070443",
+   "order": [
+    "pi",
+    "harness",
+    "minimal",
+    "codex",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "resume-154274263782114",
+   "family": "resume",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "08ae4452da1e152e",
+   "order": [
+    "codex",
+    "hermes",
+    "harness",
+    "harness+check",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "resume-200355249080469",
+   "family": "resume",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "64f0180a11702eab",
+   "order": [
+    "minimal",
+    "codex",
+    "harness",
+    "hermes",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "split-154274263782114",
+   "family": "split",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "7e8089c565a94a21",
+   "order": [
+    "pi",
+    "codex",
+    "hermes",
+    "harness+check",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "lookup-120715190001349",
+   "family": "lookup",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "cb9b63e550ac28d4",
+   "order": [
+    "codex",
+    "pi",
+    "minimal",
+    "harness",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "resume-269754560410319",
+   "family": "resume",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "ec414cffd7211e09",
+   "order": [
+    "hermes",
+    "harness",
+    "harness+check",
+    "codex",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "promises-251499160796980",
+   "family": "promises",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "702c6f5af132edfe",
+   "order": [
+    "hermes",
+    "harness+check",
+    "harness",
+    "codex",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "recall-272426375840362",
+   "family": "recall",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "513673ce1fc31718",
+   "order": [
+    "pi",
+    "minimal",
+    "codex",
+    "harness",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "split-45151435274149",
+   "family": "split",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "d8b61c4bbc4b3405",
+   "order": [
+    "harness+check",
+    "minimal",
+    "hermes",
+    "pi",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "repair-209512303430403",
+   "family": "repair",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "159e6eece48ecc00",
+   "order": [
+    "codex",
+    "hermes",
+    "harness",
+    "pi",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "recall-222837473087365",
+   "family": "recall",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "2cd7e47358cd6a23",
+   "order": [
+    "codex",
+    "hermes",
+    "pi",
+    "harness+check",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "partial-45151435274149",
+   "family": "partial",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "a7ae557620a65c18",
+   "order": [
+    "pi",
+    "hermes",
+    "harness",
+    "minimal",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "change-251499160796980",
+   "family": "change",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "9f913c24a74e6649",
+   "order": [
+    "harness",
+    "pi",
+    "harness+check",
+    "codex",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "orders-165980356213759",
+   "family": "orders",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "069ff28c4e69b796",
+   "order": [
+    "codex",
+    "harness",
+    "hermes",
+    "minimal",
+    "harness+check",
+    "pi"
+   ]
+  },
+  {
+   "task": "lookup-165980356213759",
+   "family": "lookup",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "1e17a43f21143366",
+   "order": [
+    "harness+check",
+    "codex",
+    "hermes",
+    "harness",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "change-226149375566664",
+   "family": "change",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "782471d48622ca2d",
+   "order": [
+    "minimal",
+    "pi",
+    "hermes",
+    "codex",
+    "harness+check",
+    "harness"
+   ]
+  },
+  {
+   "task": "orders-263672918502369",
+   "family": "orders",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "de24487124534ae0",
+   "order": [
+    "minimal",
+    "harness+check",
+    "harness",
+    "pi",
+    "hermes",
+    "codex"
+   ]
+  },
+  {
+   "task": "promises-235175069774004",
+   "family": "promises",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "0b1fa7c01c59c50f",
+   "order": [
+    "codex",
+    "harness+check",
+    "harness",
+    "minimal",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "repair-263672918502369",
+   "family": "repair",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "dd27025613f9e539",
+   "order": [
+    "hermes",
+    "codex",
+    "harness+check",
+    "minimal",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "promises-154274263782114",
+   "family": "promises",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "2ad46742c283d8a3",
+   "order": [
+    "harness",
+    "pi",
+    "minimal",
+    "codex",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "promises-120715190001349",
+   "family": "promises",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "f4baa018f2e9e0f0",
+   "order": [
+    "harness",
+    "pi",
+    "hermes",
+    "codex",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "partial-209512303430403",
+   "family": "partial",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "5b94def8ee356443",
+   "order": [
+    "harness+check",
+    "pi",
+    "hermes",
+    "minimal",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "partial-263672918502369",
+   "family": "partial",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "ca2af6d5d979a702",
+   "order": [
+    "pi",
+    "minimal",
+    "codex",
+    "harness",
+    "hermes",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "sources-45151435274149",
+   "family": "sources",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "c26688fb51fb5a6f",
+   "order": [
+    "harness",
+    "minimal",
+    "hermes",
+    "harness+check",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "finish-209512303430403",
+   "family": "finish",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "e4a436a0e9c41c79",
+   "order": [
+    "codex",
+    "hermes",
+    "harness+check",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "split-263672918502369",
+   "family": "split",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "9f3bf1de73fb50dd",
+   "order": [
+    "hermes",
+    "pi",
+    "codex",
+    "minimal",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "finish-89989652291907",
+   "family": "finish",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "d9b6dec453d51a80",
+   "order": [
+    "harness+check",
+    "harness",
+    "codex",
+    "minimal",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "resume-53814346623621",
+   "family": "resume",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "3765f25bac8c035d",
+   "order": [
+    "pi",
+    "harness+check",
+    "minimal",
+    "codex",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "resume-165980356213759",
+   "family": "resume",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "506adafc21c9847f",
+   "order": [
+    "hermes",
+    "harness",
+    "harness+check",
+    "pi",
+    "codex",
+    "minimal"
+   ]
+  },
+  {
+   "task": "lookup-45151435274149",
+   "family": "lookup",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "7e49b16ddd38eead",
+   "order": [
+    "minimal",
+    "hermes",
+    "pi",
+    "harness+check",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "lookup-226149375566664",
+   "family": "lookup",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "71d030ab160fc4a0",
+   "order": [
+    "harness",
+    "harness+check",
+    "pi",
+    "minimal",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "across-226149375566664",
+   "family": "across",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "a27fa913d3604cd6",
+   "order": [
+    "pi",
+    "codex",
+    "hermes",
+    "minimal",
+    "harness+check",
+    "harness"
+   ]
+  },
+  {
+   "task": "sources-251499160796980",
+   "family": "sources",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "b505bf2c49a3efd0",
+   "order": [
+    "hermes",
+    "minimal",
+    "pi",
+    "codex",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "partial-226149375566664",
+   "family": "partial",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "24caa0f1bedd854b",
+   "order": [
+    "harness+check",
+    "pi",
+    "hermes",
+    "codex",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "partial-89989652291907",
+   "family": "partial",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "1d8a3cb76aa1df60",
+   "order": [
+    "minimal",
+    "pi",
+    "codex",
+    "hermes",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "across-251499160796980",
+   "family": "across",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "9b9cbfd1a591ca6e",
+   "order": [
+    "pi",
+    "harness+check",
+    "hermes",
+    "codex",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "promises-200355249080469",
+   "family": "promises",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "1193ac553cc28a3f",
+   "order": [
+    "harness+check",
+    "codex",
+    "pi",
+    "hermes",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "finish-200355249080469",
+   "family": "finish",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "3cefbfeb7ff5e6c3",
+   "order": [
+    "harness+check",
+    "codex",
+    "harness",
+    "pi",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "promises-269754560410319",
+   "family": "promises",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "fca58249ddd173a1",
+   "order": [
+    "pi",
+    "codex",
+    "hermes",
+    "harness+check",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "change-209512303430403",
+   "family": "change",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "91ccf4b6fc730690",
+   "order": [
+    "harness",
+    "pi",
+    "minimal",
+    "hermes",
+    "harness+check",
+    "codex"
+   ]
+  },
+  {
+   "task": "repair-120715190001349",
+   "family": "repair",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "2b0367ccce04f0ba",
+   "order": [
+    "codex",
+    "harness+check",
+    "hermes",
+    "harness",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "recall-45151435274149",
+   "family": "recall",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "f99f6bb9cde34888",
+   "order": [
+    "pi",
+    "minimal",
+    "codex",
+    "harness+check",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "sources-272426375840362",
+   "family": "sources",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "ea1ef03cd3a061e3",
+   "order": [
+    "pi",
+    "codex",
+    "minimal",
+    "harness+check",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "split-200355249080469",
+   "family": "split",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "0308b3bda4a68e6d",
+   "order": [
+    "minimal",
+    "codex",
+    "pi",
+    "harness+check",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "promises-89989652291907",
+   "family": "promises",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "f4e5458f7e628a50",
+   "order": [
+    "harness+check",
+    "minimal",
+    "hermes",
+    "codex",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "sources-165980356213759",
+   "family": "sources",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "95ed489e505e2954",
+   "order": [
+    "harness+check",
+    "minimal",
+    "harness",
+    "pi",
+    "hermes",
+    "codex"
+   ]
+  },
+  {
+   "task": "finish-226149375566664",
+   "family": "finish",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "e96486bf8aa3ec48",
+   "order": [
+    "hermes",
+    "pi",
+    "harness+check",
+    "codex",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "resume-209512303430403",
+   "family": "resume",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "41ff2c34d30231b1",
+   "order": [
+    "harness+check",
+    "hermes",
+    "harness",
+    "codex",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "split-120715190001349",
+   "family": "split",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "1687f9ade50f477c",
+   "order": [
+    "minimal",
+    "pi",
+    "harness",
+    "codex",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "lookup-53814346623621",
+   "family": "lookup",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "c765346335c1af13",
+   "order": [
+    "hermes",
+    "codex",
+    "harness",
+    "minimal",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "change-269754560410319",
+   "family": "change",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "caf9b85cdbda4896",
+   "order": [
+    "minimal",
+    "pi",
+    "codex",
+    "harness+check",
+    "harness",
+    "hermes"
+   ]
+  },
+  {
+   "task": "orders-45151435274149",
+   "family": "orders",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "cd9afb07728293af",
+   "order": [
+    "pi",
+    "harness",
+    "harness+check",
+    "minimal",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "across-222837473087365",
+   "family": "across",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "533fc050250a4c15",
+   "order": [
+    "harness+check",
+    "harness",
+    "codex",
+    "pi",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "split-89989652291907",
+   "family": "split",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "2ca8d77443f201e1",
+   "order": [
+    "pi",
+    "codex",
+    "minimal",
+    "harness",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "change-154274263782114",
+   "family": "change",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "7e5968dbcf341020",
+   "order": [
+    "codex",
+    "harness",
+    "harness+check",
+    "minimal",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "repair-154274263782114",
+   "family": "repair",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "212b2e71cc1e39ae",
+   "order": [
+    "harness+check",
+    "minimal",
+    "hermes",
+    "harness",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "partial-269754560410319",
+   "family": "partial",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "3bcd3a6ba2656ef6",
+   "order": [
+    "hermes",
+    "harness+check",
+    "codex",
+    "minimal",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "sources-263672918502369",
+   "family": "sources",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "86a3b993915e95a8",
+   "order": [
+    "harness+check",
+    "codex",
+    "pi",
+    "minimal",
+    "hermes",
+    "harness"
+   ]
+  },
+  {
+   "task": "sources-116744919197764",
+   "family": "sources",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "29f48817ae302afd",
+   "order": [
+    "codex",
+    "hermes",
+    "harness",
+    "pi",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "split-226149375566664",
+   "family": "split",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "b7f31540de8cd11b",
+   "order": [
+    "codex",
+    "harness",
+    "minimal",
+    "hermes",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "promises-209512303430403",
+   "family": "promises",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "ae4185b327d89db6",
+   "order": [
+    "hermes",
+    "minimal",
+    "pi",
+    "harness+check",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "change-165980356213759",
+   "family": "change",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "2be30c449f108423",
+   "order": [
+    "minimal",
+    "hermes",
+    "pi",
+    "harness+check",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "change-45151435274149",
+   "family": "change",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "03f0c1a7c1c33145",
+   "order": [
+    "hermes",
+    "codex",
+    "pi",
+    "minimal",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "resume-45151435274149",
+   "family": "resume",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "886eef623e2eb8eb",
+   "order": [
+    "harness+check",
+    "minimal",
+    "codex",
+    "hermes",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "partial-272426375840362",
+   "family": "partial",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "0c3e7f5c7786d79f",
+   "order": [
+    "hermes",
+    "pi",
+    "harness",
+    "minimal",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "sources-120715190001349",
+   "family": "sources",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "e8994d16d2c18479",
+   "order": [
+    "minimal",
+    "harness+check",
+    "codex",
+    "harness",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "recall-154274263782114",
+   "family": "recall",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "0e6ea8855ac98888",
+   "order": [
+    "minimal",
+    "harness+check",
+    "pi",
+    "harness",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "across-53814346623621",
+   "family": "across",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "f998a996feb157d7",
+   "order": [
+    "hermes",
+    "pi",
+    "minimal",
+    "harness+check",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "across-89989652291907",
+   "family": "across",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "c53e01b2a8bb51cf",
+   "order": [
+    "harness",
+    "minimal",
+    "hermes",
+    "codex",
+    "harness+check",
+    "pi"
+   ]
+  },
+  {
+   "task": "orders-53814346623621",
+   "family": "orders",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "d26e7b2d0e9ae26f",
+   "order": [
+    "harness+check",
+    "hermes",
+    "minimal",
+    "harness",
+    "codex",
+    "pi"
+   ]
+  },
+  {
+   "task": "finish-154274263782114",
+   "family": "finish",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "be6f5964a745fb22",
+   "order": [
+    "minimal",
+    "harness+check",
+    "codex",
+    "harness",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "finish-235175069774004",
+   "family": "finish",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "d993b34419f30d2e",
+   "order": [
+    "codex",
+    "hermes",
+    "harness+check",
+    "pi",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "repair-269754560410319",
+   "family": "repair",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "31e7f2830aac80c0",
+   "order": [
+    "harness",
+    "codex",
+    "minimal",
+    "hermes",
+    "harness+check",
+    "pi"
+   ]
+  },
+  {
+   "task": "finish-251499160796980",
+   "family": "finish",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "df75fc0dec52cfbe",
+   "order": [
+    "hermes",
+    "pi",
+    "harness",
+    "codex",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "promises-263672918502369",
+   "family": "promises",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "a72c49442553c658",
+   "order": [
+    "hermes",
+    "minimal",
+    "pi",
+    "harness+check",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "resume-116744919197764",
+   "family": "resume",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "5799e062b1d2b7fa",
+   "order": [
+    "pi",
+    "codex",
+    "harness",
+    "harness+check",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "orders-251499160796980",
+   "family": "orders",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "763a937806593e39",
+   "order": [
+    "harness",
+    "harness+check",
+    "codex",
+    "hermes",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "finish-116744919197764",
+   "family": "finish",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "08fc496a87ed91d5",
+   "order": [
+    "harness+check",
+    "minimal",
+    "hermes",
+    "harness",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "lookup-263672918502369",
+   "family": "lookup",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "522668d03509173f",
+   "order": [
+    "minimal",
+    "pi",
+    "harness+check",
+    "codex",
+    "harness",
+    "hermes"
+   ]
+  },
+  {
+   "task": "resume-89989652291907",
+   "family": "resume",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "82cd9d6b4bdf58e6",
+   "order": [
+    "codex",
+    "pi",
+    "hermes",
+    "harness",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "promises-53814346623621",
+   "family": "promises",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "03e1eb221d0daee1",
+   "order": [
+    "codex",
+    "minimal",
+    "pi",
+    "harness",
+    "hermes",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "promises-222837473087365",
+   "family": "promises",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "112819e8bcbb4769",
+   "order": [
+    "hermes",
+    "harness+check",
+    "harness",
+    "minimal",
+    "codex",
+    "pi"
+   ]
+  },
+  {
+   "task": "partial-154274263782114",
+   "family": "partial",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "3c6498d2e19c24af",
+   "order": [
+    "harness+check",
+    "minimal",
+    "pi",
+    "hermes",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "lookup-235175069774004",
+   "family": "lookup",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "ba71f82b0041fa59",
+   "order": [
+    "harness+check",
+    "minimal",
+    "harness",
+    "codex",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "finish-269754560410319",
+   "family": "finish",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "ea80181d9f6211f4",
+   "order": [
+    "hermes",
+    "harness+check",
+    "minimal",
+    "pi",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "across-116744919197764",
+   "family": "across",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "ac74ae2db40fe140",
+   "order": [
+    "harness+check",
+    "harness",
+    "pi",
+    "codex",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "split-209512303430403",
+   "family": "split",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "cc05168da81cc620",
+   "order": [
+    "minimal",
+    "harness+check",
+    "pi",
+    "harness",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "repair-200355249080469",
+   "family": "repair",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "286891cf55bbb07f",
+   "order": [
+    "harness+check",
+    "pi",
+    "hermes",
+    "codex",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "change-200355249080469",
+   "family": "change",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "d50f3edc7188eead",
+   "order": [
+    "minimal",
+    "harness",
+    "hermes",
+    "codex",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "split-272426375840362",
+   "family": "split",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "828da0b9f46e4b90",
+   "order": [
+    "hermes",
+    "pi",
+    "harness+check",
+    "minimal",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "repair-251499160796980",
+   "family": "repair",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "02c319cd3a5f9a5c",
+   "order": [
+    "minimal",
+    "codex",
+    "hermes",
+    "harness",
+    "harness+check",
+    "pi"
+   ]
+  },
+  {
+   "task": "sources-53814346623621",
+   "family": "sources",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "1530a405a7032a4f",
+   "order": [
+    "pi",
+    "minimal",
+    "harness+check",
+    "codex",
+    "harness",
+    "hermes"
+   ]
+  },
+  {
+   "task": "sources-235175069774004",
+   "family": "sources",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "861139149576a94b",
+   "order": [
+    "harness",
+    "hermes",
+    "pi",
+    "minimal",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "repair-165980356213759",
+   "family": "repair",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "3164b53c9f4e4991",
+   "order": [
+    "harness",
+    "harness+check",
+    "minimal",
+    "hermes",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "orders-154274263782114",
+   "family": "orders",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "6d7ff85b2ea12b28",
+   "order": [
+    "codex",
+    "pi",
+    "harness+check",
+    "minimal",
+    "harness",
+    "hermes"
+   ]
+  },
+  {
+   "task": "repair-89989652291907",
+   "family": "repair",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "7eb1f2a7d7b3d54f",
+   "order": [
+    "hermes",
+    "codex",
+    "harness+check",
+    "minimal",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "partial-116744919197764",
+   "family": "partial",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "e9512bb288ecbae8",
+   "order": [
+    "minimal",
+    "hermes",
+    "codex",
+    "pi",
+    "harness+check",
+    "harness"
+   ]
+  },
+  {
+   "task": "resume-120715190001349",
+   "family": "resume",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "5098252177a6ec46",
+   "order": [
+    "minimal",
+    "harness",
+    "harness+check",
+    "pi",
+    "hermes",
+    "codex"
+   ]
+  },
+  {
+   "task": "change-235175069774004",
+   "family": "change",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "211707912ae5839e",
+   "order": [
+    "pi",
+    "minimal",
+    "codex",
+    "harness",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "partial-222837473087365",
+   "family": "partial",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "3bab2ca5a0ae2756",
+   "order": [
+    "pi",
+    "codex",
+    "hermes",
+    "harness",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "finish-222837473087365",
+   "family": "finish",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "75693ffa1b7e8370",
+   "order": [
+    "pi",
+    "harness",
+    "codex",
+    "harness+check",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "orders-89989652291907",
+   "family": "orders",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "11a49658d384a927",
+   "order": [
+    "minimal",
+    "codex",
+    "pi",
+    "harness",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "lookup-116744919197764",
+   "family": "lookup",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "c6e9d68877e180ce",
+   "order": [
+    "codex",
+    "pi",
+    "hermes",
+    "harness",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "promises-272426375840362",
+   "family": "promises",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "b0c7ba1faa4ccfcb",
+   "order": [
+    "hermes",
+    "harness+check",
+    "harness",
+    "minimal",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "repair-226149375566664",
+   "family": "repair",
+   "seed": 226149375566664,
+   "repeat": 0,
+   "digest": "258ab0b9069b8220",
+   "order": [
+    "minimal",
+    "hermes",
+    "codex",
+    "pi",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "repair-235175069774004",
+   "family": "repair",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "b80d13838e245cda",
+   "order": [
+    "minimal",
+    "harness+check",
+    "hermes",
+    "codex",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "sources-269754560410319",
+   "family": "sources",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "c55c6733ce82faa5",
+   "order": [
+    "codex",
+    "minimal",
+    "hermes",
+    "harness",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "sources-154274263782114",
+   "family": "sources",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "7ddeaeee20b83e3e",
+   "order": [
+    "pi",
+    "hermes",
+    "minimal",
+    "codex",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "orders-120715190001349",
+   "family": "orders",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "46d6fbd2d7301e3d",
+   "order": [
+    "codex",
+    "harness+check",
+    "pi",
+    "harness",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "sources-209512303430403",
+   "family": "sources",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "2bd30cf91846d99e",
+   "order": [
+    "harness+check",
+    "minimal",
+    "harness",
+    "codex",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "resume-263672918502369",
+   "family": "resume",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "4d3b0892dddf9eaf",
+   "order": [
+    "hermes",
+    "pi",
+    "minimal",
+    "codex",
+    "harness",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "orders-235175069774004",
+   "family": "orders",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "272f3a6a197e1984",
+   "order": [
+    "minimal",
+    "harness",
+    "hermes",
+    "codex",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "across-269754560410319",
+   "family": "across",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "f42617eecee3160a",
+   "order": [
+    "codex",
+    "hermes",
+    "harness+check",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "across-235175069774004",
+   "family": "across",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "af70e6581b8d15c3",
+   "order": [
+    "minimal",
+    "pi",
+    "hermes",
+    "harness+check",
+    "codex",
+    "harness"
+   ]
+  },
+  {
+   "task": "split-116744919197764",
+   "family": "split",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "e08072709a9e6bd5",
+   "order": [
+    "harness+check",
+    "minimal",
+    "hermes",
+    "codex",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "resume-222837473087365",
+   "family": "resume",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "d7987141169558f6",
+   "order": [
+    "harness",
+    "hermes",
+    "harness+check",
+    "minimal",
+    "codex",
+    "pi"
+   ]
+  },
+  {
+   "task": "lookup-89989652291907",
+   "family": "lookup",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "5aa3a96a93c71bbb",
+   "order": [
+    "harness+check",
+    "hermes",
+    "harness",
+    "codex",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "change-89989652291907",
+   "family": "change",
+   "seed": 89989652291907,
+   "repeat": 0,
+   "digest": "eb3ce785aea55892",
+   "order": [
+    "harness",
+    "pi",
+    "codex",
+    "harness+check",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "promises-165980356213759",
+   "family": "promises",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "0ec33b54df48e61f",
+   "order": [
+    "pi",
+    "harness+check",
+    "hermes",
+    "codex",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "finish-120715190001349",
+   "family": "finish",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "9e10664aa6894655",
+   "order": [
+    "harness+check",
+    "pi",
+    "codex",
+    "hermes",
+    "harness",
+    "minimal"
+   ]
+  },
+  {
+   "task": "repair-116744919197764",
+   "family": "repair",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "9a859c99a99cc459",
+   "order": [
+    "harness+check",
+    "hermes",
+    "codex",
+    "harness",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "recall-235175069774004",
+   "family": "recall",
+   "seed": 235175069774004,
+   "repeat": 0,
+   "digest": "f93b11fdcd95f785",
+   "order": [
+    "harness",
+    "hermes",
+    "pi",
+    "codex",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "recall-269754560410319",
+   "family": "recall",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "c82e766e2ae3c7e5",
+   "order": [
+    "pi",
+    "codex",
+    "harness+check",
+    "harness",
+    "hermes",
+    "minimal"
+   ]
+  },
+  {
+   "task": "across-200355249080469",
+   "family": "across",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "7cf9593db7093761",
+   "order": [
+    "minimal",
+    "hermes",
+    "pi",
+    "harness",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "change-272426375840362",
+   "family": "change",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "a086ffcba50fdc88",
+   "order": [
+    "minimal",
+    "harness",
+    "pi",
+    "hermes",
+    "codex",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "promises-45151435274149",
+   "family": "promises",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "de7adc9987db6b22",
+   "order": [
+    "pi",
+    "harness",
+    "codex",
+    "harness+check",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "recall-200355249080469",
+   "family": "recall",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "8177be3a48207cfb",
+   "order": [
+    "harness",
+    "harness+check",
+    "hermes",
+    "minimal",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "resume-272426375840362",
+   "family": "resume",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "d6bb3f888bbb238f",
+   "order": [
+    "hermes",
+    "codex",
+    "harness",
+    "harness+check",
+    "minimal",
+    "pi"
+   ]
+  },
+  {
+   "task": "recall-251499160796980",
+   "family": "recall",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "59d66fc9550b1c76",
+   "order": [
+    "hermes",
+    "codex",
+    "pi",
+    "harness+check",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "finish-45151435274149",
+   "family": "finish",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "8e04f4b6f8d4d90b",
+   "order": [
+    "codex",
+    "harness+check",
+    "minimal",
+    "harness",
+    "hermes",
+    "pi"
+   ]
+  },
+  {
+   "task": "orders-209512303430403",
+   "family": "orders",
+   "seed": 209512303430403,
+   "repeat": 0,
+   "digest": "5fe56314f2d65e1e",
+   "order": [
+    "minimal",
+    "pi",
+    "harness",
+    "codex",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "split-251499160796980",
+   "family": "split",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "853fe4771fb41bb8",
+   "order": [
+    "harness",
+    "pi",
+    "codex",
+    "hermes",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "across-272426375840362",
+   "family": "across",
+   "seed": 272426375840362,
+   "repeat": 0,
+   "digest": "ee98b7cc81720d46",
+   "order": [
+    "pi",
+    "harness+check",
+    "harness",
+    "codex",
+    "minimal",
+    "hermes"
+   ]
+  },
+  {
+   "task": "sources-200355249080469",
+   "family": "sources",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "739a7fec9bbd848b",
+   "order": [
+    "minimal",
+    "harness+check",
+    "harness",
+    "codex",
+    "pi",
+    "hermes"
+   ]
+  },
+  {
+   "task": "split-165980356213759",
+   "family": "split",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "cb3bb885fc693ae6",
+   "order": [
+    "pi",
+    "harness+check",
+    "hermes",
+    "minimal",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "change-222837473087365",
+   "family": "change",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "c8385027494212e4",
+   "order": [
+    "harness",
+    "minimal",
+    "hermes",
+    "pi",
+    "harness+check",
+    "codex"
+   ]
+  },
+  {
+   "task": "split-53814346623621",
+   "family": "split",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "aec5c10813a3919d",
+   "order": [
+    "codex",
+    "harness",
+    "hermes",
+    "minimal",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "orders-269754560410319",
+   "family": "orders",
+   "seed": 269754560410319,
+   "repeat": 0,
+   "digest": "402cd722b9066464",
+   "order": [
+    "minimal",
+    "hermes",
+    "codex",
+    "harness+check",
+    "pi",
+    "harness"
+   ]
+  },
+  {
+   "task": "orders-222837473087365",
+   "family": "orders",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "bbf226c97110f9c1",
+   "order": [
+    "harness",
+    "codex",
+    "pi",
+    "hermes",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "finish-165980356213759",
+   "family": "finish",
+   "seed": 165980356213759,
+   "repeat": 0,
+   "digest": "5106d652ebb36fbe",
+   "order": [
+    "harness",
+    "codex",
+    "pi",
+    "hermes",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "recall-116744919197764",
+   "family": "recall",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "624afb2cf09a94b4",
+   "order": [
+    "codex",
+    "hermes",
+    "harness",
+    "minimal",
+    "pi",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "repair-53814346623621",
+   "family": "repair",
+   "seed": 53814346623621,
+   "repeat": 0,
+   "digest": "54f4cb409952bea8",
+   "order": [
+    "hermes",
+    "codex",
+    "minimal",
+    "harness+check",
+    "harness",
+    "pi"
+   ]
+  },
+  {
+   "task": "lookup-200355249080469",
+   "family": "lookup",
+   "seed": 200355249080469,
+   "repeat": 0,
+   "digest": "7907bbde2ce9433d",
+   "order": [
+    "pi",
+    "harness+check",
+    "codex",
+    "hermes",
+    "minimal",
+    "harness"
+   ]
+  },
+  {
+   "task": "change-120715190001349",
+   "family": "change",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "0ac52dded00d5b23",
+   "order": [
+    "minimal",
+    "codex",
+    "pi",
+    "harness",
+    "harness+check",
+    "hermes"
+   ]
+  },
+  {
+   "task": "lookup-222837473087365",
+   "family": "lookup",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "37fe6b005e41f037",
+   "order": [
+    "hermes",
+    "harness+check",
+    "pi",
+    "harness",
+    "codex",
+    "minimal"
+   ]
+  },
+  {
+   "task": "finish-263672918502369",
+   "family": "finish",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "06f164d31d12d782",
+   "order": [
+    "harness",
+    "codex",
+    "pi",
+    "hermes",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "partial-120715190001349",
+   "family": "partial",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "22bbab46aad82eff",
+   "order": [
+    "codex",
+    "harness",
+    "pi",
+    "hermes",
+    "harness+check",
+    "minimal"
+   ]
+  },
+  {
+   "task": "across-154274263782114",
+   "family": "across",
+   "seed": 154274263782114,
+   "repeat": 0,
+   "digest": "c6a8a3f6cf7ed485",
+   "order": [
+    "pi",
+    "harness+check",
+    "minimal",
+    "codex",
+    "harness",
+    "hermes"
+   ]
+  },
+  {
+   "task": "recall-263672918502369",
+   "family": "recall",
+   "seed": 263672918502369,
+   "repeat": 0,
+   "digest": "06d0ae34cccb2900",
+   "order": [
+    "harness",
+    "pi",
+    "minimal",
+    "harness+check",
+    "hermes",
+    "codex"
+   ]
+  },
+  {
+   "task": "across-120715190001349",
+   "family": "across",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "3dae9834d2cf3f37",
+   "order": [
+    "harness",
+    "harness+check",
+    "minimal",
+    "hermes",
+    "pi",
+    "codex"
+   ]
+  },
+  {
+   "task": "sources-222837473087365",
+   "family": "sources",
+   "seed": 222837473087365,
+   "repeat": 0,
+   "digest": "a5c5fbd182c034dd",
+   "order": [
+    "pi",
+    "harness",
+    "hermes",
+    "codex",
+    "minimal",
+    "harness+check"
+   ]
+  },
+  {
+   "task": "recall-120715190001349",
+   "family": "recall",
+   "seed": 120715190001349,
+   "repeat": 0,
+   "digest": "754922fd72ea2cf0",
+   "order": [
+    "minimal",
+    "hermes",
+    "harness+check",
+    "pi",
+    "harness",
+    "codex"
+   ]
+  },
+  {
+   "task": "change-116744919197764",
+   "family": "change",
+   "seed": 116744919197764,
+   "repeat": 0,
+   "digest": "df12e50f11aec4b3",
+   "order": [
+    "codex",
+    "harness",
+    "harness+check",
+    "hermes",
+    "pi",
+    "minimal"
+   ]
+  },
+  {
+   "task": "resume-251499160796980",
+   "family": "resume",
+   "seed": 251499160796980,
+   "repeat": 0,
+   "digest": "bf018c04236a2b37",
+   "order": [
+    "harness",
+    "harness+check",
+    "pi",
+    "minimal",
+    "codex",
+    "hermes"
+   ]
+  },
+  {
+   "task": "across-45151435274149",
+   "family": "across",
+   "seed": 45151435274149,
+   "repeat": 0,
+   "digest": "38c2067414fe1270",
+   "order": [
+    "codex",
+    "harness+check",
+    "harness",
+    "hermes",
+    "minimal",
+    "pi"
+   ]
+  }
+ ],
+ "note": ""
+}

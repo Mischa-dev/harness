@@ -1,0 +1,22 @@
+about    Several agents on a machine that nobody sits at: jobs, webhooks, messengers, and an API for other programs
+with     minimal
+program  harness-agent telegram webhook harness-reach
+take     packs/execution packs/teams packs/protocols packs/communication sdk/python examples/agents docs/agents.md docs/operations.md docs/channels.md docs/messengers.md docs/clients.md
+
+do       packs/teams/teams.py setup {agent}
+  gives  a board for jobs, and crews: files that say who does what, after what. The board speaks through this agent
+  adds   part board, allow say
+  needs  python3.11 python3
+  undo   packs/teams/teams.py remove
+
+do       packs/execution/setup.py box {agent} here --run python3
+  gives  python3 for longer than ten minutes, in the sandbox and on a copy. You aren't asked before each start
+  adds   part jobs, server places, allow places__start
+  needs  python3.11 python3
+  needs  /usr/bin/bwrap bubblewrap
+  undo   packs/execution/setup.py remove {agent}
+
+later    harness service install                       start it with the machine
+later    packs/teams/teams.py run                      carries jobs to the agents. It has to keep running
+later    packs/protocols/api.py                        your agents for programs that expect a model
+later    webhook new URL                               news from a service of yours, signed

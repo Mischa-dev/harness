@@ -11,7 +11,7 @@ def all_(input, host):
     host.call("look", {"path": "x"}); host.run([{"id": "1", "name": "look", "args": {"path": "y"}}])
     host.fetch("https://a.example.com/", method="POST", headers={"x-a": "1"}, body={"b": [1, 2.5, None, "é\n"]}, secret="k")
     host.ask("what?"); host.ask({"messages": ["a"], "tools": True}); host.get("k"); host.set("k", {"a": 1}); host.remove("k"); host.keys()
-    host.random(); host.say("hi"); host.wake("up"); host.recall("words"); host.look("due", 5); host.sleep(2); host.start("dig", ["a"]); host.wait(7)
+    host.fetch("https://a.example.com/", method="POST", secret="k", data="aGk=", seconds=300, costs=0.5, mark="m"); host.paid(0.25); host.give("aGk="); host.beside("attached:ab12"); host.random(); host.say("hi"); host.wake("up"); host.recall("words"); host.look("due", 5); host.sleep(2); host.start("dig", ["a"]); host.wait(7)
     host.ask({"messages": ["a"], "tools": ["look", {"name": "own", "description": "Mine", "inputs": {"x": "string"}}], "model": "deep"}); host.wait_any([7, 8]); host.news()
     host.fetch_all(["https://a.example.com/", {"url": "https://b.example.com/", "headers": {"x-a": "1"}}])
     return {"config": host.config, "who": input["who"]}

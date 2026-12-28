@@ -1,0 +1,165 @@
+/// The owner says yes in their browser, and the browser comes back to an address of this machine with a code. Anyone here, and any page that is
+/// open in that browser, can ask at that address too.
+namespace harness.signin
+
+/// What the answer has to say to be ours.
+struct Wanted {
+    state: str
+    /// Who was asked, as they call themselves. Empty if nobody wrote that down for this service.
+    issuer: str
+    /// They promised to say so.
+    must_say: bool
+}
+
+@derive(Eq)
+enum Came {
+    /// Somebody else, or something else. The one we wait for may still come.
+    NotOurs
+    Code(str)
+    /// The owner or the service said no, and why.
+    No(str)
+    /// It is an answer to our question, but from a service that wasn't asked. Its code must not go to the one that was.
+    Mixed
+}
+
+/// Reads what the browser brought. RFC 6749, 4.1.2, and RFC 9207.
+fn read_return(query: str, w: Wanted) -> Came {
+    let found: Vec<(str, str)> = []
+    let at: u64 = 0
+    loop {
+        let p = std.url.next_param(query, mut at) catch { NotFound {} => break, _ => return .NotOurs }
+        // Each may be there once. With two, somebody could mean one and get the other.
+        if found.any({ f => f.0 == p.key }) { return .NotOurs }
+        found.push((p.key.clone(), p.value.clone()))
+    }
+    let (state, code, error) = (told_of(found, "state"), told_of(found, "code"), told_of(found, "error"))
+    if w.state == "" || !std.crypto.ct_eq(std.bytes.of_str(state), std.bytes.of_str(w.state)) || code == "" && error == "" { return .NotOurs }
+    let says = found.any({ f => f.0 == "iss" })
+    if w.issuer != "" && (says && told_of(found, "iss") != w.issuer || !says && w.must_say) { return .Mixed }
+    if error != "" { return .No(if error == "access_denied" { "The answer was no" } else { "The service said no, ${known_error(error)}" }) }
+    .Code(code)
+}
+
+priv fn told_of(all: Vec<(str, str)>, key: str) -> str { if all.find_index({ f => f.0 == key }) is .Some(i) { all[i].1.clone() } else { "" } }
+
+/// Letters that nobody can guess: 32 random bytes.
+fn unguessable() -> str needs { std.sys.Random } fails { Oops } { std.enc.base64_str(std.sys.Random.bytes(32) catch { _ => fail oops("This machine has no random numbers to give.") }, .UrlNoPad) }
+
+fn challenge_of(verifier: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(verifier)), .UrlNoPad) }
+
+/// How long the owner has.
+const MINUTES: u64 = 10
+/// Whoever doesn't say what they want in this time is hung up on. Browsers open connections that they never use.
+const HUSH: u64 = 10_000_000_000
+/// A browser sends the cookies of everything else that this machine ever was to it.
+const MOST_ASKED: u64 = 262_144
+const LISTENER: u64 = 1
+const KEYBOARD: u64 = 2
+
+linear struct Caller { fd: std.os.Fd, id: u64, input: std.bytes.Bytes, since: u64 }
+
+/// How much came, and 0 if it was the last.
+fn Caller.read(mut c: Caller) -> u64 needs { std.sys.Net } { std.sys.Net.recv_upto(c.fd, mut c.input, 4_096) catch { _ => 0 } }
+
+fn Caller.close(move c: Caller) needs { std.sys.Net } { let Caller { fd, .. } = move c; std.sys.Net.close_quiet(move fd) }
+
+/// Waits for the browser, or for its address typed here, and answers with the code.
+fn wait_for(listener: std.os.Fd, port: u16, w: Wanted) -> str needs { Plain } fails { std.sys.IoError, Oops } {
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Net.set_nonblocking(listener, true)?
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: LISTENER }, std.sys.Interest.of(.Readable))?
+    // It can't wait for a file, and there is nothing to wait for in one.
+    let _ = try std.sys.Poll.register(mut poller, 0, .{ raw: KEYBOARD }, std.sys.Interest.of(.Readable))
+    let callers: Vec<Caller> = Vec.new_linear<Caller>()
+    defer callers.drain_with { move c => c.close() }
+    let (typed, count) = (std.bytes.Bytes.new(), KEYBOARD)
+    let events: Vec<std.sys.PollEvent> = []
+    let end = std.sys.Clock.now() + MINUTES * 60_000_000_000
+    loop {
+        let time = std.sys.Clock.now()
+        if time >= end { fail oops("Nobody said yes within $MINUTES minutes. Nothing was changed.") }
+        while callers.find_index({ c => time > c.since + HUSH }) is .Some(i) { if callers.try_remove(i) is .Some(c) { c.close() } }
+        events.clear()
+        let _ = std.sys.Poll.wait(mut poller, mut events, .Some(std.num.min<u64>(end - time, if callers.is_empty() { end - time } else { HUSH })))?
+        for e in events {
+            if e.token.raw == LISTENER {
+                let got: Option<std.os.Fd> = try std.sys.Net.accept(listener)
+                let .Some(fd) = move got else { continue }
+                count += 1
+                let fine: Option<()> = try { std.sys.Net.set_nonblocking(fd, true)?; std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: count }, std.sys.Interest.of(.Readable))? }
+                if fine is .None { std.sys.Net.close_quiet(move fd); continue }
+                // The oldest goes, or whoever keeps all places taken would keep the browser out.
+                if callers.len() >= 64 { if callers.try_remove(0) is .Some(c) { c.close() } }
+                callers.push_linear(Caller { fd, id: count, input: std.bytes.Bytes.new(), since: std.sys.Clock.now() })
+                continue
+            }
+            if e.token.raw == KEYBOARD {
+                if (std.sys.Stdio.read_in(mut typed) ?? 0) == 0 { let _ = try std.sys.Poll.deregister(mut poller, 0); continue }
+                if !typed.view_of().any({ b => b == '\n' }) { continue }
+                let line = std.text.from_utf8_lossy(typed.view_of()).trim()
+                line = line[..line.find("#") ?? line.len()].clone()
+                typed.clear()
+                if line == "" { continue }
+                let came = read_return(line[if line.contains("?") { (line.find("?") ?? 0) + 1 } else { 0 }..].clone(), w)
+                if came is .NotOurs { say("That isn't the address that the browser came to at the end. It begins with http://127.0.0.1:$port/callback?\n"); continue }
+                return came.code()?
+            }
+            let .Some(i) = callers.find_index { c => c.id == e.token.raw } else { continue }
+            let read = callers[i].read()
+            let whole = std.text.from_utf8_lossy(callers[i].input.view_of())
+            if read > 0 && !whole.contains("\r\n\r\n") && whole.len() < MOST_ASKED { continue }
+            let .Some(c) = callers.try_remove(i) else { continue }
+            let came = asked(whole, port, w)
+            let _ = try std.sys.Net.send_from(c.fd, page_for(came), 0)
+            c.close()
+            if came is .Some(came) && !(came is .NotOurs) { return came.code()? }
+        }
+    }
+}
+
+fn Came.code(c: Came) -> str fails { Oops } {
+    match c {
+        .Code(code) => code.clone()
+        .No(why) => fail oops("$why. Nothing was changed.")
+        _ => fail oops("The answer came from a service that wasn't asked, so it wasn't used. Somebody may be trying to get at your sign-in. Nothing was changed.")
+    }
+}
+
+/// What a request to our address means, or nothing if it is for something else.
+fn asked(whole: str, port: u16, w: Wanted) -> Option<Came> {
+    let lines = whole.lines()
+    if lines.is_empty() || !whole.contains("\r\n\r\n") { return .None }
+    let first = lines[0].split(" ")
+    let host = header(whole, "host")
+    if first.len() != 3 || first[0] != "GET" || !first[1].starts_with("/callback?") || host != "127.0.0.1:$port" && host != "localhost:$port" { return .None }
+    .Some(read_return(first[1][10..].clone(), w))
+}
+
+/// The same few words for everyone, with nothing in them of what was asked.
+fn page_for(came: Option<Came>) -> std.bytes.Bytes {
+    let (status, words) = match came {
+        .None => ("404 Not Found", "There is nothing here.")
+        .Some(.Code(_)) => ("200 OK", "That was all here. Go back to the terminal, which says how it went.")
+        .Some(.No(_)) => ("200 OK", "Nothing was changed.")
+        .Some(_) => ("400 Bad Request", "This isn't the answer that is waited for.")
+    }
+    let body = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Harness</title><p>$words</p></html>"
+    let out = std.bytes.Bytes.new()
+    out.push_str("HTTP/1.1 $status\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: ${body.len()}\r\nconnection: close\r\ncache-control: no-store\r\nreferrer-policy: no-referrer\r\ncontent-security-policy: default-src 'none'; frame-ancestors 'none'\r\nx-content-type-options: nosniff\r\n\r\n$body")
+    out
+}
+
+/// Whether there is a browser on this machine for this person.
+fn has_browser() -> bool needs { std.sys.Env } { (std.sys.Env.var("DISPLAY") ?? "") != "" || (std.sys.Env.var("WAYLAND_DISPLAY") ?? "") != "" }
+
+/// Opens it there if that is possible. The address is on the screen anyway.
+fn open_browser(url: str) needs { std.sys.Process } {
+    let command = std.sys.command("xdg-open")
+    std.sys.arg(mut command, url)
+    let started: Option<std.sys.IoChild> = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() })
+    let .Some(child) = move started else { return }
+    match std.sys.IoChild.detach(move child) { .Ok(_) => {}, .Err(std.sys.IoDetachError { child: kept, .. }) => std.sys.IoChild.abort(move kept) }
+}
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }

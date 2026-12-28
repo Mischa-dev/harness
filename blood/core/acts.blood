@@ -11,15 +11,31 @@ const ACTS_FOR: i64 = 30 * DAY
 fn State.act(mut s: State, call: u64, mark: u64) {
     let what = "something"
     for all in [s.calls.view_of(), s.aside.view_of()] { for c in all { if c.n == call { what = if c.name == SAY { "" } else { "${c.name} ${brief(c.arguments)}" } } } }
-    let said = what == ""
-    let (since, oldest) = (s.at - ACTS_FOR, 0u64)
-    if s.parts.acts.count({ a => a.what.is_empty() == said }) >= ACTS { for a in s.parts.acts { if oldest == 0 && a.what.is_empty() == said { oldest = a.call } } }
-    s.parts.acts.retain { a => a.mark != mark && a.at > since && a.call != oldest }
-    s.parts.acts.push(.{ call, at: s.at, mark, what })
+    s.parts.acts.retain { a => a.mark != mark }
+    s.keep_act(.{ call, at: s.at, mark, what })
 }
 
+/// The newest are kept.
+priv fn State.keep_act(mut s: State, act: Act) {
+    let (since, said) = (s.at - ACTS_FOR, act.what == "")
+    let over = s.parts.acts.count({ a => a.what.is_empty() == said }) >= ACTS
+    s.parts.acts.retain { a => let first = over && a.what.is_empty() == said; if first { over = false }; !first && a.at > since }
+    s.parts.acts.push(act.clone())
+}
+
+/// What was called off is told for a while like something done. The wish it came from is looked up again days later, and without this
+/// it reads as if it still held.
+fn State.call_off(mut s: State, key: str) {
+    let what = ""
+    for all in [s.due.view_of(), s.parts.paused.view_of()] { for d in all { if d.key == key { what = "called off, so it isn't to be done: ${brief(d.text)}" } } }
+    if what != "" { s.keep_act(.{ call: 0, at: s.at, mark: CALLED_OFF, what, worked: true }) }
+}
+
+/// No call has this mark.
+const CALLED_OFF: u64 = 1
+
 /// Whether it did anything outside in this turn, or told somebody something.
-pub fn State.did_something(s: State) -> bool { s.parts.acts.any({ a => a.at >= s.budget.last && a.worked }) }
+pub fn State.did_something(s: State) -> bool { s.parts.acts.any({ a => a.at >= s.budget.last && a.worked && a.mark != CALLED_OFF }) }
 
 /// It is over. One that failed did nothing, and may be tried again. One that was cut off may have done it.
 fn State.acted(mut s: State, call: u64, text: str, failed: bool) {
@@ -101,7 +117,8 @@ fn State.too_early(s: State, mark: u64, name: str, arguments: str) -> Option<str
         // Long enough to try again if something was down.
         if d.at != NEWS || s.parts.news.any({ n => n.key == d.key && n.at > s.at - DAY }) { continue }
         let (what, then) = d.both()
-        if !is_for(arguments, then) { continue }
+        // What has a day of its own as well doesn't wait for this.
+        if !is_for(arguments, then) || s.due.any({ o => o.at != NEWS && is_for(arguments, o.text) }) { continue }
         // It may have looked for itself.
         let found = s.messages.any({ m => m.at >= s.budget.last && m.parts.any({ p => if p is .Result { text, failed: false, .. } { is_about(text, what) } else { false } }) })
         if !found { return .Some("Not run, because it seems too early. You are to do it when this happens: ${brief(what)}. Nothing new says that it has. If somebody told you, or this is about something else, call it again. If not, leave it: it stays on your list.") }
@@ -114,7 +131,7 @@ fn State.too_early(s: State, mark: u64, name: str, arguments: str) -> Option<str
 ///
 /// If the owner is speaking and it still sees what it did, it knows what "again" means.
 fn State.did_before(s: State, mark: u64, offset: i32) -> Option<str> {
-    let owner = if s.turn is .Some(t) && t.owed is .Some(a) { a.trust == .Owner } else { false }
+    let owner = s.turn is .Some(t) && t.owed.any({ a => a.trust == .Owner })
     for a in s.parts.acts {
         if a.mark != mark || a.asked || a.at >= s.budget.last || owner && !a.past || s.is_again(a) { continue }
         let how = if a.worked { "" } else { ", and nobody knows if it worked" }

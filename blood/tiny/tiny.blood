@@ -27,7 +27,7 @@ layer harness.agent.Door.Terminal(screen: Shared<Mutex<Screen>>): harness.agent.
             }
             .NeedsYes { call, name, arguments, why } => put("\n$name $arguments\n$why. Answer with /yes $call or /no $call.\n")
             .Paused { why } => put("\nPaused: $why. Go on with /resume.\n")
-            .Kept { .. } | .Heard { .. } | .Called { .. } | .Answered { .. } | .Broke { .. } | .Failed { .. } | .Hired(_) | .Dismissed(_) => {}
+            .Kept { .. } | .Heard { .. } | .Called { .. } | .Answered { .. } | .Broke { .. } | .Proved { .. } | .Failed { .. } | .Hired(_) | .Dismissed(_) => {}
         }
     }
 }

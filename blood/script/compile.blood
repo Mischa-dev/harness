@@ -115,7 +115,7 @@ priv fn Compiler.starts_statement(c: Compiler, at: u64) -> bool {
     if at == 0 { return true }
     if c.tokens[at].kind is .Mark && !is_one_of(["{", "[", "(", "+", "-", "!", "~", "++", "--"], c.tokens[at].text) { return false }
     let before = c.tokens[at - 1]
-    if !(before.kind is .Mark) { return c.on_new_line(at) && before.text != "return" }
+    if !(before.kind is .Mark) { return c.on_new_line(at) }
     match before.text { ";" | "{" | "}" | ":" => true, ")" | "]" => c.on_new_line(at), _ => false }
 }
 
@@ -144,7 +144,8 @@ pub fn Compiler.emit(mut c: Compiler, op: Op) {
     }
     c.program.ops.push(op)
     // What an instruction does was read just now.
-    c.program.lines.push(if c.library { 0 } else { c.tokens[c.at.saturating_sub(1)].line })
+    let line = if c.library { 0 } else { c.tokens[c.at.saturating_sub(1)].line }
+    if c.program.lines.is_empty() || c.program.lines[c.program.lines.len() - 1].1 != line { c.program.lines.push((count.to_u32(), line)) }
 }
 
 /// One instruction that does the work of two: a value nobody wants needn't be pushed, and a number
@@ -288,8 +289,9 @@ priv fn Compiler.declare_block(mut c: Compiler, end: u64) -> Vec<u64> fails { Fa
             c.at = at
             c.declare_pattern(is_const, from)?
             at = c.at
-            // In the value of a variable a `:` belongs to `?`, and not to a label.
-            while at < end && !(c.is_at(at, ",") || c.is_at(at, ";") || !c.is_at(at - 1, ":") && c.starts_statement(at)) { at = c.past(at) }
+            // In the value of a variable a `:` belongs to `?`, and not to a label. And what begins with one of these goes on with the value,
+            // also after `}`.
+            while at < end && !(c.is_at(at, ",") || c.is_at(at, ";") || !c.is_at(at - 1, ":") && !is_one_of(["[", "(", "+", "-"], c.tokens[at].text) && c.starts_statement(at)) { at = c.past(at) }
             if at >= end || !c.is_at(at, ",") { break }
             at += 1
         }

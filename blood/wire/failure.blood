@@ -65,11 +65,13 @@ priv fn may_be_a_key(word: [u8]) -> bool {
 }
 
 priv fn by_status(status: u64, retry_after_s: Option<u64>, move code: str, move said: str) -> Failure {
-    match status {
+    // Waiting doesn't help an account without money, and only its owner can. The number for that is 402, whatever the provider sent.
+    let gone = code == "insufficient_quota" || code.contains("spend_limit") || code.contains("billing") || said.contains("credit balance is too low") || said.contains("API usage limits")
+    match if gone { 402 } else { status } {
         429 => .RateLimited(retry_after_s)
         s if s == 408 || s >= 500 => .Unavailable(code)
         // What is said about a key often has some of it.
-        _ => .Rejected { status, said: if status == 401 || status == 403 || code.starts_with("auth") || code.contains("key") { "" } else { readable(said) }, code }
+        status => .Rejected { status, said: if status == 401 || status == 403 || code.starts_with("auth") || code.contains("key") { "" } else { readable(said) }, code }
     }
 }
 

@@ -1,0 +1,22 @@
+{
+  // JSON5: comments, names without quotes and commas at the end are allowed.
+  agents: {
+    defaults: {
+      workspace: "~/.openclaw/workspace",
+      model: { primary: "example/model-large", fallbacks: ["example/model-small"] },
+      userTimezone: "Europe/Amsterdam",
+    },
+    entries: {
+      main: { identity: { name: "Wren", theme: "calm helper of a family", emoji: "🪶" } },
+    },
+  },
+  channels: {
+    telegram: { enabled: true, botToken: "${TELEGRAM_BOT_TOKEN}", dmPolicy: "pairing", groups: { "*": { requireMention: true } } },
+  },
+  mcp: {
+    servers: {
+      calendar: { command: "calendar-mcp", args: ["--read-only"], env: { CALENDAR_TOKEN: "${CALENDAR_TOKEN}" } },
+    },
+  },
+  skills: { entries: { groceries: { enabled: true } } },
+}

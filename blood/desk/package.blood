@@ -1,0 +1,22 @@
+/// `harness-desk`: all of a home in a browser on this machine. A program of its own, which nothing else needs.
+///
+/// What agents say and do goes through the socket every client uses. For what is only in files it reads and writes a few kinds of
+/// them itself, and it starts the other programs of the harness, and git.
+Package {
+    name: "desk"
+    version: "0.1.0"
+    entry: "harness.desk.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "front", caps: [.Clock, .Net, .Random, .Stdio, .Tty] },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "settings" },
+        Dep { name: "skills", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio, .Tty]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    ffi: Ffi {}
+}

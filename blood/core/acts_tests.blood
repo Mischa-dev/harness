@@ -1,6 +1,6 @@
 namespace harness.core
 
-priv fn there_and_back(p: Parts) -> Option<Parts> {
+fn there_and_back(p: Parts) -> Option<Parts> {
     let packed = std.buf.new<u8>()
     bind.Pack.pack(p, mut packed)
     let r: Option<bind.Reader> = try bind.reader_with_limit(packed.view_of(), packed.len())
@@ -10,7 +10,7 @@ priv fn there_and_back(p: Parts) -> Option<Parts> {
 
 test "a state with and without acts comes back as it was" {
     let act = Act { call: 7, at: 5, mark: 9, what: "order cups", worked: true, past: true, asked: true }
-    for p in [Parts {}, .{ begun: 3, nudge: "go" }, .{ news: [Note { key: "k", text: "", at: 3 }] }, .{ acts: [act.clone()] }, .{ begun: 3, thinks: 2, acts: [act.clone(), act.clone()] }] {
+    for p in [Parts {}, .{ begun: 3, nudge: "go" }, .{ news: [Note { key: "k", text: "", at: 3 }] }, .{ acts: [act.clone()] }, .{ begun: 3, thinks: 2, acts: [act.clone(), act.clone()] }, .{ misfits: 1 }, .{ begun: 3, misfits: 2, outside: true, acts: [act.clone()] }] {
         assert there_and_back(p) == .Some(p.clone())
     }
 }
@@ -33,6 +33,31 @@ test "what was cut off may have been done, so it isn't just done again, and what
         // In the same turn it has seen that, and may look and try again.
         assert s.did_before(5, 0) is .None
     }
+}
+
+test "what was called off is told later, and lets nothing else pass" {
+    let s = after([.Planned { due: .{ key: "k", text: "tell Bo about K-7", at: 9 * DAY } }, asks("owner", .Owner, "owner"), ask(), .Unplanned { key: "k" }, replies("ok")])
+    assert s.due.is_empty() && !s.did_something() && done_before(s, 0) == ""
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 0, notes: 100, text: "" } })
+    assert done_before(s, 0).contains("called off, so it isn't to be done: tell Bo about K-7")
+    // One that was never there leaves nothing.
+    let n = s.parts.acts.len()
+    s.apply(.{ at: s.at, event: .Unplanned { key: "other" } })
+    assert s.parts.acts.len() == n
+    // They go when there are more, the oldest first.
+    for i in 0..20u64 { for e in [Event.Planned { due: .{ key: "k", text: "number $i.", at: 9 * DAY } }, .Unplanned { key: "k" }] { s.apply(.{ at: s.at, event: e.clone() }) } }
+    assert s.parts.acts.len() == ACTS && s.parts.acts[0].what.ends_with("number 8.") && s.parts.acts[ACTS - 1].what.ends_with("number 19.")
+}
+
+test "the days that follow are written out, once a day" {
+    let day = 1_767_571_200_000
+    let s = State { at: day }
+    assert situation(s, day).starts_with("Now: Mon 2026-01-05 00:00 (your owner's time). The next days: Tue 06, Wed 07, Thu 08, Fri 09, Sat 10, Sun 11, Mon 12.")
+    s.messages.push(.{ role: .Agent, parts: [.Text("ok")], at: day })
+    s.at = day + HOUR
+    assert !situation(s, s.at).contains("The next days")
+    s.at = day + 25 * DAY
+    assert situation(s, s.at).contains("(your owner's time). The next days: Sat 31, Sun 01, ")
 }
 
 test "what is done every time isn't held back" {
@@ -101,6 +126,14 @@ priv fn told(s: State, words: str) -> State {
     let out = s.clone()
     for e in [replies("ok"), .Heard { key: words.clone(), from: "Bo", text: words.clone(), trust: .Team, urgent: true, reply_to: "chat/1" }, ask()] { out.apply(.{ at: s.at + HOUR, event: e.clone() }) }
     out
+}
+
+test "what is on a day isn't held back because news could still call it off" {
+    let off: Event = .Planned { due: .{ key: "off", text: "Owner says K-8783 is settled -> Cancel the Monday reminder. Do not send Tove a note about K-8783.", at: NEWS } }
+    let monday: Event = .Planned { due: .{ key: "monday", text: "If nobody said that K-8783 is settled, send Tove a note about it.", at: 1_900_000_000_000 } }
+    let (alone, both) = (after([off.clone(), asks("cy", .Team, "chat/1"), ask()]), after([off.clone(), monday.clone(), asks("cy", .Team, "chat/1"), ask()]))
+    assert alone.second_thought(1, "note", "{\"to\":\"Tove\",\"ref\":\"K-8783\"}", 0) is .Some(_)
+    assert both.second_thought(1, "note", "{\"to\":\"Tove\",\"ref\":\"K-8783\"}", 0) is .None
 }
 
 test "no more acts are kept than are of use" {

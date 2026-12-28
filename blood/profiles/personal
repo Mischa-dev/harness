@@ -1,0 +1,35 @@
+about    An assistant for your days: reminders, goals, answers that should have come, quiet nights, your phone
+with     minimal
+program  web telegram harness-sign harness-reach
+take     packs/execution packs/assistant packs/learning packs/research packs/office packs/voice checks/research sdk/python docs/channels.md docs/signin.md docs/parts.md
+
+do       packs/assistant/setup.py add {agent}
+  gives  the words of an assistant, the skills `morning`, `meeting` and `plan`, goals, and coming back to answers that are missing
+  adds   part followup, part goals, part urgent
+  needs  python3.11 python3
+  undo   packs/assistant/setup.py remove {agent}
+
+set      quiet 22:00-07:30
+  gives  nothing that you didn't ask for comes at night
+set      unasked_per_day 4
+  gives  and this many of those in a day
+
+do       packs/research/setup.py research {agent}
+  gives  finding, opening and keeping sources, and a check of quotes against them. It asks Wikipedia, Crossref, arXiv and Europe PMC
+  adds   part cited, server library
+  needs  python3.11 python3
+  undo   packs/research/setup.py remove {agent}
+
+do       packs/voice/setup.py skill {agent}
+  gives  cutting, converting and resizing sound and pictures
+  adds   run /skills/media/media
+  needs  python3.11 python3
+  needs  ffmpeg ffmpeg
+  needs  /usr/bin/bwrap bubblewrap
+  undo   packs/voice/setup.py remove {agent}
+
+later    harness phone                                 talk with it on your phone. It asks for the key of a Telegram bot
+later    packs/office/setup.py mail {agent}            your mail. It asks for the servers and the password
+later    packs/office/setup.py calendar {agent}        your calendar, the same way
+later    packs/learning/setup.py add {agent}           notes of what you correct, and ways of working that it tries first. It keeps a little more of what you say once, for half as much money again
+later    packs/voice/setup.py program {agent} own hear -- PROGRAM ...     voice notes, with a program of yours

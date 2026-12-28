@@ -1,0 +1,12 @@
+/// The program `harness-keep`: backups, the service, and what else is typed about a whole home once in a while. `harness` starts it.
+Package {
+    name: "keep"
+    version: "0.1.0"
+    entry: "harness.keep.main"
+    deps: [
+        Dep { name: "full", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true },
+        Dep { name: "net", caps: [.Clock, .Net] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

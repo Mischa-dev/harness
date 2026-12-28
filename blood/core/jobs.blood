@@ -37,6 +37,9 @@ priv fn State.place_of(s: State, n: u64) -> Option<u64> { s.parts.jobs.find_inde
 
 pub fn State.job(s: State, n: u64) -> Option<Job> { if s.place_of(n) is .Some(i) { .Some(s.parts.jobs[i].clone()) } else { .None } }
 
+/// What the chance of a life comes from, so that two agents of the same name don't have the same. It is no part's.
+pub const CHANCE: str = "chance"
+
 /// Everything a part keeps in this agent.
 pub fn State.kept_by(s: State, part: str) -> Vec<Thing> { [t.clone() for t in s.parts.things if t.part == part] }
 
@@ -81,10 +84,13 @@ priv fn State.give_raw(mut s: State, call: Call, text: str) {
 /// Takes wiped words out of what parts keep. What a job was given can't be changed without its code
 /// losing its way, so a job that has them ends.
 fn State.wipe_parts(mut s: State, words: str) {
-    for t in mut s.parts.things { t.text = without(t.text, words) }
-    for a in mut s.parts.acts { a.what = without(a.what, words) }
+    // What is kept under a name with the words in it goes whole, as another name would be nobody's.
+    s.parts.things.retain { t => !has(t.key, words) }
+    for t in mut s.parts.things { t.text = without_in_json(t.text, words) }
+    for a in mut s.parts.acts { a.what = without_in_json(a.what, words) }
     s.parts.added = without(s.parts.added, words)
     s.parts.nudge = without(s.parts.nudge, words)
+    s.wipe_goal(words)
     let over: Vec<u64> = []
     for j in s.parts.jobs {
         let has = has(j.input, words) || j.did.any({ d => match d.what { .Text { text, .. } | .Report { text, .. } => has(text, words), .Reply(r) => has(r.words(), words), .News(text) => has(text, words) } })
@@ -96,7 +102,17 @@ fn State.wipe_parts(mut s: State, words: str) {
     }
 }
 
-priv fn has(text: str, words: str) -> bool { without(text, words) != text }
+priv fn has(text: str, words: str) -> bool { without_in_json(text, words) != text }
+
+/// The same, where the text is JSON or has some in it, which writes a quote or a new line in another way.
+priv fn without_in_json(text: str, words: str) -> str {
+    let plain = without(text, words)
+    let inside = in_json(words)
+    if inside == words { plain } else { without(plain, inside) }
+}
+
+/// Words as they stand between the quotes of a JSON text.
+pub fn in_json(words: str) -> str { let all = std.json.encode(words); all[1..all.len() - 1].clone() }
 
 /// Whether this job has ever asked what is new.
 fn State.listens(s: State, n: u64) -> bool { if s.place_of(n) is .Some(i) { s.parts.jobs[i].did.any({ d => d.what is .News(_) }) } else { false } }
@@ -154,7 +170,7 @@ fn State.next_for_jobs(s: State, rules: Rules, now: i64) -> Option<Step> {
         if ready == 0 { return .None }
     }
     if now < s.retry_at { return .Some(.Rest { until: .Some(s.retry_at) }) }
-    if broke(s, rules, now) is .Some(why) { return .Some(.Record(.Paused { why })) }
+    if broke(s, rules, now, rules.reserve) is .Some(why) { return .Some(.Record(.Paused { why })) }
     let given: u64 = 0
     let .Some(i) = s.place_of(ready) else { return .None }
     let job: view Job = s.parts.jobs[i]
@@ -250,6 +266,8 @@ priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
         } }
     }
     let turn = s.turn ?? job.turn ?? Turn {}
+    // What a reader made of what the job read, unless it goes to somebody and not into the conversation.
+    if (turn.job == n || failed || job.to == "") && job.did.any({ d => d.what is .Text { outside: true, .. } }) { s.parts.outside = true }
     if turn.job != n {
         if words == "" { return }
         if !failed && job.to != "" { s.send(job.to, words, if is_owner(job.to) { "" } else { job.to.clone() }); return }
@@ -264,9 +282,8 @@ priv fn State.settle(mut s: State, n: u64, words: str, failed: bool) {
     }
     if words == "" { s.show("(You let this pass without a word.)") } else {
         s.messages.push(Message { role: .Agent, parts: [.Text(words.clone())], at: s.at })
-        if turn.reply_to != "" { s.send(turn.reply_to, words, turn.reply_to) }
     }
-    s.turn = .None
+    s.finish(words)
     s.context = 0
     s.replied = s.at
     if s.messages.len() > LEFT {

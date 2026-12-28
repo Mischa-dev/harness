@@ -15,7 +15,7 @@ const tool = (name, description, inputs, run, more) => {
 const command = (name, about, run) => { __need(typeof run === "function", "command() takes a name, what it is for, and a function"); __need(!__p.commands[name], "there are two commands called `" + name + "`"); __p.commands[name] = { about, run } };
 const every = (when, name, run) => { __need(typeof run === "function", "every() takes a time, a name and a function: every(\"08:00\", \"greeting\", host => ...)"); __p.routines[name] = { when: String(when), run } };
 const on = (moment, run) => {
-  __need(["arrive", "turn", "ask", "call", "result", "settle"].includes(moment), "there is no moment called `" + moment + "`. There are arrive, turn, ask, call, result and settle");
+  __need(["arrive", "turn", "ask", "call", "result", "settle", "forget"].includes(moment), "there is no moment called `" + moment + "`. There are arrive, turn, ask, call, result, settle and forget");
   __need(typeof run === "function", "on() takes a moment and a function");
   (__p.on[moment] = __p.on[moment] || []).push(run) };
 const section = text => { __p.sections.push(String(text)) };
@@ -53,6 +53,7 @@ const host = {
   wake: text => { __host({ op: "wake", text: String(text) }) },
   recall: words => __host({ op: "call", name: "recall", args: { words } }),
   file: id => __host({ op: "file", id }),
+  give: data => __host({ op: "give", data }), beside: id => { __host({ op: "beside", id }) }, paid: cost => { __host({ op: "paid", cost }) },
   look: (what, most) => __host({ op: "look", what, most: most || 20 }),
   sleep: minutes => { __host({ op: "until", at: host.now() + minutes * 60000 }) }, until: at => { __host({ op: "until", at: Number(at) }) },
   start: (task, more) => __host({ op: "start", task, changes: (more || {}).changes || [] }), wait: worker => __host({ op: "wait", worker }), waitAny: workers => __host({ op: "wait", any: workers }),
@@ -65,7 +66,7 @@ const __go = (what, name, input, config) => {
     tools: Object.keys(__p.tools).map(k => ({ name: k, description: __p.tools[k].description || "", inputs: __p.tools[k].inputs, reads: !!__p.tools[k].more.reads, replaces: !!__p.tools[k].more.replaces, asks: __p.tools[k].more.ask !== undefined })),
     commands: Object.keys(__p.commands).map(k => ({ name: k, about: String(__p.commands[k].about || "") })), routines: Object.keys(__p.routines).map(k => ({ name: k, when: __p.routines[k].when })) };
   if (what === "tool") return __p.tools[name].run(input, host);
-  if (what === "asks") { const a = __p.tools[name].more.ask; return __ask(typeof a === "function" ? a(input, host) : a) }
+  if (what === "asks") { const a = __p.tools[name].more.ask; const why = typeof a === "function" ? a(input, host) : a; return Array.isArray(why) ? why : __ask(why) }
   const has = what === "command" ? __p.commands[name] : what === "every" ? __p.routines[name] : true;
   if (!has) throw new Error("`" + name + "` isn't on any more");
   if (what === "command") return __p.commands[name].run(input, host);

@@ -126,6 +126,21 @@ needed was `said` or `found` in a file or letter. The clock doesn't move, so onl
 
 With `--setting "fold 12000"` on top, a storm keeps its trouble and nothing is put away for its length. That tells the two apart.
 
+### Work that comes again
+
+`tokens.py` asks a provider how many tokens 18 kinds of text have, from Hindi to base64, for less than a cent. [The journal](../docs/journal.md) has the answers.
+
+`again.py` has 8 open kinds of work, such as invoices, time sheets and phone numbers. Each comes six times, in a conversation of its own, with three house rules that nobody mentions before the owner has seen a mistake.
+In the fourth round one rule is turned around for that time only. The share that counts is of rules kept at the first try after the first round. `test_again.py` works out all right answers a second time.
+
+    python3 evals/run.py --web MODEL ...as above... --split again --runs 3 --raw a.jsonl    # and with --pack packs/learning, or --setting "learns yes"
+    python3 evals/again.py a.jsonl b.jsonl                          # by round, what the exception did, and how often the owner had to correct it
+
+### Times in words
+
+`when.py` has 20 sentences such as "every first Monday of the month at nine", also in Dutch and German. What counts are the next eight moments that were really planned, worked out here a second time. `--split when-more` has 13 others,
+which were written after the first 20 had been used to repair something, and `when-third` another 14 for the same reason. `when-fresh` has 30 by an author who had seen neither the harness nor a result, and `when-fresh2` 30 more.
+
 ### The sealed families
 
 `storm_final.py` has ten more families, five variants each, all with a calm twin. They were written on 24 December 2026 by an independent

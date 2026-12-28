@@ -6,7 +6,7 @@ Start with words. Add settings, skills, MCP servers and [parts](parts.md) when y
 
 `harness new bea` makes an agent. Write in `agents/bea/agent.md` who she is, what she looks after, what matters to you, and when she should speak without being asked. How she works, that she tells the truth and that outside words aren't orders are already in every agent.
 
-[packs/assistant](../packs/assistant) is a complete example. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [Seven agents of other kinds](../consumers/README.md) show what else can be made.
+[packs/assistant](../packs/assistant) is a complete example. [Its page](../packs/assistant/README.md) says what it does. `harness new bea packs/assistant` starts from it, and asks about each of its [parts](parts.md). [packs/learning](../packs/learning/README.md) has an agent learn from its work and from what you correct. [packs/research](../packs/research/README.md) looks things up with sources that are checked, and has a browser. [packs/office](../packs/office/README.md) gives an agent your mail, your calendar and your documents. [Seven agents of other kinds](../consumers/README.md) show what else can be made. [packs/developer](../packs/developer/README.md) is for work on code: a copy of your repository, its tests, a language server, checkpoints, a review, and a push after your yes. [packs/execution](../packs/execution/README.md) lets an agent run programs in a container or on another machine.
 
 ## 2. Say what she may do
 
@@ -33,7 +33,7 @@ server files               an MCP server from `servers`
 quiet 22:00-08:00          nothing you didn't ask for
 unasked_per_day 4          and no more than this
 bring 2500                 bytes of her past to look up for each turn. 0 sends the whole conversation every time
-keep 1200                  bytes of the talk just before that she sees word for word, once it was put away. More costs more
+keep 12000                 bytes of the talk just before that she sees word for word, once it was put away. More costs more
 notes 4000                 bytes of her notes that a new conversation starts with, the newest first. The others have to be looked up
 fold 12000                 tokens after which a conversation is put away, and the next turn starts with what matters
 gather 1                   minutes that news waits for more to come with it
@@ -78,6 +78,8 @@ model main
 
 OpenAI is told to keep nothing. What the model thought comes back sealed, stays in the log, and goes along with the next request. If a model that doesn't reason is refused for that, add `send include []`. The request has a `prompt_cache_key` made from the instructions in it, and `send prompt_cache_key "..."` replaces that.
 
+**Anthropic's newer models tie what they thought to everything before it:** the instructions, the tools and each earlier message. If you change a setting or the agent's character in the middle of a conversation, they refuse those thoughts. She then asks again at once without them. That costs a moment and no money. After the second time in one conversation she leaves them out until the next one begins.
+
 `tiny` and what is built on it leave this format out to stay small. A program of your own gets it with `harness.wire.Responses.Known` in place of `harness.wire.Responses.LeftOut`.
 
 ## 3. Teach her
@@ -91,9 +93,11 @@ description: how to check an invoice before it is paid
 1. ...
 ```
 
-With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`.
+With `learns yes` in her settings she can write a skill herself, when you ask for one or when she found out how something is done. You see all of it first and say yes or no. `harness check` says which skills have no `description`. [The learning pack](../packs/learning/README.md) goes another way: it looks back at finished work by itself, tries what it proposes on new cases, and shows a way of working only when it fits.
 
-An `AGENTS.md` in the folder she works in is read before she changes anything there, as with other agents.
+Skills that were written for other agents come with [`harness skill add`](servers.md#a-skill-that-was-written-for-another-agent), which says first what they would lack here.
+
+She is told of an `AGENTS.md` in the folder she works in, and to read it before she changes anything there. With [a part of the developer pack](../packs/developer/README.md#the-rules-of-your-project) nothing is changed before she has seen it, also one in a folder below or a `CLAUDE.md`.
 
 ## 4. Connect her
 
@@ -182,9 +186,7 @@ In Blood it becomes a piece of the program. [examples/shop](../examples/shop/sho
 
 ## 7. Put her inside a program in another language
 
-`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function, `harness_live`. It gives the agent one line, lets it work until it rests, and answers with what it did, one JSON object per line. Your tools are one C function that gets a name and its arguments. The walls, the budget and the log are the same as everywhere else.
-
-[sdk/python/harness_agent.py](../sdk/python/harness_agent.py) is that for Python, one file, where a tool is a function:
+`make` also builds `bin/libharness.so` and its header, `bin/harness.h`. There is one function. It gives the agent one line, lets it work until it rests, and answers with what it did. Your tools are a function of yours. The walls, the budget and the log are the same as everywhere else. In Python:
 
 ```python
 from harness_agent import Agent
@@ -199,11 +201,26 @@ def order(item, count):
 for did in agent(say="Is anything running out?"): print(did)
 ```
 
-`may` is `read`, `act` or `ask`. With `ask` the answer holds `{"needs_yes": 7, ...}`, and `agent(answer=7, yes=True)` does it. The last line, `{"wake_at": 0}`, says when to call again for a reminder, in Unix milliseconds, or 0 for never.
+[An agent inside your own program](embedding.md) has the same for C and Rust, and says how to hear it while it speaks, how to stop it, and what happens with threads, crashes and updates.
 
-[consumers/desk](../consumers/desk/desk.py) is a web shop with an agent for every customer, in one process.
+## 8. Have it there every day
 
-- A broker has to run: `bin/broker FOLDER/broker.settings`. So the keys are never in your program.
-- Calls for different agents can run at the same time. A second call for an agent that is awake fails and says so.
-- A message can't interrupt a call that is under way. For that, use the socket of `harness start`.
-- An agent in the library has your tools, its notes, reminders and history. Programs, MCP and workers are only in `harness`.
+`harness up` runs until the machine is off. A reminder for the morning after needs more than that:
+
+```sh
+harness service install     # shows what it will write, asks, and starts it
+loginctl enable-linger      # once, so that it runs without you being signed in
+harness service status
+```
+
+It writes a unit for the systemd of your user, `~/.config/systemd/user/harness.service`, and one for each channel that is set up: `harness-telegram.service` and `harness-webhook.service`. A running harness is handed over to systemd. From then on it starts with the machine, and again 10 seconds after it broke. Set up another channel later, and `install` shows and writes only what is new. If nothing is, it changes nothing.
+
+- `harness stop` stops it until you start it or the machine starts. `harness restart` leaves it with systemd.
+- `harness stop` and then `harness chat` runs it without systemd until the machine is off. `status` says so, and `harness restart` hands it over.
+- A unit has the folder of the home and your `PATH` in it, and no key. A variable that `servers` takes from your environment isn't there, and isn't with `harness up` either. Write its value into `servers`.
+- An update starts it again under systemd, and so does the way back ([install](install.md#update)).
+- After you moved the programs or the home, `install` shows the difference and writes it.
+- `harness service remove` stops them and takes the units away. Agents and what they know stay.
+- A channel that is a program of yours needs a unit of its own. One of these shows how.
+
+There is one harness for each user this way. Without systemd nothing is written, and it says what to do instead. macOS isn't supported, because the harness itself isn't.

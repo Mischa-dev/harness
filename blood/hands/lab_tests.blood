@@ -64,7 +64,15 @@ fn given(root: str, name: str, arguments: str) -> harness.policy.Output needs { 
 
 fn quoted(text: str) -> str { std.json.Value.Str(text.clone()).encode() }
 
-fn look(root: str, path: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "look", "{\"path\":${quoted(path)},\"from\":1}") }
+fn look(root: str, path: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { page(root, "{\"path\":${quoted(path)},\"from\":1}") }
+
+/// What `look` shows, without the line that says which file it is.
+fn page(root: str, arguments: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    let text = ask(root, "look", arguments)
+    if text.starts_with("[more") || text.starts_with("[it has") || text.starts_with("[the rest") || text.contains("you may not see]") || !text.starts_with("[") { return text }
+    let i = text.find("]\n") catch { std.NotFound => { return text } }
+    text[i + 2..].clone()
+}
 
 fn find(root: str, text: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } { ask(root, "find", "{\"text\":${quoted(text)}}") }
 

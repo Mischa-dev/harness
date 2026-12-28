@@ -10,7 +10,7 @@ tool("all", "Uses everything", { who: "string who it is", "loud?": "boolean", si
   host.fetch("https://a.example.com/", { method: "POST", headers: { "x-a": "1" }, body: { b: [1, 2.5, null, "é\n"] }, secret: "k" });
   await new Promise(done => setTimeout(done, 1));
   host.ask("what?"); host.ask({ messages: ["a"], tools: true }); host.get("k"); host.set("k", { a: 1 }); host.remove("k"); host.keys();
-  host.random(); host.say("hi"); host.wake("up"); host.recall("words"); host.look("due", 5); host.sleep(2); host.start("dig", { changes: ["a"] }); host.wait(7);
+  host.fetch("https://a.example.com/", { method: "POST", secret: "k", data: "aGk=", seconds: 300, costs: 0.5, mark: "m" }); host.paid(0.25); host.give("aGk="); host.beside("attached:ab12"); host.random(); host.say("hi"); host.wake("up"); host.recall("words"); host.look("due", 5); host.sleep(2); host.start("dig", { changes: ["a"] }); host.wait(7);
   host.ask({ messages: ["a"], tools: ["look", { name: "own", description: "Mine", inputs: { x: "string" } }], model: "deep" }); host.waitAny([7, 8]); host.news();
   host.fetchAll(["https://a.example.com/", { url: "https://b.example.com/", headers: { "x-a": "1" } }]);
   return { config: host.config, who: input.who };

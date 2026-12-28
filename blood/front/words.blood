@@ -1,0 +1,105 @@
+/// What the script of every page begins with: how words of others become text and elements, and never HTML.
+namespace harness.front
+
+pub const WORDS: str = r##""use strict";
+const $ = id => document.getElementById(id);
+const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
+
+// ---- Words from others ----
+
+// Marks that nobody sees, or that turn text around. In what someone has to say yes to they are spelled out.
+const TRICKS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
+// What chooses how the sign before it looks does nothing after a letter.
+const SILENT = new RegExp(TRICKS.source + "|[\\ufe00-\\ufe0d]|(?<!\\p{Extended_Pictographic})[\\ufe0e\\ufe0f](?!\\u20e3)", "gu");
+const clean = text => String(text).replace(/\r\n/g, "\n").replace(TRICKS, c => c === "\u200c" || c === "\u200d" ? c : "");
+const spelled = text => String(text).replace(SILENT, c => "\\u{" + c.codePointAt(0).toString(16).padStart(4, "0") + "}");
+const brief = (text, most) => { const line = clean(text).replace(/\s+/g, " ").trim(); return line.length > most ? line.slice(0, most - 1) + "\u2026" : line; };
+
+const sentence = text => { const t = clean(text); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+// **bold**, *leaning*, `code` and [links](https://...), as elements.
+const INLINE = /(`+)(.+?)\1(?!`)|\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])|(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
+function inline(text) {
+  const out = []; let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m[2] !== undefined) out.push(make("code", {textContent: m[2]}));
+    else if (m[3] !== undefined) out.push(make("strong", {}, ...inline(m[3])));
+    else if (m[4] !== undefined || m[5] !== undefined) out.push(make("em", {}, ...inline(m[4] ?? m[5])));
+    else out.push(...link(m[7] ?? m[8], m[6] ?? m[8]));
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+// Where a link goes is always there to read. Only words that are an address themselves say it, if a browser would go to the same place for
+// them. Anything else that has the name in it, such as another name, doesn't, and neither do letters that only look like it.
+const place = to => { try { return new URL(to).host; } catch { return ""; } };
+function link(to, words) {
+  const host = place(to); if (!host) return [words === to ? words : `[${words}](${to})`];
+  const a = make("a", {href: to, target: "_blank", rel: "noopener noreferrer", textContent: words});
+  return /^(https?:\/\/)?[^\s@\\]+$/i.test(words) && words.toLowerCase().includes(host) && place(/^https?:/i.test(words) ? words : "https://" + words) === host ? [a] : [a, ` (${host})`];
+}
+
+function markdown(text) {
+  const out = make("div", {className: "words"}), lines = clean(text).split("\n");
+  let i = 0;
+  const is = (l, how) => how.test(l ?? "");
+  const starts = l => is(l, /^\s*(```|~~~|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)|^\s*$|^\s*([-*_])(\s*\2){2,}\s*$/) || is(l, /^\s*\|/);
+  while (i < lines.length) {
+    const l = lines[i]; let m;
+    if (!l.trim()) { i++; continue; }
+    if (m = l.match(/^\s*(```+|~~~+)/)) {
+      const code = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(m[1])) code.push(lines[i++]);
+      i++;
+      out.append(make("pre", {tabIndex: 0}, make("code", {textContent: code.join("\n")})));
+    } else if (m = l.match(/^\s*(#{1,6})\s+(.*?)\s*#*$/)) { out.append(make(m[1].length < 3 ? "h2" : m[1].length < 4 ? "h3" : "h4", {}, ...inline(m[2]))); i++; }
+    else if (is(l, /^\s*([-*_])(\s*\1){2,}\s*$/)) { out.append(make("hr")); i++; }
+    else if (is(l, /^\s*>/)) {
+      const said = []; while (is(lines[i], /^\s*>/)) said.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out.append(make("blockquote", {}, ...paragraph(said)));
+    } else if (is(l, /^\s*\|/) && is(lines[i + 1], /^\s*\|?[\s:|-]+$/) && lines[i + 1].includes("-")) {
+      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      const body = make("tbody"), table = make("table", {}, make("thead", {}, make("tr", {}, ...cells(l).map(c => make("th", {}, ...inline(c)))))); i += 2;
+      while (is(lines[i], /^\s*\|/)) body.append(make("tr", {}, ...cells(lines[i++]).map(c => make("td", {}, ...inline(c)))));
+      table.append(body); out.append(make("div", {className: "table"}, table));
+    } else if (is(l, /^\s*([-*+]|\d+[.)])\s/)) { const [list, next] = listed(lines, i); out.append(list); i = next; }
+    else { const said = [lines[i++]]; while (i < lines.length && !starts(lines[i])) said.push(lines[i++]); out.append(make("p", {}, ...paragraph(said))); }
+  }
+  return out;
+}
+const paragraph = lines => lines.flatMap((l, i) => i ? [make("br"), ...inline(l)] : inline(l));
+function listed(lines, i) {
+  const deep = l => l.match(/^\s*/)[0].length, mark = /^\s*([-*+]|(\d+)[.)])\s+/;
+  const first = lines[i].match(mark), depth = deep(lines[i]), list = make(first[2] ? "ol" : "ul");
+  if (first[2] && first[2] !== "1") list.start = Number(first[2]);
+  let item = null;
+  while (i < lines.length) {
+    const l = lines[i], m = l.match(mark);
+    if (m && deep(l) > depth + 1 && item) { const [inner, next] = listed(lines, i); item.append(inner); i = next; }
+    else if (m && deep(l) >= depth) { item = make("li", {}, ...inline(l.slice(m[0].length))); list.append(item); i++; }
+    else if (l.trim() && deep(l) > depth && item && !m) { item.append(" ", ...inline(l.trim())); i++; }
+    else if (!l.trim() && lines[i + 1]?.match(mark) && deep(lines[i + 1]) >= depth) i++;
+    else break;
+  }
+  return [list, i];
+}
+
+// What a call is about: the program and its arguments, the file, or whatever comes first.
+function gist(tool, args) {
+  let a; try { a = JSON.parse(args); } catch { return brief(tool, 40); }
+  const words = v => Array.isArray(v) ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") : typeof v === "string" ? v : "";
+  let about = "";
+  for (const [k, v] of Object.entries(a ?? {})) { const w = words(v); if (w && !about) about = w; else if (w && k === "args") about += " " + w; }
+  return `${brief(tool, 40)} ${brief(about, 90)}`.trim();
+}
+const money = n => "$" + (Math.max(0, n || 0) / 1e6).toFixed(2);
+const tokens = n => n < 1000 ? String(n) : n < 1e6 ? (n / 1000).toFixed(n < 1e5 ? 1 : 0) + "k" : (n / 1e6).toFixed(1) + "M";
+let offset = 0;
+const here = at => new Date(at + offset * 60000);
+const clock = at => here(at).toISOString().slice(11, 16);
+const day = at => here(at).toLocaleDateString(undefined, {weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC"});
+const pretty = args => { let a; try { a = JSON.parse(args); } catch { return spelled(args); }
+  return a && typeof a === "object" ? Object.entries(a).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).map(l => spelled(l).replaceAll("\\u{000a}", "\n")).join("\n") : spelled(args); };
+"##

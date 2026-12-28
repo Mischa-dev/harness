@@ -532,3 +532,7 @@ return [[1, 2, 3, 4].fill(0, 1, -1), [1, 2, 1].lastIndexOf(1), [1, 2].concat(3, 
 const t = "a b", gap = t.indexOf(" "), head = gap < 0 ? t : t.slice(0, gap), last = head.endsWith("b"), n = last ? { a: 1 } : [2], m = 3; return [gap, head, last, n, m]
 ---
 let x = 1 ? (y => y ? 1 : 2)(0) : 3, z = x ? 0 ? 1 : 2 : 3, w = [x ? 1 : 2, 5]; { const q = x ? 7 : 8, r = 9; return [x, z, w, q, r] }
+---
+const k = "a", x = k ? { a: 1 }[k] : 0, y = { b: 5 }["b"] - 1, z = function () { return 7 }(), w = [1]
+[0], v = { c: { d: 2 } }.c.d + 1, u = ({})
++ 1, t = 4; return [x, y, z, w, v, u, t]

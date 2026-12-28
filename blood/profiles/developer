@@ -1,0 +1,44 @@
+about    An agent that works on your code, in a copy of your repository with its tests
+with     minimal
+program  harness-agent harness-prove harness-sign harness-reach
+take     packs/execution packs/developer checks/coding checks/delegation checks/agents sdk/python examples/agents docs/agents.md docs/proof.md docs/parts.md docs/signin.md
+ask      repo   the folder of your repository, such as ~/code/shop
+ask      tests  the command that runs its tests, such as `python3 -m unittest`
+
+do       packs/developer/setup.py worktree {agent} {repo}
+  gives  a copy of your repository on a branch of its own, checkpoints, and a look at what changed
+  adds   part developer, git yes, run /skills/developer/test, server dev, set developer
+  needs  python3.11 python3
+  needs  git git
+  needs  /usr/bin/bwrap bubblewrap
+  undo   packs/developer/setup.py remove {agent}
+
+do       packs/developer/setup.py code {agent}
+  gives  problems, definitions and references, from the language servers that this machine has
+  after  part developer
+  needs  python3.11 python3
+  needs  pyright-langserver|typescript-language-server|rust-analyzer|gopls|clangd one a language server, such as pyright
+
+do       packs/developer/setup.py check {agent} --tests {tests}
+  gives  its work only counts when your tests hold
+  after  part developer
+  adds   must developer
+  needs  python3.11 python3
+
+do       packs/execution/setup.py box {agent} here --run python3 --run make
+  gives  python3 and make for longer than ten minutes, in the sandbox and on a copy. You aren't asked before each start
+  adds   part jobs, server places, allow places__start
+  needs  python3.11 python3
+  needs  /usr/bin/bwrap bubblewrap
+  undo   packs/execution/setup.py remove {agent}
+
+do       checks/delegation/setup.py add {agent}
+  gives  what it gives away to workers is looked at again at the end
+  adds   part children, set children, must children
+  needs  python3.11 python3
+  undo   checks/delegation/setup.py remove {agent}
+
+later    harness set {agent} reach npm                     lets the programs it runs fetch from there. Also pypi, crates, go, or a host of yours
+later    packs/execution/setup.py box {agent} web --run node --line "port 3000-3010"     a server that it starts can be looked at on this machine
+later    packs/developer/setup.py remote {agent} URL --key FILE     where it may push a branch, after your yes each time
+later    packs/developer/setup.py forge {agent} gitlab URL group/project --key FILE     merge requests

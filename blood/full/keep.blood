@@ -1,0 +1,38 @@
+/// What somebody types about a whole home, and rarely. It is a program of its own, `harness-keep`, so that `harness` and
+/// `harness-part` don't carry it.
+namespace harness.full
+
+pub fn keep_program() -> u8 needs { Plain, Disks, Folders, harness.net.Usual } {
+    let args = std.os.args()
+    let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+    if args.is_empty() { std.sys.Stdio.eprintln(BACKUP); std.sys.Stdio.eprintln(SERVICE); return 2 }
+    let rest = args[1..].to_vec()
+    try {
+        match args[0] {
+            "backup" => backup_command(root, rest)?
+            "restore" => restore_command(root, rest)?
+            "service" => return service_command(root, rest)?
+            "restart" => restart(root)?
+            "update" if args.len() == 2 => update(args[1])?
+            "exchange" if args.len() == 3 => exchange(args[1], args[2])?
+            "reminders" => reminders_command(root, rest)?
+            "import" => return move_in(root, args)?
+            "remove" if args.len() == 2 => remove(root, args[1])?
+            "rename" if args.len() == 3 => rename_agent(root, args[1], args[2])?
+            "copy" => copy_agent(root, rest)?
+            "cost" => cost_command(root, rest)?
+            "trace" => trace_command(root, rest)?
+            "replay" => return replay_command(root, rest)?
+            "report" => report_command(root, rest)?
+            "health" => return health_command(root, rest)?
+            _ => { std.sys.Stdio.eprintln("`harness ${plain(args[0])}` doesn't go like that. `harness help` says how."); return 2 }
+        }
+        0
+    } catch {
+        Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
+        harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        harness.agent.Unreadable {} => { std.sys.Stdio.eprintln("Something here is from a newer version of this program."); 1 }
+        harness.store.Corrupt { at } => { std.sys.Stdio.eprintln("The store is damaged at $at. Restore it from a backup."); 1 }
+    }
+}

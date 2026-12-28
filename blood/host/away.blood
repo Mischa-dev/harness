@@ -29,7 +29,13 @@ struct Away {
 }
 
 /// One that was just sent, for the watching thread.
-pub linear struct Sent { n: u64, name: str, call: harness.net.Pending }
+pub linear struct Sent {
+    n: u64
+    name: str
+    call: harness.net.Pending
+    /// How much of the line that only the harness writes was in its words last.
+    met: u64 = 0
+}
 
 fn Sent.close(move s: Sent) needs { std.sys.Net } { let Sent { call, .. } = move s; call.close() }
 
@@ -98,7 +104,7 @@ priv fn several(broker: harness.net.Address, p: harness.wire.Profile, requests: 
 
 priv fn send_to(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request) -> harness.net.Pending
     needs { harness.net.Host } fails { harness.agent.NoAnswer } {
-    harness.net.send_off(.{ address: broker.clone() }, p, r) catch {
+    harness.net.send_off(.{ address: broker.toward(p) }, p, r) catch {
         harness.net.Cancelled {} => fail harness.agent.NoAnswer { why: .Interrupted }
         std.sys.IoError { .. } => fail harness.agent.NoAnswer { why: .Busy }
         f => fail harness.mind.no_answer(f)
@@ -123,8 +129,9 @@ fn Calls.new() -> Calls { Calls { all: Vec.new_linear<Sent>(), places: Map.new<u
 
 fn Calls.close(move c: Calls) needs { std.sys.Net } { let Calls { all, .. } = move c; all.drain_with { move s => s.close() } }
 
-/// Looks after what was sent since the last time, and hangs up where nobody wants the answer any more.
-fn Calls.catch_up(mut c: Calls, mut poller: std.sys.Poller) needs { Office, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+/// Looks after what was sent since the last time, and hangs up where nobody wants the answer any more. `cuts` are asked for
+/// before this looks at what was sent: a call that is sent and cut in between would be unknown here, and its cut lost.
+fn Calls.catch_up(mut c: Calls, cuts: Vec<u64>, mut poller: std.sys.Poller) needs { Office, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     loop {
         let new = Office.outgoing()
         let .Some(s) = move new else { break }
@@ -135,7 +142,7 @@ fn Calls.catch_up(mut c: Calls, mut poller: std.sys.Poller) needs { Office, std.
         c.all.push_linear(move s)
         if watched is .None { c.over(n, .Err(.{ why: .Busy })) }
     }
-    for n in Office.cuts() { c.over(n, .Err(.{ why: .Interrupted })) }
+    for n in cuts { c.over(n, .Err(.{ why: .Interrupted })) }
 }
 
 /// Something came for one of them.
@@ -144,7 +151,12 @@ fn Calls.hear(mut c: Calls, token: u64) needs { Office, std.sys.Clock, std.sys.N
     let .Some(i) = c.places.lookup(n) else { return }
     let name = c.all[i].name.clone()
     let end: Option<Result<harness.core.Reply, harness.agent.NoAnswer>> = try {
-        let reply = c.all[i].call.hear(mut c.piece) { words => Office.tell(name, harness.agent.Shown.Words(words.clone()).line()) }?
+        let met = c.all[i].met
+        let reply = c.all[i].call.hear(mut c.piece) { words =>
+            if met < harness.core.TOO_NEAR { let _ = harness.core.seal_in(words, 0, mut met) }
+            if met < harness.core.TOO_NEAR { Office.tell(name, harness.agent.Shown.Words(words.clone()).line()) }
+        }?
+        c.all[i].met = met
         if reply is .Some(r) { .Some(.Ok(r.clone())) } else { .None }
     } catch { f => .Some(.Err(harness.mind.no_answer(f))) }
     if move end is .Some(e) { c.over(n, move e) }

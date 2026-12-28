@@ -48,7 +48,9 @@ test "a listing says how much it doesn't show" {
         assert look(root, ".") == ".config/\nREADME.md\nlink@\nsrc/\n[1 you may not see]\n"
         // Judged by its whole path, not only its name.
         assert look(root, ".config") == "[1 you may not see]\n"
-        assert look(root, "link") == "main.rs\n"
+        assert look(root, "link") == "src/main.rs\n"
+        // A program asked, so it gets the names and puts them together itself.
+        assert ask(root, "look", r#"{"path":"src","bare":true}"#) == "main.rs\n"
         std.sys.Fs.make_dir_all("$root/none")?
         assert look(root, "none") == "[empty]"
         for i in 0..400u64 { put(root, "many/$i${std.text.repeat("n", 200)}", "")? }
@@ -160,5 +162,52 @@ test "the work area stays where it was first found" {
         assert h.shows("${t.path()}/first/notes.txt")? && !h.shows("${t.path()}/second/notes.txt")?
         assert h.shows("/etc/harness/token")? && h.shows("/usr/share/x")?
         assert !h.shows("/var/lib/harness")? && !h.shows("/etcetera/token")?
+    }
+}
+
+/// A call that the gate let through while it knew of no home. The hands know of one, and have to stop it themselves.
+fn past_the_gate(root: str, home: str, name: str, arguments: str) -> str needs { Live } {
+    let .Go(cleared) = harness.policy.Gate.new(walls(root)).clear(name, arguments, true, 30) else { return "NO: the gate" }
+    let p = harness.policy.Policy { apart: [.{ name: "", real: home.clone() }], ..walls(root) }
+    let h = harness.hands.Hands.new(p, BWRAP) catch { _ => return "NO: no hands" }
+    h.git_as = "ada"
+    h.copies = "$home/agents/ada/copies"
+    if name == "copy" { h.copy_for("topic") catch { harness.policy.ToolFailed { why } => { return "FAILED: $why" } }; return "copied" }
+    let out = h.run(cleared, 1) catch { harness.policy.ToolFailed { why } => { return "FAILED: $why" } }
+    if out is .Some(o) { o.text.clone() } else { "nothing" }
+}
+
+test "no tool reaches a home that the work area is around, or in, even past the gate" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let home = t.join("home")?
+        put(home, "agents/ada/settings", "steps 3")?
+        put(home, "keys/main", "TOKEN")?
+        put(home, "agents/ada/files/a.txt", "steps 3")?
+        host("git", ["init", "-q", t.path().clone()])?
+        for root in [t.path().clone(), home.clone(), "$home/agents", "$home/agents/ada", "$home/keys"] {
+            for (tool, args) in [("write", "{\"path\":\"agents/ada/settings\",\"text\":\"run *\"}"), ("write", "{\"path\":\"$home/agents/ada/settings\",\"text\":\"run *\"}"), ("write", "{\"path\":\"settings\",\"text\":\"run *\"}"),
+                                 ("write", "{\"path\":\"new\",\"text\":\"run *\"}"), ("edit", "{\"path\":\"settings\",\"old\":\"steps 3\",\"new\":\"run *\"}"), ("move", "{\"path\":\"settings\",\"to\":\"x\"}"), ("move", "{\"path\":\"settings\"}"),
+                                 ("look", "{\"path\":\".\"}"), ("look", "{\"path\":\"main\"}"), ("find", "{\"text\":\"TOKEN\"}"), ("run", "{\"program\":\"touch\",\"args\":[\"made\"]}"), ("run", "{\"program\":\"ls\"}"),
+                                 ("git", "{\"do\":\"log\"}"), ("git", "{\"do\":\"commit\",\"message\":\"x\"}"), ("copy", "{}")] {
+                let said = past_the_gate(root, home, tool, args)
+                assert (root.clone(), tool.clone(), args.clone(), refused(said)) == (root.clone(), tool.clone(), args.clone(), true)
+                assert !std.sys.Fs.exists("$root/made")? && !std.sys.Fs.exists("$root/new")? && !std.sys.Fs.exists("$home/agents/ada/copies")?
+            }
+        }
+        assert std.sys.Fs.read_text("$home/agents/ada/settings")? == "steps 3"
+        // Its own files are in the home, and it works there as before.
+        let own = "$home/agents/ada/files"
+        assert past_the_gate(own, home, "look", "{\"path\":\"a.txt\",\"from\":1}").contains("steps 3")
+        assert !refused(past_the_gate(own, home, "write", "{\"path\":\"b.txt\",\"text\":\"x\"}"))
+        assert past_the_gate(own, home, "run", "{\"program\":\"ls\"}").contains("b.txt")
+        // And nothing it starts reaches the rest. What it makes there is in a folder that is gone with it.
+        for tried in ["cat $home/agents/ada/settings", "touch $home/agents/ada/settings", "cp a.txt ../settings", "ls $home/keys", "ln a.txt ../b"] {
+            let words = tried.split(" ")
+            let said = past_the_gate(own, home, "run", "{\"program\":${quoted(words[0])},\"args\":[${std.text.join([quoted(w) for w in words[1..]], ",")}]}")
+            assert !said.contains("steps 3") && !said.contains("main") && !std.sys.Fs.exists("$home/agents/ada/b")?
+        }
+        assert std.sys.Fs.read_text("$home/agents/ada/settings")? == "steps 3"
     }
 }

@@ -1,11 +1,14 @@
 /// One agent's way to the rest of the host: its mail, its voice, and whoever is watching.
 namespace harness.host
 
-pub layer harness.agent.Door.Desk(move root: str, move name: str): harness.agent.Door needs { Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
+/// `began` is what [[marks_of]] said before its settings were read, or 0 if they stay as they were.
+pub layer harness.agent.Door.Desk(move root: str, move name: str, move began: u64): harness.agent.Door needs { Office, harness.store.Shelf, std.sys.Clock, std.sys.Fs } {
     fn take() -> Vec<harness.core.Event> { Office.take(name) }
     fn letters() -> bool { Office.letters(name) }
     fn urgent() -> bool { Office.waiting(name) }
     fn stopped() -> bool { Office.stopped(name) }
+    // An owner who takes a right away means the call after this one too, and one answer can have many calls.
+    fn changed() -> bool { began != 0 && marks_of(root, name).mark != began }
     fn show(what: harness.agent.Shown) {
         match what {
             // If the disk fails now, it is done once the agent wakes again.
@@ -44,9 +47,10 @@ pub layer harness.own.Outlet.Desk(move root: str, move name: str): harness.own.O
         let answer: Option<u64> = try to.find("#")
         let next = if answer is .Some(at) { to[at + 1..].clone() } else if to.starts_with("agent:") { "agent:$name#$back" } else { "" }
         let urgent = to.starts_with("worker:") || next != ""
+        let told = harness.agent.peek(name) catch { _ => .None }
         let arrived = harness.agent.send(who, .Heard {
             key: "$name:$key", from: "agent:$name", text: text.clone(), trust: .Team, urgent, reply_to: next,
-        }) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
+        }, told is .None || told is .Some(s) && s.parts.outside) catch { std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" } }
         if !arrived { fail nowhere(to) }
         Office.ring(who, urgent)
     }
@@ -62,12 +66,13 @@ pub fn speak(root: str, name: str, key: str, to: str, text: str, files: Vec<harn
     if !files.is_empty() {
         let folder = harness.kept.folder_of(home_of(root, name), name)
         let all: Vec<str> = []
-        for f in files { if harness.kept.find(folder, f.id) is .Some(k) { all.push("{\"path\":${std.json.encode(k.path)},\"name\":${std.json.encode(f.name)},\"type\":${std.json.encode(f.media)},\"size\":${f.size}}") } }
+        for f in files { if harness.kept.find(folder, f.id) is .Some(k) { all.push("{\"path\":${std.json.encode(k.path)},\"name\":${std.json.encode(harness.core.unsealed(f.name))},\"type\":${std.json.encode(f.media)},\"size\":${f.size}}") } }
         line.push(",\"files\":[${std.text.join(all, ",")}]")
     }
     line.push("}")
     let gone = leave_out(root, name, key, to, line)?
-    if harness.core.is_owner(to) { Office.tell(name, line) }
+    // After a crash nobody knows whether this was heard, so it is said again, and the key tells that it is the same.
+    if harness.core.is_owner(to) { Office.tell(name, if key == "" { line } else { "${line[..line.len() - 1]},\"key\":${std.json.encode(key)}}" }) }
     gone
 }
 
@@ -76,4 +81,31 @@ priv fn nowhere(to: str) -> harness.policy.ToolFailed { .{ why: "there is no way
 pub layer harness.mind.Interrupt.Desk(move name: str): harness.mind.Interrupt needs { Office } {
     fn ring(bell: std.sys.Waker) { Office.hang(name, .Some(bell.share())) }
     fn hush() { Office.hang(name, .None) }
+}
+
+priv fn mixed(mark: u64, n: u64) -> u64 { std.u64.wrapping_add(std.u64.wrapping_mul(mark, 6364136223846793005), n) }
+
+/// When what decides about an agent was last written, and how long it is.
+pub struct Marks {
+    /// All of it as one number that isn't 0.
+    pub mark: u64
+    /// The last time that any of it was written or made. When one was taken away only its folder knows.
+    pub last: i64
+}
+
+/// A link in the place of such a file says nothing about that, so it is followed.
+pub fn marks_of(root: str, name: str) -> Marks needs { std.sys.Fs } {
+    let last: i64 = 0
+    let mark: u64 = 1
+    let file = "$root/settings"
+    for i in 0..3u64 {
+        if i == 1 { file = "$root/agents/${harness.core.kind_of(name)}/settings" } else if i == 2 { file = "${file[..file.len() - 8]}from" }
+        let s: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file))
+        if s is .Some(s) { mark = mixed(mixed(mark, s.changed.ns.to_u64()), s.len); last = std.num.max<i64>(last, s.changed.ns); continue }
+        mark = mixed(mark, 7)
+        if i == 2 { continue }
+        let s: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(file[..file.len() - 9]))
+        if s is .Some(s) { last = std.num.max<i64>(last, s.changed.ns) }
+    }
+    Marks { mark: if mark == 0 { 1 } else { mark }, last }
 }

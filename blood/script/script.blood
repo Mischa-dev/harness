@@ -71,8 +71,8 @@ pub fn start(source: str, tools: Vec<str>, limits: Limits) -> Script {
     s
 }
 
-/// A script that ran once and gave back a function. Each `call` starts from there and leaves it as it was,
-/// so nothing one call does is seen by the next, and the source isn't read again.
+/// A script that ran once and gave back a function. A call uses it up. Whoever
+/// wants another one calls a clone, so nothing one call does is seen by the next, and the source isn't read again.
 pub struct Loaded { priv m: Machine, priv does: u32 }
 
 /// `early` is what a script is told that asks for a tool already now.
@@ -85,6 +85,7 @@ pub fn load(source: str, tools: Vec<str>, limits: Limits, early: str) -> Loaded 
                 let id: u32 = if v is .Object(at) { at } else { 0 }
                 if v is .Object(_) && s.m.heap.kind(v) is .Some(.Function) {
                     s.m.logs = []
+                    s.m.make_ready()
                     return Loaded { m: move s.m, does: id }
                 }
                 s.failed(.Stop("the script gave back no function"))
@@ -97,12 +98,13 @@ pub fn load(source: str, tools: Vec<str>, limits: Limits, early: str) -> Loaded 
 }
 
 /// Runs its function. Each of the arguments is JSON.
-pub fn Loaded.call(l: Loaded, arguments: [str], limits: Limits) -> Script {
-    let s = Script { m: l.m.clone() }
-    s.m.limits = Limits { before: l.m.limits.before, ..limits }
+pub fn Loaded.call(move l: Loaded, arguments: [str], limits: Limits) -> Script {
+    let Loaded { m, does } = move l
+    let s = Script { m: move m }
+    s.m.limits = Limits { before: s.m.limits.before, ..limits }
     s.m.heap.steps = limits.steps
     s.m.heap.bytes = limits.bytes
-    let ready = try { s.m.begin_with(l.does, arguments)? }
+    let ready = try { s.m.begin_with(does, arguments)? }
     if ready is .Err(fault) { s.failed(fault) }
     s
 }

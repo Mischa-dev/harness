@@ -140,12 +140,35 @@ fn export(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError,
 
 /// Code 0 says that there is an answer, 1 that something is wrong, and this that it needs a yes first.
 const NEEDS_YES: u8 = 3
+/// And this that what `--must` says wasn't seen to hold.
+const UNPROVEN: u8 = 4
 
 /// `harness ask [NAME] [WORDS] [--file PATH] [--json]`, with standard input after the words if there is any.
+/// Whether something comes on the input within two seconds, or its end does. A program that starts this one and leaves its input open
+/// would otherwise wait for an answer to a question that was never asked, and see nothing.
+priv fn comes_soon() -> bool needs { std.sys.Poll } {
+    try {
+        let poller = std.sys.Poll.open()?
+        let events: Vec<std.sys.PollEvent> = []
+        // A file can't be waited for, and never lets anyone wait.
+        let waits: Result<(), std.sys.IoError> = try std.sys.Poll.register(mut poller, 0, .{ raw: 0 }, std.sys.Interest.of(.Readable))
+        if waits is .Ok(_) { let _ = try std.sys.Poll.wait(mut poller, mut events, .Some(2_000_000_000)) }
+        let _ = try std.sys.Poll.close(mut poller)
+        waits is .Err(_) || !events.is_empty()
+    } catch { _ => true }
+}
+
 fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
     let args = given.clone()
     let json = flag(mut args, "--json")
     let files: Vec<str> = []
+    let must: Vec<str> = []
+    while args.find_index({ a => a == "--must" }) is .Some(i) {
+        let _ = args.try_remove(i)
+        if i >= args.len() { fail Oops { what: "Say what has to hold: harness ask [NAME] --must \"tests run python3 -m unittest\" WORDS", code: 2 } }
+        if args.try_remove(i) is .Some(line) { must.push(line) }
+    }
+    let proof = ""
     let (here, home) = here_and_home()
     while args.find_index({ a => a == "--file" }) is .Some(i) {
         let _ = args.try_remove(i)
@@ -158,6 +181,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
     let words = std.text.join(args, " ")
     if !std.sys.Stdio.is_tty(0) {
         let input = std.bytes.Bytes.new()
+        if words != "" && !comes_soon() { std.sys.Stdio.eprintln("Waiting for more on the input, until whoever writes to it closes it. If nothing comes there, add < /dev/null") }
         while std.sys.Stdio.read_in(mut input)? > 0 {}
         let more = std.text.from_utf8_lossy(input.view_of()).trim()
         if more != "" { words = if words == "" { more } else { "$words\n\n$more" } }
@@ -168,7 +192,7 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
     let key = "ask ${std.sys.Clock.wall().ns}"
     line.send("{\"new\":${std.json.encode(name)}}")?
     line.send("{\"show\":\"agents\",\"id\":\"before\"}")?
-    line.send("{\"to\":${std.json.encode(name)},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}${with_files(files)}}")?
+    line.send("{\"to\":${std.json.encode(name)},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}${with_files(files)}${if must.is_empty() { "" } else { ",\"must\":${std.json.encode(must)}" }}}")?
     let heard = false
     let answers: Vec<str> = []
     let used: Vec<str> = []
@@ -179,6 +203,10 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
         let .Some(.Told(v)) = line.next(.None)? else { fail oops("The harness stopped before there was an answer. It goes on with it when it runs again.") }
         let from = text(v, "from")
         if text(v, "shown") == "agents" { for a in items(v, "agents") { if text(a, "name") == name { before = number(a, "total") } } }
+        if text(v, "id") == "after" && answers.is_empty() && v.get_view("agent") is .Some(a) {
+            if !is_true(a, "busy") && items(v, "waiting").is_empty() && items(v, "jobs").is_empty() { fail Oops { what: "$name ended without an answer. Somebody stopped it, or it had nothing to say. See: harness log $name", code: if must.is_empty() { 1 } else { UNPROVEN } } }
+            continue
+        }
         if text(v, "key") == key && has(v, "heard") { heard = true; continue }
         if from != "" && from != name { continue }
         if has(v, "trouble") { fail oops(harness.line.plain(text(v, "trouble"))) }
@@ -189,7 +217,8 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
             answers.push(text(v, "said"))
             if !json { say("${if person { harness.line.plain(text(v, "said")) } else { text(v, "said") }}\n") }
             if person { for f in files_of(v) { say("  $f\n") } }
-        } else if has(v, "calling") {
+        } else if has(v, "broke") { std.sys.Stdio.eprintln("The part ${text(v, "part")} has a problem: ${harness.line.plain(text(v, "broke"))}")
+        } else if has(v, "proof") { proof = text(v, "proof") } else if has(v, "calling") {
             if text(v, "calling") != "say" { used.push("{\"tool\":${std.json.encode(text(v, "calling"))},\"with\":${std.json.encode(text(v, "with"))}}") }
             if person { say(dim("- ${gist(text(v, "calling"), text(v, "with"))}\n", wants_color())) }
         } else if has(v, "needs_yes") {
@@ -201,9 +230,12 @@ fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.
             fail Oops { what, code: NEEDS_YES }
         } else if text(v, "no_answer") == "refused" { fail oops(why_no_answer(v, std.i64.MAX)) } else if has(v, "no_answer") {
             if text(v, "no_answer") != "interrupted" { std.sys.Stdio.eprintln(why_no_answer(v, now())) }
-        } else if has(v, "resting") && number(v, "workers") == 0 && !answers.is_empty() {
-            if json { say("$start${std.json.encode(std.text.join(answers, "\n\n"))},\"tools\":[${std.text.join(used, ",")}],\"cost\":${number(v, "total") - before}}\n") }
-            return 0
+        } else if has(v, "resting") && number(v, "workers") == 0 {
+            // It may only be waiting, for a model or for a part. If not, nothing more comes.
+            if answers.is_empty() { line.send("{\"show\":\"agent\",\"of\":${std.json.encode(name)},\"id\":\"after\"}")?; continue }
+            if json { say("$start${std.json.encode(std.text.join(answers, "\n\n"))},\"tools\":[${std.text.join(used, ",")}],\"cost\":${number(v, "total") - before}${if proof == "" { "" } else { ",\"proof\":\"$proof\"" }}}\n") }
+            // Who said what has to hold wants to know if it does without reading.
+            return if must.is_empty() || proof == "verified" { 0 } else { UNPROVEN }
         }
     }
 }

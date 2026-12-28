@@ -202,6 +202,19 @@ test "a tool that the owner wants to be asked about asks" {
     }
 }
 
+test "a tool that an agent never has is neither known to it nor opened by a yes" {
+    provide { std.sys.MemFs, Toolbox.Probe } {
+        let all = Gate.new(Policy.conservative("/work"))
+        let policy = Policy.conservative("/work")
+        policy.never.push("write")
+        policy.standing.push(.{ tool: "write", same: .None })
+        let g = Gate.new(policy)
+        assert all.specs().any({ s => s.name == "write" }) && !g.specs().any({ s => s.name == "write" }) && g.specs().len() == all.specs().len() - 1
+        for yes in [false, true] { assert g.clear("write", "{\"path\":\"a\"}", yes, 30) is .No(_) }
+        assert g.clear("read", "{\"path\":\"a\"}", false, 30) is .Go(_)
+    }
+}
+
 test "a yes opens an approval and no other wall" {
     provide { std.sys.MemFs, Toolbox.Probe } {
         let g = Gate.new(Policy.conservative("/work"))
@@ -279,4 +292,52 @@ test "tools are listed in a fixed order" {
         let x = Gate.new(Policy.conservative("/work"))
         assert [s.name.clone() for s in x.specs()] == ["act", "pay", "read", "run", "send", "write"]
     }
+}
+
+fn there(name: str, real: str) -> Apart { Apart { name: name.clone(), real: real.clone() } }
+
+test "no work area can have in it what decides about an agent" {
+    let home: Vec<Apart> = [there("", "/h/me"), there("keys", "/etc/mine"), there("agents", "/data/agents"), there("settings", "/dots/harness")]
+    // Around the home, the home itself, or something in it that isn't for work.
+    for root in ["/", "/h", "/h/me", "/h/me/agents", "/h/me/agents/ada", "/h/me/agents/ada/checks", "/h/me/agents/ada/copies", "/h/me/parts", "/h/me/definitions/ab/parts", "/h/me/files",
+                 "/h/me/settings", "/h/me/store", "/etc", "/etc/mine", "/etc/mine/x", "/data", "/data/agents/bob", "/data/agents/bob/skills", "/dots"] {
+        let p = Policy { apart: home.clone(), ..Policy.conservative(root) }
+        assert (root.clone(), p.misplaced(root)) == (root.clone(), true)
+        provide { std.sys.MemFs } {
+            for e in [Effect.ReadPath("."), Effect.WritePath("new"), Effect.ReadPath("/h/me/keys/a"), Effect.WritePath("$root/agents/ada/settings"), Effect.WritePath("/h/me/agents/ada/settings")] { assert !(p.check(e) is .Allow) }
+        }
+    }
+    for root in ["/work", "/h/mean", "/h/me/agents/ada/files", "/h/me/agents/ada/files/deep", "/h/me/agents/ada/copies/topic", "/data/agents/bob/files", "/dots/other"] {
+        let p = Policy { apart: home.clone(), ..Policy.conservative(root) }
+        assert (root.clone(), p.misplaced(root)) == (root.clone(), false)
+        provide { std.sys.MemFs } {
+            assert p.check(.WritePath("new")) is .Allow
+            assert !(p.check(.WritePath("/h/me/agents/ada/settings")) is .Allow)
+        }
+    }
+}
+
+test "in every small home, no work area that is allowed has anything in it but work" {
+    let words = ["h", "agents", "ada", "files", "copies", "settings"]
+    let paths: Vec<Vec<str>> = [[]]
+    let from: u64 = 0
+    for _ in 0..4u64 {
+        let to = paths.len()
+        for i in from..to { for w in words { let longer = paths[i].clone(); longer.push(w.clone()); paths.push(longer) } }
+        from = to
+    }
+    let p = Policy { apart: [there("", "/h"), there("settings", "/files")], ..Policy.conservative("/x") }
+    let allowed: u64 = 0
+    for root in paths {
+        if p.misplaced("/${std.text.join(root, "/")}") { continue }
+        allowed += 1
+        for rest in paths[..259] {
+            let at = root.clone()
+            at.append_cloned(rest)
+            if at.len() > 0 && at[0] == "h" { assert is_for_work(std.text.join(at[1..].to_vec(), "/")) }
+            assert !starts_with(["files"], at) && !starts_with(at, ["files"])
+        }
+    }
+    // Most of them are neither the home nor what its settings lead to.
+    assert paths.len() == 1_555 && allowed > 1_000
 }

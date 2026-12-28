@@ -1,0 +1,321 @@
+/// Puts a definition together with all that it is based on and takes from elsewhere.
+namespace harness.defs
+
+/// What a revision is now.
+pub struct Tip { pub kind: str, pub commit: str }
+
+/// Folders, repositories and archives. Whoever provides this only ever reads, and starts nothing that is in there.
+pub service Trees {
+    /// Which commit a revision of `tree` is, or the digest of an archive.
+    fn find(tree: str, rev: str) -> Tip fails { harness.settings.Problem }
+    /// Every file at or below one of `paths`, with its path from the top. One that isn't there is no mistake.
+    fn files(tree: str, commit: str, paths: Vec<str>) -> Vec<File> fails { harness.settings.Problem }
+    /// What the author of a part wrote about it in `NAME.says`. `about` is its `part.json`, if it has one. The error is in words.
+    fn says(name: str, mark: str, about: Option<str>, text: str) -> Says fails { harness.settings.Problem }
+}
+
+/// Where a definition is. `tree` is a folder on this disk if it begins with `/`.
+@derive(Eq)
+pub struct Place { pub tree: str, pub commit: str = "", pub path: str }
+
+fn Place.is_here(p: Place) -> bool { p.tree.starts_with("/") }
+fn Place.is_one_file(p: Place) -> bool { p.path.ends_with(".md") }
+
+/// How people know the place, for messages.
+pub fn Place.label(p: Place) -> str {
+    let path = if p.is_one_file() { p.path.clone() } else if p.path == "" { "agent.md" } else { "${p.path}/agent.md" }
+    if p.is_here() { path } else { "${shown(p.tree)}//$path" }
+}
+
+priv fn Place.folder(p: Place) -> str { if p.is_one_file() { up(p.path) } else { p.path.clone() } }
+priv fn up(path: str) -> str { path[..path.rfind("/") ?? 0].clone() }
+priv fn below(folder: str, name: str) -> str { if folder == "" { name.clone() } else { "$folder/$name" } }
+
+pub fn Place.lock_file(p: Place) -> str { if p.is_one_file() { "${p.path[..p.path.len() - 3]}.lock" } else { below(p.path, "agent.lock") } }
+
+pub struct How {
+    /// The versions to take. One that isn't among them is looked up only if `looks`.
+    pub pins: Vec<Pin> = []
+    /// There is no lock, or one is being written.
+    pub looks: bool = false
+    pub platform: str
+}
+
+pub struct Whole {
+    pub lines: Vec<harness.settings.Setting> = []
+    pub prose: str = ""
+    pub files: Vec<File> = []
+    /// What came from elsewhere, and which version.
+    pub pins: Vec<Pin> = []
+    pub parts: Vec<Part> = []
+    /// Names of what it is based on, the nearest first.
+    pub bases: Vec<str> = []
+    /// Where its author can do better, without anything being wrong.
+    pub notes: Vec<str> = []
+}
+
+pub fn Whole.value(w: Whole, name: str) -> str { for l in w.lines { if l.name == name { return l.value.clone() } }; "" }
+
+priv const DEEPEST: u64 = 8
+
+struct Layer { lines: Vec<harness.settings.Setting>, prose: str, files: Vec<File>, name: str }
+
+pub fn gather(start: Place, how: How) -> Whole needs { Trees } fails { harness.settings.Problem } {
+    let out = Whole {}
+    let chain: Vec<Layer> = []
+    let (been, names, ids): (Vec<Place>, Vec<str>, Vec<str>) = ([], [], [])
+    let at = start.clone()
+    let from: Option<harness.settings.Setting> = .None
+    loop {
+        let file = at.label()
+        let name = name_at(at)
+        if been.contains(at) { fail (from ?? harness.settings.Setting { file, line: 0, name: "base", value: "" }).wrong("this goes round: ${std.text.join(names, " → ")} → $name") }
+        been.push(at.clone())
+        names.push(name.clone())
+        if been.len() > DEEPEST { fail odd(file, "is based on more than $DEEPEST others, one after the other") }
+        let l = layer_at(at, from)?
+        let id = value_in(l.lines, "id")
+        if id != "" && ids.contains(id) { fail odd(file, "has the id of one that is based on it. `harness agent fork` makes a copy with an id of its own") }
+        if id != "" { ids.push(id) }
+        // A base that comes from elsewhere may know best which versions of the rest it was tried with.
+        let theirs = if been.len() > 1 { lock_at(at)? ?? [] } else { [] }
+        let next: Option<Place> = .None
+        let because: Option<harness.settings.Setting> = .None
+        for x in l.lines {
+            if x.name != "base" && x.name != "part" && x.name != "skill" { continue }
+            let words = x.value.split(" ")
+            let text = if x.name == "base" { x.value.clone() } else { x.value[words[0].len()..].trim().clone() }
+            let place = place_from(at, x, text, how, theirs, mut out.pins)?
+            if x.name == "base" { next = .Some(place); because = .Some(x.clone()); continue }
+            let own = "${x.name}s/${words[0]}"
+            if l.files.any({ f => f.path.starts_with("$own/") || f.path == "$own.js" }) { fail x.wrong("there is a $own here as well. Take another name, or leave one out") }
+            let more = if x.name == "part" { part_at(place, x)? } else { skill_at(place, x)? }
+            check_pin(mut out.pins, text, x, more)?
+            for f in more { l.files.push(File { path: "$own${f.path}", ..f.clone() }) }
+        }
+        chain.push(move l)
+        let .Some(base) = move next else { break }
+        if because is .Some(x) { check_pin(mut out.pins, x.value, x, layer_at(base, .Some(x.clone()))?.files)? }
+        at = move base
+        from = because.clone()
+    }
+    fold(chain, mut out)?
+    out.bases = names[1..].to_vec()
+    let top = if start.folder() == "" { "" } else { "${start.folder()}/" }
+    judge([(f.path.clone(), f.bytes.len()) for f in out.files])?
+    for f in out.files { if looks_secret(std.text.from_utf8_lossy(f.bytes)) is .Some(line) { fail harness.settings.Problem { file: "$top${shown(f.path)}", line, what: SECRET.clone() } } }
+    out.parts = parts_in(out.files, top)?
+    let times: Vec<Every> = []
+    for l in out.lines { if l.name == "every" { if times_of(l) is .Some(e) { times.push(e.clone()) } } }
+    if !times.is_empty() {
+        for f in times_part(times) { out.files.push(f.clone()) }
+        out.parts = parts_in(out.files, top)?
+    }
+    for l in out.lines { if l.name == "set" && !out.parts.any({ p => l.value.starts_with("${p.name} ") }) { fail l.wrong("there is no part `${l.value.split(" ")[0]}` that this could be a setting of") } }
+    for p in mut out.pins { if out.parts.is_empty() { p.api = 0 } }
+    if value_in(chain[0].lines, "id") == "" { out.notes.push("It has no id, so nobody can tell that it is still the same one when it moves. `harness agent init` gives it one") }
+    out
+}
+
+priv fn value_in(lines: Vec<harness.settings.Setting>, name: str) -> str { for l in lines { if l.name == name { return l.value.clone() } }; "" }
+
+pub fn name_at(p: Place) -> str {
+    let last = p.path[(p.path.rfind("/") catch { _ => 0 })..].clone()
+    let name = harness.small.swap(last, "/", "")
+    if p.is_one_file() { name[..name.len() - 3].clone() } else if name == "" { "agent" } else { name }
+}
+
+/// The lock beside a definition.
+pub fn lock_at(p: Place) -> Option<Vec<Pin>> needs { Trees } fails { harness.settings.Problem } {
+    let file = p.lock_file()
+    let all = Trees.files(p.tree, p.commit, [file.clone()])?
+    let .Some(i) = all.find_index({ f => f.path == file }) else { return .None }
+    .Some(read_lock(shown(file), std.text.from_utf8_lossy(all[i].bytes))?)
+}
+
+/// The folder a definition is alone in has nothing else that belongs to it.
+priv fn layer_at(p: Place, from: Option<harness.settings.Setting>) -> Layer needs { Trees } fails { harness.settings.Problem } {
+    let file = if p.is_one_file() { p.path.clone() } else { below(p.path, "agent.md") }
+    let paths: Vec<str> = [file.clone()]
+    if !p.is_one_file() { for d in ["parts", "skills", "checks"] { paths.push(below(p.path, d)) } }
+    let all = Trees.files(p.tree, p.commit, paths)?
+    let .Some(i) = all.find_index({ f => f.path == file }) else {
+        let what = "there is no definition in ${p.label()}"
+        fail if from is .Some(l) { l.wrong(what) } else { harness.settings.Problem { file: p.label(), line: 0, what: "there is no such file, so nothing says what this agent is. `harness agent init` writes a first one" } }
+    }
+    let text = std.text.from_utf8(all[i].bytes) catch { _ => fail odd(file, "isn't text") }
+    let head = read(p.label(), text)?
+    let out = Layer { lines: head.lines, prose: head.prose, files: [], name: name_at(p) }
+    let cut = if p.is_one_file() || p.path == "" { 0 } else { p.path.len() + 1 }
+    for f in all {
+        // What people put beside parts and skills to explain them is for people.
+        if f.path == file || f.path.ends_with("/README.md") && f.path.starts_with(below(p.path, "parts/README")) { continue }
+        out.files.push(File { path: f.path[cut..].clone(), ..f.clone() })
+    }
+    out
+}
+
+/// Where a source of `at` is, at the version that counts. A new one is added to `pins`.
+priv fn place_from(at: Place, l: harness.settings.Setting, text: str, how: How, theirs: Vec<Pin>, mut pins: Vec<Pin>) -> Place needs { Trees } fails { harness.settings.Problem } {
+    let s = match Source.read(text) { .Ok(s) => s, .Err(why) => fail l.wrong(why) }
+    if s.tree == "" {
+        let path = joined(at.folder(), s.path) ?? fail l.wrong("this leads out of the repository, and nobody else has what is there")
+        return Place { path, ..at.clone() }
+    }
+    if s.tree.starts_with("file://") && !at.is_here() && !at.tree.starts_with("file://") { fail l.wrong("someone else's definition can't name something on this machine") }
+    let known = [p.clone() for p in pins if p.source == text]
+    known.append_move([p.clone() for p in how.pins if p.source == text])
+    if how.looks { known.append_move([p.clone() for p in theirs if p.source == text]) }
+    let tree = harness.small.swap(s.tree, "{platform}", how.platform)
+    if known.is_empty() {
+        if !how.looks { fail l.wrong("agent.lock doesn't say which version of this to take. `harness agent lock` adds it") }
+        let pin = Pin { source: text.clone() }
+        if tree != s.tree {
+            for one in PLATFORMS { let tip = Trees.find(harness.small.swap(s.tree, "{platform}", one), "") catch { _ => continue }; pin.on.push((one.clone(), tip.commit.clone())) }
+            if pin.on.is_empty() { fail l.wrong("this is there for none of ${std.text.join([p.clone() for p in PLATFORMS], ", ")}") }
+        } else {
+            let tip = Trees.find(tree, s.rev)?
+            pin.kind = tip.kind.clone()
+            pin.commit = tip.commit.clone()
+        }
+        known.push(pin)
+    }
+    let pin = known[0].clone()
+    if !pins.any({ p => p.source == text }) { pins.push(pin.clone()) }
+    let commit = pin.commit.clone()
+    if pin.kind == "" {
+        let .Some(i) = pin.on.find_index({ o => o.0 == how.platform }) else { fail l.wrong("there is nothing of this for ${how.platform}") }
+        commit = pin.on[i].1.clone()
+    }
+    Place { tree, commit, path: s.path }
+}
+
+/// What was taken has to be what the lock says it is.
+priv fn check_pin(mut pins: Vec<Pin>, text: str, l: harness.settings.Setting, files: Vec<File>) fails { harness.settings.Problem } {
+    let .Some(i) = pins.find_index({ p => p.source == text }) else { return }
+    // An archive for each platform has a digest of its own for each.
+    if pins[i].kind == "" { return }
+    let is = digest(files)
+    if pins[i].digest != "" && pins[i].digest != is { fail l.wrong("this isn't what agent.lock says it is, although it has the same revision") }
+    pins[i].digest = is
+    if files.any({ f => f.path.ends_with(".says") }) { pins[i].api = API }
+}
+
+/// A part from elsewhere: `PATH.js`, or a folder with a `part.json`, and what lies beside it. The paths begin after its name.
+priv fn part_at(p: Place, l: harness.settings.Setting) -> Vec<File> needs { Trees } fails { harness.settings.Problem } {
+    let path = if p.path.ends_with(".js") { p.path[..p.path.len() - 3].clone() } else { p.path.clone() }
+    let all = Trees.files(p.tree, p.commit, ["$path.js", "$path.says", "$path.tests.json", path.clone()])?
+    let script = all.any({ f => f.path == "$path.js" })
+    let out = [File { path: f.path[path.len()..].clone(), ..f.clone() } for f in all if script != f.path.starts_with("$path/") && (script || f.path != path) || f.path == "$path.says"]
+    if !script && !out.any({ f => f.path == "/part.json" }) { fail l.wrong("there is no part in ${shown(p.path)}: neither a file that ends in .js nor a folder with a part.json") }
+    out
+}
+
+priv fn skill_at(p: Place, l: harness.settings.Setting) -> Vec<File> needs { Trees } fails { harness.settings.Problem } {
+    let top = if p.path == "" { "" } else { "${p.path}/" }
+    let all = Trees.files(p.tree, p.commit, [p.path.clone()])?
+    if !all.any({ f => f.path == "${top}SKILL.md" }) { fail l.wrong("there is no SKILL.md in ${if p.path == "" { "it" } else { shown(p.path) }}") }
+    [File { path: "/${f.path[top.len()..]}", ..f.clone() } for f in all]
+}
+
+/// `chain` begins with the definition itself and ends with the one that all of it is based on.
+priv fn fold(chain: Vec<Layer>, mut out: Whole) fails { harness.settings.Problem } {
+    let i = chain.len()
+    while i > 0 {
+        i -= 1
+        let l = chain[i]
+        // Whatever judges by a rule of a base is the base's, so that nobody who builds on it says what holds there.
+        let rules = [r.clone() for r in out.lines if r.name == "must" || r.name == "should"]
+        let taken = "is for a check of what this is based on, and nobody can put something else in its place"
+        for x in l.lines {
+            let part = if x.name == "set" { x.value.split(" ")[0].clone() } else if x.name == "without" && x.value.starts_with("part ") { x.value[5..].trim().clone() } else { "" }
+            if part != "" && judges(rules, part) { fail x.wrong("part ${shown(part)} $taken") }
+            if x.name == "without" { leave_out(mut out, x)? }
+        }
+        for x in l.lines {
+            // What it is made of is in here by now. What it is called is only about the last one.
+            if x.name == "base" || x.name == "without" || x.name == "part" || x.name == "skill" || i > 0 && ["format", "id", "name", "about", "version"].any({ n => n == x.name }) { continue }
+            let place = place_of(x.name) ?? 0
+            let many = known()[place].many
+            let same = out.lines.find_index({ o => o.name == x.name && !many || key_of(o) == key_of(x) })
+            if same is .Some(at) {
+                if stays(x.name) && out.lines[at].value != x.value { fail x.wrong("what this is based on has one of this name, and nobody can put another one in its place") }
+                let _ = out.lines.try_remove(at)
+            }
+            out.lines.push(x.clone())
+        }
+        if l.prose != "" { out.prose = if out.prose == "" { l.prose.clone() } else { "${out.prose}\n\n${l.prose}" } }
+        let skills = [up(f.path) for f in l.files if f.path.starts_with("skills/") && f.path.ends_with("/SKILL.md")]
+        for f in l.files {
+            let part = part_named(f.path)
+            if part != "" && judges(rules, part) { fail odd("${l.name}/${f.path}", taken) }
+            if !f.path.starts_with("checks/") { continue }
+            let check = f.path.split("/")[1].clone()
+            if rules.any({ r => key_of(r) == "must $check" }) || out.files.any({ o => o.path == f.path || o.path.starts_with("checks/$check/") }) { fail odd("${l.name}/${f.path}", taken) }
+        }
+        // A part or a skill is there in place of another as a whole, and never half of each.
+        out.files.retain { o => !(part_named(o.path) != "" && l.files.any({ f => part_named(f.path) == part_named(o.path) })) && !skills.any({ s => o.path.starts_with("$s/") }) }
+        for f in l.files { if !is_aside(f.path) { out.files.push(f.clone()) } }
+    }
+    harness.small.sort(mut out.lines) { a, b => {
+        let (x, y) = (place_of(a.name) ?? 0, place_of(b.name) ?? 0)
+        x < y || x == y && a.value < b.value
+    } }
+}
+
+/// Whether one of these rules goes by what this part says.
+fn judges(rules: Vec<harness.settings.Setting>, part: str) -> bool { rules.any({ r => (r.name == "must" || r.name == "should") && "${r.value} ".contains(" part $part ") }) }
+
+priv fn leave_out(mut out: Whole, x: harness.settings.Setting) fails { harness.settings.Problem } {
+    let gap = x.value.find(" ") ?? x.value.len()
+    let (name, value) = (x.value[..gap].clone(), x.value[gap..].trim().clone())
+    if stays(name) { fail x.wrong("`$name` takes something away for good, and nobody who builds on that can give it back") }
+    let before = out.lines.len() + out.files.len()
+    if name == "part" { out.files.retain { f => part_named(f.path) != value }; out.lines.retain { l => !(l.name == "set" && l.value.starts_with("$value ")) } }
+    else if name == "skill" { out.files.retain { f => !f.path.starts_with("skills/$value/") } }
+    else { out.lines.retain { l => !(l.name == name && (l.value == value || l.name == "every" && l.value.starts_with("$value "))) } }
+    if out.lines.len() + out.files.len() == before { fail x.wrong("what this is based on has no such thing, so there is nothing to leave out") }
+}
+
+/// What the folder of this definition consists of here.
+pub fn Whole.content(w: Whole) -> Vec<File> {
+    let out = [f.clone() for f in w.files]
+    out.push(.{ path: "agent.md", runs: false, bytes: std.bytes.of_str("${w.prose}\n") })
+    out.push(.{ path: "head", runs: false, bytes: std.bytes.of_str(std.text.join(["${l.name} ${l.value}\n" for l in w.lines], "")) })
+    out
+}
+
+/// The other way round: what `content` was made of, apart from where that came from.
+pub fn whole_from(content: Vec<File>, pins: Vec<Pin>) -> Whole needs { Trees } fails { harness.settings.Problem } {
+    let out = Whole { pins: pins.clone() }
+    for f in content {
+        match f.path {
+            "agent.md" => { out.prose = std.text.from_utf8_lossy(f.bytes).trim_end().clone() }
+            "head" => { out.lines = harness.settings.read("head", std.text.from_utf8_lossy(f.bytes)) }
+            _ => out.files.push(f.clone())
+        }
+    }
+    out.parts = parts_in(out.files, "")?
+    out
+}
+
+/// Which versions of what comes from elsewhere an installed definition has, from its `from`.
+pub fn pins_in(from: str) -> Vec<Pin> {
+    let out: Vec<Pin> = []
+    for l in harness.settings.read("", from) {
+        if l.name != "came" || !l.value.starts_with("with ") { continue }
+        let gap = l.value.rfind(" ") ?? 0
+        let what = l.value[gap + 1..].clone()
+        let pin = Pin { source: l.value[5..gap].clone() }
+        if what.contains("=") { for o in what.split(",") { let at = o.find("=") ?? 0; pin.on.push((o[..at].clone(), o[at + 1..].clone())) } } else { pin.kind = "commit"; pin.commit = what }
+        out.push(pin)
+    }
+    out
+}
+
+/// The definition as one file for people, with nothing in it that is somewhere else.
+pub fn Whole.written(w: Whole, name: str, id: str) -> str {
+    let out = "---\nformat $FORMAT\n${if id == "" { "" } else { "id $id\n" }}name $name\n"
+    for l in w.lines { if !["format", "id", "name"].any({ n => n == l.name }) { out.push("${l.name} ${l.value}\n") } }
+    "$out---\n${w.prose}\n"
+}

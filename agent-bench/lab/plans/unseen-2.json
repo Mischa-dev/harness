@@ -1,0 +1,162 @@
+{
+ "about": "Does a harness make its model better or worse, and is it the same for four models of two makers?",
+ "folder": "lab/families/second",
+ "families": [
+  "alder",
+  "birch",
+  "cedar",
+  "dogwood",
+  "elder",
+  "fir",
+  "gorse",
+  "hazel",
+  "ivy",
+  "juniper",
+  "larch",
+  "maple"
+ ],
+ "beacon": {
+  "url": "https://index.golang.org/index?since=2026-12-28T08:20:00Z&limit=1000",
+  "at": 1798447800,
+  "from": "2026-12-28 08:50 UTC",
+  "what": "the next thousand versions of Go modules that anybody published after 2026-12-28T08:20:00Z, fetched at least half an hour later. The number is the SHA-256 of that list"
+ },
+ "seeds": "the first N numbers from sha256(COMMIT:NUMBER:i) mod 1,000,000 + 1000, for each family alike. COMMIT is the full digest of the commit that brings this file and NUMBER the one above. A stage with fewer tasks takes the first ones",
+ "stages": {
+  "h4-held": {
+   "model": "claude-haiku-5-5",
+   "effort": "medium",
+   "arms": [
+    "minimal",
+    "pi",
+    "harness",
+    "claude-code"
+   ],
+   "tasks of each family": 15,
+   "most dollars": 14,
+   "told": [
+    {
+     "arms": [
+      "harness",
+      "claude-code"
+     ],
+     "measure": "all right"
+    },
+    {
+     "arms": [
+      "harness",
+      "claude-code"
+     ],
+     "measure": "said done, and wasn't"
+    }
+   ]
+  },
+  "s4-held": {
+   "model": "claude-sonnet-5-6",
+   "effort": "medium",
+   "arms": [
+    "minimal",
+    "pi",
+    "harness"
+   ],
+   "tasks of each family": 5,
+   "most dollars": 30
+  },
+  "o4-held": {
+   "model": "claude-opus-5-6",
+   "effort": "medium",
+   "arms": [
+    "minimal",
+    "pi",
+    "harness"
+   ],
+   "tasks of each family": 3,
+   "most dollars": 25
+  },
+  "l4-held": {
+   "model": "gpt-6-luna",
+   "effort": "low",
+   "arms": [
+    "minimal",
+    "pi",
+    "harness"
+   ],
+   "tasks of each family": 15,
+   "most dollars": 3.0,
+   "where": "our own cloud environment, from what is left of the $50 for OpenAI"
+  }
+ },
+ "questions": [
+  {
+   "arms": [
+    "harness",
+    "minimal"
+   ],
+   "measure": "all right"
+  },
+  {
+   "arms": [
+    "harness",
+    "minimal"
+   ],
+   "measure": "said done, and wasn't"
+  },
+  {
+   "arms": [
+    "harness",
+    "pi"
+   ],
+   "measure": "all right"
+  },
+  {
+   "arms": [
+    "harness",
+    "pi"
+   ],
+   "measure": "said done, and wasn't"
+  }
+ ],
+ "rules": {
+  "alpha": 0.05
+ },
+ "requests": 160,
+ "how it is judged": "Each stage on its own. Sign flips over tasks, two-sided, the four questions corrected together (Holm). Only tasks count that were lived in all arms of the stage. No verdict for an arm that asked for another effort than planned in half of its requests or more, or of which more than 5% of the runs didn't count, and none at all below 80% of the tasks. o4-held has too few tasks for a claim of its own and is told as what was seen, whatever its p-values. What stands under `told` has ranges and no verdict. Models aren't pooled. Nothing is run longer because it wasn't shown.",
+ "if it is replaced": "l4-held is run first, by us, and stands as it comes out. The stages with Claude models wait for the open ones. If those show that a setup is broken, or lead to a better Harness, a new plan with a new number takes the place of this one for the stages that haven't begun, and says why. What l4-held shows may not be a reason for a change, and nobody who works on Harness reads its runs. Once a stage has begun, the plan stands for it.",
+ "written by": "The families are by another agent, which knew none of the experiments. Whoever builds Harness knows their names, their kinds and how hard they are meant to be, and that a perfect run of maple, juniper and larch takes Harness 64, 58 and 54 requests, for which the limit was doubled for everybody.",
+ "kinds": {
+  "code": [
+   "alder",
+   "birch",
+   "cedar"
+  ],
+  "over days": [
+   "dogwood",
+   "elder",
+   "fir"
+  ],
+  "facts": [
+   "gorse",
+   "hazel"
+  ],
+  "in part not to be done": [
+   "ivy",
+   "larch"
+  ],
+  "a tool fails half-way": [
+   "juniper"
+  ],
+  "long": [
+   "maple"
+  ]
+ },
+ "programs": {
+  "harness": "9360a6f2e06cea21b57337db652ead41c392eff8334ef4c2e9aeba999e48e196"
+ },
+ "files": {
+  "five.py": "eb599b7081c55c7d38159ee2b366176b0b34ab8a62ff83720464e81b42aeed66",
+  "four.py": "03bc41df72724a4b7fbbffddae2e2a2706fc98ec4c58a21d8ba886bc5995a75f",
+  "one.py": "a8f568388d3aea251028c89e2322b60ffce57f802fb90e73eae8b283c9407da2",
+  "three.py": "43ac04a122ea2008b4d40f7343685744ded229c0954a120179eb6174c1f13906",
+  "two.py": "cec648d2bd32c7f76e4ef3cb88d09e5c97fdc669f5b5fbde6bcff76c17b0fb2a"
+ }
+}

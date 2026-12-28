@@ -1,0 +1,47 @@
+/// What was added to an agent, what each of it may do, and switching it on and off.
+namespace harness.desk
+
+const PARTS: str = r##"
+// ---- Parts ----
+
+// Switching on may ask first. The question is the one that a terminal would show, word for word, and a yes counts for these words only.
+// One thing can ask more than once, such as for something else that it needs. Then each has a yes of its own.
+async function agrees(what, more, name) {
+  let r = await run(what, more); const yes = [], seen = new Set();
+  while (r.asks) {
+    // Nobody is asked for the same thing over and over.
+    const key = r.asks.trim().split("\n")[0]; if (seen.has(key)) throw new Error("It changed while you were reading. Look at it once more."); seen.add(key);
+    if (!await sure(name, [make("p", {textContent: yes.length ? "And this, which goes with it:" : "This is all that it does and may do:"}), make("pre", {tabIndex: 0, textContent: spelledLines(r.asks)})], "I agree")) return null;
+    yes.push(r.agree); r = await run(what, {...more, agree: yes.join(" ")});
+  }
+  if (r.code) throw new Error(sentence(clean(r.err || r.out).trim()) || "It didn't work.");
+  return r.out;
+}
+const spelledLines = t => t.split("\n").map(spelled).join("\n");
+PAGES["agent parts"] = {
+  title: "Parts",
+  async draw(box, {agent: me}) {
+    const [v, s] = await Promise.all([want("parts", me), ours({do: "text", file: `agents/${kind(me)}/settings`})]), off = new Set([...s.text.matchAll(/^part\s+(\S+)\s+off/gm)].map(m => m[1]));
+    const one = p => {
+      const out = make("pre", {hidden: true, tabIndex: 0}), tell_ = t => { out.textContent = spelledLines(t); out.hidden = false; out.focus(); }, bad = broke.filter(b => b.agent === me && b.part === p.name).pop();
+      const e = make("article", {className: "entry"}, make("h3", {}, clean(p.name), " ", chip(p.on ? "on" : "off", p.on ? "good" : "")), ...p.about ? [make("p", {textContent: clean(p.about)})] : []);
+      if (bad) e.append(make("p", {className: "warn-box", textContent: `It broke ${ago(bad.at)}: ${clean(bad.why)}`}));
+      for (const c of p.commands) if (!/^panel-./.test(c.name)) e.append(make("p", {}, make("code", {textContent: "/" + clean(c.name)}), " " + brief(c.about, 200)));
+      if (p.tools.length) e.append(make("details", {}, make("summary", {textContent: p.tools.length === 1 ? "1 tool" : `${p.tools.length} tools`}), make("dl", {}, ...p.tools.flatMap(t => [make("dt", {}, make("code", {textContent: clean(t.name)})), make("dd", {textContent: brief(t.about, 300)})]))));
+      e.append(row(p.on ? button("Switch off", async () => { if (await sure(`Switch ${brief(p.name, 40)} off?`, [make("p", {textContent: `${me} can't use it any more, and if it watched over calls, it doesn't now. Its settings stay.`})], "Switch it off")) { await agrees("part-off", {of: kind(me), part: p.name}); told("It is off."); draw(true); } }, {label: `Switch ${p.name} off`, at: "switch " + p.name})
+        : button("Switch on\u2026", async () => { if (await agrees(off.has(p.name) ? "part-on" : "part-add", {of: kind(me), part: p.name}, `Give ${brief(p.name, 40)} to ${me}?`) !== null) { told("It is on."); draw(true); } }, {label: `Switch ${p.name} on`, at: "switch " + p.name}),
+        button("What it may do", async () => { const r = await run("part", {part: p.name}); tell_(clean(r.out || r.err)); }, {label: `What ${p.name} may do`}), button("What it complained about", async () => { const r = await run("part-log", {part: p.name}); tell_(clean(r.out || r.err)); }, {label: `What ${p.name} complained about`})),
+        make("details", {}, make("summary", {textContent: "A newer one, an older one, or none"}), row(
+          button("What would be new?", async () => tell_(went(await run("shelf-diff", {part: p.name}))), {label: `What would be new in ${p.name}?`}),
+          button("Update\u2026", async () => { const t = await agrees("shelf-update", {part: p.name}, `Update ${brief(p.name, 40)} for all who have it?`); if (t !== null) { told(sentence(clean(t).trim().split("\n").pop())); draw(true); } }, {label: `Update ${p.name}`}),
+          button("Go back\u2026", async () => { if (!await sure(`Go back to the ${brief(p.name, 40)} from before?`, [make("p", {textContent: "It is the last one that was here before this one, for all who have it. If it may do something else than you agreed to, you are asked first."})], "Go back")) return; const t = await agrees("shelf-back", {part: p.name}, `Go back to the ${brief(p.name, 40)} from before?`); if (t !== null) { told(sentence(clean(t).trim().split("\n").pop())); draw(true); } }, {label: `Go back to the ${p.name} from before`}),
+          button("Remove\u2026", async () => { if (!await sure(`Remove ${brief(p.name, 40)}?`, [make("p", {textContent: "It goes for every agent, with all that it kept and what you set for it. Its versions from before go too, so there is no going back. Switching it off keeps all of that."})], "Remove it")) return; went(await run("part-gone", {part: p.name})); told(`${brief(p.name, 40)} is gone.`); draw(true); }, {line: true, label: `Remove ${p.name}`}))), out);
+      return e;
+    };
+    const panels = v.parts.filter(p => p.on).flatMap(p => p.commands.filter(c => /^panel-./.test(c.name)).map(c => ({...c, part: p.name})));
+    if (panels.length) box.append(section("What its parts show", ...panels.map(c => panel(me, c))));
+    box.append(...v.parts.length ? [panels.length ? make("h2", {className: "next", textContent: "What it has"}) : titled("What it has"), ...v.parts.map(one)] : [make("div", {className: "empty"}, make("p", {textContent: "There are no parts here yet."}), make("p", {}, leads(to("shelf", "", {for: kind(me)}), "Get one from a shelf")), small("In a terminal, harness part new NAME writes a first one, and harness part add brings one in from a folder or an address."))], ...v.parts.length ? [make("p", {className: "note"}, "A part's own settings are lines in ", leads(to("settings", me), "what it may do"), ". ", leads(to("shelf", "", {for: kind(me)}), "Get another one"), ".")] : []);
+  },
+  hear(v, name, worker) { if (!worker) shown_by(v, name); if ("broke" in v && name === at.agent) fresh(); },
+};
+"##

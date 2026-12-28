@@ -16,6 +16,7 @@ How time is split. The model is a process of its own. It writes down when the la
 came and when the last byte of the answer left. What is left of the whole time is the harness."""
 import argparse, collections, glob, hashlib, hmac, http.client, json, os, platform, random, re, shutil, signal, socket
 import statistics, subprocess, sys, tempfile, threading, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import pinned
 
 BLOOD = os.environ.get("VERSUS_BLOOD") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOOD_DOCS = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/docs"
@@ -23,7 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ROOT = os.environ.get("VERSUS_ROOT") or REPO + "/target/versus"
 NODE24 = os.environ.get("VERSUS_NODE24") or next(iter(sorted(glob.glob(ROOT + "/node/node-v24*/bin/node"))), ROOT + "/node/node-v24")
 NODE22 = os.environ.get("VERSUS_NODE22") or shutil.which("node") or "node"
-ENV = {**os.environ, "PATH": f"{os.path.expanduser('~/.blood/bin')}:{os.environ['PATH']}"}
+ENV = {**os.environ, "PATH": pinned.path()}
 KEY, FACT = "sk-pretend-0123456789abcdef", "The boiler is in the kitchen."
 now = time.perf_counter
 

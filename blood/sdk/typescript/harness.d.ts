@@ -29,8 +29,10 @@ interface About {
     look?: boolean;
     /** `host.file`: the files that come with messages. */
     files?: boolean;
-    /** `host.file` for recordings, and what is said in them counts as said by whoever sent it. */
+    /** `host.file` for voice notes, and what is said in one counts as said by whoever sent it. */
     voice?: boolean;
+    /** `host.beside`: a file it made, sent to whoever the agent has just said something to. */
+    beside?: boolean;
   };
 }
 
@@ -40,7 +42,7 @@ interface ToolMore {
   /** It takes the place of the agent's tool with this name. */
   replaces?: boolean;
   /** Why the owner has to say yes first, or a function that says so for one call. */
-  ask?: string | ((input: any, host: Host) => Gives<string | null | undefined | false | void>);
+  ask?: string | ((input: any, host: Host) => Gives<string | (string | number)[] | null | undefined | false | void>);
 }
 
 interface Call { id?: string; name: string; args?: any }
@@ -66,7 +68,10 @@ interface Fetched {
   data?: string;
   json(): any;
 }
-interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string; /** Gives `data` instead of `text`. */ bytes?: boolean }
+interface FetchMore { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: { [name: string]: string }; body?: string | Json; /** The name of a key. */ secret?: string; /** Gives `data` instead of `text`. */ bytes?: boolean;
+  /** These four only with a `secret`. Bytes in base64 in place of `body`. */ data?: string; /** How long it may take, up to 600. Without it 60. */ seconds?: number;
+  /** The most it can cost, in dollars. It is set aside before the request goes out, and refused if the agent doesn't have it. */ costs?: number;
+  /** A key for `host.get` that is there until `host.paid`, so that it is known after a crash that this was begun. */ mark?: string }
 
 interface Host {
   /** What the owner set for this part, with `harness part set`. */
@@ -93,7 +98,13 @@ interface Host {
   wake(text: string): void;
   recall(words: string): any;
   /** A file that came with a message, by what is after `attached:`. `data` is base64. Needs `files`, or `voice` for a recording. */
-  file(id: string): { type: string; size: number; data: string };
+  file(id: string): { type: string; size: number; data: string; /** Whoever wrote said this into their phone for that very message. At `arrive` only for what is in `files`. */ spoken: boolean };
+  /** Keeps these bytes, in base64, as a file of the agent, and gives its `attached:ID`. */
+  give(data: string): string;
+  /** At `result` of `say`: sends a file it has just given to where the words went. Needs `beside`. */
+  beside(id: string): void;
+  /** What the requests with `costs` since the last time did cost, in dollars. The rest of what was set aside goes back. */
+  paid(cost: number): void;
   /** What is due has `at` 0 if it waits for something to happen. */
   look(what: "me" | "tools" | "models" | "notes" | "due" | "workers" | "money" | "messages" | "earlier", most?: number): any;
   /** Only in a job. It may take days, and goes on after a restart. */
@@ -111,17 +122,20 @@ interface Host {
 
 interface Moments {
   /** Something arrived. Give back what should change of it, or `{ drop: true }`. */
-  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean } | null | undefined | void>;
+  arrive: (message: { from: string; text: string; trust: "owner" | "team" | "outside"; urgent: boolean; to: string; /** What really came with it, as `attached:ID` each. A line in `text` can be typed by anybody. */ files: string[] }, host: Host) => Gives<{ text?: string; urgent?: boolean; drop?: boolean; /** Said at once to whoever wrote. */ tell?: string } | null | undefined | void>;
   /** A turn starts. The text you give back is added to it. */
-  turn: (turn: { text: string }, host: Host) => Gives<string | null | undefined | void>;
+  turn: (turn: { text: string; from: string[] }, host: Host) => Gives<string | null | undefined | void>;
   /** A request goes to the model. Give back what should change of it. */
   ask: (request: { system: string; tools: string[]; messages: Message[] }, host: Host) => Gives<{ system?: string; tools?: string[]; messages?: Message[] } | null | undefined | void>;
   /** A tool is about to be used. */
-  call: (call: { name: string; args: any }, host: Host) => Gives<{ refuse: string } | { ask: string } | null | undefined | void>;
+  /** `acts`: others will notice, because it sends, pays or posts. */
+  call: (call: { name: string; args: any; acts: boolean }, host: Host) => Gives<{ refuse: string } | { ask: string | (string | number)[]; shows?: string } | null | undefined | void>;
   /** A tool has answered. Give back another text for the agent. */
   result: (result: { name: string; args: any; text: string; outside: boolean }, host: Host) => Gives<string | object | null | undefined | void>;
   /** A turn is about to end with these words. A text you give back sends the agent on. */
   settle: (end: { text: string; step: number }, host: Host) => Gives<string | null | undefined | false | void>;
+  /** Something is about to be forgotten: a note, everything with some words, or `all`, because the agent is erased. Do away with what you keep of it elsewhere. */
+  forget: (what: { key?: string; note?: string; words?: string; all?: true }, host: Host) => Gives<void>;
 }
 
 declare function part(about: About): void;

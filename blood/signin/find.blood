@@ -1,0 +1,135 @@
+/// Finds out from a server for the Model Context Protocol who signs people in for it, and gets a client there.
+///
+/// It goes by the authorization part of the protocol's version 2026-07-28, and by RFC 9728, 8414 and 7591.
+namespace harness.signin
+
+/// How the client shows who it is.
+@derive(Copy, Eq)
+enum How { Nothing, Post, Basic }
+
+fn How.name(h: How) -> str { match h { .Nothing => "none", .Post => "post", .Basic => "basic" } }
+fn how_of(name: str) -> How { match name { "none" => .Nothing, "post" | "client_secret_post" => .Post, _ => .Basic } }
+
+/// Whoever signs people in.
+struct Service {
+    issuer: str = ""
+    authorize: str = ""
+    token: str = ""
+    register: str = ""
+    device: str = ""
+    revoke: str = ""
+    how: How = .Post
+    /// It promised to say who it is with every answer that comes by the browser.
+    says_issuer: bool = false
+    /// It gives something to renew a key with only if asked for that.
+    offline: bool = false
+}
+
+/// What it says about itself, if that is about `issuer` and nobody else, and if it knows PKCE.
+fn read_service(text: str, issuer: str) -> Service fails { Oops } {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    let v: std.json.Value = parsed ?? .Null
+    if word(v, "issuer") == "" || word(v, "issuer") != issuer { fail oops("What ${harness.line.brief(issuer)} says about itself is about somebody else, so it isn't believed.") }
+    // Without it, whoever sees the answer in the browser could use it. The protocol says not to go on.
+    if !words(v, "code_challenge_methods_supported").contains("S256") { fail oops("${harness.line.brief(issuer)} doesn't say that it knows PKCE with S256, and without that a sign-in isn't safe.") }
+    let s = Service {
+        issuer: issuer.clone(), authorize: word(v, "authorization_endpoint"), token: word(v, "token_endpoint"), register: word(v, "registration_endpoint"), device: word(v, "device_authorization_endpoint"),
+        revoke: word(v, "revocation_endpoint"), says_issuer: yes(v, "authorization_response_iss_parameter_supported"), offline: words(v, "scopes_supported").contains("offline_access"),
+    }
+    if s.authorize == "" || s.token == "" { fail oops("${harness.line.brief(issuer)} doesn't say where to sign in.") }
+    let ways = words(v, "token_endpoint_auth_methods_supported")
+    // This is what it means to say nothing, by RFC 8414.
+    s.how = if ways.contains("client_secret_post") { .Post } else { .Basic }
+    s
+}
+
+/// Where an issuer may keep that, in the order to look.
+fn places(issuer: str) -> Vec<str> {
+    let (origin, path) = parted(issuer)
+    let out = ["$origin/.well-known/oauth-authorization-server$path", "$origin/.well-known/openid-configuration$path"]
+    if path != "" { out.push("$origin$path/.well-known/openid-configuration") }
+    out
+}
+
+/// `https://host:port` and the path without a `/` at its end.
+fn parted(url: str) -> (str, str) {
+    let from = (url.find("://") ?? 0) + 3
+    let at = url.find_from("/", std.num.min<u64>(from, url.len())) ?? url.len()
+    let path = url[at..].clone()
+    path = path[..path.find("?") ?? path.len()].clone()
+    while path.ends_with("/") { path = path[..path.len() - 1].clone() }
+    (url[..at].clone(), path)
+}
+
+/// Whether what calls itself `resource` is the server at `address`, or all of its host's paths above that one. The key is then for `resource`.
+/// RFC 9728 wants the very same address. Servers that name only their host are common, and a host can speak for what is on it.
+fn speaks_for(resource: str, address: str) -> bool {
+    let r = std.url.parse(resource) catch { _ => return false }
+    let a = std.url.parse(address) catch { _ => return false }
+    if r.host == "" || r.origin() != a.origin() || r.query is .Some(_) && r.text != a.text { return false }
+    let (_, mine) = parted(r.text)
+    let (_, whole) = parted(a.text)
+    mine == "" || mine == whole || whole.starts_with("$mine/")
+}
+
+/// The value of `name` in a `WWW-Authenticate`.
+fn in_challenge(header: str, name: str) -> str {
+    let at: u64 = 0
+    loop {
+        let found: Option<u64> = try header.find_from("$name=", at)
+        let .Some(f) = found else { return "" }
+        at = f + name.len() + 1
+        if f == 0 || header.byte(f - 1) != ' ' && header.byte(f - 1) != ',' { continue }
+        let rest = header[at..].clone()
+        return if rest.starts_with("\"") { rest[1..rest.find_from("\"", 1) ?? rest.len()].clone() } else { rest[..rest.find(",") ?? rest.len()].trim().clone() }
+    }
+}
+
+/// What a server wants: who signs people in, what the key is for, and what to ask for.
+struct Wants { service: Service, resource: str, scope: str }
+
+const HELLO: str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"harness\",\"version\":\"1\"}}}"
+
+fn find(server: str, a: Around) -> Wants needs { Plain } fails { Oops } {
+    let first = a.look(.{ url: server.clone(), json: HELLO, headers: ["accept: text/event-stream"] })?
+    if first.status / 100 == 2 { fail oops("This server lets everyone in, so it needs no sign-in. It needs a `route` in broker.settings whose key file holds the word `none`, and a line in `servers`.") }
+    let challenge = header(first.head, "www-authenticate")
+    let (origin, path) = parted(server)
+    let told = in_challenge(challenge, "resource_metadata")
+    let where_: Vec<str> = if told != "" { [told] } else if path != "" { ["$origin/.well-known/oauth-protected-resource$path", "$origin/.well-known/oauth-protected-resource"] } else { ["$origin/.well-known/oauth-protected-resource"] }
+    let (issuer, resource, scope) = (origin.clone(), server.clone(), in_challenge(challenge, "scope"))
+    for w in where_ {
+        let got = a.look(.{ url: w.clone() })?
+        if got.status != 200 { continue }
+        let v = got.json()
+        if !speaks_for(word(v, "resource"), server) { fail oops("What this server says about its keys is about another one, so it isn't believed.") }
+        resource = word(v, "resource")
+        let all = words(v, "authorization_servers")
+        if !all.is_empty() { issuer = all[0].clone() }
+        if scope == "" { scope = std.text.join(words(v, "scopes_supported"), " ") }
+        break
+    }
+    // Servers from before RFC 9728 was part of the protocol are their own issuers.
+    for p in places(issuer) {
+        let got = a.look(.{ url: p.clone() })?
+        if got.status != 200 { continue }
+        let service = read_service(got.body, issuer)?
+        for at in [service.authorize.clone(), service.token.clone(), service.register.clone(), service.device.clone(), service.revoke.clone()] { if at != "" { let _ = a.allows(at)? } }
+        return .{ service, resource, scope }
+    }
+    fail oops("This server wants a sign-in, and doesn't say where. ${if first.status == 401 { "" } else { "It answered with status ${first.status}. " }}Is it the right address?")
+}
+
+/// A client of our own at a service that gives them to everyone. `redirect` is where the browser comes back to.
+fn Service.new_client(s: Service, a: Around, redirect: str, scope: str) -> (str, str, How) needs { Plain } fails { Oops } {
+    if s.register == "" { fail oops("${harness.line.brief(s.issuer)} doesn't give a client to whoever asks. Register one there, with $redirect as its address, and give its number with --client NUMBER.") }
+    let more = if scope == "" { "" } else { ",\"scope\":${std.json.encode(scope)}" }
+    let grants = if s.device == "" { "" } else { ",\"$DEVICE_GRANT\"" }
+    let got = a.look(.{ url: s.register.clone(), json: "{\"client_name\":\"Harness\",\"application_type\":\"native\",\"redirect_uris\":[${std.json.encode(redirect)}],\"grant_types\":[\"authorization_code\",\"refresh_token\"$grants],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"none\"$more}" })?
+    let v = got.json()
+    let (client, secret) = (word(v, "client_id"), word(v, "client_secret"))
+    if got.status / 100 != 2 || client == "" { fail oops("${harness.line.brief(s.issuer)} doesn't give us a client (${got.status}, ${known_error(word(v, "error"))}).") }
+    let how = word(v, "token_endpoint_auth_method")
+    let shows: How = if secret == "" { .Nothing } else if how == "" { s.how } else { how_of(how) }
+    (client, secret, shows)
+}

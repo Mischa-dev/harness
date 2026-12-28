@@ -6,6 +6,7 @@ namespace harness.store
 pub layer Shelf.Alone(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
     fn has(name: str) -> bool fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.head_place(s.key_of(name))? }))? != 0 }
     fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.found(s.key_of(name), whole)? }))? }
+    fn last(name: str) -> Option<Last> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.last(s.key_of(name))? }))? }
     fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError } {
         mine(store.try_with_mutex({ mut s => let at = s.born_with(name, due, life, letters)?; s.save()?; at != 0 }))?
     }

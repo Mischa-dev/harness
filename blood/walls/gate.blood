@@ -22,6 +22,7 @@ pub struct Gate {
 
 pub fn Gate.new(move policy: Policy) -> Gate needs { Toolbox } {
     let specs = Toolbox.specs()
+    if !policy.never.is_empty() { specs.retain { s => !policy.never.contains(s.name) } }
     harness.small.sort(mut specs) { a, b => if a.hidden == b.hidden { a.name < b.name } else { b.hidden } }
     let shown = specs.count { s => !s.hidden }
     Gate { policy, specs, shown }

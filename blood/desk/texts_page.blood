@@ -1,0 +1,75 @@
+/// Changing a file of the owner's: what is there, what would be different, what the harness says about it, and the way back.
+namespace harness.desk
+
+const TEXTS: str = r##"
+// ---- Changing one file ----
+
+const unsaved = new Map();
+window.addEventListener("beforeunload", e => { if (unsaved.size) e.preventDefault(); });
+async function editor(file, {rows = 16, lines = []} = {}) {
+  let v = await ours({do: "text", file}), wait = 0, turn_ = 0;
+  const box = make("div", {className: "editor"}), text = make("textarea", {value: unsaved.get(file) ?? v.text, rows, spellcheck: false, autocapitalize: "off", autocomplete: "off"}), says = make("div", {className: "says"}), review = make("section", {hidden: true, className: "review"}), past = make("div");
+  text.dataset.at = "text"; text.setAttribute("aria-label", `The text of ${file}`); says.setAttribute("role", "status"); text.classList.add("mono"); if (/settings$/.test(file)) text.wrap = "off";
+  const changed = () => text.value !== v.text;
+  const finding = f => { const own = !f.file || f.file === file || f.who === "" && f.file === "", li = make("li", {}, make("b", {textContent: `${f.who ? `${f.who}: ` : ""}${f.line && !f.who ? `line ${f.line}: ` : ""}`}), sentence(f.what) + ".");
+    if (f.line && own) li.append(" ", button("Go there", () => { const all = text.value.split("\n"), at_ = all.slice(0, f.line - 1).join("\n").length + (f.line > 1 ? 1 : 0); text.focus(); text.setSelectionRange(at_, at_ + (all[f.line - 1] ?? "").length); text.scrollTop = Math.max(0, (f.line - 5) * parseFloat(getComputedStyle(text).lineHeight)); }, {kind: "quiet", label: `Go to line ${f.line}`})); return li; };
+  const judge_ = found => says.replaceChildren(...found.length ? [make("p", {className: "bad", textContent: found.length === 1 ? "\u2717 The harness can't read this:" : `\u2717 The harness finds ${found.length} mistakes:`}), make("ul", {className: "plain"}, ...found.map(finding))] : [make("p", {className: "good", textContent: "\u2713 The harness can read this."})]);
+  // Both are looked at a moment after the last key, so nobody has to ask for it.
+  const check = async () => { const mine = ++turn_, t = text.value, r = await ours({do: "try", file, text: t}); if (mine === turn_) judge_(r.found); return r; };
+  const shut = () => { review.hidden = true; review.replaceChildren(); };
+  const typed_ = () => { changed() ? unsaved.set(file, text.value) : unsaved.delete(file); shut(); marks(); clearTimeout(wait); wait = setTimeout(() => check().catch(e => says.replaceChildren(make("p", {className: "bad", textContent: e.message}))), 500); };
+  const mine_ = make("p", {className: "warn-box", hidden: !unsaved.has(file) || unsaved.get(file) === v.text, textContent: "This is what you wrote before. It isn't saved yet."});
+  const marks = () => { if (!changed()) mine_.hidden = true; see.off = leave.off = !changed(); able(); see.disabled ||= see.off; leave.disabled = leave.off; };
+  const load = t => { text.value = t; typed_(); };
+  const see = button("Look at the changes", async () => {
+    clearTimeout(wait); const r = await check(), moved = r.now !== v.text, ok = !r.found.length;
+    const save = button("Save", () => write(r.mark), {kind: "yes"}); save.off = save.disabled = !ok; save.dataset.ours = "";
+    review.replaceChildren(make("h2", {textContent: "What will be different", tabIndex: -1}), ...moved ? [make("p", {className: "warn-box", textContent: "Somebody else has changed this file since you opened it. Below is everything that saving would change in what is there now, theirs too."}), row(button("Start from theirs", () => { v = {...v, text: r.now, mark: r.mark}; load(r.now); text.focus(); }))] : [], diffed(r.now, text.value),
+      ...ok ? [] : [make("p", {className: "bad", textContent: "It can't be saved like this. What is there now goes on as it is."})], row(save, button("Go on writing", () => { shut(); text.focus(); })));
+    review.hidden = false; review.firstChild.focus({preventScroll: true}); review.scrollIntoView({block: "nearest"});
+  });
+  const leave = button("Drop my changes", async () => { if (await sure("Drop your changes?", [make("p", {textContent: "What you wrote here is gone then. The file stays as it is."})], "Drop them")) { load(v.text); text.focus(); } });
+  see.dataset.ours = "";
+  const write = async mark => {
+    const was = v.text, r = await ours({do: "save", file, text: text.value, mark});
+    if (r.found) { judge_(r.found); throw new Error("It wasn't saved, because there is a mistake in it."); }
+    if (r.moved) { await see.onclick(); throw new Error("It wasn't saved, because somebody else changed the file a moment ago. Look once more."); }
+    unsaved.delete(file); v = await ours({do: "text", file}); text.value = v.text; marks(); told("Saved.");
+    review.replaceChildren(make("p", {className: "good", textContent: "\u2713 Saved. It counts from the next turn on.", tabIndex: -1}), row(button("Take it back", async () => { load(was); await see.onclick(); }))); review.hidden = false; review.firstChild.focus({preventScroll: true}); review.scrollIntoView({block: "nearest"}); history_(); ours({do: "home"}).then(v => { home = v; side(); }).catch(() => {}); look();
+  };
+  // Earlier versions, from this program and from git. Each is only looked at, or put into the box above to be saved like anything else.
+  const history_ = async () => {
+    const one = (name, about, get) => { const d = make("details", {}, make("summary", {}, make("b", {textContent: name}), " ", small(about))); d.addEventListener("toggle", async () => { if (!d.open || d.children.length > 1) return; try { const t = await get(); d.append(make("p", {className: "note", textContent: "What has changed since then:"}), diffed(t, v.text), row(button("Put this back\u2026", async () => { load(t); await see.onclick(); }, {label: `Put back what was there: ${name}`}))); } catch (e) { d.append(make("p", {className: "bad", textContent: e.message})); } }); return d; };
+    const own = v.before.map(at_ => one(`Until ${when(Number(at_))}`, "", async () => (await ours({do: "old", file, at: String(at_)})).text)); let git = [];
+    try { const r = await ours({do: "git", file}); if (!r.code) git = r.out.split("\n").filter(Boolean).map(l => l.split("\t")).map(([hash, at_, ...about], i) => one(when(Number(at_) * 1000), `${i ? "" : "the last commit: "}${brief(about.join(" "), 80)}`, async () => { const t = await ours({do: "git", file, at: hash}); if (t.code) throw new Error("It isn't in that commit."); return t.out; })); } catch {}
+    past.replaceChildren(...own.length ? [make("h2", {textContent: "Before it was changed here"}), ...own] : [], ...git.length ? [make("h2", {textContent: "In git"}), ...git] : []);
+  };
+  text.oninput = typed_; marks();
+  const add = make("select", {}, new Option("Put in a line\u2026", ""), ...lines.map(([l, about]) => new Option(`${l.split("\n")[0]}: ${about}`, l))); add.setAttribute("aria-label", "Put in a line"); add.onchange = () => { if (!add.value) return; const l = add.value; add.value = ""; const from = text.value.replace(/\n*$/, text.value ? "\n" : ""); load(from + l + "\n"); text.focus(); text.setSelectionRange(from.length, from.length + l.length); text.scrollTop = text.scrollHeight; };
+  box.append(mine_, text, says, row(see, leave, ...lines.length ? [add] : []), review, past);
+  check().catch(() => {}); history_(); return box;
+}
+
+const LINES = [["run git", "a program it may start, in a sandbox"], ["git yes", "it may look at and change the history of its folder"], ["daily_limit 5", "dollars a day, then it stops and waits for you"], ["ask publish", "a tool that needs your yes each time"], ["protect docs", "what it can read and not change"], ["secret notes/private", "what it can't even read"], ["quiet 22:00-08:00", "when it leaves you alone"], ["zone Europe/Paris", "your time zone"], ["learns yes", "it may write skills, each with your yes"], ["send_files yes", "it may hand over files"], ["must tests run python3 -m unittest", "what has to hold before work counts as done"], ["must looks you Does it look right?", "you say yourself whether it holds"]];
+PAGES["agent settings"] = {
+  title: "Settings", alone: true,
+  async draw(box, {agent: me, q}) {
+    const which = q.get("file") ?? "settings", file = `agents/${kind(me)}/${which}`, skills = (await ours({do: "skills", of: me})).skills;
+    const files = [["settings", "What it may do"], ["agent.md", "Who it is"], ...skills.map(s => [`skills/${s.path}/SKILL.md`, `Skill: ${s.name}`])];
+    const pick = make("nav", {className: "row"}, ...files.map(([f, name]) => { const a = leads(to("settings", me, f === "settings" ? undefined : {file: f}), clean(name), {className: "pill"}); if (f === which) a.setAttribute("aria-current", "page"); return a; })); pick.setAttribute("aria-label", "Files of its settings");
+    const about = which === "settings" ? "One line is one setting. What isn't written here is as safe as it gets. docs/settings.md has every line." : which === "agent.md" ? "Who it is, in plain words. It reads this at the start of each turn, so what costs money or gives rights belongs into what it may do." : "It reads the first lines always, and all of it when it needs it.";
+    box.append(pick, make("p", {className: "note", textContent: about}), await editor(file, {lines: which === "settings" ? LINES : []}));
+  },
+};
+
+const MODEL = ["model NEW\npath /main/v1/messages\nid WHAT-THE-PROVIDER-CALLS-IT\nformat anthropic\ncontext 80000\nmax_output 8192\ninput 3\noutput 15", "a whole model to fill in"];
+PAGES.models = {
+  title: "Models", alone: true,
+  async draw(box) {
+    const list = make("div"), show = () => { list.replaceChildren(...models.length ? [wide("Models", make("table", {}, make("thead", {}, make("tr", {}, ...["Name", "What the provider calls it", "Used by", "Counted in dollars"].map(h => make("th", {scope: "col", textContent: h})))), make("tbody", {}, ...models.map((m, i) => make("tr", {}, make("th", {scope: "row", textContent: clean(m.name)}), make("td", {textContent: clean(m.id)}), make("td", {textContent: agents.filter(a => a.models?.includes(m.name)).map(a => a.name + (a.models[0] === m.name ? "" : " (spare)")).join(", ") || "nobody"}), make("td", {}, make("span", {className: m.priced ? "good" : "warn", textContent: m.priced ? "\u2713 yes" : "! no price, so no limit holds"})))))))] : [none(state === "up" ? "There are no models." : "This shows up as soon as the harness runs.")]); };
+    if (state === "up") take(await want("agents")); show(); this.show = show;
+    box.append(section("The models there are", list), section("Change them", make("p", {className: "note", textContent: "This is the file settings, for all agents. Providers and keys are in broker.settings, which this page never shows. Change those in an editor."}), await editor("settings", {lines: [MODEL, ["input 3", "dollars for a million tokens it reads"], ["output 15", "dollars for a million tokens it writes"], ["pictures yes", "it can see"]]})));
+  },
+  known() { this.show?.(); },
+};
+"##

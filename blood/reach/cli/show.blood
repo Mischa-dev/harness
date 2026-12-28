@@ -1,0 +1,39 @@
+/// `harness reach [AGENT]`: what programs may reach, and what became of it.
+namespace harness.reach_cli
+
+const SHOWN: u64 = 40
+
+fn show(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
+    let all = [e.name.clone() for e in std.sys.Fs.list("$root/agents") catch { _ => [] } if !(e.kind is .File) && !e.name.starts_with(".")]
+    all.sort()
+    if !args.is_empty() && !all.contains(args[0]) { std.sys.Stdio.eprintln("There is no agent called ${plain(args[0], 80)}."); return 1 }
+    let asked: Vec<str> = if args.is_empty() { all.clone() } else { args[..1].to_vec() }
+    for a in asked { say_all("$root/agents/$a", a, !args.is_empty()) }
+    0
+}
+
+priv fn text_of(file: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read(file) catch { _ => return "" }) }
+
+priv fn say_all(folder: str, name: str, asked: bool) needs { std.sys.Fs, std.sys.Stdio } {
+    let may: Vec<str> = []
+    for f in ["from", "settings"] { for l in text_of("$folder/$f").lines() {
+        if !l.trim().starts_with("reach ") { continue }
+        let value = l.trim()[6..].trim()
+        for p in harness.reach.places(value) ?? [] {
+            let where = "${p.host}${if p.port == 443 { "" } else { ":${p.port}" }}${if p.private { " (private)" } else { "" }}"
+            if !may.contains(where) { may.push(where) }
+        }
+    } }
+    let kept = [l.clone() for l in text_of("$folder/reached").lines() if l != ""]
+    if may.is_empty() && kept.is_empty() && !asked { return }
+    let out = if may.is_empty() { "$name's programs have no network. `harness set $name reach npm` would let them fetch from npm.\n" } else { "$name's programs may reach ${std.text.join(may, ", ")}, over https and nothing else.\n" }
+    for l in kept[kept.len().saturating_sub(SHOWN)..] {
+        let w = l.split("\t")
+        if w.len() < 5 { continue }
+        let ms: Option<i64> = try w[0].parse_i64()
+        let when = std.time.format_rfc3339(std.time.Timestamp { ns: (ms ?? 0) * 1_000_000 })
+        out.push("  ${when[..10]} ${when[11..16]} UTC  ${w[1]}  ${w[2]}${if w[3] == "" { "" } else { "  ${plain(w[3], 200)}" }}  (${plain(w[4], 80)})\n")
+    }
+    let _ = try std.sys.Stdio.write_out(out)
+}

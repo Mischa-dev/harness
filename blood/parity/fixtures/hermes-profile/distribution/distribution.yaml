@@ -1,0 +1,20 @@
+name: reading-room
+version: 0.3.1
+description: Reads new papers each week and keeps a list of the good ones.
+hermes_requires: ">=1.0.0"
+author: Example Lab
+license: MIT
+env_requires:
+  - name: PAPERS_API_KEY
+    description: The key of the paper search
+    required: true
+  - name: PAPERS_FIELD
+    description: What to read about
+    required: false
+    default: agents
+distribution_owned:
+  - SOUL.md
+  - config.yaml
+  - mcp.json
+  - skills/
+  - cron/

@@ -45,7 +45,13 @@ priv fn anthropic_body(mut out: std.bytes.Bytes, p: Profile, r: harness.core.Req
         separate(mut out)
         out.push_str(if m.role is .User { r#"{"role":"user","content":["# } else { r#"{"role":"assistant","content":["# })
         let marked = i + 1 == r.stable || i + 1 == r.messages.len()
-        for j in 0..=last { anthropic_part(mut out, m.parts[j], pictures, if marked && j == last { mark } else { "" }) }
+        let after_text = false
+        for j in 0..=last {
+            // Nothing says that a model sees where one text ends and the next begins. What it said itself goes back as it was.
+            let gap = if after_text && m.role is .User { r"\n\n" } else { "" }
+            anthropic_part(mut out, m.parts[j], pictures, gap, if marked && j == last { mark } else { "" })
+            after_text = match m.parts[j] { .Text(text) => after_text || !text.is_empty(), .Opaque(_) => after_text, .Image { name, .. } => find_picture(pictures, name) is .None, _ => false }
+        }
         out.push_str("]}")
     }
     out.push_byte(']')
@@ -65,15 +71,17 @@ fn last_own(parts: Vec<harness.core.Part>) -> Option<u64> {
     .None
 }
 
-priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, pictures: Pictures, mark: str) {
+priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, pictures: Pictures, gap: str, mark: str) {
     if part is .Text(text) && text.is_empty() { return }
     if part is .Opaque(json) && type_of(json) is "reasoning" | "message" { return }
     separate(mut out)
     match part {
         .Opaque(json) => { out.push_str(json); return }
         .Text(text) => {
-            out.push_str(r#"{"type":"text","text":"#)
-            quoted(mut out, text)
+            out.push_str(r#"{"type":"text","text":""#)
+            out.push_str(gap)
+            escaped(mut out, text)
+            out.push_byte('"')
         }
         .Call { id, name, arguments } => {
             out.push_str(r#"{"type":"tool_use","id":"#)
@@ -102,8 +110,10 @@ priv fn anthropic_part(mut out: std.bytes.Bytes, part: harness.core.Part, pictur
             out.push_str(pictures.all[i].data)
             out.push_str("\"}")
         } else {
-            out.push_str(r#"{"type":"text","text":"#)
-            quoted(mut out, pictures.none)
+            out.push_str(r#"{"type":"text","text":""#)
+            out.push_str(gap)
+            escaped(mut out, pictures.none)
+            out.push_byte('"')
         }
     }
     out.push_str(mark)
@@ -157,6 +167,7 @@ fn said(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Pictu
     out.push_str(r#"{"role":"user","content":"#)
     if !shows { joined(mut out, parts); out.push_byte('}'); return }
     out.push_byte('[')
+    let gap = ""
     for part in parts {
         let text = if part is .Text(text) { text.clone() } else { "" }
         if part is .Image { media, name } {
@@ -169,15 +180,18 @@ fn said(mut out: std.bytes.Bytes, parts: Vec<harness.core.Part>, pictures: Pictu
                 out.push_str(pictures.all[i].data)
                 out.push_byte('"')
                 out.push_str(close)
+                gap = ""
             } else { text = pictures.none.clone() }
         }
         if text.is_empty() { continue }
         separate(mut out)
         out.push_str(r#"{"type":"#)
         quoted(mut out, text_type)
-        out.push_str(r#","text":"#)
-        quoted(mut out, text)
-        out.push_byte('}')
+        out.push_str(r#","text":""#)
+        out.push_str(gap)
+        escaped(mut out, text)
+        out.push_str("\"}")
+        gap = r"\n\n"
     }
     out.push_str("]}")
 }

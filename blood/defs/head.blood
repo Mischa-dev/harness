@@ -1,0 +1,293 @@
+/// What stands in the head of an `agent.md`: lines as in the settings, between two `---`.
+///
+/// ```text
+/// ---
+/// format 1
+/// name news
+/// run python3
+/// ---
+/// You read the papers for your owner.
+/// ```
+///
+/// There a line such as `run python3` asks. Only what the owner says yes to gets into `agents/NAME/from`, where it gives.
+namespace harness.defs
+
+pub const FORMAT: u64 = 1
+/// A definition is a text for people.
+pub const LONGEST: u64 = 65_536
+
+/// What a line does.
+@derive(Copy, Eq)
+pub enum Kind {
+    /// It is about the definition, and does nothing.
+    About
+    /// It says what the definition is made of.
+    Source
+    /// It counts at once. It takes something away, or says how something is done that the agent may do anyway.
+    Counts
+    /// It takes something away, and nobody who builds on this definition gives it back.
+    Forbids
+    /// It counts at once up to this many, which every agent has.
+    Upto { most: u64 }
+    /// It gives something, so the owner is asked.
+    Asks
+    /// It belongs to whoever runs the agent.
+    Private
+}
+
+pub struct Known {
+    pub name: str
+    pub kind: Kind
+    /// It may be there more than once.
+    pub many: bool = false
+}
+
+/// All there are, in the order in which they are written down. docs/agents.md has the same table.
+pub fn known() -> Vec<Known> {
+    [
+        .{ name: "format", kind: .About }, .{ name: "id", kind: .About }, .{ name: "name", kind: .About }, .{ name: "about", kind: .About }, .{ name: "version", kind: .About },
+        .{ name: "base", kind: .Source }, .{ name: "without", kind: .Source, many: true },
+        .{ name: "model_needs", kind: .About }, .{ name: "model_likes", kind: .About }, .{ name: "channel", kind: .About, many: true },
+        .{ name: "part", kind: .Source, many: true }, .{ name: "skill", kind: .Source, many: true }, .{ name: "set", kind: .Counts, many: true },
+        .{ name: "quiet", kind: .Counts },
+        .{ name: "forbid", kind: .Forbids, many: true }, .{ name: "protect", kind: .Forbids, many: true }, .{ name: "secret", kind: .Forbids, many: true }, .{ name: "ask", kind: .Forbids, many: true }, .{ name: "never", kind: .Forbids, many: true },
+        .{ name: "must", kind: .Forbids, many: true }, .{ name: "should", kind: .Forbids, many: true },
+        .{ name: "total_limit", kind: .Counts }, .{ name: "daily_limit", kind: .Upto { most: 15 } }, .{ name: "worker_limit", kind: .Upto { most: 1 } },
+        .{ name: "steps", kind: .Upto { most: 100 } }, .{ name: "turns_per_hour", kind: .Upto { most: 30 } }, .{ name: "messages_per_hour", kind: .Upto { most: 30 } }, .{ name: "unasked_per_day", kind: .Upto { most: 5 } },
+        .{ name: "gather", kind: .Counts }, .{ name: "bring", kind: .Counts }, .{ name: "keep", kind: .Counts }, .{ name: "notes", kind: .Counts }, .{ name: "fold", kind: .Counts },
+        // Work that isn't looked at can't fail, so this one loosens what the owner says has to hold.
+        .{ name: "aside", kind: .Asks, many: true },
+        .{ name: "run", kind: .Asks, many: true }, .{ name: "reach", kind: .Asks, many: true }, .{ name: "git", kind: .Asks }, .{ name: "send_files", kind: .Asks }, .{ name: "learns", kind: .Asks },
+        .{ name: "unprotect", kind: .Asks, many: true }, .{ name: "server", kind: .Asks, many: true }, .{ name: "wake_for", kind: .Asks }, .{ name: "look_every", kind: .Asks }, .{ name: "every", kind: .Asks, many: true },
+        .{ name: "owner", kind: .Private }, .{ name: "zone", kind: .Private }, .{ name: "files", kind: .Private }, .{ name: "model", kind: .Private },
+        .{ name: "also", kind: .Private }, .{ name: "helper", kind: .Private }, .{ name: "allow", kind: .Private }, .{ name: "definition", kind: .Private }, .{ name: "came", kind: .Private },
+    ]
+}
+
+/// Its place in that order.
+pub fn place_of(name: str) -> Option<u64> {
+    let all = known()
+    for i in 0..all.len() { if all[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// Whether nothing of this line counts before the owner said yes.
+/// `secret` is a wall that counts at once, and it hides from the checks too, which loosens what the owner says has to hold.
+pub fn asks(l: harness.settings.Setting) -> bool {
+    if l.name == "secret" { return true }
+    let all = known()
+    let .Some(i) = place_of(l.name) else { return true }
+    match all[i].kind {
+        // As many turns as it likes is what 0 means there.
+        .Upto { most } => millionths(l.value) > most * 1_000_000 || l.name == "turns_per_hour" && millionths(l.value) == 0
+        .Asks => !(l.name == "wake_for" && l.value == "worth" || l.value == "no" && !all[i].many)
+        .Private => true
+        _ => false
+    }
+}
+
+priv fn millionths(value: str) -> u64 {
+    let s = harness.settings.Setting { file: "", line: 0, name: "", value: value.clone() }
+    s.dollars() catch { _ => std.u64.MAX }
+}
+
+/// Whether nobody may leave out this line of a definition that theirs is based on.
+pub fn stays(name: str) -> bool {
+    let all = known()
+    if place_of(name) is .Some(i) { all[i].kind is .Forbids } else { false }
+}
+
+pub struct Head {
+    pub lines: Vec<harness.settings.Setting>
+    /// Who the agent is, in the words of the author.
+    pub prose: str
+}
+
+pub fn read(file: str, text: str) -> Head fails { harness.settings.Problem } {
+    let top = harness.settings.Setting { file: file.clone(), line: 1, name: "", value: "" }
+    if text.len() > LONGEST { fail top.wrong("this is longer than 64 KB") }
+    if looks_secret(text) is .Some(line) { fail harness.settings.Problem { file: file.clone(), line, what: SECRET.clone() } }
+    let all = [l.clone() for l in text.lines()]
+    // Without this, one letter that is lost at the top would make everything that is forbidden below it into words.
+    if all.is_empty() || all[0].trim_end() != "---" { fail top.wrong("it has to begin with a line `---`, then `format 1`, and what it asks for. `harness agent init` writes a first one") }
+    let out = Head { lines: [], prose: "" }
+    for i in 1..all.len() {
+        let t = all[i].trim()
+        if t == "---" {
+            if out.lines.is_empty() { fail top.wrong("the first line of the head has to be `format 1`") }
+            out.prose = std.text.join(all[i + 1..].to_vec(), "\n").trim().clone()
+            return out
+        }
+        if t == "" || t.starts_with("#") { continue }
+        let gap = t.find(" ") ?? t.len()
+        let l = harness.settings.Setting { file: file.clone(), line: i + 1, name: t[..gap].clone(), value: t[gap..].trim() }
+        if out.lines.is_empty() && l.name != "format" { fail l.wrong("the first line of the head has to be `format 1`") }
+        check(l, out.lines)?
+        out.lines.push(l)
+    }
+    fail top.wrong("the head has no end. A second line `---` is missing")
+}
+
+/// One value may only be there once, and so may a line. Whatever isn't known is wrong: something that a newer version forbids
+/// can't be passed over.
+priv fn check(l: harness.settings.Setting, before: Vec<harness.settings.Setting>) fails { harness.settings.Problem } {
+    if l.name.ends_with(":") { fail l.wrong("without the colon: `${shown(l.name[..l.name.len() - 1])} VALUE`") }
+    let all = known()
+    let .Some(i) = place_of(l.name) else { fail l.wrong("this harness knows no `${shown(l.name)}`. It may be a mistake, or for a newer one") }
+    if all[i].kind is .Private {
+        fail l.wrong(if l.name == "allow" { "a yes for good is said by whoever saw the question, so `allow` can't come with an agent" } else { "`${l.name}` belongs to whoever runs the agent, and can't come with it" })
+    }
+    if l.value == "" { fail l.wrong("`${l.name}` needs a value") }
+    if std.bytes.of_str(l.value).any({ b => b < 32 || b == 127 }) { fail l.wrong("this line has a character in it that can't be seen") }
+    for b in before {
+        // `must` and `should` share their names.
+        if b.name != l.name { if key_of(b) == key_of(l) { fail l.wrong("there is one of this name already, in line ${b.line}") }; continue }
+        if !all[i].many { fail l.wrong("`${l.name}` is there twice, also in line ${b.line}") }
+        if b.value == l.value { fail l.wrong("this is there twice, also in line ${b.line}") }
+        if key_of(b) == key_of(l) { fail l.wrong("there is one of this name already, in line ${b.line}") }
+    }
+    check_value(l)?
+}
+
+/// What two lines can't share: the name of a part, a skill, a check or a time, or a setting of a part.
+pub fn key_of(l: harness.settings.Setting) -> str {
+    let words = l.value.split(" ")
+    match l.name {
+        "part" | "skill" | "every" => "${l.name} ${words[0]}"
+        "must" | "should" => "must ${words[0]}"
+        "set" => if words.len() > 1 { "set ${words[0]} ${words[1]}" } else { l.value.clone() }
+        _ => "${l.name} ${l.value}"
+    }
+}
+
+priv fn check_value(l: harness.settings.Setting) fails { harness.settings.Problem } {
+    let words = [w.clone() for w in l.value.split(" ") if w != ""]
+    match l.name {
+        "format" => if l.value != "$FORMAT" { fail l.wrong("this is for another version of this program, which reads format $FORMAT") }
+        "id" => if !is_id(l.value) { fail l.wrong("this isn't an id, or a letter of it is wrong. Leave the line out, and `harness agent init` gives it one") }
+        "name" => if !is_name(l.value, 64) { fail l.wrong("a name has letters, digits, - and _") }
+        "base" => check_source(l, l.value)?
+        "part" | "skill" => {
+            if words.len() < 2 { fail l.wrong("it looks like `${l.name} NAME SOURCE`, such as `${l.name} search ../shared/search${if l.name == "part" { ".js" } else { "" }}`") }
+            if !is_plain_name(words[0]) { fail l.wrong("its name has small letters, digits, - and _") }
+            if words[0] == TIMES && l.name == "part" { fail l.wrong("`$TIMES` is the part that `every` lines make") }
+            check_source(l, l.value[words[0].len()..].trim())?
+        }
+        "set" => if words.len() < 3 { fail l.wrong("it looks like `set PART NAME VALUE`") }
+        "quiet" => {
+            let ends = l.value.split("-")
+            if ends.len() != 2 || !is_time(ends[0]) || !is_time(ends[1]) { fail l.wrong("`quiet` looks like 22:00-08:00") }
+        }
+        "daily_limit" | "worker_limit" | "total_limit" => { let _ = l.dollars()? }
+        "steps" => { let _ = l.number(1_000)? }
+        "unasked_per_day" => { let _ = l.number(1_000)? }
+        "turns_per_hour" | "messages_per_hour" => { let _ = l.number(100_000)? }
+        "gather" => { let _ = l.number(1_440)? }
+        "bring" => { let _ = l.number(65_536)? }
+        "keep" | "notes" | "fold" => { let _ = l.number(1_000_000)? }
+        "look_every" => if l.number(525_600)? < 5 { fail l.wrong("`look_every` is in minutes, and at least 5") }
+        "git" | "send_files" | "learns" => if l.value != "yes" && l.value != "no" { fail l.wrong("`${l.name}` is yes or no") }
+        "reach" => {
+            let all = harness.reach.places(l.value) catch { harness.reach.Wrong { why } => fail l.wrong(why) }
+            if all.any({ p => p.private }) { fail l.wrong("what is inside of somebody's network, only they can say: `harness set NAME reach ${l.value}`") }
+        }
+        "wake_for" => if l.value != "all" && l.value != "worth" { fail l.wrong("`wake_for` is `worth`, or `all` to look at everything") }
+        "run" | "server" | "protect" | "unprotect" | "secret" | "ask" | "never" => if words.len() > 1 && (l.name == "run" || l.name == "server" || l.name == "ask" || l.name == "never") { fail l.wrong("one at a time: `${l.name} ${shown(words[0])}`, and the next on a line of its own") } else if l.name == "never" && l.value == "say" { fail l.wrong("it needs `say`: without that it couldn't answer") }
+        "must" | "should" => check_proof(l, words)?
+        "every" => if !(times_of(l) is .Some(_)) { fail l.wrong("it looks like `every NAME WHEN WORDS`. WHEN is 08:00, `weekdays 08:00`, `monday 08:00`, or a number of minutes from 5 on") }
+        "model_needs" => if !(needs_of(l.value) is .Some(_)) { fail l.wrong("it looks like `model_needs pictures context 100000 output 8000`, with any of these") }
+        _ => {}
+    }
+}
+
+/// `harness.home` reads these for good. This says what is wrong before anybody installs it.
+priv fn check_proof(l: harness.settings.Setting, words: Vec<str>) fails { harness.settings.Problem } {
+    let i: u64 = 1
+    while i + 1 < words.len() && (words[i] == "least" || words[i] == "within" || words[i] == "with") {
+        if words[i] == "with" {
+            if words[i + 1] != "before" && words[i + 1] != "did" { fail l.wrong("it is `with before` or `with did`") }
+            i += 2
+            continue
+        }
+        let n: Option<u64> = try words[i + 1].parse_u64()
+        if !(n is .Some(n) && n > 0 && (words[i] == "least" || n <= 3_600)) { fail l.wrong("`least` needs a number of tests, and `within` one of seconds up to 3600") }
+        i += 2
+    }
+    if words.is_empty() || !is_name(words[0], 64) || i + 1 >= words.len() || !["run", "same", "file", "part", "you"].any({ k => k == words[i] }) || words[i] == "part" && i + 2 >= words.len() {
+        fail l.wrong("it looks like `${l.name} NAME run PROGRAM ARGUMENTS`, `${l.name} NAME same PATHS`, `${l.name} NAME file PATHS`, `${l.name} NAME part PART TOOL` or `${l.name} NAME you QUESTION`")
+    }
+}
+
+priv fn check_source(l: harness.settings.Setting, text: str) fails { harness.settings.Problem } {
+    if Source.read(text) is .Err(why) { fail l.wrong(why) }
+}
+
+pub fn is_name(name: str, most: u64) -> bool {
+    name != "" && name.len() <= most && std.bytes.of_str(name).all({ b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' })
+}
+
+/// As a part has.
+pub fn is_plain_name(name: str) -> bool { is_name(name, 32) && !std.bytes.of_str(name).any({ b => b >= 'A' && b <= 'Z' }) }
+
+priv fn is_time(text: str) -> bool {
+    let b = std.bytes.of_str(text)
+    if b.len() != 5 || b[2] != ':' || !b.all({ x => x == ':' || x >= '0' && x <= '9' }) || b[4] == ':' || b[3] == ':' || b[0] == ':' || b[1] == ':' { return false }
+    b[0] < '2' && b[3] < '6' || b[0] == '2' && b[1] < '4' && b[3] < '6'
+}
+
+pub struct Every { pub name: str, pub when: str, pub words: str }
+
+/// What an `every` line says.
+pub fn times_of(l: harness.settings.Setting) -> Option<Every> {
+    let words = [w.clone() for w in l.value.split(" ") if w != ""]
+    if words.len() < 3 || !is_plain_name(words[0]) { return .None }
+    let day = ["weekdays", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].any({ d => d == words[1] })
+    if day && (words.len() < 4 || !is_time(words[2])) { return .None }
+    let minutes: Option<u64> = try words[1].parse_u64()
+    if !day && !is_time(words[1]) && !(minutes is .Some(m) && m >= 5 && m <= 525_600) { return .None }
+    let n = if day { 3 } else { 2 }
+    .Some(Every { name: words[0].clone(), when: std.text.join(words[1..n].to_vec(), " "), words: std.text.join(words[n..].to_vec(), " ") })
+}
+
+pub struct ModelNeeds { pub pictures: bool = false, pub context: u64 = 0, pub output: u64 = 0 }
+
+pub fn needs_of(value: str) -> Option<ModelNeeds> {
+    let words = [w.clone() for w in value.split(" ") if w != ""]
+    let out = ModelNeeds {}
+    let i: u64 = 0
+    while i < words.len() {
+        if words[i] == "pictures" { out.pictures = true; i += 1; continue }
+        if i + 1 >= words.len() { return .None }
+        let n: Option<u64> = try words[i + 1].parse_u64()
+        let .Some(n) = n else { return .None }
+        match words[i] { "context" => { out.context = n }, "output" => { out.output = n }, _ => { return .None } }
+        i += 2
+    }
+    .Some(out)
+}
+
+pub const SECRET: str = "this looks like a key. A definition has the names of keys and never one itself. If it was shared already, get a new one"
+
+/// How keys of well-known services begin, and how many letters follow at least.
+priv const KEYS: [(str, u64); 10] = [("sk-", 20), ("ghp_", 30), ("gho_", 30), ("github_pat_", 30), ("glpat-", 20), ("xoxb-", 20), ("xoxp-", 20), ("AKIA", 16), ("AIza", 30), ("sk_live_", 20)]
+
+/// The line with something that looks like a key. It is never repeated.
+pub fn looks_secret(text: str) -> Option<u64> {
+    let n: u64 = 0
+    for l in text.lines() {
+        n += 1
+        if l.contains("PRIVATE KEY-----") { return .Some(n) }
+        for (start, least) in KEYS {
+            let at: Option<u64> = try l.find(start)
+            let .Some(at) = at else { continue }
+            let before = at > 0 && is_name(l[at - 1..at], 1)
+            let tail = std.bytes.of_str(l[at + start.len()..])
+            let long: u64 = 0
+            while long < tail.len() && (tail[long] == '-' || tail[long] == '_' || tail[long] >= '0' && tail[long] <= '9' || tail[long] >= 'A' && tail[long] <= 'Z' || tail[long] >= 'a' && tail[long] <= 'z') { long += 1 }
+            let digits: u64 = 0
+            for b in tail[..long] { if b >= '0' && b <= '9' { digits += 1 } }
+            if !before && long >= least && digits > 1 { return .Some(n) }
+        }
+    }
+    .None
+}

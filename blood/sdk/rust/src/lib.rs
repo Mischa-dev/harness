@@ -96,10 +96,10 @@ impl Part {
         self.routines.push((name.into(), when.into(), Box::new(move |_, host| run(host))));
     }
 
-    /// Stands at a moment: `arrive`, `turn`, `ask`, `call`, `result` or `settle`.
+    /// Stands at a moment: `arrive`, `turn`, `ask`, `call`, `result`, `settle` or `forget`.
     pub fn on(&mut self, moment: &str, run: impl Fn(&Value, &Host) -> Result + 'static) {
-        if !["arrive", "turn", "ask", "call", "result", "settle"].contains(&moment) {
-            panic!("there is no moment called `{moment}`. There are arrive, turn, ask, call, result and settle")
+        if !["arrive", "turn", "ask", "call", "result", "settle", "forget"].contains(&moment) {
+            panic!("there is no moment called `{moment}`. There are arrive, turn, ask, call, result, settle and forget")
         }
         self.on.push((moment.into(), Box::new(run)));
     }
@@ -305,6 +305,12 @@ impl Host {
     pub fn look(&self, what: &str, most: u32) -> Result { self.op("look", object! { "what": what, "most": most }) }
     /// A file that came with a message: its `type`, `size`, and `data` in base64.
     pub fn file(&self, id: &str) -> Result { self.op("file", object! { "id": id }) }
+    /// Keeps these bytes, in base64, as a file of the agent, and gives its `attached:ID`.
+    pub fn give(&self, data: &str) -> Result { self.op("give", object! { "data": data }) }
+    /// At `result` of `say`: sends a file it has just given to where the words went.
+    pub fn beside(&self, id: &str) -> Result<()> { self.op("beside", object! { "id": id }).map(|_| ()) }
+    /// What the requests with `costs` since the last time did cost, in dollars. The rest of what was set aside goes back.
+    pub fn paid(&self, cost: f64) -> Result<()> { self.op("paid", object! { "cost": cost }).map(|_| ()) }
     pub fn sleep(&self, minutes: i64) -> Result<()> { let now = self.now()?; self.until(now + minutes * 60_000) }
     pub fn until(&self, at: i64) -> Result<()> { self.op("until", object! { "at": at }).map(|_| ()) }
     /// Sends a worker to do something. `changes` are the folders it may change.

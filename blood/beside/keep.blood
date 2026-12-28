@@ -1,0 +1,573 @@
+/// Looks after everything that stays: starts it in its sandbox with a broker of its own, starts it again when it ends, and is all that it can
+/// talk to. One thread does all of it, and when nothing happens it sleeps.
+namespace harness.beside
+
+const SECOND: u64 = 1_000_000_000
+/// How long it may take until a channel listens, or a model answers for the first time.
+const COMES: u64 = 60 * SECOND
+/// One that ran for this long begins again with a short pause.
+const SETTLED: u64 = 60 * SECOND
+const LONGEST: u64 = 300 * SECOND
+/// How long a channel may say nothing at all while something waits for it.
+const SILENT: u64 = 600 * SECOND
+/// How often a model is asked if it is still there, how long it has for that, and how often it may miss.
+const LOOKS: u64 = 300 * SECOND
+const MISSES: u64 = 3
+/// How long the harness may take to write something down.
+const PATIENCE: u64 = 60 * SECOND
+const GUESTS: u64 = 8
+/// Letters that are on their way at once, and how much of them.
+const GIVEN: u64 = 32
+const MUCH: u64 = 1_000_000
+/// What goes into the log in one second. The rest is only counted.
+const NOTED: u64 = 65_536
+const MOST_LOG: u64 = 131_072
+
+enum Stage {
+    /// Its broker is on the way, and then the program itself.
+    Opens
+    Runs
+    /// Until `Kept.until`.
+    Waits
+    /// Until somebody changes something.
+    Stopped
+}
+
+/// The channel itself, on its one socket.
+linear struct Guest {
+    wire: Wire
+    /// The connection to the harness for the line that is under way.
+    up: Vec<Wire>
+    key: str = ""
+    answer: str = ""
+    until: u64 = 0
+    listens: bool = false
+    gone: bool = false
+}
+
+/// Something that couldn't be delivered, on its way to the agent.
+linear struct Errand { up: Wire, letter: Letter, until: u64 }
+
+linear struct Kept {
+    place: Place
+    /// 1, or how many times sooner everything is due. Tests can't wait for minutes.
+    haste: u64
+    mark: str
+    manifest: Manifest
+    values: Vec<(str, str)>
+    broker_text: str
+    /// Of its files, to see that one was touched.
+    seen: str
+    /// Of its keys, because its broker reads them once.
+    keys: str
+    stage: Stage
+    why: str
+    since: u64
+    until: u64
+    pause: u64
+    ends: u64
+    child: Vec<std.sys.IoChild>
+    said: Vec<Pipe>
+    broker: Vec<std.sys.IoChild>
+    broker_said: Vec<Pipe>
+    /// Of a channel: where it knocks, who is there, and the line on which the harness says that there is something new.
+    door: Vec<Watch>
+    guests: Vec<Guest>
+    news: Vec<Wire>
+    stale: bool
+    waits: Vec<Letter>
+    given: Vec<Letter>
+    errands: Vec<Errand>
+    flow: Flow
+    heard: u64
+    /// Of a model: the question if it is there.
+    probe: Vec<Wire>
+    probe_at: u64
+    probe_until: u64
+    missed: u64
+    /// It listens, or answers.
+    up: bool
+    late: str
+    noted: u64
+    noted_at: u64
+    left_out: u64
+}
+
+fn Kept.new(root: str, name: str, haste: u64) -> Kept {
+    Kept {
+        place: Place { root: root.clone(), name: name.clone() }, haste, mark: "", manifest: Manifest {}, values: [], broker_text: "", seen: "", keys: "", stage: .Stopped, why: "", since: 0, until: 0, pause: 0, ends: 0,
+        child: Vec.new_linear<std.sys.IoChild>(), said: Vec.new_linear<Pipe>(), broker: Vec.new_linear<std.sys.IoChild>(), broker_said: Vec.new_linear<Pipe>(),
+        door: Vec.new_linear<Watch>(), guests: Vec.new_linear<Guest>(), news: Vec.new_linear<Wire>(), stale: true, waits: [], given: [], errands: Vec.new_linear<Errand>(), flow: Flow {}, heard: 0,
+        probe: Vec.new_linear<Wire>(), probe_at: 0, probe_until: 0, missed: 0, up: false, late: "", noted: 0, noted_at: 0, left_out: 0,
+    }
+}
+
+fn Guest.close(move g: Guest) needs { Machine } { let Guest { wire, up, .. } = move g; wire.close(); up.drain_with { move w => w.close() } }
+fn Errand.close(move e: Errand) needs { Machine } { let Errand { up, .. } = move e; up.close() }
+
+/// Ends the program, and with it everyone it was talking to.
+fn Kept.end(mut k: Kept) needs { Machine } {
+    std.mem.replace(mut k.child, Vec.new_linear<std.sys.IoChild>()).drain_with { move c => std.sys.IoChild.abort(move c) }
+    std.mem.replace(mut k.said, Vec.new_linear<Pipe>()).drain_with { move p => p.close() }
+    std.mem.replace(mut k.guests, Vec.new_linear<Guest>()).drain_with { move g => g.close() }
+    std.mem.replace(mut k.probe, Vec.new_linear<Wire>()).drain_with { move w => w.close() }
+    let _ = try std.sys.Fs.remove(k.place.called())
+    k.given = []
+    k.stale = true
+    k.up = false
+    k.late = ""
+    k.missed = 0
+}
+
+/// And everything around it.
+fn Kept.end_all(mut k: Kept) needs { Machine } {
+    k.end()
+    std.mem.replace(mut k.broker, Vec.new_linear<std.sys.IoChild>()).drain_with { move c => std.sys.IoChild.abort(move c) }
+    std.mem.replace(mut k.broker_said, Vec.new_linear<Pipe>()).drain_with { move p => p.close() }
+    std.mem.replace(mut k.door, Vec.new_linear<Watch>()).drain_with { move w => w.close() }
+    std.mem.replace(mut k.news, Vec.new_linear<Wire>()).drain_with { move w => w.close() }
+    std.mem.replace(mut k.errands, Vec.new_linear<Errand>()).drain_with { move e => e.close() }
+    k.waits = []
+}
+
+fn Kept.close(move k: Kept) needs { Machine } {
+    k.end_all()
+    let Kept { child, said, broker, broker_said, door, guests, news, errands, probe, .. } = move k
+    child.drain_with { move c => std.sys.IoChild.abort(move c) }
+    broker.drain_with { move c => std.sys.IoChild.abort(move c) }
+    said.drain_with { move p => p.close() }
+    broker_said.drain_with { move p => p.close() }
+    door.drain_with { move w => w.close() }
+    guests.drain_with { move g => g.close() }
+    news.drain_with { move w => w.close() }
+    errands.drain_with { move e => e.close() }
+    probe.drain_with { move w => w.close() }
+}
+
+/// Goes into its log, with the time.
+fn Kept.note(k: Kept, text: str) needs { Machine } {
+    let _: Option<()> = try {
+        let fd = std.sys.Fs.open(k.place.log(), .Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str("${std.sys.Clock.wall().ns / 1_000_000} ${harness.small.swap(text.trim_end(), "\n", "\n  ")}\n"))?
+        if std.sys.Fs.size(fd)? > MOST_LOG {
+            let all = std.sys.Fs.read(k.place.log())?
+            std.sys.Fs.write_atomic(k.place.log(), all.slice(all.len() - MOST_LOG / 2, all.len()))?
+        }
+    }
+}
+
+/// It stays as it is until somebody changes something.
+fn Kept.stop(mut k: Kept, why: str) needs { Machine } {
+    k.end_all()
+    if k.why != why || !(k.stage is .Stopped) { k.note("stopped: $why") }
+    k.stage = .Stopped
+    k.why = why.clone()
+    k.since = std.sys.Clock.now()
+}
+
+/// It ended, or had to be ended, and begins again after a pause that grows as long as it doesn't get better.
+fn Kept.again(mut k: Kept, why: str) needs { Machine } {
+    let now = std.sys.Clock.now()
+    let ran = k.stage is .Runs && now - k.since > SETTLED
+    k.end()
+    k.ends += 1
+    k.pause = if ran { SECOND } else { std.num.clamp<u64>(k.pause * 2, SECOND, LONGEST) }
+    k.stage = .Waits
+    k.why = why.clone()
+    k.since = now
+    k.until = now + k.pause
+    k.note("$why. It starts again in ${k.pause / SECOND} s")
+}
+
+/// Holds everything against what its owner agreed to, and begins. Whoever changed a file or a setting gets here again.
+fn Kept.begin(mut k: Kept, l: Listed, mut e: Ear) needs { Machine } {
+    let home = harness.home.Home.read(k.place.root) catch { harness.settings.Problem { line, what, .. } => { k.stop("line $line of the settings: $what"); return } }
+    k.end_all()
+    k.mark = l.mark.clone()
+    if l.off { k.stop("it is switched off. `harness part on ${k.place.name}` starts it"); return }
+    let (found, manifest) = found_at(k.place.files(), true) catch { Wrong { why } => { k.stop(why); return } }
+    let mark = found.mark() ?? ""
+    if mark == "" || !l.mark.split(" ").contains(mark) { k.stop("its files aren't what you agreed to. If it was you, `harness part add ${k.place.name}` shows it and asks"); return }
+    k.seen = found.seen.clone()
+    k.keys = k.place.key_times(manifest)
+    k.values = k.place.values(manifest)
+    let text = k.place.broker(manifest) catch { Wrong { why } => { k.manifest = manifest; k.broker_text = ""; k.stop(why); return } }
+    k.manifest = manifest
+    k.broker_text = text
+    try { k.open(mut e)? } catch { Wrong { why } => k.stop(why), std.sys.IoError { path, kind } => k.again("$path: ${kind.message()}") }
+    let _ = home
+}
+
+/// Makes the folders, the door and the broker.
+priv fn Kept.open(mut k: Kept, mut e: Ear) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let p = k.place.clone()
+    if "${p.door()}/harness.sock".len() > std.os.UNIX_PATH_MAX || p.socket().len() > std.os.UNIX_PATH_MAX { fail wrong("the path of this home is too long for its sockets, which may have ${std.os.UNIX_PATH_MAX} letters") }
+    std.sys.Fs.make_dir_all("${p.root}/beside")?
+    // A new one, as what was started by one that was killed may still be there, and that has the old one.
+    std.sys.Fs.remove_tree(p.door())?
+    for folder in ["${p.root}/beside/.run", p.run(), p.door(), p.data()] { if !std.sys.Fs.exists(folder)? { std.sys.Fs.create_dir_mode(folder, 0o700)? } }
+    if k.manifest.kind == "channel" {
+        std.sys.Fs.make_dir_all("${p.root}/channels/${p.name}")?
+        let fd = std.sys.Unix.listen("${p.door()}/harness.sock", 16)?
+        errdefer std.sys.Fs.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(fd, true)?
+        let token = e.name()
+        std.sys.Poll.register_fd(mut e.poller, fd.borrow(), .{ raw: token }, std.sys.Interest.of(.Readable))?
+        k.door.push_linear(Watch { fd, token })
+    }
+    if k.broker_text != "" {
+        for (name, text) in [("none", "none"), ("broker.settings", k.broker_text.clone())] { std.sys.Fs.remove_tree("${p.run()}/$name")?; harness.line.put_secret("${p.run()}/$name", text)? }
+        k.broker_said.push_linear(Pipe.make("${p.run()}/broker.out", mut e)?)
+        let command = std.sys.command(harness.line.beside("broker")?)
+        for a in ["child", "${p.run()}/broker.settings"] { std.sys.arg(mut command, a) }
+        k.broker.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdout: .File { path: "${p.run()}/broker.out", append: true }, stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() })?)
+    }
+    k.stage = .Opens
+    k.since = std.sys.Clock.now()
+    k.until = k.since
+}
+
+/// Starts the program itself, in the sandbox of parts.
+priv fn Kept.launch(mut k: Kept, mut e: Ear) needs { Machine } fails { Wrong, std.sys.IoError } {
+    let p = k.place.clone()
+    // They may have been touched while it waited, and nobody agreed to that.
+    let found = harness.parts.Found.in_folder(p.files(), true) catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+    if found.seen != k.seen { fail wrong("its files were changed just now") }
+    let home = harness.home.Home.read(p.root) catch { harness.settings.Problem { line, what, .. } => fail wrong("line $line of the settings: $what") }
+    let args = cage_for(p, k.manifest, k.values, harness.parts.Fence { bwrap: home.bwrap.clone(), shows: home.programs.clone() }, k.manifest.run)?
+    std.sys.Fs.remove_tree(p.socket())?
+    k.said.push_linear(Pipe.make("${p.run()}/said", mut e)?)
+    let command = std.sys.command(home.bwrap)
+    for a in args { std.sys.arg(mut command, a) }
+    command.cwd = p.files()
+    command.env = .Some([])
+    k.child.push_linear(std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: "${p.run()}/said", append: true }, stderr: .MergeStdout, ..std.sys.SpawnOptions.piped() })?)
+    k.stage = .Runs
+    k.why = ""
+    k.since = std.sys.Clock.now()
+    k.heard = k.since
+    k.probe_at = k.since + SECOND / 10
+}
+
+/// What it gets to see: its files, a folder of its own to write into, and the door. The paths are short, because the first process shows how it
+/// was started, and where its owner has things isn't its business.
+pub fn cage_for(p: Place, m: Manifest, values: Vec<(str, str)>, fence: harness.parts.Fence, run: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Wrong } {
+    let f = harness.agent.Fields {}
+    for v in values { f.text(v.0, v.1) }
+    let more = "--bind ../${p.name}.data /data --ro-bind ../.run/${p.name}/door /run/harness --setenv HARNESS_NAME ${p.name} --setenv HARNESS_DATA /data".split(" ")
+    more.append_move(["--setenv", "HARNESS_SETTINGS", f.end()])
+    if m.kind == "channel" { more.append_move(["--setenv", "HARNESS_SOCKET", "/run/harness/harness.sock"]) } else { more.append_move(["--setenv", "HARNESS_MODEL", "/data/model.sock"]) }
+    if !m.hosts.is_empty() { more.append_move(["--setenv", "HARNESS_BROKER", "/run/harness/broker.sock"]) }
+    harness.parts.cage(fence, run, m.megabytes, "it is a program that stays", move more) catch { harness.parts.Broken { why, .. } => fail wrong(why) }
+}
+
+/// Something came for one of its sockets and pipes. False if it isn't one of these.
+fn Kept.hear(mut k: Kept, token: u64, ended: bool, mut e: Ear) -> bool needs { Machine } {
+    if k.said.len() > 0 && k.said[0].token == token {
+        match k.said[0].read() {
+            .Some(b) => k.wrote(b.view_of())
+            .None => {
+                // Everyone who could write there is gone, and so it is too, or will be in a moment.
+                let how: Option<std.sys.Exit> = if k.child.len() > 0 { k.child[0].wait_within(SECOND) catch { _ => .None } } else { .None }
+                k.again("it ended${match how { .Some(.Code(n)) => " (exit $n)", .Some(.Signal(n)) => " (signal $n)", _ => ", or closed its output" }}")
+            }
+        }
+        return true
+    }
+    if k.broker_said.len() > 0 && k.broker_said[0].token == token {
+        match k.broker_said[0].read() {
+            .Some(b) => k.wrote(b.view_of())
+            .None => {
+                let how: Option<std.sys.Exit> = if k.broker.len() > 0 { k.broker[0].wait_within(SECOND) catch { _ => .None } } else { .None }
+                k.again("its broker ended${if how is .Some(.Code(n)) { " (exit $n)" } else { "" }}")
+                // The one from before a crash has its seat for a moment more.
+                if how is .Some(.Code(3)) { k.until = std.sys.Clock.now() + SECOND / 5; k.pause = 0 }
+                k.end_all()
+            }
+        }
+        return true
+    }
+    if k.door.len() > 0 && k.door[0].token == token { k.let_in(mut e); return true }
+    if k.news.len() > 0 && k.news[0].token == token {
+        if !k.news[0].fill() || k.news[0].input.len() > MOST_LINE { if k.news.try_remove(0) is .Some(w) { w.close() }; return true }
+        while k.news[0].line() is .Some(l) { if (try std.json.Value.parse_bytes(l)) is .Ok(v) { if harness.own.text(v, "out") != "" { k.stale = true } } }
+        return true
+    }
+    if k.probe.len() > 0 && k.probe[0].token == token {
+        let good = k.probe[0].fill() && k.probe[0].input.len() > 0
+        if !good && k.probe[0].input.len() == 0 && !ended { return true }
+        k.answered(good)
+        return true
+    }
+    if k.errands.find_index({ x => x.up.token == token }) is .Some(i) { k.went(i); return true }
+    for i in 0..k.guests.len() {
+        if k.guests[i].wire.token == token {
+            if ended || !k.guests[i].wire.fill() { k.guests[i].gone = true }
+            return true
+        }
+        if k.guests[i].up.len() > 0 && k.guests[i].up[0].token == token { k.guests[i].told(); return true }
+    }
+    false
+}
+
+/// What it says goes into its log, as far as that is any use.
+priv fn Kept.wrote(mut k: Kept, bytes: [u8]) needs { Machine } {
+    let now = std.sys.Clock.now()
+    if now - k.noted_at > SECOND {
+        if k.left_out > 0 { k.note("(${k.left_out} bytes more, too fast to keep)") }
+        k.noted_at = now
+        k.noted = 0
+        k.left_out = 0
+    }
+    if k.noted > NOTED { k.left_out += bytes.len; return }
+    k.noted += bytes.len
+    if bytes.len > 0 { k.note(std.text.from_utf8_lossy(bytes)) }
+}
+
+/// Only so many at once. Whoever knocks without end would otherwise keep all the others waiting, and whoever isn't let in now is
+/// there the next time.
+priv fn Kept.let_in(mut k: Kept, mut e: Ear) needs { Machine } {
+    for _ in 0..GUESTS {
+        let fd: Option<std.os.Fd> = try std.sys.Unix.accept(k.door[0].fd)
+        let .Some(fd) = move fd else { return }
+        let w: Option<Wire> = try Wire.of(move fd, mut e)
+        let .Some(w) = move w else { return }
+        if k.guests.len() >= GUESTS { w.say("{\"trouble\":\"there are $GUESTS connections already\",\"later\":true}"); let _ = w.flush(); w.close(); continue }
+        k.guests.push_linear(Guest { wire: move w, up: Vec.new_linear<Wire>() })
+    }
+}
+
+/// The harness said something about the line that is under way.
+priv fn Guest.told(mut g: Guest) needs { Machine } {
+    let good = g.up[0].fill()
+    while g.up[0].line() is .Some(l) {
+        let v = std.json.Value.parse_bytes(l) catch { _ => continue }
+        if passed_back(v, g.key, g.answer) is .Some(line) { g.wire.say(line); g.over(); return }
+    }
+    if !good || g.up[0].input.len() > MOST_LINE { g.failed() }
+}
+
+priv fn Guest.over(mut g: Guest) needs { Machine } { std.mem.replace(mut g.up, Vec.new_linear<Wire>()).drain_with { move w => w.close() }; g.until = 0 }
+
+/// Nobody knows whether it has it, so it has to be brought again, and its `key` says that it is the same.
+priv fn Guest.failed(mut g: Guest) needs { Machine } { g.wire.say("{\"key\":${std.json.encode(g.key)},\"trouble\":\"the harness didn't answer\",\"later\":true}"); g.over() }
+
+/// Takes the next line of each, as long as there is nothing under way for it. Answers when to look again, or 0.
+priv fn Kept.listen(mut k: Kept, now: u64, mut e: Ear) -> u64 needs { Machine } {
+    let soon: u64 = 0
+    for i in 0..k.guests.len() {
+        while !k.guests[i].gone && k.guests[i].up.is_empty() && k.guests[i].wire.output.len() < 2 * MOST_LINE {
+            let whole = std.bytes.find_byte_opt(k.guests[i].wire.input.view_of(), 10) is .Some(_)
+            if !whole {
+                if k.guests[i].wire.input.len() > MOST_LINE { k.guests[i].wire.say("{\"trouble\":\"a line may have $MOST_LINE bytes\"}"); let _ = k.guests[i].wire.flush(); k.guests[i].gone = true }
+                break
+            }
+            let wait = k.flow.wait(now)
+            if wait > 0 { soon = now + wait; break }
+            let line = k.guests[i].wire.line() ?? break
+            k.flow.left -= std.num.min<u64>(k.flow.left, line.len() / BYTES)
+            k.heard = now
+            k.does(i, line, now, mut e)
+        }
+    }
+    soon
+}
+
+priv fn Kept.does(mut k: Kept, i: u64, line: Vec<u8>, now: u64, mut e: Ear) needs { Machine } {
+    match judge(k.place.name, reached(k.place.root, value_of(k.values, "to")), line) {
+        .Bring { line, key, answer } => {
+            // While an agent gets another name, or right after its owner named another, what somebody wrote waits for the channel to start with that.
+            let same = as_lines(k.place.values(k.manifest)) == as_lines(k.values)
+            if !same || !reached(k.place.root, value_of(k.values, "to")).all({ a => std.sys.Fs.exists("${k.place.root}/agents/$a") ?? false }) {
+                k.guests[i].wire.say("{\"key\":${std.json.encode(key)},\"trouble\":\"${if same { "nobody is there under that name just now" } else { "its settings were changed" }}\",\"later\":true}")
+                return
+            }
+            k.guests[i].key = key.clone()
+            k.guests[i].answer = answer.clone()
+            let up = Wire.to("${k.place.root}/harness.sock", mut e)
+            match move up {
+                .Some(w) => {
+                    w.say(line)
+                    k.guests[i].up.push_linear(move w)
+                    k.guests[i].until = now + PATIENCE
+                }
+                .None => k.guests[i].failed()
+            }
+        }
+        .Listen => {
+            for j in 0..k.guests.len() { k.guests[j].listens = false }
+            k.guests[i].listens = true
+            k.guests[i].wire.say("{\"listens\":true}")
+            k.given = []
+            k.stale = true
+            k.up = true
+        }
+        .Arrived { id } => {
+            if k.letter(id) is .Some(l) { l.done(); k.drop_letter(id) }
+            k.late = ""
+            k.guests[i].wire.say("{\"done\":\"$id\"}")
+        }
+        .Later { id, why } => { k.late = "it can't pass on what waits${if why == "" { "" } else { ": $why" }}"; k.guests[i].wire.say("{\"done\":\"$id\"}") }
+        .Lost { id, why } => {
+            if k.letter(id) is .Some(l) { if !k.errands.any({ x => x.letter.id == id }) { k.lose(l, why, now, mut e) } }
+            k.guests[i].wire.say("{\"done\":\"$id\"}")
+        }
+        .Refused { why, key } => {
+            k.note("it was told no: $why")
+            k.guests[i].wire.say("{${if key == "" { "" } else { "\"key\":${std.json.encode(key)}," }}\"trouble\":${std.json.encode(why)}}")
+        }
+    }
+}
+
+/// One that it was given, or that lies there from before one of us was killed.
+priv fn Kept.letter(mut k: Kept, id: str) -> Option<Letter> needs { Machine } {
+    for l in k.given { if l.id == id { return .Some(l.clone()) } }
+    for l in letters_for(k.place.root, k.place.name) { if l.id == id { return .Some(l.clone()) } }
+    .None
+}
+
+priv fn Kept.drop_letter(mut k: Kept, id: str) { k.given.retain { l => l.id != id }; k.waits.retain { l => l.id != id } }
+
+/// Its agent hears that it didn't arrive. Only then it is over.
+priv fn Kept.lose(mut k: Kept, l: Letter, why: str, now: u64, mut e: Ear) needs { Machine } {
+    let to = harness.own.text(std.json.Value.parse(text_at(l.path)) ?? .Null, "for")
+    let up = Wire.to("${k.place.root}/harness.sock", mut e)
+    let .Some(w) = move up else { return }
+    let f = harness.agent.Fields {}
+    f.text("to", l.agent)
+    f.text("news", "Your message to $to didn't arrive${if why == "" { "" } else { ", and won't: $why" }}.")
+    f.text("from", k.place.name)
+    f.text("key", "lost ${l.id}")
+    w.say(f.end())
+    k.errands.push_linear(Errand { up: move w, letter: l.clone(), until: now + PATIENCE })
+}
+
+priv fn Kept.went(mut k: Kept, i: u64) needs { Machine } {
+    let (good, done) = (k.errands[i].up.fill(), false)
+    let id = k.errands[i].letter.id.clone()
+    while k.errands[i].up.line() is .Some(l) {
+        let v = std.json.Value.parse_bytes(l) catch { _ => continue }
+        // An agent that isn't there any more can't hear it. One that only can't wake just now hears it the next time, when this is given once more.
+        if harness.own.text(v, "kept") == "lost $id" { done = true } else if harness.own.text(v, "trouble") != "" { if harness.own.text(v, "key") == "" { good = false } else { done = true } }
+    }
+    if done { k.errands[i].letter.done(); k.drop_letter(id) }
+    if done || !good { if k.errands.try_remove(i) is .Some(x) { x.close() } }
+}
+
+/// Gives the channel what waits, in the order it was said.
+priv fn Kept.hand_out(mut k: Kept, now: u64) needs { Machine } {
+    let i = k.guests.find_index({ g => g.listens && !g.gone }) ?? return
+    if k.stale {
+        k.stale = false
+        k.waits = [l.clone() for l in letters_for(k.place.root, k.place.name) if !k.given.any({ g => g.id == l.id })]
+        k.waits.reverse()
+    }
+    while !k.waits.is_empty() && k.given.len() < GIVEN && k.guests[i].wire.output.len() < MUCH {
+        let l = k.waits.pop() ?? break
+        let known = reached(k.place.root, value_of(k.values, "to"))
+        let .Some(line) = l.line(!known.is_empty() && known[0] == l.agent) else { continue }
+        if k.given.is_empty() { k.heard = now }
+        k.guests[i].wire.say(line)
+        k.given.push(l)
+    }
+}
+
+/// It answered the question if it is there, or didn't.
+priv fn Kept.answered(mut k: Kept, good: bool) needs { Machine } {
+    std.mem.replace(mut k.probe, Vec.new_linear<Wire>()).drain_with { move w => w.close() }
+    let now = std.sys.Clock.now()
+    if good { k.up = true; k.missed = 0; k.probe_at = now + LOOKS / k.haste; return }
+    if !k.up { k.probe_at = now + SECOND / 4; return }
+    k.missed += 1
+    k.probe_at = now + LOOKS / k.haste
+    if k.missed >= MISSES { k.again("it runs and didn't answer $MISSES times in a row") }
+}
+
+/// Whatever the time has come for. Answers when it is needed next, or 0 for never.
+fn Kept.tick(mut k: Kept, mut e: Ear) -> u64 needs { Machine } {
+    let now = std.sys.Clock.now()
+    let next: u64 = 0
+    match k.stage {
+        .Stopped => return 0
+        .Waits => {
+            if now < k.until { return k.until }
+            if k.broker_text != "" && k.broker.is_empty() || k.manifest.kind == "channel" && k.door.is_empty() {
+                k.end_all()
+                try { k.open(mut e)? } catch { Wrong { why } => k.stop(why), std.sys.IoError { path, kind } => k.again("$path: ${kind.message()}") }
+            } else { k.stage = .Opens; k.since = now }
+            return now
+        }
+        .Opens => {
+            if k.broker_text != "" && !harness.line.answers("${k.place.door()}/broker.sock") {
+                if now - k.since > 20 * SECOND { k.again("its broker doesn't answer"); return now }
+                return now + SECOND / 200
+            }
+            try { k.launch(mut e)? } catch { Wrong { why } => k.stop(why), std.sys.IoError { path, kind } => k.again("$path: ${kind.message()}") }
+            return now + SECOND / 10
+        }
+        .Runs => {}
+    }
+    if !k.up && now - k.since > COMES / k.haste { k.again(if k.manifest.kind == "channel" { "it didn't begin to listen within a minute" } else { "it didn't answer at its socket within a minute" }); return now }
+    if !k.up { next = k.since + COMES / k.haste }
+    if k.manifest.kind == "model" {
+        if k.probe.is_empty() {
+            if now >= k.probe_at {
+                let w = if second_name(k.place.socket(), k.place.called()) { Wire.to(k.place.called(), mut e) } else { Option<Wire>.None }
+                match move w {
+                    .Some(w) => {
+                        w.output.push_str("GET /v1/models HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                        k.probe.push_linear(move w)
+                        k.probe_until = now + COMES / k.haste
+                    }
+                    .None => k.answered(false)
+                }
+                if !(k.stage is .Runs) { return now }
+            }
+            next = sooner(next, k.probe_at)
+        } else if now >= k.probe_until { k.answered(false); return now } else { next = sooner(next, k.probe_until) }
+        if k.probe.len() > 0 && !k.probe[0].flush() { k.answered(false); return now }
+        if k.probe.len() > 0 { k.probe[0].wants(true, mut e) }
+        return next
+    }
+    if k.news.is_empty() {
+        let up = Wire.to("${k.place.root}/harness.sock", mut e)
+        match move up {
+            .Some(w) => { w.say("{\"watch\":\"#${k.place.name}\"}"); k.news.push_linear(move w); k.stale = true }
+            .None => next = sooner(next, now + SECOND)
+        }
+    }
+    let at: u64 = 0
+    while at < k.guests.len() {
+        if k.guests[at].until > 0 && now >= k.guests[at].until { k.guests[at].failed() }
+        if !k.guests[at].gone { at += 1; continue }
+        if k.guests[at].listens { k.given = []; k.stale = true }
+        if k.guests.try_remove(at) is .Some(g) { g.close() }
+    }
+    next = sooner(next, k.listen(now, mut e))
+    k.hand_out(now)
+    at = 0
+    while at < k.errands.len() {
+        if k.errands[at].up.flush() && now < k.errands[at].until { k.errands[at].up.wants(true, mut e); next = sooner(next, k.errands[at].until); at += 1; continue }
+        if k.errands.try_remove(at) is .Some(x) { x.close() }
+    }
+    if k.news.len() > 0 { if k.news[0].flush() { k.news[0].wants(true, mut e) } else if k.news.try_remove(0) is .Some(w) { w.close(); next = sooner(next, now + SECOND) } }
+    for i in 0..k.guests.len() {
+        if k.guests[i].up.len() > 0 {
+            if k.guests[i].up[0].flush() { k.guests[i].up[0].wants(true, mut e); next = sooner(next, k.guests[i].until) } else { k.guests[i].failed() }
+        }
+        if !k.guests[i].wire.flush() { k.guests[i].gone = true; next = now }
+        let waits = std.bytes.find_byte_opt(k.guests[i].wire.input.view_of(), 10) is .Some(_)
+        let free = k.guests[i].up.is_empty()
+        if free && waits && next == 0 { next = now + EACH }
+        k.guests[i].wire.wants(free && !waits && k.guests[i].wire.output.len() < 2 * MOST_LINE, mut e)
+    }
+    if !k.given.is_empty() {
+        if now - k.heard > SILENT / k.haste { k.again("it says nothing while ${k.given.len()} messages wait"); return now }
+        next = sooner(next, k.heard + SILENT / k.haste)
+    }
+    next
+}
+
+/// The earlier of two times, of which 0 is never.
+fn sooner(a: u64, b: u64) -> u64 { if a == 0 { b } else if b == 0 { a } else { std.num.min<u64>(a, b) } }

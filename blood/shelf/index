@@ -1,0 +1,305 @@
+# `harness part publish` writes this. To add it: harness part shelf add ADDRESS
+shelf 1
+package witness
+  version 1.0.0
+  kind part
+  about Looks whether what was done outside is really there, once
+  api 1
+  asks key bookings, read *
+  size 8704
+  sum 3747b70be674e87672d28981797b3a62183c2205b7bb29ea4ab3d3afd55fb227
+package coder
+  version 1.0.0
+  kind part
+  about Programs with checks and a review before it is done
+  api 1
+  asks tools checks look find write edit move run git code remember recall more skill, a model, the conversation, the whole turn
+  size 14336
+  sum ae601f7364619f6c41e1d752049cf58284360692e1714d6e1545fab6cc05eb59
+package crew
+  version 1.0.0
+  kind part
+  about Cuts work into tasks for several workers and has each result checked
+  api 1
+  asks tools *, a model, the conversation, the whole turn
+  size 9728
+  sum 7b2c4d2eed04af735f0ffb4a409a049c91bd7d3ce0ac5956d56adf4597d7796d
+package reader
+  version 1.0.0
+  kind part
+  about Works with one page of memory and programs, instead of a conversation
+  api 1
+  asks tools code look find write edit move run recall more remember forget, a model, the conversation, the whole turn
+  size 8192
+  sum e4afab5b58b70621df9557733316550bdfe4ac89493182b823b0546f16609b21
+package calendar
+  version 1.0.0
+  kind part
+  about Looks into your calendar
+  api 1
+  asks key calendar, read calendar.google.com, read outlook.office365.com, read outlook.live.com
+  size 22016
+  sum 01a2256997288e3c0fe1e07db1e94ad6740a3ad58bc8c2cc9c7298dcf16866cb
+package followup
+  version 1.0.0
+  kind part
+  about Comes back to what somebody hasn't answered
+  api 1
+  asks tools remind cancel, the conversation, stands at arrive turn
+  size 11776
+  sum 8b24ed4be3bb0d2ed803e345fac19d2e596da5e21cb0d7a08c1a1a348a1f246c
+package goals
+  version 1.0.0
+  kind part
+  about Keeps goals over days, and comes back to them until they are done
+  api 1
+  asks stands at turn
+  size 12288
+  sum 3bac1ad4cc1833ab7b719e3a67176177cde9799b3c3623d523cd1c768d8cbb0f
+package search
+  version 1.0.0
+  kind part
+  about Searches the web
+  api 1
+  asks key search, read api.search.brave.com
+  size 7680
+  sum 7e7446180486a645593a6284d6bfd964b026cadadfeda501ee0097c98a364c83
+package urgent
+  version 1.0.0
+  kind part
+  about Lets only what you call urgent through in quiet hours, and shows what waits
+  api 1
+  asks tools cancel, the conversation, stands at call
+  size 7168
+  sum 395f00267524c961c4a85bc25b6dd333dbc193aa3e19c42eb112af81697321fa
+package meeting
+  version 1.0.0
+  kind skill
+  about how to prepare a meeting, and what to do with what was agreed
+  api 1
+  size 3072
+  sum 74759933892f75a69578721e0846a1dc9f5e33044b9e629fe80b592250dd6c60
+package morning
+  version 1.0.0
+  kind skill
+  about how to put together the overview your owner gets each morning
+  api 1
+  size 3584
+  sum 3154e2c122db739fcd8073c81a3e75546cd0ff572a4baa30acd8683e3c3519b8
+package plan
+  version 1.0.0
+  kind skill
+  about how to carry something big through over days, such as a move, a trip or a project
+  api 1
+  size 3584
+  sum 9990e913fa511a057da109df1d875902d77dcbb4219412f28ae4b2d1287b47e8
+package jobs
+  version 1.0.0
+  kind part
+  about Shows you the jobs of the pack `execution`, and stops them
+  api 1
+  asks tools *
+  size 5632
+  sum 9db2c69106d2025e979e24590ab0ce380b7f559e41e33ebfde0364e447542240
+package corrections
+  version 1.0.0
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle
+  size 13824
+  sum 52787206b7b3384be8f5cfef738ace13719e87d5116432426db18acb58defec9
+package learning
+  version 1.0.0
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32768
+  sum 54edbcd71d79371923420461b7c9e82c76d12c8b9c42c464f5f1a519075b1107
+package mailroom
+  version 1.0.0
+  kind part
+  about Asks you before a mail goes out, with who gets it and what it says
+  api 1
+  asks stands at call
+  size 7680
+  sum 619febc8d512ae6aad3ae2df202ef74245ec83205ec43ffbc4cebbaf2ff7200c
+package documents
+  version 1.0.0
+  kind skill
+  about how to read, change and make Word documents (.docx), spreadsheets (.xlsx, .csv) and read a PDF
+  api 1
+  size 79872
+  sum 16f6496b68bde14ffb4a8e294ecef75fa37f8772d5573fc22951ecfa3eac67d9
+package colleague
+  version 1.0.0
+  kind part
+  about Writes to an agent of somebody else
+  api 1
+  asks key colleague, write *
+  size 9216
+  sum 52f54802bd45eb2e7ba90e6aa7200c291fcf3fb669c7ea69d6facac0cbb5b87c
+package browser
+  version 1.0.0
+  kind part
+  about Shows you what the browser wants to send, and asks you
+  api 1
+  asks tools *, stands at call
+  size 9216
+  sum 455d7d8e742c765707fea9f04c030d9015cab4080b1f395568deb532abae9776
+package cited
+  version 1.0.0
+  kind part
+  about Has the library check an answer that names sources, before you get it
+  api 1
+  asks tools *, stands at settle
+  size 7168
+  sum cb6c261a67da5577f0a40ad56f6479a1e0c6bc0ac7a4b8c61783e91aa3faa4d4
+package media
+  version 1.0.0
+  kind skill
+  about Resize, crop, turn and convert pictures, and convert, cut and join recordings, in your work area.
+  api 1
+  size 10240
+  sum 1477f7846fa4d1df3d2fedd39f4717696d29f5a5262934a36fdb790113017a30
+package coding
+  version 1.0.0
+  kind check
+  about Looks at a change of code: your tests failed before and hold now, the old tests hold as they were, and no other file changed
+  api 1
+  size 11264
+  sum 37e3a82de32807dd782f7b21da424db3372b5f4e8861a535e6c751379275a202
+package page
+  version 1.0.0
+  kind check
+  about Uses a web page with a mouse and a keyboard in a real browser, and again after it was loaded anew
+  api 1
+  size 17408
+  sum 833300b9cd9e37c3431a5b1d86b92b691a2146927baa253a94238ab582970078
+package research
+  version 1.0.0
+  kind check
+  about Opens each source of a report, looks for each quote in it, and works out each number again from its data
+  api 1
+  size 10752
+  sum c8636cc56fc8fbebcf6435c6747e19faca6a6a2dd7909e759657deb1e82bd852
+package corrections
+  version 1.0.1
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle
+  size 14848
+  sum 58e3d4c71abac182c07d360f89529b83596d5d094b0d0749ac9ae12e4a71cc45
+package learning
+  version 1.0.1
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32768
+  sum bb5e5949fb28ac1eaf0a2cb955da41ffd46e125fa0f0ea94c9efe435f6179ccb
+package board
+  version 1.0.0
+  kind part
+  about The board of your crews: what they do, and what needs your yes
+  api 1
+  asks tools say
+  size 5120
+  sum e454e89c4dbba3c8bbad3d371668fd913b246e5f26ffbe971a462f36dd111c5d
+package followup
+  version 1.0.1
+  kind part
+  about Comes back to what somebody hasn't answered
+  api 1
+  asks tools remind cancel, the conversation, stands at arrive turn
+  size 11776
+  sum 076345df2d5ec7f2aa2f7fa097c833570096da81e195b779f9fea6156f0c89ee
+package learning
+  version 1.0.2
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn
+  size 32256
+  sum b73352267d7ae663cd8dacc07eabbfa0d4d148e3b2ddd63d35e96cc906279daf
+package colleague
+  version 1.0.1
+  kind part
+  about Writes to an agent of somebody else
+  api 1
+  asks key colleague, talk $at
+  size 12288
+  sum ec78a5704c73d0d13d274c5bb2520a4341ab1dfa58be3aab40bb287903fe0a2c
+package plan-first
+  version 1.0.0
+  kind part
+  about Makes a plan when you say so, and lets nothing be changed before you say go
+  api 1
+  asks stands at arrive turn call
+  size 10752
+  sum 3b55ecb74d435f98869220d4630446aba6fd4264db2c16cd933107d5e27a77ec
+package calendar
+  version 1.0.1
+  kind part
+  about Looks into your calendar
+  api 1
+  asks key calendar, read calendar.google.com, read outlook.office365.com, read outlook.live.com
+  size 23552
+  sum 771c91642cbcdaa60e7f2f5577ee0e6327d26355f0f536dd39d8bd83197c7c64
+package followup
+  version 1.0.2
+  kind part
+  about Comes back to what somebody hasn't answered
+  api 1
+  asks tools remind cancel, the conversation, stands at arrive turn
+  size 12288
+  sum 210be73efad701737d737f642450841ebf4b4ad9b247192990d0ebe83ff395d8
+package goals
+  version 1.0.1
+  kind part
+  about Keeps goals over days, and comes back to them until they are done
+  api 1
+  asks stands at turn
+  size 12800
+  sum 4f11eaf4f976c9d9edc8b30ed1863bff1686d5deaa5f9d5672ca0ac3d485f32e
+package urgent
+  version 1.0.1
+  kind part
+  about Lets only what you call urgent through in quiet hours, and shows what waits
+  api 1
+  asks tools cancel, the conversation, stands at arrive call
+  size 7680
+  sum 527fa0a3b14d2811519f85d0f2fe5ef5f0cfb123c56e1aac32497c2dd72ea684
+package corrections
+  version 1.0.2
+  kind part
+  about Keeps what you correct as notes, and asks before someone else's words become one
+  api 1
+  asks tools remember forget, the conversation, stands at result arrive turn settle forget
+  size 15360
+  sum 410d1cc2e1f4c331050156fe06ac901448cbb4f57c88279ec416fc1eb9514272
+package learning
+  version 1.0.3
+  kind part
+  about Learns ways of working from finished work, tries them out, and keeps those you say yes to
+  api 1
+  asks tools delegate write, a model, the conversation, stands at result arrive settle turn forget
+  size 34304
+  sum 1b8af320cada4b154c0cc14aacfa51467c1657b0f3dd3bba697116d2c42a2b3a
+package urgent
+  version 1.0.2
+  kind part
+  about Lets only what you call urgent through in quiet hours, and shows what waits
+  api 1
+  asks tools cancel, the conversation, stands at call
+  size 7168
+  sum 7b3163188ff15570d6594654cdf5b1a1b0bd68be85b855e12a25d7fcafc0453d
+package morning
+  version 1.0.1
+  kind skill
+  about how to put together the overview your owner gets each morning
+  api 1
+  size 4096
+  sum 9bf647f461b62a4d48a8397a70f6d61e7994595bca302c39c04c518af988403a

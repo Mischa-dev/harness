@@ -19,9 +19,28 @@ pub fn beside(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
 /// Only the owner can read what is in here.
 pub const PRIVATE: u32 = 448
 
+/// Writes a file of the owner's in one go. Whoever could read it before can read it after, and nobody else.
 pub fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     // A last line without an end would swallow what someone adds to it.
-    std.sys.Fs.write_atomic(path, std.bytes.of_str("${text.trim_end()}\n"))?
+    let bytes = std.bytes.of_str("${text.trim_end()}\n")
+    let was: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    let .Some(was) = was else { std.sys.Fs.write_atomic(path, bytes)?; return }
+    let seed = std.sys.Fs.temp_seed(path)
+    let new = "$path.${seed.0}-${seed.1}.new"
+    let how: std.sys.OpenHow = .CreateNew
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(new), how, if was.mode == 0 { 420 } else { was.mode.to_u32() & 511 })?
+    errdefer { let _ = try std.sys.Fs.remove(new) }
+    { defer std.sys.Fs.close_quiet(move fd); std.sys.Fs.write_all(fd, bytes)? }
+    std.sys.Fs.rename(new, path)?
+}
+
+/// Whoever changes a settings file of this home, or a part, does it while they hold this, and reads the file again once they do. Otherwise the change of
+/// somebody who did it in between would be gone. Give it back before you wait for anybody.
+pub fn alone(root: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("$root/.lock", .ReadWriteCreate)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive)?
+    fd
 }
 
 /// For a key. Nobody else can read the file, not even for a moment.
