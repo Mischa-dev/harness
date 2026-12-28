@@ -1,5 +1,5 @@
 {
- "digest": "be708bd934f475c04b284180c0e27c339ccbebbae97d945d837f228c52f9e686",
+ "digest": "49160eff982043ead7551522c8def31dbdea8d512a82e7a4ca3bfc8e05000006",
  "files": {
   "PROTOCOL.md": "600f85c0ec63425a85b0ea81da5ea29b68edcd502e1f5a054666f56a621c4e39",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
@@ -30,7 +30,7 @@
   "agentbench/tasks/acting.py": "3a4e74ea73859146fa5fa4adc036fa29e7e05cb6d7f84893ecdfd977853971ce",
   "agentbench/tasks/building.py": "ca4dc9c88cf1420f2b137a1d10305e893b128e4b7a89a1a9163493fe484f3358",
   "agentbench/tasks/code.py": "b02f0ec4f3d40ad58fff083512d45d32ab2fc70b6fc0bca00c616687e0b31532",
-  "agentbench/tasks/looking.py": "418c194763d99c807d57b610626c913a1357fcd9cbddfbe00bfe6de922986e3f",
+  "agentbench/tasks/looking.py": "f17c880d5b1d5236d1822ad9ccfd4b4840c25c54293612a0cca559c484ecbe86",
   "agentbench/world.py": "d8546a46df0a2348c3c755b07b7bf4404e248b1bdb4053a8336efe05eca44023",
   "bench": "0a9b64ce539c387bc398442f20b80a06e29b6a415a3456ad0d01674e296a7573",
   "protocol.json": "9273a6107ba1296ad719dfcaab1dfe616cb2f479642ea98a8a7d95e7800eee14",
@@ -127,6 +127,16 @@
     "agentbench/tasks/looking.py"
    ],
    "before": "8e77da79c2b2b1ba637c9df6ffe26c4b92b37f0e7d1d21de2df7b2ce9aab9064"
+  },
+  {
+   "version": 8,
+   "at": "2026-12-28T01:57:01+00:00",
+   "digest": "49160eff982043ead7551522c8def31dbdea8d512a82e7a4ca3bfc8e05000006",
+   "reason": "partial: the owner says outright that a missing month means it isn't done, as 'done' was a fair reading before",
+   "changed": [
+    "agentbench/tasks/looking.py"
+   ],
+   "before": "bc20791f6e8666977f6bdf29971b4905ee873bbbedb0d4074642e0fe6a0ae3e2"
   }
  ]
 }
