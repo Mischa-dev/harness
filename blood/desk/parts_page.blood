@@ -10,7 +10,7 @@ async function agrees(what, more, name) {
   let r = await run(what, more); const yes = [], seen = new Set();
   while (r.asks) {
     // Nobody is asked for the same thing over and over.
-    const key = r.asks.trim().split("\n")[0]; if (seen.has(key)) throw new Error("What it may do changed while you were reading. Look at it once more."); seen.add(key);
+    const key = r.asks.trim().split("\n")[0]; if (seen.has(key)) throw new Error("It changed while you were reading. Look at it once more."); seen.add(key);
     if (!await sure(name, [make("p", {textContent: yes.length ? "And this, which goes with it:" : "This is all that it does and may do:"}), make("pre", {tabIndex: 0, textContent: spelledLines(r.asks)})], "I agree")) return null;
     yes.push(r.agree); r = await run(what, {...more, agree: yes.join(" ")});
   }

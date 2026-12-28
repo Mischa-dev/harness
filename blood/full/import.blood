@@ -111,7 +111,7 @@ fn move_in(root: str, args: Vec<str>) -> u8 needs { Plain } fails { std.sys.IoEr
     say("\nNothing there is changed, and nothing from it was started. No permission and no conversation is taken along, and no key that looks like one. Skills, notes and\nroutines are words that it will follow, so look at them if others had a hand in them.\n")
     if preview { say("\nThis was only a look. Without --preview it asks, and then makes $name.\n"); return 0 }
     if !std.sys.Fs.exists("$root/settings")? { fail oops("\nThere is no harness here yet, so there is no place for $name. Make one first: harness init PROVIDER MODEL") }
-    agreed("Make $name?")?
+    agreed("Make $name?", "")?
     settle(root, name, from, plan)?
     say("\n$name is ready. Talk with it: harness chat $name\n")
     let planned = plan.things.count({ t => t.sort == .Routine })
@@ -395,7 +395,7 @@ priv fn again(root: str, name: str, from: str, plan: harness.moving.Plan, before
     for t in told { say("  ${fit(t)}\n") }
     if !news.is_empty() { report(news, all) }
     if preview { say("\nThis was only a look, and nothing was changed.\n"); return 0 }
-    if !todo.is_empty() { agreed("Give this to $name?")? }
+    if !todo.is_empty() { agreed("Give this to $name?", "")? }
     // The question may have stood there for an hour.
     let later = if todo.is_empty() { now } else { now_of(root, name)? }
     for (t, at, was) in todo {
@@ -452,7 +452,7 @@ priv fn take_back(root: str, name: str, preview: bool) -> u8 needs { Plain } fai
     if !gone.is_empty() { say("\nThis is gone already: ${fit(std.text.join([t.key.clone() for t in gone], ", "))}\n") }
     say("\n$name itself stays, with all that was said since. To take it away too: harness remove $name\n")
     if preview { say("This was only a look, and nothing was changed.\n"); return 0 }
-    if !goes.is_empty() { agreed("Take it back?")? }
+    if !goes.is_empty() { agreed("Take it back?", "")? }
     let later = now_of(root, name)?
     let left = l.clone()
     left.seen = []

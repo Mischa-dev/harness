@@ -241,7 +241,7 @@ fn bring_in(root: str, from: str) -> u8 needs { Machine } fails { Wrong, std.sys
                 let ok: Result<str, Wrong> = try place_of(place)
                 match ok {
                     // Whoever wrote this list may be nobody you know, and a shelf is asked again and again.
-                    .Ok(place) => if agreed("Add the shelf ${w[0]}, which is ${harness.line.spelled_line(place)}?") { book.shelves.push(Shelf { name: w[0].clone(), place: place.clone() }); Book.change(root, "add", w[0], place)?; did += 1; say("You have the shelf ${w[0]} now: ${harness.line.one_line(place)}\n") }
+                    .Ok(place) => if agreed("Add the shelf ${w[0]}, which is ${harness.line.spelled_line(place)}?", place) { book.shelves.push(Shelf { name: w[0].clone(), place: place.clone() }); Book.change(root, "add", w[0], place)?; did += 1; say("You have the shelf ${w[0]} now: ${harness.line.one_line(place)}\n") }
                     .Err(e) => std.sys.Stdio.eprintln("The shelf ${w[0]} isn't on this machine: ${harness.line.plain(e.why)}")
                 }
             }

@@ -69,6 +69,8 @@ jobs:
           AXE=$PWD/package/axe.min.js python3 full/desk.py "every page" && AXE=$PWD/package/axe.min.js python3 full/e2e.py "the page in a browser"
       # What reviewers found, as they found it.
       - run: python3 reviews/desk.py && python3 reviews/shelf.py
+      # And how a yes on the page of the desk came to count for other code than what was asked about.
+      - run: python3 reviews/things.py
       # And how a third one got something called verified that wasn't, and past the gate of the proofs.
       - run: python3 reviews/claims.py
 

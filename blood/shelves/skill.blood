@@ -42,7 +42,7 @@ fn skill(root: str, args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.s
     tell(draft, p)?
     let how = hand_over(lacks)?
     if how != 0 && !anyway { std.sys.Stdio.eprintln("\nNothing was changed. To give it to $agent all the same: harness skill add PLACE $agent --anyway"); return how }
-    if !agreed("Give the skill $name to $agent?") { std.sys.Stdio.eprintln("Nothing was changed."); return 1 }
+    if !agreed("Give the skill $name to $agent?", (Thing { kind: "skill", name: name.clone(), path: "$draft/$name" }).mark()) { std.sys.Stdio.eprintln("Nothing was changed."); return 1 }
     place(root, there(root, "skill", name, agent), Thing { kind: "skill", name: name.clone(), agent: agent.clone(), path: "$root/agents/$agent/skills/$name" }, "$draft/$name", from, p)?
     say("$agent has the skill $name now.\n")
     0
