@@ -2,7 +2,7 @@
 
 **Nothing in here is decided.** Nobody who works on this raises a budget. The limits in `tools/gate/budgets.json` are the ones from the end of phase one, or the first and provisional ones of programs that came later. `blood-gate` stays red until each row is answered: raise it, cut something, or live with red.
 
-Measured on 28 December 2026 with `python3 tools/gate.py`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 38 of 50 counted limits hold, and 4 of 5 timed ones.
+Measured on 28 December 2026 with `python3 tools/gate.py`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 44 of 56 counted limits hold, and 4 of 5 timed ones.
 
 | | Phase one | Now | Limit | Asked for |
 | --- | --- | --- | --- | --- |
@@ -75,7 +75,7 @@ Three ways out: ask Blood's authors to link the pool only where something starts
 
 ## 3b. Three that are just past theirs
 
-The C library is 1.7% past its limit, `harness-part` 0.7% and `harness` 0.2%. What came is in the core that every program has: the code that asks what a request can cost before it goes out, so the limit for the day holds even for a very long message; the one that keeps the search index sorted, which made a turn late in a life cost a third; reminders that come every second day and end; and since 28 December what an agent knows of yesterday.
+The C library is 1.8% past its limit, `harness-part` 0.7% and `harness` 0.2%. What came is in the core that every program has: the code that asks what a request can cost before it goes out, so the limit for the day holds even for a very long message; the one that keeps the search index sorted, which made a turn late in a life cost a third; reminders that come every second day and end; and since 28 December what an agent knows of yesterday.
 
 We looked for the same bytes elsewhere: a shorter way to read the settings came out 128 bytes longer. **Nothing is asked for yet.** The programs are frozen while [tasks that nobody here has read](next-tests.md) are tried with them. After that somebody has to win back 17,652, 11,872 and 5,415 bytes, or come back with what can't be won.
 
