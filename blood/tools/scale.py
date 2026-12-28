@@ -40,6 +40,7 @@ def pct(xs):
 
 class Host:
     """The program under test, and one connection that hears about every agent."""
+    told = {}  # The key of the last answer of whoever was asked, also from before a restart.
     def __init__(self, root, at_once=16, on=None, model=None):
         self.root, self.path = root, root + "/s"
         start = time.perf_counter()
@@ -81,7 +82,11 @@ class Host:
         got, box = threading.Event(), {}
         want = who.encode()
         def on(w, what, line, at):
-            if w == want and what == b"said": box["at"], box["line"] = at, line; got.set()
+            if w != want or what != b"said": return
+            # Whoever was killed right after an answer tells it again, with the same key. That is no answer to this.
+            key = json.loads(line).get("key")
+            if key and Host.told.get(who) == key: return
+            Host.told[who] = key; box["at"], box["line"] = at, line; got.set()
         self.on = on; start = time.perf_counter(); self.send(to=who, say=text)
         assert got.wait(60), f"{who} didn't answer"
         return (box["at"] - start) * 1000, json.loads(box["line"])["said"]
@@ -254,8 +259,11 @@ try:
         k = 200 if QUICK else 2_000; start = time.perf_counter()
         gone = threading.Semaphore(0); h.on = lambda w, what, line, at: gone.release() if what in (b"removed", b"trouble") else None
         h.do(new=[name(f"t{i}") for i in range(k)]); made = time.perf_counter()
-        for i in range(k): h.send(remove=name(f"t{i}"))
-        for i in range(k): assert gone.acquire(timeout=30)
+        # The host lets 256 questions wait and refuses the next, so 200 are under way at once.
+        for i in range(k):
+            if i >= 200: assert gone.acquire(timeout=30)
+            h.send(remove=name(f"t{i}"))
+        for i in range(min(k, 200)): assert gone.acquire(timeout=30)
         W["churn"] = {"agents": k, "make_us_each": round((made - start) / k * 1e6, 1), "erase_us_each": round((time.perf_counter() - made) / k * 1e6, 1)}; say(f"  churn: {W['churn']}")
         # Reminders for the same minute.
         k = min(200 if QUICK else 10_000, N); who = [name(i) for i in rng.sample(range(N), k)]; when, late, lock = {}, [], threading.Condition()

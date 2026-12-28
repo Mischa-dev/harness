@@ -69,6 +69,8 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 
 A client watches one agent, the last one in `new` or `to`, and her workers, whose names are `ada/1`, `ada/2`. `{"watch":"clerk:"}` adds everyone whose name begins like that, and `{"watch":"*"}` all agents. A second `watch` on the same connection takes the place of the first. `new` and `to` also take lists of names. Those aren't watched, and the answer is only a count, `{"new":3}` or `{"sent":3}`.
 
+At most 256 questions and changes wait at the same time, from all clients together. Messages don't count, they are kept. The next one is answered at once with `{"from":"","trouble":"too many questions are waiting"}`, **without saying which it was**, and isn't done. So whoever has many keeps to some 200 without an answer.
+
 A command that a part adds is a message too: `{"to":"ada","say":"/greet Bo"}`. `show agent` lists them. One whose name begins with `panel-` answers with [something to look at](parts.md#something-to-look-at): then `said` is JSON that begins with `{"panel":`. Draw it, as text only, and let nothing in it act by itself.
 
 What comes back always has `"from"`: the name of the agent or worker, or `""` if it is about nobody.

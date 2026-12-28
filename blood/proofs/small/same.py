@@ -36,6 +36,7 @@ PURE = {"getelementptr", "icmp", "add", "sub", "mul", "and", "or", "xor", "shl",
 
 DEAD = "never reached"
 SHOWN, USED = {}, set()
+AGAIN = False  # Whether what was shown for one block is shown again for each that looks the same.
 
 
 class Unknown(Exception):
@@ -559,6 +560,7 @@ def differs(old, new, module_old, module_new, name):
         try:
             key = shape(f, g, b, gone | joined, own, uses, module_old, module_new)
             if key not in SHOWN: SHOWN[key] = block(f, g, b, gone | joined, own, module_old, module_new, uses)
+            elif AGAIN and (block(f, g, b, gone | joined, own, module_old, module_new, uses) in (None, DEAD)) != (SHOWN[key] in (None, DEAD)): wrong.insert(0, f"{name} {b}: another that looks the same got another answer")
             bad = SHOWN[key]; USED.add(key)
         except (Unknown, LookupError, TypeError, AttributeError, ValueError, z3.Z3Exception) as e: bad = f"can't be followed: {type(e).__name__} {e}"
         if bad and bad != DEAD: wrong.append(f"{name} {b}: {bad}")
@@ -647,7 +649,10 @@ def shape(f, g, b, through, own, uses, module_old, module_new):
             lines += [("does", l) for l in x.blocks[c]]; todo += targets(x.blocks[c])
     # Of what was before only what changes memory or is asked for counts, back to the last thing that nobody can follow.
     old = [i for i, (k, l) in enumerate(lines) if k == "known"]
-    cut = max([i for i in old if clobbers(lines[i][1].strip())], default=-1)
+    # How a block ends and what it chooses from change no memory, and `block` looks past them. If this didn't, two that differ in where
+    # something was read would count as one.
+    ends = {i for i in old if lines[i][1].lstrip().startswith(("br ", "switch ")) or " = phi " in lines[i][1]}
+    cut = max([i for i in old if i not in ends and clobbers(lines[i][1].strip())], default=-1)
     lines = [(k, l) for i, (k, l) in enumerate(lines) if k != "known" or l.lstrip().startswith("br ") or i > cut and re.search(r"= load|^\s*store|llvm.mem", l)]
     names, out, more = {}, [], []
     def short(m):

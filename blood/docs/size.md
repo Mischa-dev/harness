@@ -202,12 +202,13 @@ The script goes by how the code of Blood 0.0.24 looks. It compares every line it
 
 `proofs/small/check.py` takes the code of a program before and after the script. Every block that isn't word for word the same is run both ways with values nobody knows, and Z3 is asked whether any of them leads to another place, another result, another call or another memory. It doesn't know the patterns of the script. `make rewriting` does it for all programs, about a quarter of an hour on a busy machine with 4 cores. CI does it for `tiny` and the library.
 
-| Shown on 27 December 2026, with Blood 0.0.24 | |
+| Shown on 28 December 2026, with Blood 0.0.24 | |
 | --- | --- |
-| Every block that was changed does the same: 3,430 in `tiny`, 3,531 in the library, 8,497 in `harness`, and those of the 11 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
+| Every block that was changed does the same: 3,510 in `tiny`, 3,637 in the library, 8,585 in `harness`, and those of the 11 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
 | Outside of these blocks only names in crash reports, and wishes about speed, size and place differ | compared as text |
 | About 740 single changes in what Blood writes, such as another number, another comparison or a call in between, are left alone or still come out right | tried one by one, at two places of each kind in `tiny`. The script as it was until then turned 163 of them into something wrong, without a word |
 | The check notices when the script is broken: 20 ways in what it writes, 2 in what it looks at | `check.py --broken` |
+| Blocks that look the same are shown once, and that is enough: worked out again each time, they get the same answer. Until 28 December they didn't always, [see the journal](journal.md#a-proof-that-stood-in-for-another-28-december-2026) | `check.py --broken` |
 | How many of the places are found, for each kind | an error if it is much less than now, or if there are none left to find |
 
 **Assumed, and not shown.** The list is at the top of `proofs/small/same.py`. In short: a call does the same if it is given the same and finds the same memory. A place on the stack that is lent to a call isn't kept by it. No other thread writes to a string or list while it is used, which Blood promises. The function that copies a shared list doesn't look at the place that says where the list is. That one is checked by its shape only. LLVM and the linker come after what is looked at, and so do the settings for the linker that share pieces of code.

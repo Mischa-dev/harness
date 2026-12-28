@@ -76,8 +76,9 @@ def script(rare, to, change=None):
 LENT = {}
 
 
-def one(path, compiler, lent):
+def one(path, compiler, lent, again=False):
     """Lets the script loose on a copy of one file, and compares."""
+    same.AGAIN = again
     before = path.read_text(errors="surrogateescape")
     with tempfile.TemporaryDirectory() as temp:
         copy = Path(temp) / "it.ll"; copy.write_text(before, errors="surrogateescape")
@@ -168,7 +169,7 @@ def otherwise(l):
     if m := re.match(r"(  store .*, ptr )(%\S+?|@\S+?)(, align 8.*)$", l): yield m[1] + "@anywhere" + m[3]
 
 
-def changed(files, compiler, to, workers, quiet=False, most=2):
+def changed(files, compiler, to, workers, quiet=False, most=2, only="", again=False):
     """docs/size.md promises that what isn't written exactly as expected stays as it is. So Blood's code is changed in one line at a
     time, wherever the script does something, and what it makes of that has to do what the changed code does."""
     lent = to / "changed.json"; lent.write_text(json.dumps(shared(files)))
@@ -187,12 +188,13 @@ def changed(files, compiler, to, workers, quiet=False, most=2):
                 found += 1
                 for i in range(at - before, last + 2):
                     for k, l in enumerate(otherwise(lines[i])):
+                        if only not in l: continue
                         path = to / f"{kind}-{found}-{i}-{k}.ll"; path.write_text("\n".join(lines[:i] + [l] + lines[i + 1:]), errors="surrogateescape"); paths.append(path); what.append((kind, lines[i], l))
         if not found and not quiet: print(f"NO  there is no place to try `{kind}` with")
     bad = collections.defaultdict(list)
-    for (kind, old, new), (_, wrong, _, _) in zip(what, workers.map(one, paths, [compiler] * len(paths), [str(lent)] * len(paths), chunksize=8)):
+    for (kind, old, new), (_, wrong, _, _) in zip(what, workers.map(one, paths, [compiler] * len(paths), [str(lent)] * len(paths), [again] * len(paths), chunksize=8)):
         if wrong: bad[kind].append((old, new, wrong[0]))
-    if quiet: return bool(bad)
+    if quiet: return bad
     print(f"{'NO ' if bad else 'ok '} {len(paths)} changes in what Blood writes: " + (", ".join(f"{len(v)} go wrong in `{k}`" for k, v in bad.items()) if bad else "all of them stay as they are, or still do the same"))
     for k, v in bad.items():
         for old, new, wrong in v[:3 if "--more" not in sys.argv else 99]: print(f"    {k}: {old.strip()[:130]}\n     -> {new.strip()[:130]}\n        {wrong[-150:]}")
@@ -222,10 +224,10 @@ BROKEN = [
     ("a list that is made its own is copied to another length", "ci_v0", '", i64 " is["size"] ", i64 " is["size"] ", ptr @.lsite_"', '", i64 " is["size"] ", i64 0, ptr @.lsite_"'),
     ("a function may be left out of line where it may not", "define", 'sub(/ alwaysinline /, " ", l)', 'sub(/ noalias /, " ", l)'),
 ]
-# These only show when Blood writes something else than it does now.
+# These only show when Blood writes something else than it does now. The last is what a line has to have in it to be tried.
 LOOSE = [
-    ("what stands there isn't compared", 'if (l != want[k]) return 0 }', '}'),
-    ("somebody else may have changed the list", "return l ~ / call |^  call |atomic|cmpxchg|^  fence |volatile/", "return 0"),
+    ("what stands there isn't compared", 'if (l != want[k]) return 0 }', '}', ""),
+    ("somebody else may have changed the list", "return l ~ / call |^  call |atomic|cmpxchg|^  fence |volatile/", "return 0", "@anything()"),
 ]
 
 
@@ -238,10 +240,15 @@ def broken(name, files, to, workers):
         compiler, some = script(False, to, (old, new)), [f for f in by_size if needs in texts[f]][:12]
         found = [w for _, wrong, _, _ in workers.map(one, some, [compiler] * len(some), [str(lent)] * len(some)) for w in wrong]
         print(f"{'ok ' if found else 'NO '} broken: {what}" + ("" if found else ", and nobody noticed")); missed += not found
-    for what, old, new in LOOSE:
-        # Which two functions come first depends on the machine, and not every function would show it.
-        found = any(changed(by_size, script(False, to, (old, new)), to, workers, quiet=True, most=n) for n in (2, 8, 20))
+    for what, old, new, only in LOOSE:
+        # Which functions come first depends on the machine, and not every one would show it. So in the end all are tried, and only
+        # with the change that matters, or that would take an hour.
+        found = any(changed(by_size, script(False, to, (old, new)), to, workers, quiet=True, most=n, only=only) for n in ((2, 8, 20) if not only else (2, 20, 10_000)))
         print(f"{'ok ' if found else 'NO '} broken: {what}" + ("" if found else ", and nobody noticed")); missed += not found
+    # Blocks that look the same are shown once. A script that is wrong in some of them would tell if they only seem to be the same.
+    what, old, new, only = LOOSE[-1]
+    two = [w for v in changed(by_size, script(False, to, (old, new)), to, workers, quiet=True, most=40, only=only, again=True).values() for *_, w in v if "another that looks the same" in w]
+    print(f"{'NO ' if two else 'ok '} what is shown once is so each time" + (f": {len(two)} times it wasn't. {two[0][-150:]}" if two else "")); missed += bool(two)
     return missed
 
 

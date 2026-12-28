@@ -1374,3 +1374,13 @@ It sounds like good advice: when you think that you are done, look at your work 
 ## Tests that wanted looking at (28 December 2026)
 
 A full run after all this failed at seven tests. None of them had found a fault of the program: most still expected what we had changed on purpose, one typed on before an answer was finished, and one stopped the program before the answer was written down. An eighth had stopped half-way twice on other days, and nobody knew why. This time we looked while it hung. It had started a program that waits for the end of its input, and in the background that end never came.
+
+## A proof that stood in for another (28 December 2026)
+
+`tools/small-clang` makes our programs smaller, and Z3 shows for each block that it still does the same. Blocks that look alike are shown once. On GitHub one of 22 deliberate mistakes wasn't noticed any more, with the same sources that had passed a quarter of an hour before.
+
+It would have been easy to say that such things happen: which functions are tried depends on the machine. But when all of them were tried, the script **without** a mistake was said to be wrong, and only if the one with the mistake had been looked at just before. So the check remembered something that it shouldn't have. What makes two blocks "alike" left out where a value had been read from, because every branch counted as if it could change memory. **291 times one block had stood in for another that wasn't the same,** all of them with the mistake built in.
+
+With that mended, `harness` has 5,209 kinds of blocks in place of 4,840, and all of them do the same as before, as do those of the other programs. So nothing that was built was wrong. But for two days we said "shown for every block" and it was shown for most. The check now works some of them out again and compares, and with the old mistake put back it finds it 506 times.
+
+The other red tests of that day had three more causes. A test that plays on another day had set the clock for all tests beside it. The load test asked 2,000 things at once, where the host takes 256 and refuses the others, which stood in no document. And it took an answer that was told again after a kill for a new one. We killed the host 1,200 times right after an answer, half of them as it was in phase one, and no agent had forgotten anything.
