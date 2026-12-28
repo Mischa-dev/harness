@@ -85,7 +85,9 @@ def test_most_of_what_is_sent_was_sent_before():
     and within a turn. This one counts how much of it does."""
     def brain(a): return say("Done.") if _results(a) or "look" not in _newest(a) else call("look", path=".")
     h = Days(brain, "run ls\n")
-    def sent(a): return json.dumps({"tools": a.body.get("tools"), "messages": a.body["messages"]})
+    # Where a provider is asked to begin keeping isn't part of what was said, and moves on with each request.
+    def bare(x): return {k: bare(v) for k, v in x.items() if k != "cache_control"} if isinstance(x, dict) else [bare(v) for v in x] if isinstance(x, list) else x
+    def sent(a): return json.dumps(bare({"tools": a.body.get("tools"), "messages": a.body["messages"]}))
     def same(x, y): return next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
     try:
         c = h.start()

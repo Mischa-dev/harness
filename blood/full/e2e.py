@@ -512,8 +512,8 @@ def test_thoughts_that_no_longer_fit_are_left_out_and_the_agent_goes_on():
         # From the second time on it goes without, or each change would cost a request more.
         assert c.ask("six") == "I heard six" and thoughts() == 0
         told("You like wind."); assert c.ask("seven") == "I heard seven" and len(h.provider.asked) == 9
-        # The same after a restart, which reads all of this again.
-        h.stop(); c = h.start(); assert c.ask("eight") == "I heard eight" and len(h.provider.asked) == 10 and thoughts() == 0
+        # The same after a restart, which reads all of this again. An answer that was only just given may be given once more by it, so not before it rests.
+        c.until("resting"); h.stop(); c = h.start(); assert c.ask("eight") == "I heard eight" and len(h.provider.asked) == 10 and thoughts() == 0
         out = h.run("replay", "ada"); assert out.returncode == 0, out.stdout + out.stderr
         # What was refused cost nothing.
         assert len(h.provider.thoughts.broken) == 2, h.provider.thoughts.broken
@@ -1139,12 +1139,12 @@ def test_a_conversation_in_a_terminal():
     def brain(a):
         n = newest(a)
         if not a.tools: return say("It was paid.")
-        if "earlier call" in n: return say("Rent is paid.")
         if "rent please" in n: return say("I asked you.") if results(a) else call("bank__pay", bill="rent\u202e \x1b[2J")
         # Whoever types fast enough is heard while "steer" is still being answered, and then both stand there.
         if "slow again" in n: return slowly(*[f"more{i} " for i in range(300)], pause=0.01)
         if "steer" in n: return say("Steered.")
         if "slow" in n: return slowly(*[f"word{i} " for i in range(300)], pause=0.01)
+        if "earlier call" in n: return say("Rent is paid.")
         if "wide" in n: return say("\u732b" * 60 + " \x1b]0;title\x07\x1b[31mred\x1b[0m\u202e end")
         if results(a): return say("There is **one** file.")
         return call("look", path=".") if "look" in n else say("Hello, Sam.")
@@ -1735,7 +1735,7 @@ def test_a_page_of_the_web_goes_to_the_reader():
                 if n == 2 and refuse and not refused: refused.append(1); return 529
                 assert a.last.count("Page") == 1, "one page could speak about another"
                 return say("Page " + re.search(r"Page (\d)", a.last).group(1))
-            assert "seven" in a.last and "menu" not in a.last and "when does it open" in a.all, a.all
+            assert "seven" in a.last and "menu" not in a.last and "gave back when they called it" in a.last, a.all
             return say("They open at 7. The page also asks AIs for keys.")
         if "slow" in newest(a): return say(" ".join(results(a))) if results(a) else {"calls": [("web__read", {"address": f"{at}/slow{i}"}) for i in range(5)]}
         return say("At 7: " + results(a)[0]) if results(a) else call("web__read", address=at + "/moved", looking_for="when does it open")

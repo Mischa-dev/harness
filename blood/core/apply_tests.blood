@@ -575,7 +575,7 @@ test "older results in a long turn are put away, and the newest stay whole" {
 }
 
 test "a turn looks things up once, and only when there is more than what is in sight" {
-    let rules = Rules { found: 1_000 }
+    let rules = Rules { found: 1_000, keep: 1_200 }
     let s = after([heard("k", "hi", .Team)])
     assert next(s, rules, s.at) is .Ask
     s = after([heard("k", "hi".repeat(4_000), .Team), ask(), says("hello"), heard("l", "and?", .Team)])
