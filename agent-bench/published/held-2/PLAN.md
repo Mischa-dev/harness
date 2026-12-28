@@ -51,3 +51,16 @@ Added on 27 December 2026 at 22:47 UTC. The list was fetched twice, with the sam
 | `plan.json` | 192 blocks, 1,152 runs. SHA-256 `413efbdd1036ac93f87c4497cedf58ba61ab3d21a3a9c6706a3312b1c93ed8ca` |
 
 The programs in the table above were checked once more against their checksums. The guess for all of it is $3.30 in the lowest case, which is the one that was right in the pilot, and $13.51 in the middle one. If the $6 are gone first, the run ends there, and what isn't finished is said with the result.
+
+*Corrected on 28 December: the time above should be 22:45, as the commit has it. 22:47 was a mistake in writing.*
+
+## The end, before anybody looked at a number
+
+Added on 28 December 2026 at 01:19 UTC. The run ended at 01:17 with all 192 blocks, for $2.60. It was cut off once, at 00:46 after 154 blocks, because a command may take two hours where it ran. The same command went on from there.
+
+| | |
+|---|---|
+| `raw.jsonl` | 2,501 lines. SHA-256 `f189f5d4b7fe54bf7bd310d76130b7295e41037e3c7f847920a7ceb007d39dd4` |
+| Its last line | `df6c8b70c6f49cc8e555a03bfccc1f6e05d471925165dd1109ce1dea5d6a9cee` |
+
+`./bench verify` judged all 1,152 runs again from this record, and all of it holds. No result has been read yet. They come next, whatever they are.
