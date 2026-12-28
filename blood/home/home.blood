@@ -427,11 +427,12 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             a.proofs.push(s.clone())
             if s.name != "aside" { a.rules.proves = true }
         }
-        "ask" => add(mut a.policy.approval_required, s)
-        "never" => {
+        "ask" | "never" => {
+            // Two on one line would be the name of a tool that isn't there, and neither would be held back.
+            if s.value.contains(" ") { fail s.wrong("one at a time, and the next on a line of its own") }
+            if s.name == "ask" { add(mut a.policy.approval_required, s); return }
             // Its answers go out through this one.
             if s.value == harness.core.SAY { fail s.wrong("it needs `say`: without that it couldn't answer you") }
-            if s.value.contains(" ") { fail s.wrong("one at a time, and the next on a line of its own") }
             add(mut a.policy.never, s)
         }
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))

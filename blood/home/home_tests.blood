@@ -75,7 +75,7 @@ fn problem_line(settings: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoErr
 }
 
 test "a mistake in the settings names its line and stops the agent" {
-    for (text, line) in [("protct docs", 1u64), ("owner Sam\nmodel huge", 2), ("\nfiles here", 2), ("daily_limit lots", 1), ("owner Sam\ndaily_limit 0.50", 2), ("zone Mars/Base", 1), ("never write edit", 1), ("never say", 1)] {
+    for (text, line) in [("protct docs", 1u64), ("owner Sam\nmodel huge", 2), ("\nfiles here", 2), ("daily_limit lots", 1), ("owner Sam\ndaily_limit 0.50", 2), ("zone Mars/Base", 1), ("never write edit", 1), ("never say", 1), ("ask write edit", 1)] {
         provide { std.sys.MemFs } { assert problem_line(text)? == line }
     }
 }
