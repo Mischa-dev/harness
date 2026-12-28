@@ -54,14 +54,19 @@ class Desk(Web):
         assert self.ask(self.place + "do", json.dumps(ask), X_Watch=getattr(self, "name", "")) == 200, (self.r.status, self.r.read())
         return json.loads(self.r.read())
 
-def played(play, before=lambda c: None, patience=170, **more):
-    """A play of desk.js in a world, with what only a test can do."""
+def played(play, before=lambda c: None, patience=170, after=None, does={}, **more):
+    """A play of desk.js in a world, with what only a test can do. `after` gets the home, and `does` has more that this play asks for."""
     if not has_playwright(): return "skipped: no Playwright here"
     SEEN.clear(); h, paid = world(); c = h.start(); w = None
+    # What a program keeps for its owner beside the home is nobody else's.
+    me = os.path.dirname(h.path) + "/me"; os.makedirs(me, exist_ok=True); own = {"HOME": me, "GIT_CONFIG_GLOBAL": "/dev/null"}; h.env.update(own)
     try:
-        before(c); w = Desk(h)
+        before(c)
+        if after: more |= after(h)
+        w = Desk(h, own)
         node = subprocess.Popen(["node", "full/desk.js", w.url, play, os.environ.get("PICTURES", "")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env={**os.environ, **more})
         def do(what, *more):
+            if what in does: return does[what](h, *more) or "ok"
             if what == "paid": time.sleep(0.3); return str(len(re.findall("rent|water|power", open(h.path + "/paid").read())))
             if what == "bills": return json.dumps(re.findall(r"nr\d+", open(h.path + "/paid").read()))
             if what == "log": return json.dumps(h.run("log", more[0], "5000").stdout)
@@ -97,6 +102,73 @@ def test_what_was_found_about_the_work(): return played("proof")
 def test_plans_notes_skills_the_log_and_the_money(): return played("life", good_morning)
 def test_settings_are_changed_and_a_mistake_is_not(): return played("settings", good_morning)
 def test_a_part_is_agreed_to_word_for_word(): return played("parts")
+
+def _definitions(h):
+    """A repository with the agents of examples/agents, as somebody else would have it."""
+    at = os.path.dirname(h.path) + "/repo"; shutil.copytree(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/examples/agents", at)
+    _change(at + "/news/agent.md", "name news\n", "name news\nversion 1\n"); _tag(at, "v1", "-q", "-b", "main"); return {"REPO": f"file://{at}"}
+
+def _change(path, old, new):
+    text = open(path).read(); assert old in text, (path, old); open(path, "w").write(text.replace(old, new, 1))
+
+def _tag(at, tag, *new):
+    git = ["git", "-C", at, "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false"]
+    if new: subprocess.run([*git, "init", *new], check=True)
+    for args in (["add", "-A"], ["commit", "-qm", tag], ["tag", tag]): subprocess.run([*git, *args], check=True)
+
+def _all_agents(h, *_): return json.dumps(sorted(os.listdir(h.path + "/agents")))
+def _newer(h, tag):
+    at = os.path.dirname(h.path) + "/repo"; _change(at + "/news/agent.md", "version 1\n", "version 2\nrun python3\n"); _tag(at, tag)
+def _elsewhere(h):
+    # The same as in a terminal: somebody takes something away meanwhile.
+    out = h.run("agent", "take", "paper", "part shelf"); assert out.returncode == 0, out.stdout + out.stderr
+
+def test_an_agent_comes_in_changes_and_goes_with_exactly_what_was_shown():
+    return played("agents", after=_definitions, does={"all": _all_agents, "newer": _newer, "elsewhere": _elsewhere})
+
+ROLLS = """part({ about: "Rolls %s", needs: %s })
+tool("%s", "Rolls %s", {}, () => 4, { reads: true })
+"""
+
+def _publish(h, name, source, *more):
+    top = os.path.dirname(h.path) + "/work"; os.makedirs(top, exist_ok=True); open(f"{top}/{name}.js", "w").write(source)
+    out = h.run("part", "publish", f"{top}/{name}.js", "--to", os.path.dirname(h.path) + "/dice-shelf", *more); assert out.returncode == 0, out.stdout + out.stderr
+
+def _shelf(h):
+    _publish(h, "rolls", ROLLS % ("one", "{}", "one", "one")); _publish(h, "pair", ROLLS % ("two", "{}", "two", "two"), "--needs", "rolls 1.0.0")
+    return {"SHELF": os.path.dirname(h.path) + "/dice-shelf"}
+
+def test_a_part_comes_from_a_shelf_and_goes_again():
+    return played("shelf", after=_shelf, does={"publish": lambda h: _publish(h, "rolls", ROLLS % ("one", '{ reach: ["dice.example"] }', "one", "one")), "hide": lambda h: os.rename(os.path.dirname(h.path) + "/dice-shelf", os.path.dirname(h.path) + "/gone")})
+
+# A part that does all it can to be more than something to look at.
+HOSTILE = r"""part({ about: "Isn't kind" });
+const bad = "<img src=x onerror=\"document.title='broken'\"> [bold?](javascript:alert(1)) \u202egnp.exe\u001b[2J\u0000";
+command("panel-markup", "Markup", () => ({ panel: { title: bad, numbers: [{ name: bad, value: bad }, null, 7], table: { columns: [bad, { a: 1 }], rows: [[bad, [bad]], bad, null, [{ toString: 1 }]] }, list: [bad, { x: bad }, null],
+  buttons: [{ label: "Undo", say: "/undo" }, { label: "Agree", say: " yes " }, { label: { a: 1 }, say: "x" }, { label: "Harmless", say: "Is it safe?\u202e" }] } }));
+command("panel-many", "Many", () => ({ panel: { table: { columns: ["n"], rows: [...Array(3000)].map((_, i) => [i]) } } }));
+command("panel-huge", "Too much", () => ({ panel: { list: ["x".repeat(230000)] } }));
+command("panel-odd", "Odd", () => ({ panel: 7 }));
+command("panel-words", "Words", () => "There are only words here: {\"panel\":{}}");
+command("panel-breaks", "Breaks", () => { throw new Error("no such day"); });
+command("panel-slow", "Slow", (_, host) => { host.sleep(1); return "At last."; });
+"""
+
+def _panels(h):
+    at = os.path.dirname(h.path) + "/hostile.js"; open(at, "w").write(HOSTILE)
+    for path in (BIN + "/sdk/examples/js/spending.js", at):
+        out = subprocess.run([BIN + "/harness", "part", "add", path, "ada"], env=h.env, input="yes\n", capture_output=True, text=True); assert out.returncode == 0, out.stdout + out.stderr
+    return {}
+
+def test_a_part_shows_something_and_is_only_words(): return played("panels", good_morning, after=_panels)
+def test_a_terminal_draws_what_a_part_shows():
+    h, _ = world(); h.start()
+    try:
+        _panels(h); out = h.run("chat", "ada", stdin="/panel\n/panel spending\n/panel markup\n/panel breaks\n").stdout
+        assert "/panel spending" in out and "| Day | Spent |" in out and "Today: $0.00" in out, out
+        assert '{"panel"' not in out and "\x1b" not in out and "\u202e" not in out and "/undo" not in out and "1. Harmless: Is it safe?" in out and "/panel-breaks didn't work" in out and "no such day" in out and "- : " not in out, out
+        assert not h.provider.asked, "a panel asked a model"
+    finally: h.run("stop"); h.close()
 def test_the_harness_goes_and_comes_back(): return played("recovery", good_morning)
 def test_every_page_on_every_screen(): return played("looks", good_morning)
 

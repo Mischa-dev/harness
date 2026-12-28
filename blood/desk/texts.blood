@@ -89,6 +89,14 @@ fn old_text(root: str, file: str, at: str) -> str needs { std.sys.Fs } fails { W
     "{\"text\":${std.json.encode(std.text.from_utf8_lossy(bytes.view_of()))}}"
 }
 
+/// Reads a home or an agent as it is. It goes the same way as a text that is only tried, with nothing in the place of anything. Otherwise the
+/// reader of all settings would be in this program twice, which is a twentieth of it.
+fn home_here(root: str) -> harness.home.Home needs { std.sys.Fs } fails { harness.settings.Problem } { provide { std.sys.Fs.Instead("", "") } { harness.home.Home.read(root)? } }
+
+fn agent_here(home: harness.home.Home, name: str) -> harness.home.Agent needs { std.sys.Fs, std.sys.Clock } fails { harness.settings.Problem } { provide { std.sys.Fs.Instead("", "") } { home.agent(name, now())? } }
+
+fn wrong_here(root: str, home: harness.home.Home, name: str) -> Option<Finding> needs { std.sys.Fs, std.sys.Clock } { provide { std.sys.Fs.Instead("", "") } { found_in(root, home, name) } }
+
 /// What the harness would say if it read this agent.
 fn found_in(root: str, home: harness.home.Home, name: str) -> Option<Finding> needs { std.sys.Fs, std.sys.Clock } {
     try { let _ = harness.home.rules_of(home.agent(name, now())?)?; .None } catch { p => .Some(Finding.of(root, p)) }

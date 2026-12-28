@@ -19,6 +19,8 @@ On a machine without a screen, take the port along with ssh, and open the addres
 | Page | What it is for |
 | --- | --- |
 | Inbox | All questions of all agents, each with everything that the call was given. Checks that are yours to judge, agents that are paused or have a mistake in their settings, and what was refused lately |
+| Get and update agents | Where each agent came from and which version it is, what it asked for and didn't get, and what it can go back to. Get one from a folder or a repository, make one, put one away |
+| Get parts | What is on your [shelves](parts.md#a-shelf), and which shelves you have |
 | Usage | Dollars by day, by model and by agent, as bars and as tables |
 | Models | The models there are, who uses them, and the file `settings` |
 | Health | Whether harness and broker run, what is wrong with whom, the last backup, `harness check`, `harness doctor`, the end of the log |
@@ -35,12 +37,22 @@ And for each agent:
 | Files | The folder it works in, and what was sent and handed over |
 | Log | All that happened, by words and by kind |
 | Usage | As above, for this one |
-| Parts | What was added, what it may do, on and off |
+| Parts | What was added, what it may do, on and off. A newer one, the one before, or none. What its parts [show](parts.md#something-to-look-at) |
 | Settings | `settings`, `agent.md` and its skills |
 
 Each page has an address that can be kept. After a new start of `harness desk` a browser has to be let in again, and then the old addresses go on working.
 
 `?` lists the keys. One switch there turns those of a single letter off. No key says yes to a question by itself: that takes the button.
+
+## Agents and parts
+
+"Get and update agents" does what [`harness agent`](agents.md) does, with the same plans. "Look for an update" shows first what the new version asks for and doesn't have now. Nothing there is ticked. You tick what it should get, and the page asks once more with exactly that. It hands back the mark of the plan that you saw. If anything has changed since, the agent, the repository or the plan, nothing is done, and the page says so.
+
+"Put it away" ends all that an agent does and keeps all that it knows. "Bring back" gets it again. Nothing here erases a life.
+
+"Get parts" does the same for [shelves](parts.md#a-shelf). "Look at it" shows what a part would do before anything of it runs. If a part needs another one, each has a question of its own.
+
+Looking at any of this gives nothing to anybody. "Get parts" asks your shelves each time you open it, and "Look at it" may get files from where they are. The other pages ask nobody.
 
 ## Changing settings
 
@@ -60,11 +72,12 @@ Whoever has the page open can do what you can: say yes, and change what an agent
 - The page loads nothing from anywhere, and the browser is told to refuse everything that isn't from this program. Whatever agents, tools and strangers wrote is put in as text. What a stranger wrote has a mark. In questions, settings and parts, letters that nobody sees are spelled out.
 - Another user of the same machine can't get in. A program that runs as you can: it could read the home anyway.
 
-It never shows or changes `broker.settings`, `servers`, `people`, `channels/` or anything else that can have a secret in it. Only four kinds of files can be changed: `settings`, and of each agent `settings`, `agent.md` and `skills/…/SKILL.md`. No link is followed, neither there nor in an agent's folder. What an agent itself may not read isn't shown either. Of programs it starts `harness`, `harness-part`, `harness-prove` and `git`, with words that are fixed in `desk/jobs.blood`.
+It never shows or changes `broker.settings`, `servers`, `people`, `channels/` or anything else that can have a secret in it. Only four kinds of files can be changed: `settings`, and of each agent `settings`, `agent.md` and `skills/…/SKILL.md`. No link is followed, neither there nor in an agent's folder. What an agent itself may not read isn't shown either. Of programs it starts `harness`, `harness-part`, `harness-agent`, `harness-shelf`, `harness-prove` and `git`, with words that are fixed in `desk/jobs.blood` and `desk/bring.blood`. What you type there is one word for the program, and never one of its options. Plans that you look at are in `.desk/plans/`, the last 20.
 
 ## What it can't do
 
-- Make or remove an agent, add a part from a folder or an address, make or restore a backup, change keys. Each has a command, and the page says which.
+- Erase an agent for good, rename or copy one, write a definition, add a part from a folder or an address without a shelf, add a [channel or a model](parts.md#channels-and-models), make or restore a backup, change keys. Each has a command.
+- Say yes to a part of an agent and no to another part of the same line. What a definition asks for is given as a whole line or not at all.
 - End the harness. It can start it, and start it again.
 - Show the folder of an agent that works outside of the home. It only says where that is.
 - Show what an agent changed in a repository of its own as a diff. git isn't run there, because the settings of a repository can name programs.
@@ -73,7 +86,7 @@ It never shows or changes `broker.settings`, `servers`, `people`, `channels/` or
 
 ## For whoever changes it
 
-`front/` has the way in, which `harness web` uses too. `desk/answer.blood` lists what the page can ask of its program, and [clients.md](clients.md) what it can ask of the harness. The script is in the files `*_page.blood`. A page is an entry in `PAGES` with a `draw`, and a word in `PLACES` or `OF`. A program that a new page needs is one more line in `run_of`.
+`front/` has the way in, which `harness web` uses too. `desk/answer.blood` lists what the page can ask of its program, and [clients.md](clients.md) what it can ask of the harness. The script is in the files `*_page.blood`. A page is an entry in `PAGES` with a `draw`, and a word in `PLACES` or `OF`. A program that a new page needs is one more line in `run_of` or `brought`.
 
 `python3 full/desk.py` tests it, in a browser if there is Playwright. `python3 full/desk.py world` opens one with three agents and a pretend model, to look at.
 

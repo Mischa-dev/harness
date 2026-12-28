@@ -1,0 +1,117 @@
+/// What brings agents and parts into a home, and what takes them out again. Other programs do all of it, the same ones as in a terminal
+/// and with the same plans. The page shows what they say, and hands back the mark of what was read.
+namespace harness.desk
+
+/// Plans wait here until they are done or a newer one takes their place.
+const PLANS: str = "plans"
+const MOST_PLANS: u64 = 20
+
+/// What the page calls it, the program, how many seconds it may take, and its words. One in capitals stands for something that the page sent,
+/// and is one or more words of the kind that is written at `word_for`, or none.
+const RUNS: [(str, str, u64, str); 22] = [
+    ("agents", "harness-agent", 60, "list --json"),
+    ("agent-new", "harness", 30, "new NAME"),
+    ("agent-bring", "harness-agent", 60, "bring NAME"),
+    ("agent-away", "harness-agent", 90, "remove OF"),
+    ("agent-doctor", "harness-agent", 120, "doctor OF"),
+    ("agent-diff", "harness-agent", 180, "diff OF MAYBE-FROM"),
+    ("agent-show", "harness-agent", 180, "show FROM"),
+    // These only look: the program writes the plan down, and does nothing else before `agent-apply` names it.
+    ("agent-plan", "harness-agent", 180, "plan FROM AS GIVE OFFLINE --json --out PLAN"),
+    ("agent-update", "harness-agent", 180, "update OF TAG GIVE OFFLINE --preview --json --out PLAN"),
+    ("agent-back", "harness-agent", 180, "rollback OF AT OFFLINE --preview --json --out PLAN"),
+    ("agent-give", "harness-agent", 180, "give OF AT OFFLINE --preview --json --out PLAN"),
+    ("agent-take", "harness-agent", 180, "take OF AT OFFLINE --preview --json --out PLAN"),
+    ("agent-apply", "harness-agent", 180, "apply --plan PLAN --agree AGREE"),
+    ("shelf-search", "harness-shelf", 180, "search --json WORDS"),
+    ("shelf-look", "harness-shelf", 180, "show PART"),
+    ("shelf-diff", "harness-shelf", 180, "diff PART"),
+    ("shelf-add", "harness-shelf", 300, "add PART OF"),
+    ("shelf-update", "harness-shelf", 300, "update PART"),
+    ("shelf-back", "harness-shelf", 120, "rollback PART"),
+    ("part-gone", "harness-shelf", 60, "remove PART"),
+    ("shelf-gone", "harness-shelf", 20, "shelf remove SHELF"),
+    ("shelf-new", "harness-shelf", 180, "shelf add ADDRESS SHELF"),
+]
+
+/// `.None` for a word that is about something else.
+fn brought(root: str, what: str, of: str, ask: std.json.Value) -> Option<Run> needs { std.sys.Fs, std.sys.Env } fails { Wrong, std.sys.IoError } {
+    for r in RUNS {
+        if r.0 != what { continue }
+        let args: Vec<str> = []
+        if r.3.contains("--out") { make_room(root)? }
+        for w in r.3.split(" ") { if w == w.lower() { args.push(w.clone()) } else { args.append_cloned(word_for(root, w, of, ask)?) } }
+        return .Some(Run { path: harness.line.beside(r.1)?, at: root.clone(), args, seconds: r.2, agree: text_of(ask, "agree") })
+    }
+    .None
+}
+
+priv fn word_for(root: str, w: str, of: str, ask: std.json.Value) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { Wrong, std.sys.IoError } {
+    let (name, at, from) = (text_of(ask, "name"), text_of(ask, "at"), text_of(ask, "from"))
+    match w {
+        "OF" => [called(of)?]
+        "NAME" => [called(name)?]
+        "AS" => if name == "" { [] } else { ["--as", called(name)?] }
+        "FROM" => source_of(from)?
+        "MAYBE-FROM" => if from == "" { [] } else { source_of(from)? }
+        "ADDRESS" => [std.text.join(source_of(from)?, " ")]
+        "AT" => [plain(at)?]
+        "TAG" => if at == "" { [] } else { ["at", plain(at)?] }
+        "GIVE" => {
+            let out: Vec<str> = []
+            if ask.get_view("give") is .Some(list) { for i in 0..list.len() { if list.at_view(i) is .Some(x) && x.as_str() is .Some(t) { out.push("--give"); out.push(t.clone()) } } }
+            out
+        }
+        "OFFLINE" => if text_of(ask, "offline") == "yes" { ["--offline"] } else { [] }
+        "PLAN" => [plan_file(root, text_of(ask, "plan"))?]
+        "AGREE" => [plain(text_of(ask, "agree"))?]
+        "PART" => [on_shelf(text_of(ask, "part"))?]
+        // It may be left to the program.
+        "SHELF" => if name == "" { [] } else { [on_shelf(name)?] }
+        // The words of a search, which come last and are only looked for.
+        _ => [w.clone() for w in text_of(ask, "words").split(" ") if w != ""]
+    }
+}
+
+/// The name of an agent, also of one that isn't here yet.
+priv fn called(name: str) -> str fails { Wrong } { if harness.core.is_name(name) && !name.starts_with("-") { name.clone() } else { fail no("a name has letters, digits, - and _") } }
+
+/// Something typed or handed back that is one word for the program, and never one of its options.
+priv fn plain(text: str) -> str fails { Wrong } { if text == "" || text.starts_with("-") || text.len() > 2_000 { fail no("this needs a word that doesn't begin with -") } else { text.clone() } }
+
+/// `SHELF/NAME@1.2.0`, of which only the name has to be there.
+priv fn on_shelf(text: str) -> str fails { Wrong } {
+    if text.len() > 120 || !is_only(text, "abcdefghijklmnopqrstuvwxyz0123456789-_/@.") { fail no("there is nothing called that") }
+    plain(text)?
+}
+
+/// A source as its owner types it. This program works in the home and not where they are, so a folder has to be named from its top.
+priv fn source_of(text: str) -> Vec<str> needs { std.sys.Env } fails { Wrong } {
+    let text = text.trim().clone()
+    if text.contains("://") {
+        let words = [w.clone() for w in text.split(" ") if w != ""]
+        if words.len() != 1 && (words.len() != 3 || words[1] != "at") { fail no("an address goes like https://HOST/REPOSITORY//FOLDER at TAG") }
+        for w in words { let _ = plain(w)? }
+        return words
+    }
+    let whole = if text.starts_with("~/") { "${std.sys.Env.var("HOME") ?? ""}${text[1..]}" } else { text }
+    if !whole.starts_with("/") { fail no("this needs a whole path, such as ~/agents/news, or an address such as https://HOST/REPOSITORY//FOLDER at TAG") }
+    [whole]
+}
+
+/// The page thinks of the name, so that it can be long gone by the time that the answer comes.
+priv fn plan_file(root: str, id: str) -> str fails { Wrong } { if id.len() == 32 && is_only(id, HEX) { "$root/$OWN/$PLANS/$id" } else { fail no("that isn't the name of a plan") } }
+
+/// The oldest go.
+priv fn make_room(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "$root/$OWN/$PLANS"
+    std.sys.Fs.make_dir_all(folder)?
+    let all: Vec<(i64, str)> = []
+    for e in std.sys.Fs.list(folder)? {
+        let path = "$folder/${e.name}"
+        let s: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+        all.push((if s is .Some(s) { s.changed.ns } else { 0 }, path))
+    }
+    harness.small.sort(mut all) { a, b => a.0 > b.0 }
+    for i in 0..all.len() { if i >= MOST_PLANS - 1 { let _ = try std.sys.Fs.remove(all[i].1) } }
+}

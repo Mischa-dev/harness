@@ -1,0 +1,56 @@
+/// What a part has to show: a title and some numbers, a table or a list, as data. This page draws it. Nothing of a part ever runs here,
+/// and no word of it is more than a text.
+namespace harness.desk
+
+const PANELS: str = r##"
+// ---- Panels of parts ----
+
+const MOST_ROWS = 100, MOST_COLUMNS = 8;
+// A text or a number in one line. Anything else has nothing to show.
+const cell = (v, most) => typeof v === "string" ? brief(v.slice(0, 20000), most) : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+const listed_ = v => Array.isArray(v) ? v : [];
+// A command, or the answer to a question, isn't for a part to put into somebody's mouth.
+const may_offer = words => words && !(/^\//.test(words) && !/^\/panel-/.test(words)) && !/^(y|yes|n|no|v|always|always any)$/i.test(words);
+// Draws what an agent said if it is a panel, and answers nothing if it is just words.
+function panel_of(text, me) {
+  if (!/^\{"panel":/.test(text)) return null;
+  const box = make("div", {className: "panel"}), odd = words => { box.append(none(words)); return box; };
+  if (text.length > 200000) return odd("This panel is too long to be shown.");
+  let p; try { p = JSON.parse(text).panel; } catch { return odd("This panel was cut off, so it can't be shown."); }
+  if (!p || typeof p !== "object") return odd("This panel is empty.");
+  const name = cell(p.title, 120), more = all => all.length > MOST_ROWS ? [small(`${all.length - MOST_ROWS} more aren't shown.`)] : [];
+  if (name) box.append(make("h3", {textContent: name}));
+  const numbers = listed_(p.numbers).slice(0, MOST_COLUMNS).map(n => [cell(n?.name, 60), cell(n?.value, 60)]).filter(n => n.join("")); if (numbers.length) box.append(make("div", {className: "tiles"}, ...numbers.map(n => make("div", {className: "tile"}, small(n[0]), make("b", {textContent: n[1]})))));
+  const names = listed_(p.table?.columns).slice(0, MOST_COLUMNS), rows = listed_(p.table?.rows).map(listed_);
+  // A column of numbers stands to the right.
+  if (names.length) { const right = names.map((_, i) => rows.length && rows.slice(0, MOST_ROWS).every(r => /^[\s$€£+-]*[\d.,]+\s*%?$/.test(cell(r[i], 200))) ? "number" : "");
+    box.append(wide(name || "Table", make("table", {}, make("thead", {}, make("tr", {}, ...names.map((c, i) => make("th", {scope: "col", className: right[i], textContent: cell(c, 60)})))), make("tbody", {}, ...rows.slice(0, MOST_ROWS).map(r => make("tr", {}, ...names.map((_, i) => make("td", {className: right[i], textContent: cell(r[i], 200)}))))))), ...more(rows)); }
+  const list = listed_(p.list); if (list.length) box.append(make("ul", {}, ...list.slice(0, MOST_ROWS).map(l => cell(l, 300)).filter(Boolean).map(textContent => make("li", {textContent}))), ...more(list));
+  const offers = listed_(p.buttons).map(b => [cell(b?.label, 60), cell(b?.say, 1000)]).filter(([l, w]) => l && may_offer(w)).slice(0, 3);
+  if (offers.length) box.append(row(...offers.map(([label, words]) => button(label, async () => {
+    if (await sure(`Say this to ${me}?`, [make("p", {textContent: "These words come from the panel, and they go out as yours."}), make("pre", {tabIndex: 0, textContent: spelled(words)})], "Say it")) { await tell({to: me, say: words, key: `desk ${Date.now()} ${plan_id()}`}); told("It was sent."); if (at.page !== "talk") go(to("talk", me)); }
+  }, {line: true}))));
+  if (!box.childNodes.length) odd("This panel is empty.");
+  return box;
+}
+// Has a part show what it has. It is its command that is given, as if somebody had typed it.
+const showing = {me: "", name: "", done: null};
+function panel(me, c) {
+  const out = make("div", {className: "shown"}), name = c.name.replace(/^panel-/, "");
+  const e = make("article", {className: "entry"}, make("h3", {textContent: brief(c.about || name, 120)}), small(`From the part ${clean(c.part)}`), row(button("Show it", async b => {
+    if (showing.done) throw new Error("Another one is on its way. Wait a moment.");
+    const calm = !lives(me).busy; out.replaceChildren(none("One moment\u2026"));
+    try {
+      const said_ = await new Promise((good, bad) => {
+        const late = setTimeout(() => bad(new Error(`It takes too long to wait for. In the conversation, /${c.name} asks for it too, and shows it whenever it comes.`)), 20000);
+        Object.assign(showing, {me, name: c.name, calm, done: t => { clearTimeout(late); good(t); }});
+        tell({to: me, say: "/" + c.name, key: `desk ${Date.now()} ${plan_id()}`}).catch(x => { clearTimeout(late); bad(x); });
+      });
+      out.replaceChildren(panel_of(said_, me) ?? markdown(said_)); b.textContent = "Show it again"; told("It is there.");
+    } catch (x) { out.replaceChildren(); throw x; } finally { showing.done = null; }
+  }, {line: true, label: `Show ${brief(c.about || name, 60)}`})), out);
+  return e;
+}
+// Its answer. An agent that is at work says other things meanwhile, and those aren't for here.
+function shown_by(v, name) { if (showing.done && "said" in v && name === showing.me && (showing.calm || /^\{"panel":/.test(v.said) || v.said.startsWith(`/${showing.name} `))) showing.done(v.said); }
+"##

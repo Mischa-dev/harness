@@ -179,7 +179,7 @@ const packed = f => new Promise((good, bad) => { const r = new FileReader(); r.o
 function said(me, who, words, at, by) {
   const line = make("div", {className: "by"}, make("b", {textContent: who === "you" ? "You" : brief(who, 40)})); if (by) line.append(by);
   if (at) line.append(make("time", {textContent: clock(at), dateTime: new Date(at).toISOString()}));
-  return make("article", {className: who === me ? "said" : "said mine"}, line, who === me ? markdown(words) : make("div", {className: "words", textContent: clean(words)}));
+  return make("article", {className: who === me ? "said" : "said mine"}, line, who === me ? panel_of(words, me) ?? markdown(words) : make("div", {className: "words", textContent: clean(words)}));
 }
 // What somebody wrote who has nothing to say here. The agent itself never sees these words.
 function stranger(who, words, at) {
@@ -209,6 +209,8 @@ function lived(me, things, why) {
     if (t.kind === "call") { if (!g) { g = group(); g.e.dataset.n = t.n; box.append(g.e); } g.all.push({call: t.call, who: "", tool: t.tool, args: t.text}); named(g); continue; }
     if (t.kind === "result") { const s = g?.all.find(s => s.call === t.call); if (s) { Object.assign(s, {gave: t.text, failed: t.failed, outside: t.outside}); named(g); } continue; }
     if (t.kind === "asks") { why.set(t.call, t.text); continue; }
+    // The log keeps that there was a command, and neither its words nor what came of it.
+    if (t.kind === "said" && !t.text && !t.cut) continue;
     g = null; let e;
     if (t.kind === "said") { e = said(me, t.who, t.text, t.at); if (t.cut) e.append(button("Show all of it", async () => { const v = await want("entry", me, {n: t.n}), w = v.things.find(x => x.kind === "said"); if (w) e.replaceWith(said(me, w.who, w.text, w.at)); }, {kind: "quiet", line: true})); }
     else if (t.kind === "outside") e = stranger(t.who, t.text, t.at);

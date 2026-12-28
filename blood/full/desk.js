@@ -159,6 +159,85 @@ const plays = {
     await page.getByRole("button", { name: "Switch dice off" }).click(); await d.getByRole("button", { name: "Switch it off" }).click(); await page.getByRole("button", { name: "Switch dice on" }).waitFor(); assert.match(await please("read agents/ada/settings"), /part dice off/);
   },
 
+  // Agents that somebody defined in a repository: looked at, brought in with exactly what was ticked, updated, taken back and put away.
+  async agents({ page, go, picture, focused, key }) {
+    const repo = process.env.REPO, d = page.locator("dialog[open]"), entry = n => page.locator(".entry", { has: page.locator("h3", { hasText: new RegExp(`^${n}$`) }) }), trouble = words => page.locator("#trouble", { hasText: words }).waitFor();
+    await go("agents"); await entry("ada").getByText("Made here").waitFor(); await picture("list"); assert.equal(await page.locator(".entry").getByRole("button", { name: /update/i }).count(), 0, "one that was made here has nowhere to look");
+    // What isn't there, and what isn't a place, are said, and the words stay.
+    await page.getByLabel("Where it is").fill("news"); await page.getByRole("button", { name: "Look at it" }).click(); await page.locator(".empty, #trouble:not([hidden]), .none", { hasText: "whole path" }).first().waitFor();
+    await go("agents"); await page.getByLabel("Where it is").fill(repo + "//nothing at v1"); await page.getByRole("button", { name: "Look at it" }).click(); await page.waitForURL(/do=plan/); await page.getByRole("button", { name: "Install it" }).waitFor({ state: "detached" });
+    // With nothing but keys: look at it, give it one of two things, and read what it gets.
+    const was = await please("all agents"); await go("agents"); await page.getByLabel("Where it is").focus(); await page.keyboard.insertText(repo + "//news at v1"); await key("Tab"); await page.keyboard.insertText("paper"); await key("Enter");
+    const rights = page.locator(".rights"); await rights.waitFor(); assert.equal(await page.locator("#view h2").nth(1).innerText(), "It asks for this", "what it asks for comes first"); assert.equal(await rights.locator("input:checked").count(), 0, "something was given before anybody said so"); await everywhere(page, picture, "plan");
+    assert.equal(await please("all agents"), was, "looking changed something");
+    const box = rights.getByLabel("part shelf"); await box.focus(); await key("Space"); await page.waitForFunction(() => document.activeElement.checked && !document.querySelector(".yes[data-at='do it']").disabled); assert.equal(await focused(), "", "the focus stays where it was");
+    await page.getByRole("button", { name: "Install it" }).focus(); await key("Enter"); await d.waitFor(); const words = await d.innerText(); assert.match(words, /part shelf/); assert(!/every papers|daily_limit/.test(words), "it says that more is given: " + words); assert.equal(await page.evaluate(() => document.activeElement.id), "ask-no"); await picture("plan-ask");
+    await key("Enter"); await d.waitFor({ state: "detached" }); assert.equal(await please("all agents"), was, "a no made an agent");
+    await page.getByRole("button", { name: "Install it" }).click(); await d.getByRole("button", { name: "Install it" }).click(); await entry("paper").waitFor(); const from = await please("read agents/paper/from"); assert.match(from, /\\npart shelf /); assert(!/\\nevery papers/.test(from), from);
+    await entry("paper").getByText("didn't get").waitFor(); await everywhere(page, picture, "list-paper");
+    // A newer one that wants more. Nothing of that is ticked, and what grows stands before all else.
+    const look = async () => { await entry("paper").getByRole("button", { name: "Look for an update" }).click(); await page.locator("h2", { hasText: "What an update of paper would change" }).waitFor(); };
+    await look(); await page.getByText("Its files are the same as before.").waitFor(); assert.equal(await page.getByRole("button", { name: "Update it" }).count(), 0); await please("newer v2"); await page.getByLabel("Another version").fill("v2"); await page.getByRole("button", { name: "Look at that one" }).click(); await rights.getByLabel("run python3").waitFor(); assert.equal(await rights.locator("input:checked").count(), 0); assert.equal(await page.locator("#view h2").nth(1).innerText(), "It asks for this, and doesn't have it now"); await picture("update");
+    // Its owner changes something while they read: this plan does nothing any more.
+    await rights.getByLabel("run python3").check(); await page.waitForFunction(() => !document.querySelector(".yes[data-at='do it']").disabled); const old = await please("read agents/paper/from"); await please("elsewhere"); const between = await please("read agents/paper/from"); assert.notEqual(old, between);
+    await page.getByRole("button", { name: "Update it" }).click(); await d.locator("pre", { hasText: "run python3" }).waitFor(); await d.getByRole("button", { name: "Update it" }).click(); await trouble("Nothing was changed. Look again"); assert.equal(await please("read agents/paper/from"), between, "an old plan was done"); assert(await page.getByRole("button", { name: "Update it" }).isDisabled()); await picture("stale");
+    await page.getByRole("button", { name: "Look again" }).click(); await page.waitForFunction(() => !document.querySelector(".yes[data-at='do it']")?.disabled && !document.querySelector(".rights input:checked"));
+    await page.getByRole("button", { name: "Update it" }).click(); await d.getByText("nothing that it could do more with").waitFor(); await d.getByRole("button", { name: "Update it" }).click(); await entry("paper").getByText("version 2").first().waitFor(); assert(!/\\nrun python3/.test(await please("read agents/paper/from")));
+    // One of the things that it didn't get, after all, and away again.
+    await entry("paper").locator("summary", { hasText: "didn't get" }).click(); await page.getByRole("button", { name: "Give it run python3 for paper" }).click(); await page.getByRole("button", { name: "Give it", exact: true }).click(); await d.getByRole("button", { name: "Give it" }).click(); await entry("paper").waitFor(); assert.match(await please("read agents/paper/from"), /\\nrun python3/);
+    await entry("paper").locator("summary", { hasText: "that it asked for" }).click(); await page.getByRole("button", { name: "Take it away run python3 for paper" }).click(); await page.getByRole("button", { name: "Take it away", exact: true }).click(); await d.getByRole("button", { name: "Take it away" }).click(); await entry("paper").waitFor(); assert(!/\\nrun python3/.test(await please("read agents/paper/from")));
+    // Back to the first one.
+    await entry("paper").locator("summary", { hasText: "can go back" }).click(); await entry("paper").getByRole("button", { name: /going back to number/ }).last().click(); await page.locator("h2", { hasText: "What going back would change for paper" }).waitFor(); await picture("back"); await page.getByRole("button", { name: "Go back to that" }).click(); await d.getByRole("button", { name: "Go back to that" }).click(); await entry("paper").getByText("version 1").first().waitFor();
+    // Away and back, with a word about what is kept.
+    await page.getByRole("button", { name: "Put paper away" }).click(); assert.match(await d.innerText(), /keeps everything it knows[^]*Nothing is erased/); await picture("away"); await d.getByRole("button", { name: "Put it away" }).click(); await page.getByRole("button", { name: "Bring paper back" }).waitFor(); assert.equal(await page.locator("#agents a", { hasText: "paper" }).count(), 0); await page.getByRole("button", { name: "Bring paper back" }).click(); await page.getByRole("button", { name: "Put paper away" }).waitFor();
+    // One of their own.
+    await page.getByLabel("Its name").fill("a b"); await page.getByRole("button", { name: "Make it" }).click(); await trouble("letters, digits"); await page.getByLabel("Its name").fill("dora"); await page.getByRole("button", { name: "Make it" }).click(); await page.waitForURL(/dora\/settings/); await page.locator("#agents a", { hasText: "dora" }).waitFor();
+    // Looking needs no harness. What does is off, and says so.
+    await please("stop"); await page.locator("#banner", { hasText: "isn't running" }).waitFor(); await go("agents"); assert(await page.getByRole("button", { name: "Put paper away" }).isDisabled()); await look(); await picture("without");
+  },
+
+  // Shelves: found, looked at, brought in with a yes to exactly this, updated, taken back and removed.
+  async shelf({ page, go, picture }) {
+    const d = page.locator("dialog[open]"), entry = n => page.locator(".entry", { has: page.locator("h3", { hasText: new RegExp("^" + n) }) }), shows = async (e, words) => e.locator("pre", { hasText: words }).waitFor(), settings = () => please("read agents/ada/settings");
+    await go("shelf"); await page.getByText("You have no shelf yet.").waitFor(); await picture("empty");
+    await page.getByLabel(/^Where it is/).fill("/nowhere/at/all"); await page.getByRole("button", { name: "Add the shelf" }).click(); await page.locator("#trouble:not([hidden])").waitFor(); assert.equal(await page.getByLabel(/^Where it is/).inputValue(), "/nowhere/at/all");
+    await page.getByLabel(/^Where it is/).fill(process.env.SHELF); await page.getByRole("button", { name: "Add the shelf" }).click(); await entry("pair").waitFor(); await everywhere(page, picture, "found");
+    await page.getByLabel("What it is about").fill("two"); await page.keyboard.press("Enter"); await entry("rolls").waitFor({ state: "detached" }); await entry("pair").waitFor(); await page.getByLabel("What it is about").fill("boat"); await page.keyboard.press("Enter"); await page.getByText("Nothing has all of these words.").waitFor(); await go("shelf");
+    // Looking gives nothing to anybody.
+    const was = await settings(); await page.getByRole("button", { name: "Look at pair" }).click(); await shows(entry("pair"), "Nothing of it has run"); assert.equal(await settings(), was);
+    // One that needs another: each has a yes of its own, and a no to the second leaves the first one alone.
+    { await page.getByRole("button", { name: "Add pair" }).click(); await d.locator("pre", { hasText: "Rolls one" }).waitFor(); assert(!(await d.innerText()).includes("Rolls two")); await picture("ask"); await d.getByRole("button", { name: "I agree" }).click(); await d.locator("pre", { hasText: "Rolls two" }).waitFor(); assert(!(await d.locator("pre").innerText()).includes("Rolls one")); }
+    await page.keyboard.press("Escape"); await d.waitFor({ state: "detached" }); assert.match(await settings(), /part rolls \w/); assert(!/part pair/.test(await settings())); await page.getByRole("button", { name: "Add pair" }).click(); await d.locator("pre", { hasText: "Rolls two" }).waitFor(); await d.getByRole("button", { name: "I agree" }).click(); await entry("pair").locator(".chip.good").waitFor(); assert.match(await settings(), /part rolls \w[^]*part pair \w|part pair \w[^]*part rolls \w/);
+    // A newer one that wants more.
+    await please("publish"); await go("shelf"); await entry("rolls").getByRole("button", { name: "What would be new in rolls?" }).click(); await shows(entry("rolls"), "dice.example"); const mark = await settings();
+    await page.getByRole("button", { name: "Update rolls" }).click(); await d.locator("pre", { hasText: "dice.example" }).waitFor(); await picture("update"); await page.keyboard.press("Escape"); assert.equal(await settings(), mark, "a no gave it something"); await page.getByRole("button", { name: "Update rolls" }).click(); await d.getByRole("button", { name: "I agree" }).click(); await page.getByRole("button", { name: "Update rolls" }).waitFor({ state: "detached" }); assert.notEqual(await settings(), mark);
+    // Back, off and gone, where the parts of an agent are.
+    await go("agent/ada/parts"); await entry("rolls").locator("summary", { hasText: "A newer one" }).click(); await everywhere(page, picture, "parts"); await page.getByRole("button", { name: "Go back to the rolls from before" }).click(); await d.getByRole("button", { name: "Go back" }).click(); await d.waitFor({ state: "detached" }); for (let i = 0; i < 50 && await settings() !== mark; i++) await page.waitForTimeout(100); assert.equal(await settings(), mark);
+    await entry("pair").locator("summary", { hasText: "A newer one" }).click(); await page.getByRole("button", { name: "Remove pair" }).click(); assert.match(await d.innerText(), /no going back/); await d.getByRole("button", { name: "Remove it" }).click(); await entry("pair").waitFor({ state: "detached" }); assert(!/part pair/.test(await settings()));
+    // A shelf that doesn't answer still says what it said, and one that is off the list leaves its parts.
+    await please("hide"); await go("shelf"); await page.locator(".warn-box", { hasText: "said the last time" }).waitFor(); await picture("away"); await page.getByRole("button", { name: /off the list/ }).click(); await d.getByRole("button", { name: "Take it off" }).click(); await page.getByText("You have no shelf yet.").waitFor(); assert.match(await settings(), /part rolls/);
+  },
+
+  // What parts have to show: a good one, and one that does all it can to be more than words.
+  async panels({ page, go, picture, send, wrong }) {
+    const d = page.locator("dialog[open]"), entry = n => page.locator(".entry", { has: page.getByRole("button", { name: `Show ${n}` }) }), n = await please("asked"); let asked = 0; page.on("request", r => { if (r.url().endsWith("/send") && /panel-/.test(r.postData())) asked++; });
+    await go("agent/ada/parts"); await entry("What was spent on each day").waitFor(); await page.waitForTimeout(500); assert.equal(asked, 0, "opening the page ran a part"); await picture("before");
+    const show = async (name, words) => { await entry(name).getByRole("button").first().click(); await entry(name).locator(".panel, .words, .shown > div", { hasText: words }).waitFor(); return entry(name).locator(".shown"); };
+    const s = await show("What was spent on each day", "The last 7 days"); assert.match(await s.innerText(), /Today[^]*\$\d+\.\d\d[^]*Day[^]*Spent[^]*20\d\d-\d\d-\d\d/); assert.equal(await s.locator("td.number").count(), 1); await picture("spending");
+    // Its button sends exactly what it shows, and only after a yes.
+    await s.getByRole("button", { name: "Ask what it was for" }).click(); await d.locator("pre", { hasText: "What did you spend the most on" }).waitFor(); await picture("ask"); await page.keyboard.press("Escape"); await page.waitForTimeout(300); assert.equal(await please("asked"), n, "a panel asked a model");
+    // Markup, signs that turn words around, and things that aren't text. A command or a yes isn't for a part to offer.
+    const m = await show("Markup", "bold?"); assert.equal(await m.locator("img, a, b:not(.tile b), script, svg").count(), 0); assert(!/[\u202e\u001b]/.test(await m.innerText())); assert.equal(await m.locator(".tile").count(), 1); assert.deepEqual(await m.getByRole("button").allInnerTexts(), ["Harmless"]); await picture("markup");
+    assert.match(await (await show("Many", "aren't shown")).innerText(), /2900 more aren't shown/); assert.equal(await entry("Many").locator("tbody tr").count(), 100); await everywhere(page, picture, "shown");
+    await show("Too much", "too long to be shown"); await show("Odd", "This panel is empty"); await show("Words", "only words");
+    await entry("Breaks").getByRole("button").first().click(); await entry("Breaks").getByText("didn't work").waitFor();
+    // One that takes its time doesn't hold up the page, and the others wait their turn.
+    await entry("Slow").getByRole("button").first().click(); await entry("Words").getByRole("button").first().click(); await page.locator("#trouble", { hasText: "Another one is on its way" }).waitFor(); await page.locator("#trouble", { hasText: "It takes too long" }).waitFor({ timeout: 25000 }); await show("Words", "only words");
+    // In the conversation it is the same. What a command was isn't in the log, and nothing empty stands for it.
+    await go("agent/ada/talk"); assert.equal(await page.locator(".said .words:empty").count(), 0); await send("/panel-markup"); await send("/panel-spending"); const p = page.locator(".said .panel"); await p.filter({ hasText: "The last 7 days" }).waitFor(); assert.equal(await p.count(), 2); assert.equal(await page.locator(".said img").count(), 0); assert(!(await page.innerText("#log")).includes('{"panel"')); await picture("talk");
+    await p.filter({ hasText: "The last 7 days" }).last().getByRole("button", { name: "Ask what it was for" }).click(); await d.getByRole("button", { name: "Say it" }).click(); await page.locator(".said.mine", { hasText: "What did you spend the most on" }).waitFor();
+  },
+
   // The harness is killed under an open page and started again, by hand and from the page. Then the app itself ends.
   async recovery({ page, go, send, said, picture, wrong }) {
     await go("agent/ada/talk"); await page.fill("#say", "a draft"); await please("kill"); await page.locator("#banner", { hasText: "isn't running" }).waitFor(); await picture("down");
@@ -178,7 +257,7 @@ const plays = {
 
   // Everything on small screens, in the light and in the dark: nothing is too wide, all can be read, and each control has a name.
   async looks({ page, go, picture, browser, url }) {
-    const all = ["inbox", "usage", "models", "health", ...["talk", "work", "plans", "memory", "skills", "files", "log", "usage", "parts", "settings"].map(p => "agent/ada/" + p), "agent/cid/settings", "agent/nobody/talk"], bad = [];
+    const all = ["inbox", "agents", "shelf", "usage", "models", "health", ...["talk", "work", "plans", "memory", "skills", "files", "log", "usage", "parts", "settings"].map(p => "agent/ada/" + p), "agent/cid/settings", "agent/nobody/talk"], bad = [];
     for (const [width, colorScheme] of [[320, "light"], [390, "dark"], [1280, "light"], [1280, "dark"]]) {
       await page.setViewportSize({ width, height: 780 }); await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       for (const where of all) {
@@ -250,6 +329,15 @@ const axe = async page => {
 };
 
 // Runs in the page.
+// What stands there now, on a phone and on a desk, in the light and in the dark.
+const everywhere = async (page, picture, name) => {
+  const bad = [];
+  for (const [width, colorScheme] of [[320, "dark"], [390, "light"], [1280, "dark"], [1280, "light"]]) {
+    await page.setViewportSize({ width, height: 800 }); await page.emulateMedia({ colorScheme, reducedMotion: "reduce" }); await page.waitForTimeout(150); await picture(`${name}-${width}-${colorScheme}`);
+    for (const w of [...await page.evaluate(LOOK), ...await axe(page)]) bad.push(`${width} ${colorScheme} ${name}: ${w}`);
+  }
+  assert.deepEqual(bad, []);
+};
 const LOOK = () => {
   const out = [], box = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const rgb = c => { box.clearRect(0, 0, 1, 1); box.fillStyle = c; box.fillRect(0, 0, 1, 1); return [...box.getImageData(0, 0, 1, 1).data]; };

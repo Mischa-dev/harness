@@ -166,6 +166,8 @@ Any other word there is a mistake, and is refused.
 
 **A command** is for the owner, who types `/name words`. No model is asked. What it gives back is the answer.
 
+**[Something to look at](#something-to-look-at)** is a command too: one whose name begins with `panel-`.
+
 **A routine** runs by the clock: `every("weekdays 08:00", "name", run)`. The time is `"08:00"`, `"weekdays 08:00"`, `"monday 08:00"`, a number of minutes, at least 5, or a line of cron such as `"0 9 1 * *"` for the first of the month and `"0 9 * * mon#1"` for its first Monday. It is the owner's local time. What it gives back is sent to the owner, and nothing means nothing is said. No model is asked unless the routine asks one.
 
 **A section** is a text that the agent always knows. Each request pays for it, so keep it short.
@@ -188,6 +190,33 @@ loop((turn, host) => {
 ```
 
 If your loop fails, the agent answers that turn in its usual way.
+
+## Something to look at
+
+A command whose name begins with `panel-` gives back data instead of words, and each face of the harness draws it in its own way:
+
+```js open-doors.js
+part({ about: "Shows which doors are open" });
+
+command("panel-doors", "Which doors are open", () => ({ panel: {
+  title: "Doors",
+  numbers: [{ name: "Open", value: 1 }, { name: "Closed", value: 2 }],
+  table: { columns: ["Door", "Since"], rows: [["Garden", "08:15"]] },
+  list: ["The garage has no sensor."],
+  buttons: [{ label: "Close it", say: "Close the garden door." }],
+} }));
+```
+
+All of it can be left out. In `harness desk` it is on the page "Parts" of an agent, under "What its parts show", and it is asked for when its owner presses "Show it". In `harness chat`, `/panel` lists what there is, `/panel doors` shows this one, and more words after it go to your command. It works the same in a part in Python, TypeScript or Rust.
+
+- **Everything in it is a text, a number, true or false.** Markup, links and pictures stay the letters they are, and none of your code runs in a page.
+- **A button says something for its owner,** and only after they saw the words. In the page they are asked, and in the terminal `/panel send 1` writes them into the line, for Enter. A command of the harness, a yes or a no can't be offered, only words and other panels.
+- **Shown are** up to 8 numbers, 8 columns, 100 rows, 100 lines of a list and 3 buttons, and it says how many more there are. Above 200,000 bytes it isn't shown at all. After 20 seconds the page "Parts" waits no longer. In the conversation a panel comes whenever it is ready.
+- What a command answers isn't kept in the log, so a panel is gone from the conversation once the page or the chat is opened anew.
+- Other faces, such as Telegram, show the data as text.
+- No model is asked, so it costs nothing. If the part has read [words from outside](#words-from-outside), the reader says what is in them instead, as for every command, and that isn't a panel.
+
+[spending.js](../sdk/examples/js/spending.js) shows what an agent spent on each day.
 
 ## Moments
 
@@ -715,6 +744,8 @@ Give it to ada? Type yes: ada has dice now.
 ```
 
 A part from somewhere else takes the place of the one before, with everything that was for that one. So the question names each setting that it would get, though not its value.
+
+All of this is in [`harness desk`](desk.md#agents-and-parts) too, with the same questions.
 
 What a part needs from the same shelf comes with it, each with its own question. You say so when you publish: `--needs "goals 1.0.0"` is that version or a later one with the same first number. Nobody gets a newer one than somebody asked for, until they say `update`.
 
