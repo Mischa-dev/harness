@@ -16,7 +16,7 @@ pub layer harness.policy.Toolbox.Code(policy: harness.policy.Policy): harness.po
         let all = harness.policy.Toolbox.specs()
         all.push(.{
             name: NAME,
-            description: "Run a small JavaScript program that calls your other tools and returns only what you need. Use it to go through many files or results, and for every sum. Each tool is a function of one object and returns text or parsed JSON. look({path: \"a.md\"}) returns the file's text. No imports, no async. It can't send messages.",
+            description: "Run a small JavaScript program that calls your other tools and returns only what you need. Use it to go through many files or results, and for every sum, count and check of a number, however small: done by eye, those go wrong. Each tool is a function of one object and returns text or parsed JSON. look({path: \"a.md\"}) returns the file's text. No imports, no async. It can't send messages.",
             parameters: r#"{"type":"object","properties":{"program":{"type":"string","description":"ends with return"}},"required":["program"]}"#,
         })
         all
