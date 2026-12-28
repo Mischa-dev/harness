@@ -391,7 +391,13 @@ pub fn State.cost_so_far(s: State, rules: Rules, sent: u64, now: i64) -> u64 {
 /// Whether this belongs in the turn that is open, or waits for one of its own.
 priv fn State.joins(s: State, a: Arrival) -> bool {
     let .Some(t) = s.turn else { return true }
-    t.reply_to == "" || a.reply_to == "" || a.reply_to == t.reply_to || a.trust == .Owner
+    t.reply_to == "" || a.reply_to == "" || a.reply_to == t.reply_to || s.breaks_in(a)
+}
+
+/// Whether the turn that is open goes on to answer this one. The owner may do that from anywhere, except from a group while they
+/// wait for an answer in private: turned to the group in the middle of that, it would say there what was meant for them alone.
+fn State.breaks_in(s: State, a: Arrival) -> bool {
+    a.trust == .Owner && (is_owner(a.reply_to) || !(s.turn is .Some(t) && is_owner(t.reply_to) && t.owed is .Some(_)))
 }
 
 /// How many more messages may go out this hour.

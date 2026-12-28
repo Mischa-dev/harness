@@ -99,6 +99,37 @@ test "a turn answers one address, and only the owner breaks in" {
     assert s.inbox.len() == 2 && s.inbox.any({ a => a.from == "bo (still waiting for your answer)" })
 }
 
+test "what the owner asks in private isn't answered in a group" {
+    let call: Part = .Call { id: "a", name: "act", arguments: "{}" }
+    let busy = after([asks("1", .Owner, OWNER), .Asked { reserve: 0, offset: 0 }, .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 0 }, asks("2", .Owner, "chat/1")])
+    // Called in a group meanwhile, it goes on, and that one waits for a turn of its own.
+    assert next(busy, .{}, busy.at) is .Run { .. }
+    busy.apply(.{ at: busy.at, event: .Finished { call: 1, text: "", failed: false } })
+    busy.apply(.{ at: busy.at, event: .Asked { reserve: 0, offset: 0 } })
+    assert busy.turn is .Some(t) && t.reply_to == OWNER && busy.inbox.len() == 1
+    busy.apply(.{ at: busy.at, event: .Replied { reply: .{ parts: [.Text("7")], usage: .{}, stop: .Done }, cost: 0 } })
+    let .Run { call: told, .. } = next(busy, .{}, busy.at) else { assert false; return }
+    assert told.reply_to == OWNER
+    busy.apply(.{ at: busy.at, event: .Finished { call: told.n, text: "sent", failed: false } })
+    busy.apply(.{ at: busy.at, event: .Asked { reserve: 0, offset: 0 } })
+    assert busy.turn is .Some(t) && t.reply_to == "chat/1" && busy.inbox.is_empty()
+    // From a group into private it may turn at once, and also from one private place to another.
+    for (first, then) in [("chat/1", OWNER), ("owner#telegram:7", "owner#signal:7"), ("chat/1", "chat/2")] {
+        let s = after([asks("1", .Owner, first), .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 }, asks("2", .Owner, then), .Asked { reserve: 0, offset: 0 }])
+        assert s.turn is .Some(t) && t.reply_to == then && s.inbox.len() == 1
+    }
+}
+
+test "everything that is still to be answered goes back when somebody breaks in" {
+    let s = after([.Heard { key: "1", from: "bo", text: "Where is the key?", trust: .Team, urgent: true, reply_to: "chat/1" }, .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 },
+        .Heard { key: "2", from: "bo", text: "And the lamp?", trust: .Team, urgent: true, reply_to: "chat/1" }, .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 },
+        asks("owner", .Owner, OWNER), .Asked { reserve: 0, offset: 0 }])
+    assert s.turn is .Some(t) && t.reply_to == OWNER && s.inbox.len() == 1 && s.inbox[0].text == "Where is the key?\n\nAnd the lamp?"
+    // Whoever may less doesn't speak with the voice of somebody who may more.
+    let mixed = after([asks("bo", .Team, "chat/1"), .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 }, asks("boss", .Owner, "chat/1"), .Asked { reserve: 0, offset: 0 }])
+    assert mixed.turn is .Some(t) && t.owed is .Some(a) && a.trust == .Owner && a.text == "hi"
+}
+
 /// Whether the agent still answers after so many messages in one hour.
 fn answers_after(count: u64, trust: Trust) -> bool {
     let s = State {}

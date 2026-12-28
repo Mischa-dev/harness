@@ -277,6 +277,12 @@ const KEPT_TALK: u64 = 40
 /// The same words, back in the inbox because their turn ended without an answer.
 priv fn Arrival.again(a: Arrival) -> Arrival { Arrival { from: "${harness.small.swap(a.from, WAITING, "")}$WAITING", ..a.clone() } }
 
+/// Both have to be answered. Who may say what isn't mixed, so words of somebody with other rights stand alone.
+priv fn Arrival.and(a: Arrival, b: Arrival) -> Arrival {
+    if a.trust != b.trust || a.from != b.from && a.from != "${b.from}$WAITING" || a.text.len() + b.text.len() > LONG_MESSAGE { return b.clone() }
+    Arrival { text: "${a.text}\n\n${b.text}", ..b.clone() }
+}
+
 const WAITING: str = " (still waiting for your answer)"
 
 /// Starts a turn if none is open, and shows the model everything that arrived.
@@ -312,7 +318,7 @@ fn State.ask(mut s: State, reserve: u64, offset: i32) {
 priv fn State.address(s: State) -> str {
     let to = s.answers_to()
     for a in s.inbox { if to == "" && a.read { to = a.reply_to.clone() } }
-    for a in s.inbox { if a.read && a.trust == .Owner && a.reply_to != "" { return a.reply_to.clone() } }
+    for a in s.inbox { if a.read && a.reply_to != "" && s.breaks_in(a) { return a.reply_to.clone() } }
     to
 }
 
@@ -340,7 +346,7 @@ fn State.take_arrived(mut s: State) {
         if a.asked { turn.asked = true }
         s.hear_news(a)
         if a.from == SCHEDULE && s.due.any({ d => d.key == a.key }) { turn.again = true }
-        if a.reply_to != "" { turn.owed = .Some(a.clone()) }
+        if a.reply_to != "" { turn.owed = .Some(if turn.owed is .Some(b) { b.and(a) } else { a.clone() }) }
         s.show(in_view(shown(a), if s.parts.brief { 0 } else { LONG_MESSAGE }))
         // The message decides, whatever is said about the file.
         if a.trust == .Outside { let _ = s.drop_files(a.key, 0) } else { s.take_files(a.key, 0) }
