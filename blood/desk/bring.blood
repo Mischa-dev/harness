@@ -46,7 +46,7 @@ fn brought(root: str, what: str, of: str, ask: std.json.Value) -> Option<Run> ne
     .None
 }
 
-priv fn word_for(root: str, w: str, of: str, ask: std.json.Value) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { Wrong, std.sys.IoError } {
+priv fn word_for(root: str, w: str, of: str, ask: std.json.Value) -> Vec<str> needs { std.sys.Env } fails { Wrong } {
     let (name, at, from) = (text_of(ask, "name"), text_of(ask, "at"), text_of(ask, "from"))
     match w {
         "OF" => [called(of)?]
@@ -69,7 +69,7 @@ priv fn word_for(root: str, w: str, of: str, ask: std.json.Value) -> Vec<str> ne
         // It may be left to the program.
         "SHELF" => if name == "" { [] } else { [on_shelf(name)?] }
         // The words of a search, which come last and are only looked for.
-        _ => [w.clone() for w in text_of(ask, "words").split(" ") if w != ""]
+        _ => [one.clone() for one in text_of(ask, "words").split(" ") if one != ""]
     }
 }
 
