@@ -76,7 +76,7 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 
 | | Aim | Measured |
 | --- | --- | --- |
-| A million agents at rest | possible | yes: 43 MB, and 0.5 ms from a message to the answer (99% under 1.4), in the test host |
+| A million agents at rest | possible | yes: 43 MB, and 0.5 ms from a message to the answer (99% under 1.5), in the test host |
 | Each more agent, with 1,000 | 128 bytes | 131 (33 to 152) bytes: with so few it is lost in the noise. 44 with a million |
 | Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.5 MB. Both without TLS, for which OpenSSL takes several more |
 | Opening an agent with 1,100 turns | 250 µs | **missed** since an agent keeps ten times as much of the last talk: 491 (483 to 666) µs |
