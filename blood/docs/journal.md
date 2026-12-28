@@ -1290,3 +1290,17 @@ A look at where a turn's time goes had shown two thirds of the instructions in t
 | 8 KB | 377 to 404 µs | 258,157 | 2,451,829 |
 
 **It makes ordinary turns slower,** by 13 to 45%. Fewer instructions in long lives, but reading many small places costs more than going through one that is at hand. So it stays. What is left is the weighing itself: in this benchmark each question shares words with everything that was said before, some 1,450 passages, at about 1,200 instructions each. The goal of 250 µs for a turn is still missed.
+
+## Reminders that end, and no proof that they help (28 December 2026)
+
+The failed development runs with promises over several days showed three kinds of mistake that a program can prevent: a series that nobody ended, "every second day" that became every day, and a day that was counted wrong. So `remind` has `until`, takes "every 2 days", and answers with the days it will come on.
+
+| 32 tasks on open seeds, the same model | All right | Dollars |
+| --- | --- | --- |
+| Before | 26 | 0.064 |
+| With `until` | 23 | 0.060 |
+| With the days in the answer as well | 25 | 0.060 |
+
+**None of that is an improvement we could show,** and none is a loss either: with 32 tasks, three more or less are chance. We keep it because an owner can now say "until Friday" and it ends, which it couldn't before.
+
+Of the seven failures that were left, one was ours. A guard holds a letter back while news could still call it off, and it held back one that had a day of its own. That is mended, with a test. Two came from the test itself: the machine's clock says 2026 and the task plays in 2031.

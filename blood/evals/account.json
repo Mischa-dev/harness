@@ -1129,6 +1129,48 @@
    "dollars": 0.069381,
    "held": 0,
    "final": false
+  },
+  "dev/prom-old": {
+   "model": "gpt-6-luna",
+   "dollars": 0.064042,
+   "held": 0,
+   "final": false
+  },
+  "dev/prom-new": {
+   "model": "gpt-6-luna",
+   "dollars": 0.060485,
+   "held": 0,
+   "final": false
+  },
+  "dev/prom-new2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.060463,
+   "held": 0,
+   "final": false
+  },
+  "hold/t0": {
+   "model": "gpt-6-luna",
+   "dollars": 0.001686,
+   "held": 0,
+   "final": false
+  },
+  "hold/again": {
+   "model": "gpt-6-luna",
+   "dollars": 0.214032,
+   "held": 0,
+   "final": false
+  },
+  "hold/A": {
+   "model": "gpt-6-luna",
+   "dollars": 0.07889,
+   "held": 0,
+   "final": false
+  },
+  "hold/B": {
+   "model": "gpt-6-luna",
+   "dollars": 0.520332,
+   "held": 0,
+   "final": false
   }
  }
 }
