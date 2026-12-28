@@ -47,7 +47,7 @@ pub fn Place.pair(p: Place, account: str, text: str, shared: bool = false) -> Pa
     let (until, tries) = (harness.own.number(v, "until") ?? 0, harness.own.number(v, "tries") ?? 0)
     let (place, open) = (harness.agent.is_true(v, "place"), tries < TRIES && std.sys.Clock.wall().ns / 1_000_000 <= until)
     // Whoever is there has read it, and could be the first to send it in private.
-    if shared && !place && open && number != "" && said.contains(number) { p.used(who, number, place)?; return .Misplaced }
+    if shared && !place && open && said.contains(number) { p.used(who, number, place)?; return .Misplaced }
     if !whole || shared && !place { return .No }
     let right = std.crypto.ct_eq(std.bytes.of_str(said), std.bytes.of_str(number))
     let known = harness.host.people_in(p.root)?.who(account)
