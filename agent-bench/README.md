@@ -6,7 +6,7 @@ It stands on its own. It needs Python 3.11 or later (tested with 3.12 and 3.13),
 
 [PROTOCOL.md](PROTOCOL.md) has the rules, written before any result. Read it first if you want to know whether this is fair.
 
-> One small run with a real model so far: [the pilot](published/pilot/README.md), 24 tasks and four setups. It was too small to show a difference between any of them, and it wasn't meant to.
+> **[The held-out run](published/held-2/README.md), 28 December 2026:** 192 tasks and six setups with GPT-6 Luna. The plain loop solved 177, Codex 174, Harness with checks 167, Pi 166, Harness and Hermes 157 each. No harness did better than the plain loop, and Harness did worse. Before it came [a pilot](published/pilot/README.md), too small to tell anything apart.
 
 ## Try it
 
@@ -135,5 +135,5 @@ Whether a small model says anything about harnesses is another question. On 4 co
 - Harness isn't allowed to use a shell for its commands, the others are. That is how it's documented.
 - Seconds are measured on whatever else the machine is doing.
 - What a harness does by itself while nobody talks to it, such as its own alarms, isn't tested: the days here are only told. Messages that come in while it works are tested only as an interruption.
-- The source of the public randomness was fetched once, to see that it is there. No held-out run was made with it yet.
+- One held-out run was made so far, with one model and in the native track. The controlled track, where all have the same tools and instructions, has none yet.
 - It is all in English, on Linux, with text only.

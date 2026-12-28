@@ -6,7 +6,7 @@
 
 You can install Harness as a personal assistant from an archive that you build yourself, define agents in Git, and have work count as done only when something other than the model has checked it. It is small, it came back from every kill we tried, and with a cheap model it costs little.
 
-**It isn't shown to get more done than its rivals or than a plain loop.** And everything that reaches the outside world was tried with stand-ins, not with an account.
+**It gets less done than a plain loop.** On 192 new tasks with a cheap model Harness solved 157, a loop of a hundred lines 177 and Codex 174 ([the run](../../agent-bench/published/held-2/README.md)). And everything that reaches the outside world was tried with stand-ins, not with an account.
 
 **What matters most:**
 
@@ -40,7 +40,18 @@ It can't be downloaded anywhere. Nothing is signed or published, and the reposit
 
 ## 2. How does it compare?
 
-The run that counts was announced before it could be known what it would ask, and is on its way: [held-2](../../agent-bench/published/held-2/PLAN.md). Until it is over there is only the pilot, which was too small to show anything.
+**The run that counts:** [held-2](../../agent-bench/published/held-2/README.md), 192 tasks that nobody could know before the programs were fixed, with GPT-6 Luna.
+
+| | Solved | Against Harness, in points | Said done, and wasn't | Cost, Harness is |
+| --- | --- | --- | --- | --- |
+| A plain loop of a hundred lines | 177 | **Harness is worse:** −10 (−17 to −4) | 14 | 1.12 times |
+| Codex | 174 | **Harness is worse:** −9 (−15 to −3) | 15 | 0.58 times |
+| Harness with `must` | 167 | no difference shown: −5 (−12 to 1) | 22 | 1.04 times |
+| Pi | 166 | no difference shown: −5 (−11 to 2) | 24 | 1.38 times |
+| Hermes | 157 | the same: 0 (−6 to 6) | 34 | 0.41 times |
+| Harness | 157 | | 28 | |
+
+Nearly all of the loss is in four of twelve kinds of work: keeping promises over several days, finding a fact in many files, saying what can't be done, and which of several sources is right. All had their own tools and instructions. The track where everybody has the same ones hasn't been run.
 
 Everything else in this table is older, or from documents:
 
