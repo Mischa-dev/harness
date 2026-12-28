@@ -80,6 +80,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 
 - A third one was on the list above for days: the broker had once answered 404 for a key file that had just come, "once, under load, and 18 more runs were fine". Eight at a time it was red in 48 of 320 runs. The broker looked at its settings when somebody knocked, and then let in everybody who came while it was at the door. So with a busy door up to half of the calls right after a change met the old settings: a key that was taken away, or a program that was no longer allowed. PR #41 has it too. Now it looks when somebody has come in, and only then who that is.
 
+- `checks/agents/test.py` stopped half-way twice, days apart, and never when somebody watched. The third time we looked at it before we stopped it: to show that a planted hook of git would run at all, the test starts one that reads its input to the end. In a terminal or in CI that ends at once. Behind a program that keeps its own input open it never does. **What hangs tells more while it hangs** than its log does afterwards.
+
 - A rule was changed on purpose and only its new test was run. The old one, which said the stricter rule, was red for half a day in a branch that was called finished. After a change to a package all its tests are run.
 
 - Whatever a program shows before somebody says yes has to be read whole. The desk looked for the end of a question in what had arrived so far, and a part could put that end wherever it liked.

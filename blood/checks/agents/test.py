@@ -15,7 +15,7 @@ class Repo:
         shutil.copytree(BLOOD / "examples/agents", self.at); self.git("init", "-q", "-b", "main"); self.first = self.commit(); self.programs = BIN
     def __enter__(self): return self
     def __exit__(self, *_): shutil.rmtree(self.top)
-    def git(self, *a, at=None): return subprocess.run(["git", "-C", str(at or self.at), *a], env={**os.environ, **WHO}, check=True, capture_output=True, text=True).stdout.strip()
+    def git(self, *a, at=None): return subprocess.run(["git", "-C", str(at or self.at), *a], stdin=subprocess.DEVNULL, env={**os.environ, **WHO}, check=True, capture_output=True, text=True).stdout.strip()
     def commit(self): self.git("add", "-A"); self.git("commit", "-q", "-m", "x"); return self.git("rev-parse", "HEAD")
     def edit(self, path, old, new): p = self.at / path; t = p.read_text(); assert old in t, (path, old); p.write_text(t.replace(old, new, 1))
     def yes(self, *lines): (self.at / "agents.yes").open("a").write("".join(l + "\n" for l in lines))
@@ -202,7 +202,7 @@ def test_the_repository_itself_runs_nothing():
         # Asking what changed would start them, so the check is called by itself here.
         out = subprocess.run([sys.executable, str(HERE / ".agents.py"), str(r.at), "--against", "HEAD", "--only", "news", "--harness", BIN], env={**os.environ, "TMPDIR": str(r.tmp)}, capture_output=True, text=True); assert out.returncode == 0, out.stdout + out.stderr
         assert not ran.exists(), ran.read_text()
-        subprocess.run(["git", "-C", str(r.at), "status"], capture_output=True, env={**os.environ, **WHO}); assert ran.exists(), "nothing would have run in any case, so this test shows nothing"
+        subprocess.run(["git", "-C", str(r.at), "status"], stdin=subprocess.DEVNULL, capture_output=True, env={**os.environ, **WHO}); assert ran.exists(), "nothing would have run in any case, so this test shows nothing"
 
 # The recipe for GitHub
 
