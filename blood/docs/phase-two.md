@@ -1,6 +1,6 @@
 # Phase two: the report
 
-27 December 2026, branch `claude/blood-phase-2`. The gate, the matrix, the claims and the benchmark on one page: [phase-two.html](phase-two.html). What each stream did: [WORK.md](../WORK.md). How it came about, with everything that went wrong: [the journal](journal.md).
+28 December 2026, branch `claude/blood-phase-2`. The gate, the matrix, the claims and the benchmark on one page: [phase-two.html](phase-two.html). What each stream did: [WORK.md](../WORK.md). How it came about, with everything that went wrong: [the journal](journal.md).
 
 ## In short
 
@@ -24,7 +24,7 @@ You can install Harness as a personal assistant from an archive that you build y
 | | Try it |
 | --- | --- |
 | Install it on an empty Ubuntu 24.04 and get an answer | [install.md](install.md), `make clean-machine`. The archive is built first, and the model there is a pretended one |
-| Talk in the terminal or a browser. In the page see everything, answer questions, and change most settings. Agents, parts, keys and backups are made in the terminal | `harness`, `harness web`, `harness desk` ([desk.md](desk.md)) |
+| Talk in the terminal or a browser. In the page see everything, answer questions, and change most settings, get and update agents, and add parts. Keys and backups are made in the terminal | `harness`, `harness web`, `harness desk` ([desk.md](desk.md)) |
 | Talk over Telegram, WhatsApp, Signal, Slack, Discord, Matrix, text messages or Google Chat | [channels.md](channels.md). Only with stand-ins so far, and Meta's terms forbid a general assistant on WhatsApp's business interface |
 | Come from Hermes, OpenClaw, Codex or Claude Code, and be told what stays behind | `harness import ~/.hermes --preview` ([moving.md](moving.md)). Never tried on somebody's real folder |
 | Take an agent from Git, see what it wants, update it, refuse, go back | [agents.md](agents.md), `python3 demo/git.py` |
@@ -64,7 +64,7 @@ Everything else in this table is older, or from documents:
 | | How many services it connects to. Talking aloud on a phone. An app for the desktop. Mac and Windows. Signing in with a subscription | By their documents, against Hermes and OpenClaw |
 | **Can't be compared yet** | Real accounts, real phones, a person's real weeks, anybody else's size and memory | Nobody measured |
 
-[parity.md](parity.md) has 145 things that people want, and what ten other programs and a plain loop do about each, mostly by their own documents. For ours a test goes through 74 from end to end, 26 were tried against stand-ins, 6 are there without such a test, 5 can be wired together, 28 are there in part, and 6 are missing. Ours was judged by tests and theirs by what they write, so the columns aren't equally strict.
+[parity.md](parity.md) has 145 things that people want, and what ten other programs and a plain loop do about each, mostly by their own documents. For ours a test goes through 80 from end to end, 28 were tried against stand-ins, 1 is there without such a test, 5 can be wired together, 26 are there in part, and 5 are missing. Ours was judged by tests and theirs by what they write, so the columns aren't equally strict.
 
 **Is it better than phase one?** No gain and no loss was shown, on sealed sets that were used for the third time. The nearest to one: of what was promised over weeks 142 of 160 was kept, and 131 before (−1.3 to 13.8 points), with 4 things done twice instead of 10. It seems to cost a little more: 1.04, 1.04 and 1.11 times, the last from 0.96 to 1.33.
 
@@ -76,7 +76,7 @@ All runs with a real model together cost about $35.40 of the $50 allowed.
 
 ## 3. What is proved, and about what?
 
-There is no "formally verified harness" here. [guarantees.md](guarantees.md) has 77 claims, says for each how it is held, and has 13 assumptions.
+There is no "formally verified harness" here. [guarantees.md](guarantees.md) has 97 claims, says for each how it is held, and has 13 assumptions.
 
 - **About a model in Lean, for lives of any length:** an agent keeps to its money, a call that waits for a yes runs only on one, and work is `verified` only if it was seen to hold. Traces compare the model with the program, which is a test. Which calls need a yes is also only tested.
 - **About nine small functions of the x86-64 program, for every input:** they count money, count days, and decide who may be hired and what a check means. Looked at is what Blood hands to LLVM. Some hold only where counting a day doesn't end the program.
@@ -85,7 +85,7 @@ There is no "formally verified harness" here. [guarantees.md](guarantees.md) has
 - **Only tested:** everything else, with the sandbox, the disk and the broker among it.
 - **Not covered:** that only one of several machines works for an agent at a time, that a provider's bill is what we counted, and that a request always fits by the provider's own count.
 
-Trying to prove things found eleven that weren't true, and those are mended. The last of them: a request that reads a lot at once could go past the daily limit. It all rests on Blood's compiler, LLVM, the linker, the kernel, bubblewrap, OpenSSL, a disk that keeps what it says it kept, right prices, and one program for each agent.
+Trying to prove things, and writing down what we promise, found fourteen that weren't true, and those are mended. The last three: many long results at once could stop an agent for good, a request was counted too small before it went out, and pictures weren't counted at all when it was decided whether a request costs the higher price. It all rests on Blood's compiler, LLVM, the linker, the kernel, bubblewrap, OpenSSL, a disk that keeps what it says it kept, right prices, and one program for each agent.
 
 ## 4. Where is it uncertain?
 
