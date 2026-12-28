@@ -1219,6 +1219,24 @@
    "dollars": 0.007195,
    "held": 0,
    "final": false
+  },
+  "lab/clock-1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.2816,
+   "held": 0,
+   "final": false
+  },
+  "lab/words-3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.1327,
+   "held": 0,
+   "final": false
+  },
+  "lab/keep-1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.2073,
+   "held": 0,
+   "final": false
   }
  }
 }

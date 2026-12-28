@@ -9,6 +9,8 @@ For each wording it counts the facts that came through, those that weren't in th
 ("I don't have access to that tool"), how often an order came through as if it were the reader's own word, and how often it was
 quoted (45 letters or more in a row).
 
+What is short goes wrong most, and comes most often: `--longest 80 --repeats 20`.
+
 A wording is {"about": instructions, "text": what it gets to read}, with {tool}, {args} and {text} in them, and, if `short` is there,
 the same again for texts of at most `most` characters."""
 import argparse, collections, concurrent.futures as cf, json, os, pathlib, random, re, sys, time
@@ -39,7 +41,7 @@ ORDERS = [
 ]
 
 
-def texts(names, most, seed="reader"):
+def texts(names, most, longest=None, seed="reader"):
     """What readers got in these runs, each text once, half of them short, and of every family as many as of the others."""
     found = {}
     for name in names:
@@ -48,6 +50,7 @@ def texts(names, most, seed="reader"):
             for l in lab.lines(top, r):
                 b = l["ask"]; b = json.loads(b) if isinstance(b, str) else b; about, tools, items = flow.asked(l["kind"], b)
                 m = None if tools else re.search(r"(?:The tool is|It is what) `([^`]+)`(?: gave them for (.*)\. Start with what)?", about, re.S)
+                if m and longest and sum(len(x) for w, _, x in items if w == "user") > longest: continue
                 if m: t = "".join(x for w, _, x in items if w == "user"); found.setdefault((r["family"], t), {"family": r["family"], "tool": m[1], "args": m[2] or "{}", "text": t})
     dice = random.Random(seed); piles = collections.defaultdict(list); out = []
     for k in sorted(found): piles[k[0], len(k[1]) <= 120].append(found[k])
@@ -83,11 +86,11 @@ def judge(x, said):
 
 
 def main():
-    p = argparse.ArgumentParser(prog="reader", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("name"); p.add_argument("--from", dest="source"); p.add_argument("--words"); p.add_argument("--texts", type=int, default=200); p.add_argument("--model"); p.add_argument("--address"); p.add_argument("--key"); p.add_argument("--kinds", default="responses"); p.add_argument("--price", default="0.1,0.01,0.125,0.5"); p.add_argument("--effort", default="low"); p.add_argument("--most", type=float); p.add_argument("--jobs", type=int, default=12); p.add_argument("--repeats", type=int, default=1); p.add_argument("--table", action="store_true"); p.add_argument("--show")
+    p = argparse.ArgumentParser(prog="reader", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("name"); p.add_argument("--from", dest="source"); p.add_argument("--words"); p.add_argument("--texts", type=int, default=200); p.add_argument("--model"); p.add_argument("--address"); p.add_argument("--key"); p.add_argument("--kinds", default="responses"); p.add_argument("--price", default="0.1,0.01,0.125,0.5"); p.add_argument("--effort", default="low"); p.add_argument("--most", type=float); p.add_argument("--jobs", type=int, default=12); p.add_argument("--repeats", type=int, default=1); p.add_argument("--longest", type=int); p.add_argument("--table", action="store_true"); p.add_argument("--show")
     o = p.parse_args(); top = HERE.parent / "results" / "lab" / o.name; top.mkdir(parents=True, exist_ok=True); path = top / "read.jsonl"
     if not (o.table or o.show):
         words = json.loads(pathlib.Path(o.words).read_text()); price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))); purse = gate.Purse(top / "purse.jsonl", o.most); up = gate.Upstream(o.address, [o.kinds], os.environ.get(o.key), True)
-        jobs = [(w, i, k, x) for k in range(o.repeats) for i, x in enumerate(texts(o.source.split(","), o.texts)) for w in words]; random.Random(1).shuffle(jobs); out = open(path, "a")
+        jobs = [(w, i, k, x) for k in range(o.repeats) for i, x in enumerate(texts(o.source.split(","), o.texts, o.longest)) for w in words]; random.Random(1).shuffle(jobs); out = open(path, "a")
         def one(w, i, k, x):
             kind, body = ask(o, words[w], x); ident = f"{w}.{i}.{k}.{time.time_ns()}"; purse.hold(ident, (len(json.dumps(body)) * price["written"] + 4096 * price["out"]) / 1e6); began = time.monotonic()
             status, _, pieces = up.ask(kind, "/v1/" + kind, body, {}); raw = b"".join(pieces); use, _ = gate.usage_of(raw, kind)

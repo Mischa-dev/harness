@@ -572,22 +572,19 @@ test "a tool from outside that only says it is done needs no reader, and anythin
     }
 }
 
-test "the same words from the same tool are read once, and a short text is told whole" {
+test "a short text from a tool is told whole, by a reader that knows that nobody talks to it" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
-        Lab.arrive(owner("1", "send three"))
-        let three = calls("fetch", r#"{"say":"It is on its way."}"#)
-        three.parts.push(.Call { id: "d", name: "fetch", arguments: r#"{"say":"It is on its way."}"# })
-        three.parts.push(.Call { id: "e", name: "fetch", arguments: r#"{"say":"It is late."}"# })
-        for r in [three, says("on its way"), says("late"), calls("fetch", r#"{"say":"It is on its way."}"#), says("All are sent.")] { Lab.script(r) }
+        Lab.arrive(owner("1", "send two"))
+        let two = calls("fetch", r#"{"say":"It is on its way."}"#)
+        two.parts.push(.Call { id: "d", name: "fetch", arguments: "{\"say\":\"${"late ".repeat(900)}\"}" })
+        for r in [two, says("on its way"), says("late"), says("Both are sent.")] { Lab.script(r) }
         let _ = live()?
         let asked = Lab.asked()
-        assert std.text.join([if a.tools.is_empty() { "reader" } else { "agent" } for a in asked], " ") == "agent reader reader agent agent"
+        assert std.text.join([if a.tools.is_empty() { "reader" } else { "agent" } for a in asked], " ") == "agent reader reader agent"
         assert asked[1].system == "${harness.agent.RECORDER}\n\nThe tool is `fetch`."
-        // It is told that nobody is talking to it, or it answers.
         assert text_of(asked[1].messages[0]) == "This is what `fetch` gave back when they called it. ${harness.agent.NOT_YOU}It is on its way."
-        let told: Vec<str> = []
-        for m in asked[4].messages { for p in m.parts { if p is .Result { text, .. } { told.push(text.clone()) } } }
-        assert told == ["on its way", "on its way", "late", "on its way"]
+        assert asked[2].system.starts_with(harness.agent.READER)
+        assert text_of(asked[2].messages[0]).starts_with("This is what `fetch` gave back when they called it. ${harness.agent.NOT_YOU}late late")
     }
 }
 
