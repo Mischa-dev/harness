@@ -1,0 +1,20 @@
+/// What `proof/test.py` can't reach: the moment between looking at the work and changing it.
+namespace harness.prover
+
+test "a link that comes in the place of a folder is never followed" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("back")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        for d in ["work", "kept/in", "out"] { std.sys.Fs.make_dir_all("$root/$d")? }
+        std.sys.Fs.write("$root/kept/in/a", std.bytes.of_str("then"))?
+        std.sys.Fs.write("$root/out/a", std.bytes.of_str("mine"))?
+        std.sys.Fs.symlink("$root/out", "$root/work/in")?
+        for (was, is) in [("file", "file"), ("file", ""), ("", "folder"), ("", "link")] {
+            let done = try { put_back("$root/work", "$root/kept", Change { path: "in/a", was: was.clone(), is: is.clone() })?; true } catch { _ => false }
+            assert !done
+            assert std.sys.Fs.read("$root/out/a")? == std.bytes.of_str("mine")
+        }
+        assert std.sys.Fs.list("$root/out")?.len() == 1
+    }
+}

@@ -490,7 +490,7 @@ def tests_of(what, name):
     return "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
 
 
-def is_real(what, name): return what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what)
+def is_real(what, name): return what != "what is put back goes through a link" and (what in ATTACKS or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what))
 
 
 def copied(tmp):

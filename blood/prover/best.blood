@@ -304,7 +304,7 @@ priv fn Look.look_again(l: Look, name: str, began: u64, base: str, was: Attempt)
 }
 
 /// Does one of them to the work. It goes from folder to folder without following a link, as every other change to it does.
-priv fn put_back(root: str, from: str, c: Change) needs { Eyes } fails { std.sys.IoError, std.os.Errno } {
+fn put_back(root: str, from: str, c: Change) needs { Eyes } fails { std.sys.IoError, std.os.Errno } {
     let way = [p.clone() for p in "$root/${c.path}".split("/") if p != ""]
     let name = way.pop() ?? ""
     let at = std.os.DirFd.open_dir("/")?

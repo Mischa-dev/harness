@@ -15,4 +15,5 @@ Package {
     ]
     caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
     ffi: Ffi {}
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
 }
