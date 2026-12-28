@@ -192,7 +192,11 @@ def works(h, name="gate"):
     # What is known of it is written first, and the key a moment later.
     wait(lambda: key(h, name) == state(h, name)["access"])
     assert key(h, name) == state(h, name)["access"] and not state(h, name)["ended"] and key(h, name) in h.gate.access and not h.gate.wrong, (h.gate.wrong, state(h, name)["trouble"], state(h, name)["ended"])
-    left = set(os.listdir(h.path + "/keys/signin")) - {".lock", "due", "ended"}; assert left == {name + e for e in (".json", ".key", ".lock")}, left
+    # What would help the next one to finish it is taken away last, after the broker was told. It may take a moment, and it may not stay.
+    def left(): return set(os.listdir(h.path + "/keys/signin")) - {".lock", "due", "ended"}
+    rest = {name + e for e in (".json", ".key", ".lock")}; end = time.time() + 10
+    while left() != rest and time.time() < end: time.sleep(0.02)
+    assert left() == rest, left()
 
 def through(h, path, route="gate"):
     """Asks through the broker of the home, as the agent's side does."""
