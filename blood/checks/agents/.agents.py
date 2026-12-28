@@ -58,25 +58,34 @@ def revision(folder, name, to):
     for path, sha in links: (to / path).parent.mkdir(parents=True, exist_ok=True); os.symlink(git(folder, "cat-file", "blob", sha), to / path)
     to.mkdir(exist_ok=True); return commit
 
+def head(text):
+    """What a definition says first, read as the harness reads it: with room around a line, with empty ones and with notes. Nothing if it is none."""
+    lines = text.split("\n"); out = []
+    if lines[0].rstrip() != "---": return None
+    for l in map(str.strip, lines[1:]):
+        if l == "---": break
+        if l and not l.startswith("#"): out.append(l.partition(" "))
+    return {k: v.strip() for k, _, v in reversed(out)} if out and out[0][0] == "format" else None
+
 def definitions(top):
-    """Each definition by its path, with its id and its name. They are found as `harness agent validate` finds them."""
+    """Each definition by its path, with its id and its name. They are found where `harness agent validate` finds them."""
     out = {}
     for at, folders, names in os.walk(top):
         folders[:] = sorted(f for f in folders if not f.startswith(".") and f not in ("node_modules", "target", "__pycache__")); here = pathlib.Path(at)
         for n in sorted(names):
             p = here / n
             if not n.endswith(".md") or p.is_symlink(): continue
-            text = p.read_text(errors="replace")
-            if n != "agent.md" and not text.startswith("---\nformat "): continue
-            head = text.split("\n---", 1)[0]; say = lambda k: (re.search(rf"^{k} +(\S+)", head, re.M) or [0, ""])[1]
+            says = head(p.read_bytes().decode(errors="replace"))
+            if n != "agent.md" and says is None: continue
             path = str((here if n == "agent.md" else p).relative_to(top)); own = "agent" if path == "." else pathlib.Path(path).name.removesuffix(".md")
-            out[path] = {"path": path, "id": say("id"), "name": say("name") or own, "file": str(p.relative_to(top))}
+            out[path] = {"path": path, "id": (says or {}).get("id", ""), "name": (says or {}).get("name") or own, "file": str(p.relative_to(top))}
     return out
 
 def approved(path):
-    """Lines like `news: run python3   # for the new tests`. The whole line counts as one yes, with what is behind the `#`."""
+    """Lines like `news: run python3   # for the new tests`. The whole line counts as one yes, with what is behind the `#`.
+    Behind a link would be a file that nobody reviewed, or one that is nobody's business, and what is wrong with it is printed."""
     out = []
-    for raw in path.read_text().splitlines() if path.is_file() else []:
+    for raw in path.read_text().splitlines() if path.is_file() and not path.is_symlink() else []:
         line = re.split(r"\s+#", raw, maxsplit=1)[0].strip()
         if line and not line.startswith("#"): out.append((raw.strip(), line))
     return out
@@ -289,7 +298,11 @@ def fork_shares_nothing(b, d):
 
 # What it may do
 
-def numbers(came): return {k: float(v) for k, v in re.findall(rf"^({'|'.join(NUMBERS)}) ([\d.]+)$", came, re.M)}
+def numbers(came):
+    out = dict(re.findall(rf"^({'|'.join(NUMBERS)}) (.*)$", came, re.M))
+    for k, v in out.items():
+        if not re.fullmatch(r"\d+(\.\d*)?", v): raise No(f"`{k} {v}` can't be compared. Write it as a plain number")
+    return {k: float(v) for k, v in out.items()}
 def is_more(name, new, old): return new != old and (name == "turns_per_hour" and new == 0 or new > old and not (name == "turns_per_hour" and old == 0))
 
 def grown(b, d, old):
@@ -301,22 +314,26 @@ def grown(b, d, old):
         except No: shutil.rmtree(h.of(n), ignore_errors=True)
         finally: b.stage("now")
     p = h.plan("install", place(d), "--as", n)["plan"]; now = numbers(p["from"]); out = list(p["not_given"])
+    # Whom it is held against hangs on this. So the harness has to see the same.
+    if d["id"] != (re.search("^came id (.*)$", p["from"], re.M) or [0, ""])[1]: raise No(f"The harness reads another id in {d['file']} than this check does")
     for k, v in was.items():
         if k in now and is_more(k, now[k], v): out.append(next(l for l in p["from"].splitlines() if l.startswith(k + " ")))
         elif k not in now and not any(o.split()[0] == k or o.startswith(f"no longer {k} ") for o in out): out.append(f"no longer {k} {v:g}")
     return out
 
-def counterpart(d, then):
-    """The same agent before, wherever it was. One with an id is never taken for another."""
-    for o in then.values():
-        if d["id"] and o["id"] == d["id"]: return o
-    o = then.get(d["path"]); return o if o and (o["id"] == d["id"] or not o["id"]) else None
+def counterpart(d, then, now):
+    """The same agent before. One that moved is known by its id, if the id came along: whoever has a copy of it is somebody new, and so is
+    whoever has it where another agent was."""
+    o = then.get(d["path"])
+    if o: return o if o["id"] == d["id"] or not o["id"] else None
+    has = lambda them: [x["path"] for x in them.values() if d["id"] and x["id"] == d["id"]]
+    return then[has(then)[0]] if len(has(then)) == 1 and len(has(now)) == 1 else None
 
-def rights(b, now, then, yes_now, yes_then, strict, where):
+def rights(b, now, then, all_now, yes_now, yes_then, strict, where):
     """Everything that grew has a yes of its own, and each yes is for something that grew."""
     known = {raw for raw, _ in yes_then}; new = [line for raw, line in yes_now if raw not in known]; used, wrong, asked = set(), [], 0
     for d in now.values():
-        label = d["name"] if d["path"] == "." else d["path"]; more = [f"{label}: {' '.join(x.split())}" for x in grown(b, d, counterpart(d, then))]; asked += len(more)
+        label = d["name"] if d["path"] == "." else d["path"]; more = [f"{label}: {' '.join(x.split())}" for x in grown(b, d, counterpart(d, then, all_now))]; asked += len(more)
         left = [m for m in more if m not in new]; used |= set(more) & set(new)
         if left: wrong.append(f"{label} may do more than before, and nobody said yes to it:\n" + "".join(f"    {m}\n" for m in left))
     if wrong: raise No("\n".join(wrong) + f"If that is right, these lines belong into {where}. A line that was there before doesn't count again.")
@@ -387,9 +404,9 @@ def main():
             if not (top / o.before).is_dir(): raise CantTell(f"{o.before} isn't there. The line needs `with before`")
             snapshot(top / o.before, tmp / "then")
         if o.against: revision(top, o.against, tmp / "then")
-        mine = pathlib.Path(o.yes).resolve() if o.yes else HERE / ".agents.yes" if o.before else None
+        mine = pathlib.Path(o.yes or HERE / ".agents.yes").resolve() if o.yes or o.before else None
         if mine and not mine.is_file(): raise CantTell(f"{mine.name} isn't there. It belongs beside the check, where only you can write, even if it is empty")
-        yes_now = approved(mine or tmp / "now/agents.yes"); yes_then = [] if mine else approved(tmp / "then/agents.yes"); then = definitions(tmp / "then"); b.stage("now"); now = definitions(b.repo)
+        yes_now = approved(mine or tmp / "now/agents.yes"); yes_then = [] if mine else approved(tmp / "then/agents.yes"); then = definitions(tmp / "then"); b.stage("now"); now = all_now = definitions(b.repo)
         if o.only: now = {k: v for k, v in now.items() if k in [os.path.normpath(p) for p in o.only]}
         if not now: raise CantTell(f"there is no agent.md in {o.folder}, so there was nothing to look at")
         wrong, unsure, held, ran = [], [], [], 0
@@ -402,6 +419,11 @@ def main():
             for d in now.values():
                 ok, said, _ = b.home().agent("validate", place(d))
                 if not ok: raise No(said)
+            # A link where an agent was leads whoever installs it to what is looked at too, or to what nobody looked at.
+            seen = {str(b.repo / d["file"]) for d in all_now.values()}
+            for d in then.values():
+                file = str(b.repo / d["file"]); real = os.path.realpath(file)
+                if real not in (file, *seen) and not o.only: raise No(f"{d['path']} was an agent, and is behind a link now. Nobody can look at it there")
         tried("each of them is a definition", "", valid)
         if not wrong and not unsure:
             # A home has to have the keys and servers that they name, or nothing could be tried.
@@ -410,10 +432,10 @@ def main():
                     if c["what"].startswith("the key "): b.routes.add(c["what"][8:])
                     if c["what"].startswith("the server "): b.servers.add(c["what"][11:])
             for d in now.values():
-                old = counterpart(d, then); name = d["path"]
+                old = counterpart(d, then, all_now); name = d["path"]
                 for f in (same_plan, lock_fits, same_without_a_network, old_plan_is_refused, fork_shares_nothing): tried(f.__doc__, name, lambda: f(b, d))
                 tried(going_back.__doc__, name, lambda: going_back(b, d, old))
-            asked = tried("they may do no more than before, or somebody said yes to exactly that", "", lambda: rights(b, now, then, yes_now, yes_then, not mine, mine.name if mine else "agents.yes"))
+            asked = tried("they may do no more than before, or somebody said yes to exactly that", "", lambda: rights(b, now, then, all_now, yes_now, yes_then, not mine, mine.name if mine else "agents.yes"))
             if asked: held.append((f"{asked} new thing{'s' if asked != 1 else ''} they may do, each with a yes", ""))
             if o.live: tried(lives.__doc__, "", lambda: lives(b, now))
         def nothing_ran():
