@@ -35,6 +35,31 @@ test "what was cut off may have been done, so it isn't just done again, and what
     }
 }
 
+test "what was called off is told later, and lets nothing else pass" {
+    let s = after([.Planned { due: .{ key: "k", text: "tell Bo about K-7", at: 9 * DAY } }, asks("owner", .Owner, "owner"), ask(), .Unplanned { key: "k" }, replies("ok")])
+    assert s.due.is_empty() && !s.did_something() && done_before(s, 0) == ""
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 0, notes: 100, text: "" } })
+    assert done_before(s, 0).contains("called off, so it isn't to be done: tell Bo about K-7")
+    // One that was never there leaves nothing.
+    let n = s.parts.acts.len()
+    s.apply(.{ at: s.at, event: .Unplanned { key: "other" } })
+    assert s.parts.acts.len() == n
+    // They go when there are more, the oldest first.
+    for i in 0..20u64 { for e in [Event.Planned { due: .{ key: "k", text: "number $i.", at: 9 * DAY } }, .Unplanned { key: "k" }] { s.apply(.{ at: s.at, event: e.clone() }) } }
+    assert s.parts.acts.len() == ACTS && s.parts.acts[0].what.ends_with("number 8.") && s.parts.acts[ACTS - 1].what.ends_with("number 19.")
+}
+
+test "the days that follow are written out, once a day" {
+    let day = 1_767_571_200_000
+    let s = State { at: day }
+    assert situation(s, day).starts_with("Now: Mon 2026-01-05 00:00 (your owner's time). The next days: Tue 06, Wed 07, Thu 08, Fri 09, Sat 10, Sun 11, Mon 12.")
+    s.messages.push(.{ role: .Agent, parts: [.Text("ok")], at: day })
+    s.at = day + HOUR
+    assert !situation(s, s.at).contains("The next days")
+    s.at = day + 25 * DAY
+    assert situation(s, s.at).contains("(your owner's time). The next days: Sat 31, Sun 01, ")
+}
+
 test "what is done every time isn't held back" {
     let order = cups()
     // It ordered cups in an earlier conversation. Now it means to do it again.

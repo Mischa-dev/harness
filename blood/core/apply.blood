@@ -137,7 +137,7 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.due.push(due.clone())
         }
         .Fired { key, next } => s.fire(key, next)
-        .Unplanned { key } => s.drop_due(key)
+        .Unplanned { key } => { s.call_off(key); s.drop_due(key) }
         .Clocked { offset } => s.set_clock(offset)
         .Suspended { key, yes } => s.suspend(key, yes)
         .Laid { due } => {

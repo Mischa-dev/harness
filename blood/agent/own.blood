@@ -241,7 +241,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
             fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.goes_on(me.rules.offset)}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
         }
     }
-    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${due.goes_on(me.rules.offset)}.${if repeat is .Until { .. } { "" } else { next_two(due, me) }}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${harness.core.brief(due.text)}. If it is something for you to do, set it again without `to`." }}"
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${due.goes_on(me.rules.offset)}. ${if repeat is .Once { "That" } else { "The first" }} is ${days_off(at, me)}.${if repeat is .Until { .. } { "" } else { next_two(due, me) }}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${harness.core.brief(due.text)}. If it is something for you to do, set it again without `to`." }}"
     // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
     if repeat.step() is .Some(.Cron(_)) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
     let day: i64 = 86_400_000
@@ -256,6 +256,12 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
         text.push(" You have another one then: [${d.key}] ${harness.core.brief(d.text)}. If it is the same, cancel one.")
     } }
     did(text, [.Planned { due }])
+}
+
+/// How far away the day is. A wrong week shows at once.
+priv fn days_off(at: i64, me: harness.policy.Caller) -> str {
+    let (day, ahead) = (86_400_000i64, me.rules.offset.to_i64() * 60_000)
+    match (at + ahead) / day - (me.now + ahead) / day { 0 => "today", 1 => "tomorrow", n => "in $n days" }
 }
 
 /// The end of a day that is written as a date, or a minute, by the owner's clock.

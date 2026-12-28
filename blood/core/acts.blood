@@ -11,15 +11,31 @@ const ACTS_FOR: i64 = 30 * DAY
 fn State.act(mut s: State, call: u64, mark: u64) {
     let what = "something"
     for all in [s.calls.view_of(), s.aside.view_of()] { for c in all { if c.n == call { what = if c.name == SAY { "" } else { "${c.name} ${brief(c.arguments)}" } } } }
-    let said = what == ""
-    let (since, oldest) = (s.at - ACTS_FOR, 0u64)
-    if s.parts.acts.count({ a => a.what.is_empty() == said }) >= ACTS { for a in s.parts.acts { if oldest == 0 && a.what.is_empty() == said { oldest = a.call } } }
-    s.parts.acts.retain { a => a.mark != mark && a.at > since && a.call != oldest }
-    s.parts.acts.push(.{ call, at: s.at, mark, what })
+    s.parts.acts.retain { a => a.mark != mark }
+    s.keep_act(.{ call, at: s.at, mark, what })
 }
 
+/// The newest are kept.
+priv fn State.keep_act(mut s: State, act: Act) {
+    let (since, said) = (s.at - ACTS_FOR, act.what == "")
+    let over = s.parts.acts.count({ a => a.what.is_empty() == said }) >= ACTS
+    s.parts.acts.retain { a => let first = over && a.what.is_empty() == said; if first { over = false }; !first && a.at > since }
+    s.parts.acts.push(act.clone())
+}
+
+/// What was called off is told for a while like something done. The wish it came from is looked up again days later, and without this
+/// it reads as if it still held.
+fn State.call_off(mut s: State, key: str) {
+    let what = ""
+    for all in [s.due.view_of(), s.parts.paused.view_of()] { for d in all { if d.key == key { what = "called off, so it isn't to be done: ${brief(d.text)}" } } }
+    if what != "" { s.keep_act(.{ call: 0, at: s.at, mark: CALLED_OFF, what, worked: true }) }
+}
+
+/// No call has this mark.
+const CALLED_OFF: u64 = 1
+
 /// Whether it did anything outside in this turn, or told somebody something.
-pub fn State.did_something(s: State) -> bool { s.parts.acts.any({ a => a.at >= s.budget.last && a.worked }) }
+pub fn State.did_something(s: State) -> bool { s.parts.acts.any({ a => a.at >= s.budget.last && a.worked && a.mark != CALLED_OFF }) }
 
 /// It is over. One that failed did nothing, and may be tried again. One that was cut off may have done it.
 fn State.acted(mut s: State, call: u64, text: str, failed: bool) {

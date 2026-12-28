@@ -12,9 +12,15 @@ pub fn unshown(why: str) -> str { why[..why.find(SHOWS) ?? why.len()].clone() }
 /// own words, never anyone else's.
 priv fn situation(s: State, local: i64) -> str {
     let out = "Now: ${clock_text(local)} (your owner's time)."
+    let opens = s.messages.len() == 0 || s.fresh
+    // Told on a Monday "on Thursday", models took a day two weeks off. This is short, and nobody has to count.
+    if opens || (s.messages[s.messages.len() - 1].at + (local - s.at)) / DAY != local / DAY {
+        out.push(" The next days:")
+        for i in 1..8i64 { let day = clock_text(local + i * DAY); out.push("${if i > 1 { "," } else { "" }} ${day[..4]}${day[12..14]}") }
+        out.push(".")
+    }
     // Without this a model sees the time and nothing else, and greets somebody who isn't there.
     if s.inbox.is_empty() { out.push("\n\nNobody wrote. You look around by yourself: is there something to do, or news that somebody should have now? Nobody gets what you answer here, so `say` it to them. Mostly there is nothing, and then you leave it.") }
-    let opens = s.messages.len() == 0 || s.fresh
     if opens && s.handoff != "" { out.push("\n\nYour handoff from the last conversation:\n${s.handoff}") }
     if opens && s.notes.len() > 0 {
         out.push("\n\nYour notes:")
