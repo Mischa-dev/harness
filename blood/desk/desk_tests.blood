@@ -36,6 +36,56 @@ test "a question is asked once all of it is there, whatever its words look like"
     }
 }
 
+test "each question of a run has a yes of its own" {
+    provide { std.sys.Host } {
+        let script = "printf 'It rolls\\n\\nGive dice? Type yes: %s' \"$$HARNESS_ASKS\"; read a; printf 'It pays\\n\\nGive bank? Type yes: %s' \"$$HARNESS_ASKS\"; read b; echo \"$$a and $$b\""
+        let all = no_jobs()
+        let run = Run { path: "/bin/sh", at: "/", args: ["-c", script], seconds: 5 }
+        let (id, marks): (u64, Vec<str>) = (0, [])
+        for words in ["It rolls", "It pays"] {
+            id += 1
+            assert begin(mut all, id, run) == ""
+            let said = answer_of(mut all)
+            assert said.starts_with("{\"asks\"") && said.contains(words) && (words == "It rolls" || !said.contains("It rolls"))
+            marks.push(said[(said.rfind("agree") ?? 0) + 8..said.len() - 2].clone())
+            run.agree = std.text.join(marks, " ")
+        }
+        assert begin(mut all, 3, run) == "" && answer_of(mut all).contains("yes and yes")
+        // The second yes alone is none for the first.
+        run.agree = marks[1].clone()
+        assert begin(mut all, 4, run) == "" && answer_of(mut all).contains("It rolls")
+        let Jobs { going, .. } = move all
+        going.drain_with { move j => j.close() }
+    }
+}
+
+test "what a page types is a word for a program and never one of its options" {
+    provide { std.sys.Host } {
+        let top = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/desk-brought-${std.sys.Process.pid()}"
+        defer { let _ = try std.sys.Fs.remove_tree(top) }
+        let id = "0123456789abcdef0123456789abcdef"
+        let good = [
+            ("agent-plan", "", "\"from\":\"https://h.example/a//news at v1\",\"name\":\"bo\",\"give\":[\"spend 1\"],\"plan\":\"$id\"", "plan https://h.example/a//news at v1 --as bo --give spend 1 --json --out $top/.desk/plans/$id")
+            ("agent-update", "ada", "\"offline\":\"yes\",\"plan\":\"$id\"", "update ada --offline --preview --json --out $top/.desk/plans/$id")
+            ("agent-apply", "", "\"plan\":\"$id\",\"agree\":\"abc\"", "apply --plan $top/.desk/plans/$id --agree abc")
+            ("shelf-add", "ada", "\"part\":\"tools/dice@1.0.0\"", "add tools/dice@1.0.0 ada")
+        ]
+        for (what, of, more, words) in good { let r = made(top, what, of, "{$more}"); assert r is .Some(r) && std.text.join(r.args, " ") == words }
+        let bad = [
+            ("agent-plan", "", "\"from\":\"news\",\"plan\":\"$id\""), ("agent-plan", "", "\"from\":\"--out\",\"plan\":\"$id\""), ("agent-plan", "", "\"from\":\"/a\",\"plan\":\"../../settings\"")
+            ("agent-plan", "", "\"from\":\"https://h.example/a --give all\",\"plan\":\"$id\""), ("agent-update", "--all", "\"plan\":\"$id\""), ("agent-update", "ada", "\"at\":\"--offline\",\"plan\":\"$id\"")
+            ("agent-apply", "", "\"plan\":\"$id\",\"agree\":\"--force\""), ("agent-apply", "", "\"plan\":\"$id\""), ("agent-away", "../ada", ""), ("shelf-add", "ada", "\"part\":\"-x\""), ("shelf-add", "ada", "\"part\":\"/etc/a b\""), ("shelf-new", "", "\"from\":\"tools\"")
+        ]
+        for (what, of, more) in bad { assert made(top, what, of, "{$more}") is .None }
+    }
+}
+
+/// What would run, or nothing if it is refused.
+fn made(root: str, what: str, of: str, ask: str) -> Option<Run> needs { std.sys.Fs, std.sys.Env } {
+    let v = std.json.Value.parse(ask) ?? .Null
+    brought(root, what, of, v) catch { _ => .None }
+}
+
 fn answer_of(mut all: Jobs) -> str needs { std.sys.Process, std.sys.Clock } {
     loop { if look_at(mut all) is .Some(d) { return d.body.clone() }; std.sys.Clock.sleep(std.time.nanos(2_000_000)) }
 }

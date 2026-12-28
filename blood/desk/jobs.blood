@@ -9,7 +9,7 @@ struct Run {
     at: str
     args: Vec<str>
     seconds: u64 = 60
-    /// The mark of the question that the owner said yes to.
+    /// The marks of the questions that the owner said yes to, with a space between them.
     agree: str = ""
 }
 
@@ -22,8 +22,9 @@ linear struct Job {
     /// How a question ends in this run. Nobody can have written that into a part, as it is made only when the run begins. So all
     /// that comes before it is the whole question.
     asks: str
-    agree: str
-    said_yes: bool
+    agree: Vec<str>
+    /// Where in what it said the next question begins: after the last one that was answered.
+    from: u64
 }
 
 /// Where `harness-part` finds what it has to end a question with.
@@ -92,7 +93,7 @@ fn begin(mut all: Jobs, id: u64, r: Run) -> str needs { std.sys.Process, std.sys
         for e in std.sys.Env.vars_bytes() { let name = std.text.from_utf8_lossy(e.key); if name != ASKS { env.push("$name=${std.text.from_utf8_lossy(e.value)}") } }
         command.env = .Some(env)
         let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
-        all.going.push_linear(Job { id, child, out: .new(), err: .new(), until: std.sys.Clock.now() + r.seconds * 1_000_000_000, asks, agree: r.agree.clone(), said_yes: false })
+        all.going.push_linear(Job { id, child, out: .new(), err: .new(), until: std.sys.Clock.now() + r.seconds * 1_000_000_000, asks, agree: r.agree.split(" "), from: 0 })
         ""
     } catch { harness.front.Oops { what } => what, std.sys.IoError { path, kind } => "$path: ${kind.message()}" }
 }
@@ -127,12 +128,13 @@ priv fn Job.step(mut j: Job) -> str needs { std.sys.Clock } {
     }
     while (try j.child.read_stderr_within(mut j.err, 0)) is .Ok(n) && n > 0 && j.err.len() < MOST_SAID {}
     let out = std.text.from_utf8_lossy(j.out.view_of())
-    if !j.said_yes && out.ends_with(j.asks) {
-        out = out[..out.len() - j.asks.len()].clone()
-        let mark = mark_of(out)
-        if j.agree != mark { return "{\"asks\":${std.json.encode(out[..out.rfind("\n") ?? 0])},\"agree\":\"$mark\"}" }
+    if out.len() > j.from && out.ends_with(j.asks) {
+        let one = out[j.from..out.len() - j.asks.len()].clone()
+        let mark = mark_of(one)
+        // One thing can ask more than once, such as for another one that it needs. Each has a yes of its own.
+        if !j.agree.contains(mark) { return "{\"asks\":${std.json.encode(one[..one.rfind("\n") ?? 0])},\"agree\":\"$mark\"}" }
         // It is word for word what the owner saw.
-        j.said_yes = true
+        j.from = out.len()
         let _ = try j.child.write_some(std.bytes.of_str("yes\n"))
         return ""
     }

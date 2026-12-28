@@ -9,7 +9,7 @@ const LARGEST: u64 = 12_000_000
 
 fn files_of(root: str, of: str, path: str, kept: bool, all: bool) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Wrong, std.sys.IoError } {
     if of == "" { fail no("say whose") }
-    let me = try { harness.home.Home.read(root)?.agent(of, now())? } catch { harness.settings.Problem { file, line, what } => fail no("$file:$line: $what") }
+    let me = try { agent_here(home_here(root)?, of)? } catch { harness.settings.Problem { file, line, what } => fail no("$file:$line: $what") }
     let own = "$root/agents/${harness.core.kind_of(of)}"
     let top = if kept { "$own/kept" } else { me.policy.root.clone() }
     // Its folder can be anywhere, and only what belongs to the harness is shown.

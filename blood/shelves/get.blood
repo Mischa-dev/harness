@@ -78,6 +78,7 @@ fn size_of(bytes: u64) -> str { if bytes < 10_240 { "$bytes bytes" } else { "${b
 
 @inline(never)
 fn search(root: str, words: Vec<str>) -> u8 needs { Machine } fails { Wrong } {
+    if !words.is_empty() && words[0] == "--json" { return search_json(root, words[1..].to_vec())? }
     let book = Book.read(root)?
     if book.shelves.is_empty() { fail wrong(NO_SHELF) }
     let (hits, silent): (u64, u8) = (0, 0)
@@ -89,8 +90,7 @@ fn search(root: str, words: Vec<str>) -> u8 needs { Machine } fails { Wrong } {
         harness.small.sort_names(mut names)
         for name in names {
             let p = newest(stock.all, name) ?? continue
-            let text = "${p.name} ${p.kind} ${p.about}".lower()
-            if !words.all({ w => text.contains(w.lower()) }) { continue }
+            if !p.has_words(words) { continue }
             hits += 1
             let shown = if book.shelves.len() > 1 { "${s.name}/$name" } else { name.clone() }
             let more = if p.odd != "" { harness.line.brief_in(p.odd, 200) } else if p.asks != "" { "says it asks for: ${harness.line.brief_in(p.asks, 200)}" } else if p.kind == "part" { "says it asks for nothing" } else { "a ${p.kind}" }
@@ -100,6 +100,34 @@ fn search(root: str, words: Vec<str>) -> u8 needs { Machine } fails { Wrong } {
     if hits == 0 && silent == 0 { say("Nothing on your shelves has ${if words.is_empty() { "anything" } else { "all of these words" }}.\n") }
     silent
 }
+
+priv fn Package.has_words(p: Package, words: Vec<str>) -> bool { let text = "${p.name} ${p.kind} ${p.about}".lower(); words.all({ w => text.contains(w.lower()) }) }
+
+/// The same for a program, with each shelf and with what is here of it already. A shelf that can't be used says why.
+@inline(never)
+fn search_json(root: str, words: Vec<str>) -> u8 needs { Machine } fails { Wrong } {
+    let (shelves, hits): (Vec<str>, Vec<str>) = ([], [])
+    let here = things_in(root)
+    for s in Book.read(root)?.shelves {
+        let (wrong, stock) = ("", Stock { shelf: s.clone(), all: [] })
+        stock = stock_of(root, s) catch { Wrong { why, .. } => { wrong = why; stock } }
+        shelves.push(object([("name", s.name.clone()), ("place", s.place.clone()), ("old", stock.old.clone()), ("wrong", wrong)], ""))
+        let names: Vec<str> = []
+        for p in stock.all { if !names.contains(p.name) { names.push(p.name.clone()) } }
+        harness.small.sort_names(mut names)
+        for name in names {
+            let p = newest(stock.all, name) ?? continue
+            if !p.has_words(words) { continue }
+            let mine: Vec<str> = []
+            for t in here { if t.name == name && t.came() is .Some(c) && c.shelf == s.name { mine.push(object([("agent", t.agent.clone()), ("version", c.version.text())], "")) } }
+            hits.push(object([("shelf", s.name.clone()), ("name", name.clone()), ("version", p.version.text()), ("kind", p.kind.clone()), ("about", p.about.clone()), ("asks", p.asks.clone()), ("odd", p.odd.clone()), ("size", size_of(p.size)), ("needs", std.text.join([n.0.clone() for n in p.needs], " "))], ",\"here\":[${std.text.join(mine, ",")}]"))
+        }
+    }
+    say("{\"shelves\":[${std.text.join(shelves, ",")}],\"found\":[${std.text.join(hits, ",")}]}\n")
+    0
+}
+
+priv fn object(all: Vec<(str, str)>, more: str) -> str { "{${std.text.join(["\"${a.0}\":${std.json.encode(a.1)}" for a in all], ",")}$more}" }
 
 /// What is here from this shelf, as far as it is about this agent.
 priv fn have_of(root: str, shelf: str, agent: str, pins: Vec<str>) -> Vec<Have> needs { std.sys.Fs } {

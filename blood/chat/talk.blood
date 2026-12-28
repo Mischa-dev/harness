@@ -62,6 +62,8 @@ struct Talk {
     /// Those that the harness doesn't have on disk yet, as they were sent. If it goes away now they are
     /// sent once more, and it knows by their names which it has.
     unkept: Vec<(str, str)> = []
+    /// What the last panel had to offer, for `/panel send 1`.
+    offers: Vec<str> = []
     /// The last reply, to know after a break if there is a new one.
     last_said: str = ""
     sent: u64 = 0
@@ -74,12 +76,12 @@ struct Talk {
 /// How long after a question appears `yes` doesn't answer it yet. It may have been for something else.
 const GUARD: i64 = 600
 
-const COMMANDS: [(str, str); 22] = [
+const COMMANDS: [(str, str); 23] = [
     ("/help", "keys and commands"), ("/stop", "end what it is doing. Esc does the same"), ("/resume", "go on after a pause"),
     ("/yes", "allow what it asks for"), ("/no", "don't allow it"), ("/always", "allow exactly this from now on. /always any: all of this tool"), ("/steps", "show each step it takes, or fold them"),
     ("/model", "think with another model"), ("/to", "talk with another agent"), ("/agents", "how everyone is doing"),
     ("/memory", "what it noted, and its reminders. /memory forget NAME"), ("/note", "tell it something for good: /note TEXT"), ("/usage", "tokens and money"),
-    ("/search", "find words in everything that was said"), ("/log", "the last things that happened"), ("/parts", "what was added to it"),
+    ("/search", "find words in everything that was said"), ("/log", "the last things that happened"), ("/parts", "what was added to it"), ("/panel", "what its parts have to show"),
     ("/file", "send a file along: /file PATH WORDS"), ("/undo", "take back what it last changed in files. Again: the turn before"), ("/redo", "do that again"), ("/new", "about starting again"), ("/clear", "clear the screen"), ("/quit", "leave. It goes on without you"),
 ]
 
@@ -232,14 +234,18 @@ fn Talk.hear(mut t: Talk, v: std.json.Value, now: i64) {
 }
 
 /// A whole reply, most of which was heard already.
-priv fn Talk.reply(mut t: Talk, said: str) {
-    t.last_said = said.clone()
+priv fn Talk.reply(mut t: Talk, raw: str) {
+    t.last_said = raw.clone()
+    let said = raw.clone()
+    let panel = panel_in(raw)
+    if panel is .Some(p) { said = p.text.clone(); t.offers = p.offers.clone() }
     // What came in between, such as a message of yours, doesn't make it say everything again.
     let heard = t.streamed.trim_start()
     let rest = if said.trim_start().starts_with(heard) { said.trim_start()[heard.len()..].clone() } else { t.settle(); said.clone() }
     if rest.trim() != "" && said.trim() != heard.trim() { t.hear_words(rest) }
     t.settle()
     t.streamed = ""
+    if panel is .Some(p) && !p.offers.is_empty() { t.note("/panel send 1 puts the first of these into your line. Enter sends it.", DIM) }
 }
 
 priv fn Talk.start(mut t: Talk, now: i64) {
@@ -453,6 +459,19 @@ priv fn Talk.obey(mut t: Talk, words: str, now: i64) -> Vec<Wish> {
         "/search" => return if rest == "" { t.note("Say what for: /search WORDS", DIM); [] } else { [.Send("{\"show\":\"found\",$of,\"last\":20,\"words\":${std.json.encode(rest)}}")] }
         "/log" => return [.Send("{\"show\":\"life\",$of,\"id\":\"log\",\"last\":${rest.parse_u64() ?? 40}}")]
         "/parts" => return [.Send("{\"show\":\"parts\",$of}")]
+        "/panel" => {
+            if rest.starts_with("send ") {
+                let n = rest[5..].trim().parse_u64() ?? 0
+                if n == 0 || n > t.offers.len() { t.note(if t.offers.is_empty() { "No panel has offered anything to say yet." } else { "Say which one, from 1 to ${t.offers.len()}." }, DIM); return [] }
+                // It is only written. Whoever sits here reads it and sends it.
+                t.editor.set(t.offers[n - 1].clone())
+                return []
+            }
+            if rest != "" { return t.obey("/panel-$rest", now) }
+            let all = [c.clone() for c in t.commands if c.0.starts_with("/panel-")]
+            if all.is_empty() { t.note("No part of ${t.name} has anything to show. docs/parts.md says how one does.", DIM) }
+            for c in all { t.note("/panel ${c.0[7..]}  ${c.1}", NONE) }
+        }
         "/new" | "/compact" => t.note(ONE_CONVERSATION.trim(), DIM)
         "/clear" => return [.Wipe]
         "/quit" | "/exit" => return [.Leave]
@@ -609,6 +628,7 @@ ctrl-l              clear the screen
 /file PATH WORDS    send a file along. A path with spaces goes in quotes
 /undo, /redo        take back what it changed in files, turn by turn
 /memory, /note      what it noted, and something you want it to know
+/panel              what its parts have to show, such as a table
 /search, /log       everything that was said
 /usage, /agents     tokens and money, how everyone is doing
 /quit               leave. It goes on without you

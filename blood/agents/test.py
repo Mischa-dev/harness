@@ -402,6 +402,20 @@ def test_a_part_of_the_definition_can_be_the_one_that_looks():
         w.agent("install", d, "--give", "all", "--agree", agreed(w, "install", d, "--give", "all"))
         assert "[Checked by the harness: verified. `seen` holds" in (r := w.ask("strict", "write")), r
 
+def test_a_list_says_where_each_came_from_and_what_it_can_go_back_to():
+    with World() as w:
+        assert [(a["name"], a["source"]) for a in json.loads(w.agent("list", "--json"))["agents"]] == [("ada", "")] and "made here, and not from a definition" in w.agent("list")
+        first = w.examples(); src = f"{w.url}//news"
+        w.agent("install", f"{src} at v1", "--agree", agreed(w, "install", f"{src} at v1")); w.h.run("new", "bo")
+        before = tree(w.home); v = {a["name"]: a for a in json.loads(w.agent("list", "--json"))["agents"]}
+        assert tree(w.home) == before and v["bo"]["source"] == "" and v["bo"]["whole"]
+        n = v["news"]; assert n["source"] == f"{src} at v1" and n["commit"] == first and n["whole"] and n["about"] and n["before"] == [] and n["given"] == [] and n["refused"], n
+        p = w.repo / "news/agent.md"; p.write_text(p.read_text() + "\nBe short.\n"); second = w.commit("v2")
+        w.agent("update", "news", "at", "v2", "--agree", json.loads(w.agent("update", "news", "at", "v2", "--preview", "--json"))["agree"])
+        n = next(a for a in json.loads(w.agent("list", "--json"))["agents"] if a["name"] == "news")
+        assert n["commit"] == second and [(b["commit"], b["whole"]) for b in n["before"]] == [(first, True)] and "before, number" in w.agent("list")
+        w.agent("remove", "bo"); assert json.loads(w.agent("list", "--json"))["away"] == ["bo"] and "bo is away" in w.agent("list")
+
 def test_whoever_owns_it_has_the_last_word():
     with World() as w:
         w.examples(); w.agent("install", w.repo / "news")

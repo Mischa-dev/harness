@@ -12,7 +12,7 @@ fn wrong(why: str) -> str { "{\"wrong\":${std.json.encode(why)}}" }
 
 fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
-fn answer(root: str, body: str) -> Then needs { std.sys.Fs, std.sys.Clock, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+fn answer(root: str, body: str) -> Then needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Unix } {
     let parsed: Option<std.json.Value> = try std.json.Value.parse(body)
     let .Some(ask) = parsed else { return .Now(wrong("that isn't JSON")) }
     let (of, file) = (text_of(ask, "of"), text_of(ask, "file"))
@@ -29,7 +29,11 @@ fn answer(root: str, body: str) -> Then needs { std.sys.Fs, std.sys.Clock, std.o
             "skills" => .Now(skills_of(root, of))
             "files" => .Now(files_of(root, of, text_of(ask, "path"), text_of(ask, "in") == "kept", text_of(ask, "whole") == "yes")?)
             "git" => { allowed_file(file)?; .Start(git_of(root, file, text_of(ask, "at"))?) }
-            "run" => .Start(run_of(root, text_of(ask, "what"), of, text_of(ask, "part"), text_of(ask, "agree"))?)
+            "run" => {
+                let what = text_of(ask, "what")
+                if brought(root, what, of, ask)? is .Some(r) { return .Start(r) }
+                .Start(run_of(root, what, of, text_of(ask, "part"), text_of(ask, "agree"))?)
+            }
             _ => .Now(wrong("the program doesn't know that. Is the page from another version?"))
         }
     } catch {
@@ -46,12 +50,12 @@ fn no(why: str) -> Wrong { Wrong { why: why.clone() } }
 /// How things are, for when the harness itself can't say it.
 priv fn home_now(root: str) -> str needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
     let agents: Vec<str> = []
-    let home: Result<harness.home.Home, harness.settings.Problem> = try harness.home.Home.read(root)
+    let home: Result<harness.home.Home, harness.settings.Problem> = try home_here(root)
     let entries = std.sys.Fs.list("$root/agents") catch { _ => [] }
     let names = [e.name.clone() for e in entries if e.kind is .Dir && harness.core.is_agent(e.name)]
     harness.small.sort_names(mut names)
     for n in names {
-        let why: Option<Finding> = if home is .Ok(h) { found_in(root, h, n) } else { .None }
+        let why: Option<Finding> = if home is .Ok(h) { wrong_here(root, h, n) } else { .None }
         agents.push(if why is .Some(f) { "{\"name\":${std.json.encode(n)},\"wrong\":${f.line_of()}}" } else { "{\"name\":${std.json.encode(n)}}" })
     }
     let main = if home is .Err(p) { ",\"wrong\":${Finding.of(root, p).line_of()}" } else { "" }

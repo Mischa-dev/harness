@@ -697,8 +697,8 @@ def test_webhooks_wake_an_agent_only_when_they_are_genuine():
 class Web:
     """`harness web`, and a browser's side of it without a browser."""
     program = "web"
-    def __init__(self, h):
-        self.p = subprocess.Popen([BIN + "/harness", self.program, "0"], env={**os.environ, "HARNESS_HOME": h.path}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    def __init__(self, h, env={}):
+        self.p = subprocess.Popen([BIN + "/harness", self.program, "0"], env={**os.environ, "HARNESS_HOME": h.path, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
         line = ""
         while "http" not in line: line = self.p.stdout.readline(); assert line, "it said nothing"
         self.url = line.strip(); self.port, self.token = re.fullmatch(r"http://127.0.0.1:(\d+)/(\w{32})", self.url).groups()
@@ -2292,7 +2292,7 @@ def test_the_guide_does_what_it_says():
             tests = there + "/" + (p[:-3] + ".tests.json" if p.endswith(".js") else p + "/tests.json")
             out = sh(f"harness part {'test' if os.path.exists(tests) else 'check'} {p}"); tested += "passed" in out.stdout
             assert out.returncode == 0, p + "\n" + out.stdout + out.stderr
-        assert len(parts) == 9 and tested == 6, (parts, tested)
+        assert len(parts) == 10 and tested == 6, (parts, tested)
         usage = h.run("part", "nothing").stderr + h.run("part", "shelf", "nothing").stderr
         assert set(re.findall(r"^harness part [a-z]+", usage, re.M)) == set(re.findall(r"^harness part [a-z]+", guide, re.M)), usage
         for link in re.findall(r"\]\(#([\w-]+)\)", guide): assert link in [re.sub(r"[^\w -]", "", t.lower()).replace(" ", "-") for t in re.findall(r"^#+ (.*)$", guide, re.M)], link

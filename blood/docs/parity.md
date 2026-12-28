@@ -69,7 +69,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 40 |  | 4 | 9 | 1 |  | 3 |  |  |
+| **Blood** | 41 |  | 4 | 9 | 1 |  | 2 |  |  |
 | Hermes Agent | 3 | 43 |  | 8 | 1 |  | 1 | 1 |  |
 | OpenClaw | 4 | 44 |  | 7 | 1 |  |  | 1 |  |
 | Pi | 1 | 25 |  | 11 | 8 |  | 4 | 8 |  |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 79 | 1 | 28 | 26 | 5 |  | 6 |  |  |
+| **Blood** | 80 | 1 | 28 | 26 | 5 |  | 5 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -232,7 +232,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It is in our Slack (reach-slack) | a week | ◐ | 3 | 3 | 1 | 3 | 4 | Work means many people, so it needs the same groups that Discord does. | Try it with the real Slack, in a workspace made for that, and read its documentation. |
 | It lives on a small board or a rented server for a few euros (start-small-machine) | a week | ◔ | 2 | 2 | 2 | 2 | 4 | It is our strongest side and nobody can check it yet, because it was never run on such a machine. | Run the e2e tests on real ARM64 hardware once, and note memory and time. |
 
-26 more are in the tables below.
+25 more are in the tables below.
 
 ## Getting started
 
@@ -516,7 +516,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I step in before or after anything it does | **●** | ○ | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ? | ◔ | – |
 | I replace how it thinks, and keep everything else | **●** | ◔ | ○ | ○ | ? | ? | ? | ◔ | ? | ? | ? | ◇ |
 | I use any company's models, also one that nobody here has heard of | **●** | ○ | ○ | ○ | ○ | ◔ | ○ | ○ | ◔ | ○ | ○ | ◔ |
-| I add a view of my own to the page or the terminal | **–** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ○ | ? | ? | – |
+| I add a view of my own to the page or the terminal | **●** | ○ | ○ | ○ | ○ | ○ | ? | ○ | ○ | ? | ? | – |
 | What I changed counts at once, without a restart | **●** | ◔ | ◔ | ○ | ◔ | ○ | ? | ? | ○ | ? | ◔ | – |
 | I test what I wrote without a model and without cost | **●** | ◔ | ○ | ◔ | ? | ○ | ? | ◔ | ? | ? | ◔ | – |
 | Another program or agent uses mine as a tool | **◐** | ○ | ○ | ◔ | ◔ | ○ | ○ | ◔ | ◔ | ◔ | ◔ | – |
@@ -530,7 +530,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `ext-hooks` verified end-to-end. Use: on("arrive", "turn", "ask", "call", "result", "settle"). 3 tests. Ready hooks from Claude Code don't run here.
 - `ext-loop` verified end-to-end. Use: loop() in a part. 3 tests. None that we know of.
 - `ext-provider` verified end-to-end. Use: harness init ADDRESS MODEL; harness model add; harness part add FOLDER. 2 tests. Whatever speaks like Anthropic or OpenAI goes by address. Anything else is a package of some 30 lines, which somebody has to write. There is none ready for Google or Bedrock, and what a package says about its tokens is believed.
-- `ext-panel` missing. No test. You can write a whole face of your own. You can't add to ours.
+- `ext-panel` verified end-to-end. Use: command("panel-NAME", ...) in a part; harness desk, Parts; harness chat, /panel. 3 tests. A title, numbers, a table, a list and buttons that say something, drawn by us. No code or markup of yours in the page, no charts, and nothing that moves. Only the desk and the terminal chat draw it. Elsewhere it is text.
 - `ext-reload` verified end-to-end. Use: save the file, with `any` as its mark. 2 tests. Servers, people and channels need `harness restart`.
 - `ext-test` verified end-to-end. Use: harness part test; bin/exam. 3 tests. Scenarios need the program `exam`, which isn't in what is installed.
 - `ext-serve` fixture-only. Use: packs/protocols/mcp_server.py NAME [AGENT], as an MCP server in the settings of the other program. 6 tests. Tried with the official Python library of the protocol and with no program that people use. It can ask and look for the answer later, and nothing else: no recall of its own, no files, one open question for each name. The name isn't proved, so any program of yours can take it. A program that knows the socket can do all of it.
@@ -607,7 +607,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It works without the internet | **◔** | ○ | ○ | ○ | ○ | ? | ○ | ○ | ◔ | ○ | ○ | ◔ |
 
 - `ops-traces` verified end-to-end. Use: harness trace NAME [N]; --otel FILE; --send. 2 tests. A file in OpenTelemetry's JSON, or sent to the one address that the owner wrote into broker.settings. Not by itself while it happens: something has to call it now and then. The lines were read by OpenTelemetry's own protobuf package, and never by a real collector.
-- `ops-settings-page` verified end-to-end. Use: harness desk. 3 tests. By clicking, on this machine. Not from the phone, and not by telling the agent. The page can't make or remove agents, add parts, make backups or set keys.
+- `ops-settings-page` verified end-to-end. Use: harness desk. 3 tests. By clicking, on this machine. Not from the phone, and not by telling the agent. The page can't make backups or set keys.
 - `ops-replay` verified end-to-end. Use: harness replay NAME [--trail FILE] [--against FILE]; bin/exam replay; bin/exam SCENARIOS. 4 tests. `harness replay` repeats the state and every decision of the harness, and names the first that a changed version or setting would make another way. What models, tools and people said is taken as it was, so a changed prompt can't be tried like that. The settings are those of now, as the log has none. The scenarios run through the program `exam`, which isn't installed.
 - `ops-many` implemented but unverified. Use: harness new NAME, again and again. 3 tests. In the installed program the tests have a dozen agents at once. A million at rest was measured in the test host. Real agents with real models at that number were not.
 - `ops-embed` verified end-to-end. Use: libharness.so, harness.h. 5 tests. The small agent only: no programs, no MCP, no helpers. A message can't come in between, only a stop. Tried from C, Rust and Python on Linux x86-64.

@@ -1,0 +1,39 @@
+/// The shelves that parts come from: what is on them, what one does and may do before it is here, and getting it. `harness-shelf` does all
+/// of it, the same as in a terminal.
+namespace harness.desk
+
+const SHELF: str = r##"
+// ---- Shelves ----
+
+PAGES.shelf = {
+  title: "Get parts", alone: true,
+  async draw(box, {q}) {
+    const words = q.get("words") ?? "", mine = home.agents.map(a => a.name), whose = make("select", {}, ...mine.map(n => make("option", {value: n, textContent: n}))); whose.dataset.at = "whose"; if (mine.includes(q.get("for"))) whose.value = q.get("for");
+    // A shelf can be far away, so what is on it comes when it comes.
+    const v = JSON.parse(went(await run("shelf-search", {words}))), find = make("input", {type: "search", value: words, autocomplete: "off"}); find.dataset.at = "find";
+    const seek = make("form", {}, field("What it is about", find), row(make("button", {textContent: "Search"}))); seek.onsubmit = e => { e.preventDefault(); go(to("shelf", "", {...find.value.trim() ? {words: find.value.trim()} : {}, ...whose.value ? {for: whose.value} : {}})); };
+    const one = p => {
+      const id = `${p.shelf}/${p.name}`, out = make("pre", {hidden: true, tabIndex: 0}), say = t => { out.textContent = spelledLines(clean(t).trim()); out.hidden = false; out.focus(); }, stays = p.kind === "channel" || p.kind === "model", who = p.here.map(h => h.agent).filter(Boolean);
+      const e = make("article", {className: "entry"}, make("h3", {}, clean(p.name), " ", chip(p.kind), ...p.here.length ? [" ", chip("here", "good")] : []), make("p", {textContent: brief(p.about || "It doesn't say what it is for.", 300)}),
+        small([`Version ${p.version}`, `from the shelf ${p.shelf}`, p.size, p.needs && `needs ${brief(p.needs, 200)}`, p.here.length && `here is ${[...new Set(p.here.map(h => h.version))].join(" and ")}${who.length ? ` for ${who.join(", ")}` : ""}`].filter(Boolean).join(", ")));
+      if (p.odd) { e.append(make("p", {className: "warn-box", textContent: `It can't be used here: ${brief(p.odd, 300)}`})); return e; }
+      if (p.kind === "part") e.append(make("p", {className: "note", textContent: p.asks ? `Its shelf says that it asks for: ${brief(p.asks, 300)}` : "Its shelf says that it asks for nothing."}));
+      const does = (what, name) => async () => { const t = await agrees(what, {of: whose.value, part: id}, name()); if (t !== null) { told(sentence(clean(t).trim().split("\n").pop())); draw(true); } };
+      const newer = p.here.length && p.here.some(h => h.version !== p.version);
+      e.append(row(button("Look at it", async () => say(went(await run("shelf-look", {part: `${id}@${p.version}`}))), {label: `Look at ${p.name}`}),
+        ...newer ? [button("What would be new?", async () => say(went(await run("shelf-diff", {part: p.name}))), {label: `What would be new in ${p.name}?`}), button("Update\u2026", does("shelf-update", () => `Update ${p.name} for all who have it?`), {label: `Update ${p.name}`})] : [],
+        ...stays || !mine.length ? [] : [button("Add it\u2026", does("shelf-add", () => `Give ${p.name} to ${whose.value}?`), {label: `Add ${p.name}`})]), ...stays ? [small(`It is a program that stays. In a terminal: harness part add ${id}`)] : [], out);
+      return e;
+    };
+    const from = make("input", {required: true, placeholder: "https://example.com/shelf", autocomplete: "off", spellcheck: false}), name = make("input", {autocomplete: "off", spellcheck: false}), add = make("button", {textContent: "Add the shelf"}); from.dataset.at = "from"; name.dataset.at = "name"; add.dataset.ours = "";
+    const more = make("form", {}, field("Where it is", from, "A whole path such as ~/shelf, or an address."), field("What you call it", name, "Left empty, it is the last word of where it is."), row(add));
+    more.onsubmit = async e => { e.preventDefault(); if (add.getAttribute("aria-busy")) return; add.setAttribute("aria-busy", "true"); trouble(""); try { told(sentence(clean(went(await run("shelf-new", {from: from.value.trim(), name: name.value.trim()}))).trim().split(". ")[0])); draw(true); } catch (x) { trouble(x.message); } finally { add.removeAttribute("aria-busy"); } };
+    box.append(section("", titled("What is on your shelves"), ...v.shelves.length ? [seek, ...mine.length ? [field("Who gets it", whose)] : [none("There is no agent yet that could get something.")], ...v.found.length ? v.found.slice(0, MOST_ROWS).map(one) : [none(words ? "Nothing has all of these words." : "There is nothing on them.")], ...v.found.length > MOST_ROWS ? [small(`${v.found.length - MOST_ROWS} more aren't shown. Search for what you need.`)] : []]
+        : [make("div", {className: "empty"}, make("p", {textContent: "You have no shelf yet."}), small("A shelf is a folder, a web address or a Git repository that somebody puts parts on. Add one here."))]),
+      ...v.shelves.length ? [section("Your shelves", ...v.shelves.map(s => make("article", {className: "entry"}, make("h3", {textContent: s.name}), small(brief(s.place, 300)), ...s.wrong ? [make("p", {className: "warn-box", textContent: plainly(clean(s.wrong))})] : s.old ? [make("p", {className: "warn-box", textContent: "It doesn't answer, so this is what it said the last time."})] : [],
+        row(button("Take it off the list\u2026", async () => { if (!await sure(`Take ${s.name} off the list?`, [make("p", {textContent: "What came from it stays and works on. It gets no updates any more."})], "Take it off")) return; went(await run("shelf-gone", {name: s.name})); told(`${s.name} is off the list.`); draw(true); }, {label: `Take ${s.name} off the list`})))))] : [],
+      section("Add a shelf", make("p", {className: "note", textContent: "Whoever has the shelf decides what is on it. Nothing of it runs before you look at it and say yes."}), more));
+  },
+  known() {}, lost() {}, back() {},
+};
+"##

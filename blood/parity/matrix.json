@@ -16815,14 +16815,20 @@
     "complete"
    ],
    "ours": {
-    "status": "missing",
+    "status": "verified end-to-end",
     "path": [
-     "web/",
-     "docs/clients.md"
+     "desk/panels_page.blood",
+     "chat/panel.blood",
+     "sdk/examples/js/spending.js",
+     "docs/parts.md"
     ],
-    "interface": "",
-    "test": [],
-    "limits": "You can write a whole face of your own. You can't add to ours."
+    "interface": "command(\"panel-NAME\", ...) in a part; harness desk, Parts; harness chat, /panel",
+    "test": [
+     "full/desk.py::test_a_part_shows_something_and_is_only_words",
+     "chat/panel_tests.blood::a panel of a part becomes lines, and nothing in it is more than words",
+     "chat/panel_tests.blood::a panel is asked for by its name, drawn, and what it offers is only written"
+    ],
+    "limits": "A title, numbers, a table, a list and buttons that say something, drawn by us. No code or markup of yours in the page, no charts, and nothing that moves. Only the desk and the terminal chat draw it. Elsewhere it is text."
    },
    "competitors": {
     "hermes": {
@@ -16935,7 +16941,7 @@
     "score": 2,
     "why": "A part with something to show, such as goals, has only words."
    },
-   "next": "A part may give a small table or list, drawn by every face in its own way. No code in the page."
+   "next": "The small page and Telegram draw a panel too."
   },
   {
    "id": "ext-reload",
@@ -20540,7 +20546,7 @@
      "full/desk.py::test_a_part_is_agreed_to_word_for_word",
      "full/desk.py::test_settings_are_written_whole_or_not_at_all"
     ],
-    "limits": "By clicking, on this machine. Not from the phone, and not by telling the agent. The page can't make or remove agents, add parts, make backups or set keys.",
+    "limits": "By clicking, on this machine. Not from the phone, and not by telling the agent. The page can't make backups or set keys.",
     "setup": [
      "harness desk"
     ],

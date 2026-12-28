@@ -2,7 +2,7 @@
 /// What it says comes as it says it, what it does is one line, and what needs a yes stands out.
 namespace harness.chat
 
-const LINE_HELP: str = "yes and no answer a question, or /yes N and /no N when there are several. /always N says yes from now on. /stop ends what it is doing, /resume ends a pause, /note TEXT tells it something for good, /file PATH WORDS sends a file along, /undo takes back what it last changed in files and /redo does it again, /to NAME talks to someone else, /quit leaves.\n"
+const LINE_HELP: str = "yes and no answer a question, or /yes N and /no N when there are several. /always N says yes from now on. /stop ends what it is doing, /resume ends a pause, /note TEXT tells it something for good, /file PATH WORDS sends a file along, /undo takes back what it last changed in files and /redo does it again, /panel shows what its parts have to show, /to NAME talks to someone else, /quit leaves.\n"
 
 struct Lines {
     name: str
@@ -154,6 +154,11 @@ fn Lines.obey(mut t: Lines, line: harness.line.Line, text: str) needs { Machine 
             let (here, home) = here_and_home()
             t.tell(line, words, with_files([full_path(path, here, home)]))?
         }
+        "/panel" if rest != "" => t.obey(line, "/panel-$rest")?
+        "/panel" => {
+            let all = [harness.line.plain("/panel ${c[7..]}") for c in t.commands ?? [] if c.starts_with("/panel-")]
+            say(if all.is_empty() { "No part of ${t.name} has anything to show.\n" } else { "${std.text.join(all, "\n")}\n" })
+        }
         command => {
             // A path starts with a slash too, and has more of them.
             if t.commands is .Some(all) && command.starts_with("/") && !command[1..].contains("/") && !all.contains(command) {
@@ -199,7 +204,7 @@ fn Lines.show(mut t: Lines, v: std.json.Value) needs { std.sys.Clock, std.sys.St
         if t.unheard.len() < was { t.owed = true; t.spoke = false }
     } else if has(v, "said") {
         if !worker { t.spoke = true }
-        let said = harness.line.plain(text(v, "said"))
+        let said = shown_words(text(v, "said"))
         if t.shown.trim() != said.trim() { t.note("${strong(t.name, t.color)}: $said") } else { t.fresh_line() }
         for f in files_of(v) { t.note("  $f") }
         t.shown = ""

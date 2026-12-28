@@ -1,0 +1,103 @@
+/// Where each agent came from, what an update would change, and getting one, going back and putting one away. The plans are those of
+/// `harness agent`: what is shown is what it says, and only the plan that was shown can be done.
+namespace harness.desk
+
+const AGENTS: str = r##"
+// ---- Where agents come from ----
+
+// What a program said, or what it complained about.
+const went = r => { if (r.code) throw new Error(plainly(clean(r.err || r.out).trim() || "It didn't work")); return r.out; };
+const plan_id = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+const everyone = async () => { home = await ours({do: "home"}); if (watch) take(await want("agents")); else side(); };
+// `part search 5ff2...` is about the part, and the rest of it is for programs.
+const shortly = line => { const w = line.split(" "); return (w[0] === "part" || w[0] === "checks") && w.length > 1 ? `${w[0]} ${w[1]}` : line; };
+const version_of = (v, commit) => [v && `version ${brief(v, 30)}`, commit && commit.slice(0, 12)].filter(Boolean).join(", ");
+const DOING = {
+  install: [n => `What ${n} would be`, n => `Install ${n}?`, "Install it", n => `${n} is here.`],
+  update: [n => `What an update of ${n} would change`, n => `Update ${n}?`, "Update it", n => `${n} is up to date.`],
+  rollback: [n => `What going back would change for ${n}`, n => `Let ${n} go back?`, "Go back to that", n => `${n} is as it was then.`],
+  give: [n => `What ${n} would get`, n => `Give this to ${n}?`, "Give it", n => `${n} has it now.`],
+  take: [n => `What ${n} would lose`, n => `Take this from ${n}?`, "Take it away", n => `${n} doesn't have it any more.`],
+};
+PAGES.agents = {
+  title: "Get and update agents", alone: true,
+  async draw(box, {q}) {
+    if (q.get("do")) return this.plan(box, q);
+    const v = JSON.parse(went(await run("agents")));
+    const form = (name, about, fields_, yes, act) => { const b = make("button", {className: "yes", textContent: yes}); b.dataset.ours = ""; const f = make("form", {}, ...fields_, row(b)); f.onsubmit = async e => { e.preventDefault(); if (b.getAttribute("aria-busy")) return; b.setAttribute("aria-busy", "true"); trouble(""); try { await act(); } catch (x) { trouble(x.message); } finally { b.removeAttribute("aria-busy"); } }; return section(name, make("p", {className: "note", textContent: about}), f); };
+    const input = (at_, placeholder = "", required = true) => { const i = make("input", {required, placeholder, autocomplete: "off", spellcheck: false}); i.dataset.at = at_; return i; };
+    const from = input("from", "https://example.com/agents//news at v1"), as = input("as", "the name that it gives itself", false), name = input("new");
+    box.append(section("", titled("Who is here"), ...v.agents.length ? v.agents.map(a => this.one(a)) : [make("div", {className: "empty"}, make("p", {textContent: "There is no agent here yet."}), small("Get one that somebody defined, or make one of your own."))]),
+      ...v.away.length ? [section("Put away", make("p", {className: "note", textContent: "They still have all that they know, and nothing of them happens."}), ...v.away.map(n => make("article", {className: "entry"}, make("h3", {textContent: n}), row(button("Bring back", async () => { went(await run("agent-bring", {name: n})); told(`${n} is back.`); await everyone(); draw(true); }, {label: `Bring ${n} back`})))))] : [],
+      form("Get one", "From a folder on this machine or a Git repository. You see first what it is and what it asks for. Looking gives it nothing.", [field("Where it is", from, "A whole path such as ~/agents/news, or an address with a tag, a branch or a commit after at."), field("What it is called here", as)], "Look at it", () => go(to("agents", "", {do: "plan", from: from.value.trim(), ...as.value.trim() ? {as: as.value.trim()} : {}}))),
+      form("Make one", "It begins with a few lines about how it is, which you change to what you want.", [field("Its name", name, "Letters, digits, - and _.")], "Make it", async () => { const n = name.value.trim(); went(await run("agent-new", {name: n})); await everyone(); told(`${n} is ready.`); go(to("settings", n)); }));
+  },
+  one(a) {
+    const out = make("pre", {hidden: true, tabIndex: 0}), say = t => { out.textContent = spelledLines(clean(t).trim()); out.hidden = false; out.focus(); };
+    const look_ = (what, more) => go(to("agents", "", {do: what, of: a.name, ...more}));
+    const them = (words, all, act, does) => all.length ? [make("details", {}, make("summary", {textContent: words}), make("ul", {className: "plain"}, ...all.map(l => make("li", {className: "row"}, make("code", {textContent: spelled(shortly(l))}), button(act, () => look_(does, {at: l}), {kind: "quiet", label: `${act.replace("\u2026", "")} ${spelled(shortly(l))} for ${a.name}`})))))] : [];
+    const e = make("article", {className: "entry"}, make("h3", {}, a.name), ...a.about ? [make("p", {textContent: clean(a.about)})] : [],
+      small(a.source ? `From ${brief(a.source, 200)}${version_of(a.version, a.commit) && ` (${version_of(a.version, a.commit)})`}` : "Made here, and not from a definition."));
+    if (!a.whole) e.append(make("p", {className: "warn-box", textContent: "The files that it is made of were changed or are gone, so its parts may not be what you agreed to. An update gets them again."}));
+    const refused = a.refused.filter(l => !l.startsWith("no longer "));
+    e.append(...them(refused.length === 1 ? "It asked for one thing and didn't get it" : `It asked for ${refused.length} things and didn't get them`, refused, "Give it\u2026", "give"), ...them(a.given.length === 1 ? "It has one thing that it asked for" : `It has ${a.given.length} things that it asked for`, a.given, "Take it away\u2026", "take"));
+    const old = a.before.filter(b => b.whole);
+    if (old.length) e.append(make("details", {}, make("summary", {textContent: old.length === 1 ? "It can go back to one version from before" : `It can go back to ${old.length} versions from before`}), make("ul", {className: "plain"}, ...old.map(b => make("li", {className: "row"}, `${version_of(b.version, b.commit) || `Number ${b.number}`}, from ${brief(b.source, 120)}`, button("Look at going back\u2026", () => look_("back", {at: b.number}), {kind: "quiet", label: `Look at ${a.name} going back to number ${b.number}`}))))));
+    e.append(row(...a.source ? [button("Look for an update", () => look_("update"), {label: `Look for an update of ${a.name}`}), button("Is anything missing?", async () => { const r = await run("agent-doctor", {of: a.name}); say(r.out + r.err); }, {label: `Is anything missing for ${a.name}?`}), ...a.before.length ? [button("What the last update changed", async () => say(went(await run("agent-diff", {of: a.name}))), {label: `What the last update of ${a.name} changed`})] : []] : [],
+      button("Put it away\u2026", () => this.away(a.name), {line: true, label: `Put ${a.name} away`})), out);
+    return e;
+  },
+  async away(n) {
+    if (!await sure(`Put ${n} away?`, [make("p", {textContent: `Nothing of ${n} happens any more: no answers, no reminders, and nothing that it had planned.`}), make("p", {textContent: "It keeps everything it knows: what was said, its notes, its files, its settings and what it may do. Bring back, on this page, gets all of that again."}), make("p", {textContent: `Nothing is erased. To erase it for good, bring it back and type in a terminal: harness remove ${n}`})], "Put it away")) return;
+    went(await run("agent-away", {of: n})); told(`${n} is away.`); await everyone(); draw(true);
+  },
+
+  // One plan. Everything is made again whenever something is ticked, so what stands there is what the button does.
+  async plan(box, q) {
+    const does = q.get("do"), what = {plan: "agent-plan", update: "agent-update", back: "agent-back", give: "agent-give", take: "agent-take"}[does], give = new Set(), hold = make("div", {});
+    if (!what) throw new Error("There is no such page.");
+    const ask = {...does === "plan" ? {from: q.get("from") ?? "", name: q.get("as") ?? ""} : {of: q.get("of") ?? ""}, ...q.get("at") ? {at: q.get("at")} : {}}, picks = does === "plan" || does === "update"; let last = 0, yes = null;
+    const again = async offline => {
+      const mine = ++last, id = plan_id(); if (yes) yes.disabled = yes.off = true;
+      const v = JSON.parse(went(await run(what, {...ask, plan: id, give: [...give], ...offline ? {offline: "yes"} : {}}))); if (mine !== last) return;
+      const was = hold.contains(document.activeElement) ? document.activeElement.dataset.at : "";
+      yes = this.lay_out(hold, v, id, picks, give, () => again(true)); able();
+      if (was) [...hold.querySelectorAll("[data-at]")].find(e => e.dataset.at === was)?.focus();
+    };
+    await again(false); box.append(make("p", {}, leads(to("agents"), "All agents")), hold);
+  },
+  lay_out(hold, v, id, picks, give, again) {
+    const p = v.plan, n = p.agent, [title_, asks_, does, done] = DOING[p.does], of = s => v.changes.filter(c => c.sign === s);
+    const lines = c => c.why.filter(Boolean).map(w => make("p", {textContent: spelled(w)}));
+    const list = (name, all, about) => all.length ? [section(name, ...about ? [make("p", {className: "note", textContent: about})] : [], ...all.map(c => make("article", {className: "entry"}, make("h3", {textContent: spelled(c.what)}), ...lines(c))))] : [];
+    // Rights first, and in a frame that nothing else here has.
+    const rights = v.changes.filter(c => c.sign === "new" || picks && c.sign === "asks"), box = [];
+    if (rights.length) box.push(make("section", {className: "question rights"}, make("h2", {textContent: picks ? p.does === "install" ? "It asks for this" : "It asks for this, and doesn't have it now" : "It gets this, and doesn't have it now"}), make("p", {className: "note", textContent: picks ? "It gets what you tick, and works without the rest as well as it can." : "This is new for it."}),
+      ...rights.map(c => {
+        if (!picks) return make("article", {className: "entry"}, make("h3", {textContent: spelled(c.what)}), ...lines(c));
+        const t = make("input", {type: "checkbox", checked: give.has(c.what)}); t.dataset.at = "give " + c.what; t.dataset.ours = ""; t.setAttribute("aria-description", c.why.filter(Boolean).map(spelled).join(". "));
+        t.onchange = async () => { trouble(""); t.checked ? give.add(c.what) : give.delete(c.what); try { await again(); } catch (e) { give.delete(c.what); t.checked = false; trouble(e.message); } };
+        return make("div", {className: "entry"}, make("label", {className: "check"}, t, make("b", {textContent: spelled(c.what)})), ...lines(c));
+      })));
+    const same = p.definition === p.was && !p.given.length && !p.gone.length && p.does !== "rollback";
+    const from = [make("p", {textContent: `From ${clean(p.source)}`}), ...version_of(v.version, p.commit) ? [make("p", {textContent: v.version ? sentence(version_of(v.version, p.commit)) : `Commit ${p.commit.slice(0, 12)}`})] : []];
+    const set = (name, or) => p.from.match(new RegExp(`^${name} (.+)$`, "m"))?.[1] ?? or;
+    const wakes = /^came every /m.test(p.from) || set("look_every", "");
+    const yes = button(does, async () => {
+      const gets = of("new").map(c => [spelled(c.what), ...c.why.filter(Boolean).map(w => "    " + spelled(w))].join("\n"));
+      if (!await sure(asks_(n), [...gets.length ? [make("p", {textContent: `${n} gets this now, and nothing else that is new:`}), make("pre", {tabIndex: 0, textContent: gets.join("\n")})] : [make("p", {textContent: `${n} gets nothing that it could do more with.`})], ...p.gone.length ? [make("p", {textContent: "And it loses this:"}), make("pre", {tabIndex: 0, textContent: p.gone.map(l => spelled(shortly(l))).join("\n")})] : [], make("p", {className: "note", textContent: p.commit ? `Exactly ${p.commit}` : "Exactly the files that you saw."})], does)) return;
+      try { went(await run("agent-apply", {plan: id, agree: v.agree})); } catch (e) { if (/This plan is old/.test(e.message)) { yes.disabled = yes.off = true; throw new Error(e.message.replace("Make a new one.", "Nothing was changed. Look again to see what it would do now.")); } throw e; }
+      told(done(n)); await everyone(); go(to("agents"));
+    }, {kind: "yes", at: "do it"}); yes.dataset.ours = "";
+    const out = make("pre", {hidden: true, tabIndex: 0}), say = t => { out.textContent = spelledLines(clean(t).trim()); out.hidden = false; out.focus(); };
+    // A tag stays what it is, so whoever has one says which comes after it.
+    const next = make("input", {required: true, autocomplete: "off", spellcheck: false, value: at.q.get("at") ?? ""}), other = make("form", {}, field("Another version", next, "A tag, a branch or a commit of where it is from."), row(make("button", {textContent: "Look at that one"}))); next.dataset.at = "next"; other.onsubmit = e => { e.preventDefault(); go(to("agents", "", {do: "update", of: n, at: next.value.trim()})); };
+    hold.replaceChildren(section("", make("h2", {textContent: title_(n)}), ...v.about ? [make("p", {textContent: clean(v.about)})] : [], make("div", {className: "note"}, ...from), ...same ? [make("p", {textContent: rights.length ? "Its files are the same as before." : "Nothing is new. It is up to date."})] : [],
+        ...p.does === "install" ? [make("p", {textContent: `It may spend up to $${clean(set("daily_limit", "15"))} a day. ${wakes ? "It wakes by itself." : "By itself it does nothing before someone talks to it."}`})] : []), ...box,
+      ...list("Taken away", of("gone")), ...list("Different", of("differs")), ...list("Counts at once", of("counts"), "This only takes something away or says how it is, so it needs no yes."), ...list("Yours, which wins", of("yours")), ...list("Missing here", of("missing")), ...list("Good to know", of("mind")),
+      row(...same ? [] : [yes], button("Look again", () => draw()), ...p.does === "install" ? [button("Everything it says", async () => say(went(await run("agent-show", {from: p.source}))))] : p.does === "update" && !same ? [button("Word for word", async () => say(went(await run("agent-diff", {of: n, from: p.source}))))] : []), out, ...p.does === "update" && /:\/\//.test(p.source) ? [section("", other)] : []);
+    return same ? null : yes;
+  },
+  known() {}, lost() {}, back() { if (!at.q.get("do")) draw(true); },
+};
+"##
