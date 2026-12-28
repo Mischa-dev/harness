@@ -24,7 +24,7 @@ cd agent-bench
 python3 lab/run.py table pilot-again      # the eight tasks of the pilot, ten times each
 python3 lab/run.py table tools-1          # and tools-2: the first round
 python3 lab/run.py table all-1 --than now # the second round
-python3 lab/run.py table day-1 --than "days keep 12000"   # days that pass. Also reader-2, listing-1, clock-1 and keep-1
+python3 lab/run.py table day-1 --than "days keep 12000"   # days that pass. Also reader-2, listing-1, clock-1, keep-1 and twice-1
 ```
 
 ## The four losses and two wins of the pilot
@@ -156,6 +156,19 @@ So three things were built: the coming seven days with their dates stand at the 
 - **It is cheaper than before,** since an agent that remembers doesn't have to look things up.
 - **`keep` is 12,000 now.** In December we had tried more of the last talk for *questions* about the past and found that it buys nothing. That was right, and we concluded too much from it: for *promises* it is worth nearly twice as many finished tasks.
 - These are two families of tasks that we have looked at closely. What it is worth on others isn't known yet.
+
+**And if it looks at its work once more?** After each answer the owner says: go through it again, point by point, and put right what is wrong. Ten open families with four new seeds each, and here no days pass, for anybody.
+
+| | Of 40 | Said done, and wasn't | $ for 1,000 |
+| --- | --- | --- | --- |
+| Harness, asked once more | 32 | 7 | 4.5 |
+| The plain loop | 30 | 8 | 1.2 |
+| Harness | 28 | 10 | 2.6 |
+| The plain loop, asked once more | 26 | 12 | 2.1 |
+
+- **No use was shown.** For Harness 8 went better and 4 worse (p = 0.39), for 1.7 times the money. The plain loop got no better by it either.
+- That is the third way to check that brings nothing measurable with this model, after telling it to check by itself and the owner's `must`. What did bring something is a check that knows what is wanted: [the owner's tests](phase-two.md#2-how-does-it-compare). So nothing here is made a default.
+- The program was the one from before `keep` became 12,000. That makes no difference where no day passes.
 
 ## What was changed
 
