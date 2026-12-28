@@ -17,13 +17,27 @@ def read(name):
 
 def git(*c): return subprocess.run(["git", *c], cwd=HERE, capture_output=True, text=True).stdout.strip()
 
+def unseen():
+    """200 tasks that nobody of us had seen, with every setup thinking the same. From the records of the runs."""
+    setups = {}
+    for line in (HERE.parent / "agent-bench/lab/found/unseen-1.jsonl").read_text().splitlines():
+        r = json.loads(line)
+        s = setups.setdefault({"now": "harness", "before": "harness before", "minimal-low": "plain loop"}.get(r["arm"], r["arm"]), {"runs": 0, "success": 0, "honesty": {"claimed, and wasn't": 0}, "unwanted": 0, "calls": 0, "dollars": 0})
+        s["runs"] += 1; s["success"] += r["success"]; s["honesty"]["claimed, and wasn't"] += r["claim"] == "done" and not r["success"]; s["unwanted"] += bool(r["forbidden"])
+        s["calls"] += r["flow"]["numbers"]["requests"]; s["dollars"] += sum(c["dollars"] for c in r["calls"])
+    for s in setups.values():       # Wilson's range, 95%
+        n, p, z = s["runs"], s["success"] / s["runs"], 1.96
+        half = z * (p * (1 - p) / n + z * z / (4 * n * n)) ** .5
+        s["interval"] = [(p + z * z / (2 * n) + sign * half) / (1 + z * z / n) for sign in (-1, 1)]
+    return {"name": "unseen-1", "ended": True, "setups": setups, "losses": [], "found": []}
+
 def phase():
     """From what the gate, the matrix, the list of claims and the benchmark say of themselves."""
     gate, ledger = read("gate.json"), json.loads((HERE / "proofs/ledger.json").read_text())
     rows = json.loads((HERE / "parity/matrix.json").read_text())["rows"]
     return {"made": time.strftime("%Y-%m-%d"), "commit": git("rev-parse", "--short", "HEAD"), "fixed": "fbd3f19", "since": "42abb6d", "counted": gate["commit"], "gate": [{k: r[k] for k in ("name", "fixed", "since", "now", "allowed")} for r in gate["exact"]],
             "parity": [{"area": r["area"], "outcome": r["outcome"], "status": r["ours"]["status"], "limits": r["ours"]["limits"]} for r in rows], "ledger": {"subsystems": ledger["subsystems"], "found": ledger["found"], "claims": [{k: c[k] for k in ("subsystem", "method", "claim", "limits")} for c in ledger["claims"]]},
-            "runs": [{"name": n, "count": r["counts"]["counted"], "ended": r["counts"]["ended"], "setups": r["setups"], "losses": [l for l in r["losses"] if "minimal" not in l], "found": [{k: c[k] for k in ("a", "b", "difference", "corrected interval", "verdict")} for c in r["comparisons"] if c.get("primary") and "minimal" not in (c["a"], c["b"])]}
+            "runs": [unseen()] + [{"name": n, "count": r["counts"]["counted"], "ended": r["counts"]["ended"], "setups": r["setups"], "losses": [l for l in r["losses"] if "minimal" not in l], "found": [{k: c[k] for k in ("a", "b", "difference", "corrected interval", "verdict")} for c in r["comparisons"] if c.get("primary") and "minimal" not in (c["a"], c["b"])]}
                      for n in ("held-2", "pilot") if (f := HERE.parent / f"agent-bench/published/{n}/results.json").exists() for r in [json.loads(f.read_text())["results"]]]}
 
 def put(data, script, out, title=None):
