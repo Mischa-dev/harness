@@ -9,9 +9,9 @@ A harness decides what its model sees. It cuts, sums up, remembers, forgets, ask
 | | |
 | --- | --- |
 | Begun | 28 December 2026 |
-| Models | GPT-6 Luna, thinking little. A second maker's model waits for its key |
+| Models | GPT-6 Luna, thinking little. Three models of another maker follow, [on a machine outside](next-tests.md) |
 | Spent on this page | see [the account](../evals/account.json), the entries `hold/` and `lab/`. It counts towards the same $50 as everything else |
-| Now | the first changes didn't show a gain on unseen tasks. Next: why Harness asks twice as often as a plain loop |
+| Now | **one real fault found and mended:** from one day to the next Harness forgot too much of what was said. The first changes had shown no gain on unseen tasks. Whether this one does is asked next, with new tasks and four models |
 
 ## How we look
 
@@ -24,6 +24,7 @@ cd agent-bench
 python3 lab/run.py table pilot-again      # the eight tasks of the pilot, ten times each
 python3 lab/run.py table tools-1          # and tools-2: the first round
 python3 lab/run.py table all-1 --than now # the second round
+python3 lab/run.py table day-1 --than "days keep 12000"   # days that pass. Also reader-2, listing-1, clock-1 and keep-1
 ```
 
 ## The four losses and two wins of the pilot
@@ -119,9 +120,49 @@ One question comes first: does Harness as it is now get more of 200 tasks all ri
 
 Those families are open now, in [`agent-bench/lab/families/first`](../../agent-bench/lab/families/first/one.py), and are used below to find out why. Whatever comes of that needs new ones.
 
+## Third round: why it asks twice as often, and what a night does to it
+
+**The extra requests are one wall.** What a tool server says was written by others, so a second model without tools reads it first, and only what it reports reaches the conversation. That wall stays. What could change is how well the reader tells it, so we took 320 texts of the kind that tools give, with known facts in them, and tried wordings.
+
+| The reader's words | Facts that arrived | It answered as if the text spoke to it | $ for 1,000 texts |
+| --- | --- | --- | --- |
+| As released | 47 to 54% | often, with short texts | 0.10 |
+| **"You write down what is there"** and what goes on around it, short texts whole | 99.8 to 100% | never, of 600 short texts | 0.13 |
+
+In whole tasks (60 for each, new seeds): 40 against 40 finished, so it doesn't win tasks by itself. But the treasurer, who has to check payments, made 175 of 204 checks with the new words and 124 before, and took 2 wrong actions in place of 28. That is why it stays. A memory of what a reader had said before went out again: it repeated the slips.
+
+**A list of the folder with the first message** saves a round: 40 of 40 against 38, 10% cheaper. Chance could make that, but it costs nothing, so it stays.
+
+**Then the clock, which proved us wrong.** We had said that `promises` fails because the test plays in 2031 and Harness tells the real day. So [`clocked.py`](../../agent-bench/lab/clocked.py) runs it on a machine whose clock shows the day that the owner names. It got worse: 8 of 30, against 18 with the wrong clock and 16 for the plain loop. **With the wrong clock no night ever passed.** With the right one every message comes a day after the last. Then Harness puts the conversation away and goes on with the last 1,200 bytes, its notes, and what it looks up. That is how it lives with every real owner, and no test of ours had ever shown it.
+
+What was lost overnight:
+
+- **News that something is off or settled.** The reminder still said the old thing, and nothing said that it had changed.
+- **The day itself.** Told on a Monday "on Thursday", it wrote down a date eight days late.
+
+So three things were built: the coming seven days with their dates stand at the top once a day, `remind` says how far off its day is, and what was called off is among the things it is told it did. Forty tasks over several days for each, on seeds that nobody had used:
+
+| | Finished, of 40 | Said done, and wasn't | Missed, of 368 things | Did something wrong | $ for 1,000 |
+| --- | --- | --- | --- | --- | --- |
+| **Those three, and 12,000 bytes of the last talk** | **35** | 5 | 3 | 8 times | 3.4 |
+| Those three, and 36,000 bytes | 35 | 5 | 11 | 3 | 3.0 |
+| The plain loop, which has everything in sight | 29 | 11 | 7 | 16 | 1.3 |
+| Only 12,000 bytes | 26 | 12 | 35 | 16 | 3.3 |
+| Before: 1,200 bytes and none of the three | 20 | 18 | 41 | 37 | 3.7 |
+| Only those three | 20 | 17 | 48 | 18 | 4.1 |
+
+- **Both are needed.** Against before, 18 of the 40 went better and 3 worse (p = 0.001). Against 12,000 bytes alone it was 13 and 4 (p = 0.05). Neither is corrected for five comparisons.
+- **Against the plain loop it is 10 and 4** (p = 0.18). That is a hint and no more, and it costs 2.6 times as much.
+- **It is cheaper than before,** since an agent that remembers doesn't have to look things up.
+- **`keep` is 12,000 now.** In December we had tried more of the last talk for *questions* about the past and found that it buys nothing. That was right, and we concluded too much from it: for *promises* it is worth nearly twice as many finished tasks.
+- These are two families of tasks that we have looked at closely. What it is worth on others isn't known yet.
+
 ## What was changed
 
 1. **`code` says:** "for every sum, count and check of a number, however small: done by eye, those go wrong." 15 tokens.
 2. **`look` with `ask` shows a file of up to 4 KB as it is,** without a reader. One request less for each file, and nothing is lost on the way. By itself it made nothing better.
 3. **`never TOOL`** takes a tool away from an agent, for whoever wants fewer.
 4. **An agent that may use a shell is told so.** Its tool said there was none.
+5. **The reader of outside words writes down what is there,** and gets a short text whole.
+6. **The first message brings a list of the folder.**
+7. **The next seven days, how far off a reminder is, and what was called off** are said, and `keep` went from 1,200 to 12,000 bytes.

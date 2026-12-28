@@ -1237,6 +1237,12 @@
    "dollars": 0.2073,
    "held": 0,
    "final": false
+  },
+  "lab/day-1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.7485,
+   "held": 0,
+   "final": false
   }
  }
 }

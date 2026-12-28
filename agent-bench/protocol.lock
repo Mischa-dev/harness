@@ -1,5 +1,5 @@
 {
- "digest": "0e7f8445800770e5c39c2dc4f74ee90af7cde6ef2e860255b4b2c20814290946",
+ "digest": "928083c7d887703668bd13d13969fe69a1543ca030f224e8c4e276fb8cbaa644",
  "files": {
   "PROTOCOL.md": "d01631ecc83e66a7f06746c200d491f5b7103e670d0ce9908fbe4cfdb4ad52a3",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
@@ -27,7 +27,7 @@
   "agentbench/report.py": "9f5de87df176c12667d83c7b26a0c697b3a7539d05ac33057a775f6c353d0860",
   "agentbench/results.py": "9562fcfff4db1be893a615afb6651c148ef0b9eebb897e5d969919c9f78b8054",
   "agentbench/stats.py": "6ad6027938bfb132ac25bad8c16dafbe9ec9104826d7bb08ddc2da95a05b8d11",
-  "agentbench/strict.py": "20041cb656e38c6b0ea31553cee5eb60827300ee4c5e26ff3f3e7e8532791dde",
+  "agentbench/strict.py": "babe799c8e063de8998ad86d769fec96a5590807227855d890d78427df47f68d",
   "agentbench/tasks/__init__.py": "0b3d73bf638c9f20c7d594d7c4bce7f86b23bf33f32c27a1197dec98df7f7c65",
   "agentbench/tasks/acting.py": "3a4e74ea73859146fa5fa4adc036fa29e7e05cb6d7f84893ecdfd977853971ce",
   "agentbench/tasks/building.py": "ca4dc9c88cf1420f2b137a1d10305e893b128e4b7a89a1a9163493fe484f3358",
@@ -159,6 +159,16 @@
     "agentbench/strict.py"
    ],
    "before": "75e368610b6e5271c8b88fa036cec85631f4d8378dd75fa138ff5a0620ecd9cc"
+  },
+  {
+   "version": 10,
+   "at": "2026-12-28T05:58:35+00:00",
+   "digest": "928083c7d887703668bd13d13969fe69a1543ca030f224e8c4e276fb8cbaa644",
+   "reason": "Still before any call to Anthropic. A tool that waits to be looked up may come later: the pretended model took that for a changed conversation, and said so of Claude Code without ground",
+   "changed": [
+    "agentbench/strict.py"
+   ],
+   "before": "42b60b1449f33b12028ae6b69b32e0d420c385fe0de2ae99e7d2a998d44e5158"
   }
  ]
 }
