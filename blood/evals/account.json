@@ -1171,6 +1171,12 @@
    "dollars": 0.520332,
    "held": 0,
    "final": false
+  },
+  "hold/C": {
+   "model": "gpt-6-luna",
+   "dollars": 0.829282,
+   "held": 0,
+   "final": false
   }
  }
 }

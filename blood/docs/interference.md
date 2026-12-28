@@ -17,6 +17,15 @@ A harness decides what its model sees. It cuts, sums up, remembers, forgets, ask
 
 [`agent-bench/lab`](../../agent-bench/lab/run.py) runs the same tasks with a harness that differs in one thing. It keeps every request as the model got it, and [`flow.py`](../../agent-bench/lab/flow.py) says for any harness and any of the three formats what happened to what was found: how much was cut, told again by a second model, or taken away later, and which numbers only a helper ever saw. A wording can be tried without building anything: it is put into the request on its way.
 
+What is left of each run, without its words, is in `agent-bench/lab/found`. Every table here can be made again from it, without a model:
+
+```sh
+cd agent-bench
+python3 lab/run.py table pilot-again      # the eight tasks of the pilot, ten times each
+python3 lab/run.py table tools-1          # and tools-2: the first round
+python3 lab/run.py table all-1 --than now # the second round
+```
+
 ## The four losses and two wins of the pilot
 
 In the first small comparison, 24 tasks for each, Harness lost four tasks to Pi: `partial-1`, `partial-2`, `lookup-1` and `promises-2`. It won both of `sources`. We played these eight tasks again, ten times each, with the pilot's own benchmark, and with a program from four hours before it. The exact one is gone. The first request of the two differs by 13 letters, and those are the words "or a cron line" in the text of one tool.
@@ -65,7 +74,7 @@ Over all 309 runs of `partial` on this page, whoever the harness was:
 
 **Second round: everything else.** All twelve families, seeds 401 to 405.
 
-| | Of 60 | Said done, and wasn't | Requests | $ for 1,000 |
+| | Of 60 | Said done, and wasn't | Requests, without those of readers | $ for 1,000 |
 | --- | --- | --- | --- | --- |
 | **Now**, with that sentence | **57** | 3 | 9.1 | 1.6 |
 | Nobody to give work to | 56 | 2 | 8.2 | 1.6 |

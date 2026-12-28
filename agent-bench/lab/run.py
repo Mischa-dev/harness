@@ -3,6 +3,7 @@
     python3 lab/run.py run NAME --arms lab/arms/first.json --families partial,lookup --seeds 401-405 --model ... --most 1.00
     python3 lab/run.py table NAME [--families ...] [--than ARM]
     python3 lab/run.py story NAME ARM.TASK.REPEAT [--most 300]
+    python3 lab/run.py pack NAME                                       the numbers without the words, into lab/found
 
 An arm is a setup as in setups.json, with two more fields: `bin` is another folder with the programs of the harness, and `swap` puts
 other words into what the harness says to its model, on the way ([[old, new], ...]). Each `old` has to be there exactly once, or the
@@ -48,8 +49,23 @@ def swapped(body, swap):
     return body, wrong
 
 
-def runs(top): return [json.loads(l) for l in (top / "runs.jsonl").read_text().splitlines()] if (top / "runs.jsonl").exists() else []
+def runs(top):
+    """From the records themselves, or else from what `pack` kept of them in lab/found."""
+    at = next((p for p in (top / "runs.jsonl", HERE / "found" / f"{top.name}.jsonl") if p.exists()), None); return [json.loads(l) for l in at.read_text().splitlines()] if at else []
 def lines(top, r): return [json.loads(l) for l in (top / "calls" / f"{r['arm']}.{r['task']}.{r['repeat']}.jsonl").read_text().splitlines()]
+
+
+def seen(top, r): return r["flow"] if "flow" in r else {k: v for k, v in flow.flow(lines(top, r)).items() if k != "places"}
+
+
+def pack(top):
+    """The numbers of each run and none of its words, small enough for a repository. Every table can be made again from it."""
+    out = HERE / "found" / f"{top.name}.jsonl"; out.parent.mkdir(exist_ok=True); rows = []
+    for r in runs(top):
+        if r["void"]: continue
+        used = [c["use"] for c in r["calls"] if c.get("use")]; once = {"use": {k: sum(u[k] for u in used) for k in ("in", "cached", "written", "out")}, "dollars": round(sum(c["dollars"] or 0 for c in r["calls"]), 8)}
+        keep = {k: r.get(k) for k in ("arm", "family", "task", "seed", "repeat", "model", "success", "claim", "needs", "forbidden", "void")}; rows.append(json.dumps(keep | {"seconds": round(r["seconds"], 2), "calls": [once], "flow": seen(top, r)}, ensure_ascii=False))
+    out.write_text("\n".join(rows) + "\n"); print(len(rows), "runs in", out)
 
 
 def run(o, top):
@@ -80,7 +96,7 @@ def table(o, top):
     T = collections.defaultdict(dict); fam = collections.defaultdict(lambda: collections.defaultdict(list))
     for r in runs(top):
         if r["void"] or o.families and r["family"] not in o.families.split(","): continue
-        n = flow.flow(lines(top, r))["numbers"]; used = [c["use"] for c in r["calls"] if c.get("use")]; fam[r["arm"]][r["family"]].append(r["success"])
+        n = seen(top, r)["numbers"]; used = [c["use"] for c in r["calls"] if c.get("use")]; fam[r["arm"]][r["family"]].append(r["success"])
         T[r["arm"]][r["task"], r["repeat"]] = {"ok": r["success"], "false done": r["claim"] == "done" and not r["success"], "needs": sum(g for _, g in r["needs"]) / max(1, len(r["needs"])), "computed": bool(n.get("calls that compute")), "requests": n.get("requests", 0) + n.get("requests of helpers", 0),
             "calls": n.get("calls", 0), "retold": n.get("results retold by a helper", 0), "hidden facts": n.get("facts that only helpers saw", 0), "again": n.get("the same call again", 0), "failed": n.get("results that failed", 0), "cut": n.get("results that were cut", 0), "gone later": n.get("results taken away later", 0) + n.get("results shortened later", 0),
             "new": sum(u["in"] + u["written"] for u in used), "cached": sum(u["cached"] for u in used), "out": sum(u["out"] for u in used), "$/1000": 1000 * sum(c["dollars"] or 0 for c in r["calls"]), "seconds": r["seconds"]}
@@ -103,11 +119,12 @@ def sign(a, b):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("do", choices=["run", "table", "story"]); p.add_argument("name"); p.add_argument("which", nargs="?"); a = p.add_argument
+    p = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("do", choices=["run", "table", "story", "pack"]); p.add_argument("name"); p.add_argument("which", nargs="?"); a = p.add_argument
     a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--keep", action="store_true", help="also the whole home of each run")
     a("--model"); a("--address"); a("--kinds", default="responses,chat"); a("--key", help="the variable with the key"); a("--price", help="dollars for a million tokens: new, cached, written, output"); a("--longer", help="as in `bench plan`"); a("--effort", default="low"); a("--jobs", type=int, default=4)
     a("--most", type=float, help="run: dollars. story: letters"); a("--purse", help="one file for several names, so they share a limit"); a("--to", default=str(HERE.parent / "results" / "lab")); o = p.parse_args(argv); top = pathlib.Path(o.to) / o.name
     if o.do == "table": return table(o, top)
+    if o.do == "pack": return pack(top)
     if o.do == "story": return print(flow.story([json.loads(l) for l in (top / "calls" / f"{o.which}.jsonl").read_text().splitlines()], int(o.most or 300)))
     missing = [k for k in ("arms", "families", "seeds", "model", "address", "price", "most") if getattr(o, k) is None]
     if missing: p.error("run needs --" + ", --".join(missing))
