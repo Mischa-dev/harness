@@ -274,8 +274,11 @@ priv fn State.may_be_long(s: State, rules: Rules) -> bool {
     if rules.room == 0 { return false }
     let n = s.would_read(rules)
     for a in s.inbox { n += a.text.len() * 3 + 500 }
+    // Ten pictures at most come with a message.
+    for t in s.parts.things { if t.part == FILES { n += 60_000 } }
     if s.turn is .None {
-        n += 8_000 + s.handoff.len() + s.parts.added.len() + if s.gathered is .Some(text) { text.len() } else { 0 }
+        // Fifty plans, all that it did lately and its workers have a line each.
+        n += 16_000 + s.handoff.len() + s.parts.added.len() + if s.gathered is .Some(text) { text.len() } else { 0 }
         let notes: u64 = 0
         for x in s.notes { notes += x.key.len() + x.text.len() + 32 }
         n += std.num.min<u64>(notes, s.notes_room * 2)
