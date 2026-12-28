@@ -456,6 +456,22 @@ pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
     d.before_end(at, offset)
 }
 
+/// How it goes on after its time, for the agent. Told only "every 2 days until Friday", a model counts the days wrong and also
+/// does it on Friday, so what has an end or skips days is said day by day.
+pub fn Due.goes_on(d: Due, offset: i32) -> str {
+    let last = if d.repeat is .Until { last, .. } && !d.repeat.is_often() { last } else { return d.repeat.words() }
+    let (days, at, more): (Vec<str>, i64, bool) = ([], d.at, false)
+    let clock = clock_text(d.at + offset.to_i64() * 60_000)[14..].clone()
+    while d.after(at, offset) is .Some(n) {
+        if days.len() == (if last == ENDLESS { 2u64 } else { 6u64 }) { more = true; break }
+        let day = clock_text(n + offset.to_i64() * 60_000)
+        days.push(if day.ends_with(clock) { day[..14].clone() } else { day.clone() })
+        at = n
+    }
+    if days.is_empty() { return ", for the last time" }
+    if more { "${d.repeat.words()}: then ${std.text.join(days, ", ")} and so on" } else { ", then ${std.text.join(days, ", ")}, and no more" }
+}
+
 priv fn Due.before_end(d: Due, at: i64, offset: i32) -> Option<i64> { if d.repeat is .Until { last, .. } && at + offset.to_i64() * 60_000 > last { .None } else { .Some(at) } }
 
 priv fn Due.is_by_clock(d: Due) -> bool { d.at != NEWS && d.repeat.is_by_clock() }

@@ -73,7 +73,7 @@ pub fn Repeat.words(r: Repeat) -> str {
     match r { .Once => "", .Daily => ", daily", .Weekdays => ", on weekdays", .Weekly => ", weekly", .Every { ms } => if ms == 0 { ", every time" } else { ", every ${ms / 60_000} minutes" }, .Cron(c) => ", by the cron line ${c.line()}"
         .Until { step, last } => {
             let how = match step { .Days { n } => if n == 1 { Repeat.Daily.words() } else if n == 7 { Repeat.Weekly.words() } else if n % 7 == 0 { ", every ${n / 7} weeks" } else { ", every $n days" }, .Weekdays => Repeat.Weekdays.words(), .Every { ms } => Repeat.Every { ms }.words(), .Cron(c) => Repeat.Cron(c).words() }
-            if last == ENDLESS { how } else { "$how until ${clock_text(last)}" }
+            if last == ENDLESS { how } else { let day = clock_text(last); "$how until ${if day.ends_with(" 23:59") { day[..day.len() - 6] } else { day[..] }}" }
         }
     }
 }

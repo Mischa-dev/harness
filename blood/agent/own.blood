@@ -238,10 +238,10 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
     if promised(me, due.key) is .Some(d) {
         due.asked = true
         if (d.at != at || d.repeat != repeat || d.tell != due.tell) {
-            fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.repeat.words()}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
+            fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.goes_on(me.rules.offset)}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
         }
     }
-    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${repeat.words()}.${next_two(due, me)}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${harness.core.brief(due.text)}. If it is something for you to do, set it again without `to`." }}"
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${due.goes_on(me.rules.offset)}.${if repeat is .Until { .. } { "" } else { next_two(due, me) }}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${harness.core.brief(due.text)}. If it is something for you to do, set it again without `to`." }}"
     // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
     if repeat.step() is .Some(.Cron(_)) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
     let day: i64 = 86_400_000
@@ -294,7 +294,7 @@ priv fn next_two(d: harness.core.Due, me: harness.policy.Caller) -> str {
     if d.repeat.is_often() && !(d.repeat.step() is .Some(.Every { ms }) && ms >= 86_400_000) { return "" }
     let ahead = me.rules.offset.to_i64() * 60_000
     let one = d.after(d.at, me.rules.offset)
-    let one = one ?? { return if d.repeat is .Once { "" } else { " That is the only time before it ends." } }
+    let one = one ?? { return "" }
     let two = harness.core.Due { at: one, ..d.clone() }
     " Then ${harness.core.clock_text(one + ahead)}${if two.after(one, me.rules.offset) is .Some(t) { " and ${harness.core.clock_text(t + ahead)}" } else { "" }}."
 }

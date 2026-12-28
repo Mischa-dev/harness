@@ -34,7 +34,7 @@ priv fn situation(s: State, local: i64) -> str {
         out.push("\n\nComing up. You will wake for each at its time, so do none of it before:")
         harness.small.sort(mut due) { a, b => a.at < b.at }
         for d in due.slice(0, std.num.min<u64>(due.len(), 5)) {
-            out.push("\n- ${clock_text(d.at + (local - s.at))}${d.repeat.words()}: ${brief(d.text)} [${d.key}]")
+            out.push("\n- ${clock_text(d.at + (local - s.at))}${d.goes_on(((local - s.at) / 60_000).to_i32())}: ${brief(d.text)} [${d.key}]")
         }
         if due.len() > 5 { out.push("\n(${due.len() - 5} more)") }
     }
