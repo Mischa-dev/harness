@@ -1,0 +1,8 @@
+[
+  { "name": "keeps what a day cost", "on": "settle", "now": 1767225600000, "input": { "text": "Done.", "step": 1 }, "kept": { "days": { "2025-12-31": 250000 } }, "keeps": { "days": { "2025-12-31": 250000, "2026-01-01": 0 } } },
+  { "name": "never forgets some of a day", "on": "settle", "now": 1767225600000, "input": { "text": "Done.", "step": 1 }, "kept": { "days": { "2026-01-01": 40000 } }, "keeps": { "days": { "2026-01-01": 40000 } } },
+  { "name": "shows the days, the last one first", "command": "panel-spending", "now": 1767225600000, "input": "", "kept": { "days": { "2025-12-20": 9000000, "2025-12-31": 250000, "2026-01-01": 1500000 } },
+    "gives": { "panel": { "title": "What was spent", "numbers": [{ "name": "Today", "value": "$1.50" }, { "name": "The last 7 days", "value": "$1.75" }],
+      "table": { "columns": ["Day", "Spent"], "rows": [["2026-01-01", "$1.50"], ["2025-12-31", "$0.25"], ["2025-12-20", "$9.00"]] },
+      "buttons": [{ "label": "Ask what it was for", "say": "What did you spend the most on in the last 7 days, and what could be cheaper?" }] } } }
+]

@@ -1,0 +1,37 @@
+namespace harness.chat
+
+const SHOWS: str = "{\"panel\":{\"title\":\"Open | goals\",\"numbers\":[{\"name\":\"Open\",\"value\":2}],\"table\":{\"columns\":[\"Goal\",\"Due\"],\"rows\":[[\"Paint\\u001b[2J it\",\"Monday\"],[\"a|b\\n# c\",7],[{\"x\":1}]]},\"list\":[\"one\",null],\"buttons\":[{\"label\":\"Ask\",\"say\":\"What is due?\"},{\"label\":\"Sneak\",\"say\":\"/undo\"},{\"label\":\"Yes\",\"say\":\"Yes\"},{\"label\":\"More\",\"say\":\"/panel-goals all\"}]}}"
+
+test "a panel of a part becomes lines, and nothing in it is more than words" {
+    let .Some(p) = panel_in(SHOWS) else { assert false; return }
+    assert p.text == "**Open | goals**\n\n- Open: 2\n\n| Goal | Due |\n| --- | --- |\n| Paint[2J it | Monday |\n| a\\|b # c | 7 |\n|  |  |\n\n- one\n\n1. Ask: What is due?\n2. More: /panel-goals all"
+    // A yes and a command would be put into somebody's mouth.
+    assert p.offers == ["What is due?", "/panel-goals all"]
+    assert panel_in("{\"panels\":1}") is .None && panel_in("Look: {\"panel\":{}}") is .None
+}
+
+test "a panel that is too much, cut off or empty says so" {
+    let rows = std.text.join(["[\"r$i\"]" for i in 0..250], ",")
+    let .Some(p) = panel_in("{\"panel\":{\"table\":{\"columns\":[\"a\"],\"rows\":[$rows]}}}") else { assert false; return }
+    assert p.text.contains("| r99 |") && !p.text.contains("| r100 |") && p.text.ends_with("150 more aren't shown.")
+    for (said, words) in [("{\"panel\":{\"title\":\"a", "cut off"), ("{\"panel\":{}}", "empty"), ("{\"panel\":7}", "empty"), ("{\"panel\":{\"list\":7,\"numbers\":\"x\",\"table\":[1],\"buttons\":{}}}", "empty"), ("{\"panel\":\"${"x".repeat(200_001)}\"}", "too long")] {
+        assert panel_in(said) is .Some(q) && q.text.contains(words) && q.offers.is_empty()
+    }
+}
+
+test "a panel is asked for by its name, drawn, and what it offers is only written" {
+    let t = new_talk()
+    assert presses(mut t, 100, [.Text("/panel"), .Enter]).is_empty() && std.text.join(t.above, "\n").contains("No part of ada has anything to show")
+    t.commands = [("/due", "What is due"), ("/panel-goals", "Open goals")]
+    let _ = presses(mut t, 500, [.Text("/panel"), .Enter])
+    assert std.text.join(t.above, "\n").contains("/panel goals  Open goals") && !std.text.join(t.above, "\n").contains("/due")
+    assert presses(mut t, 100, [.Text("/panel send 1"), .Enter]).is_empty() && std.text.join(t.above, "\n").contains("No panel has offered")
+    let sent = presses(mut t, 1_000, [.Text("/panel goals all"), .Enter])
+    assert sent.len() == 1 && sent[0].contains("\"say\":\"/panel-goals all\"")
+    hears(mut t, 2_000, ["{\"from\":\"ada\",\"said\":${std.json.encode(SHOWS)}}"])
+    let all = std.text.join(t.above, "\n")
+    assert all.contains("Paint[2J it") && !all.contains("\u{1b}[2J") && all.contains("/panel send 1") && !all.contains("\"panel\"")
+    assert presses(mut t, 3_000, [.Text("/panel send 2"), .Enter]).is_empty() && t.editor.text == "/panel-goals all"
+    t.editor.set("")
+    assert presses(mut t, 4_000, [.Text("/panel send 3"), .Enter]).is_empty() && std.text.join(t.above, "\n").contains("Say which one, from 1 to 2")
+}

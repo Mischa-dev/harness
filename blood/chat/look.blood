@@ -13,7 +13,7 @@ fn life_paras(things: Vec<std.json.Value>, name: str, whole: bool, offset: i64, 
         let today = harness.core.day_text(number(t, "at") + offset * 60_000)
         if whole && today != day { out.push((true, .{ spans: [span(today, DIM)] })) }
         day = today
-        let words = harness.line.plain(text(t, "text")).trim_end()
+        let words = (if kind == "said" && text(t, "who") == name { shown_words(text(t, "text")) } else { harness.line.plain(text(t, "text")) }).trim_end()
         if kind == "said" {
             let who = text(t, "who")
             let marks = Marks {}
