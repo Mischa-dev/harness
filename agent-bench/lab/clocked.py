@@ -5,7 +5,7 @@ computer is wrong. A loop that never tells its model the time has nothing to unl
 an assistant with reminders has to, speaks against the owner each time, and its reminders never come due. That is a property of the test
 and not of the harness, and this says how much it is worth: the same program, the same words, and a clock that shows ten in the morning
 of the day that the owner named."""
-import datetime, pathlib, re, struct, subprocess, tempfile, time
+import datetime, pathlib, re, shutil, struct, subprocess, tempfile, time
 from agentbench.adapters import ADAPTERS
 from agentbench.adapters.harness import Harness
 
@@ -17,7 +17,7 @@ DAY = re.compile(r"\bIt is (?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, (\d{1,2})
 def library():
     """Built once, where the system puts what can be made again."""
     out = pathlib.Path(tempfile.gettempdir()) / f"lab-clock-{(HERE / 'clock.c').stat().st_mtime_ns}.so"
-    if not out.exists(): subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", str(out) + ".new", str(HERE / "clock.c"), "-ldl"], check=True); pathlib.Path(str(out) + ".new").replace(out)
+    if not out.exists(): subprocess.run([shutil.which("cc") or "clang", "-shared", "-fPIC", "-O2", "-o", str(out) + ".new", str(HERE / "clock.c"), "-ldl"], check=True); pathlib.Path(str(out) + ".new").replace(out)
     return out
 
 

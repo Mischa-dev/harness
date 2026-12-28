@@ -29,6 +29,9 @@ class Pi(Node):
     @classmethod
     def version(cls, place): return ["/node/bin/node", cls.CLI, "--version"], cls.places(place)
     def env(self): return super().env() | {"PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1"}
+    def price(self):
+        # docs/models-configuration.md: `cost.tiers` is what a long request costs. Harness is told that too.
+        p = self.w.price; n, m = p.get("more_in"), p.get("more_out"); return {**super().price(), **({"tiers": [{"inputTokensAbove": int(p["over"]), "input": p["in"] * n, "output": p["out"] * m, "cacheRead": p["cached"] * n, "cacheWrite": p["written"] * n}]} if p.get("over") else {})}
     def setup(self):
         w = self.w; api = {"responses": "openai-responses", "messages": "anthropic-messages", "chat": "openai-completions"}[w.format]
         self.put(".pi/agent/models.json", {"providers": {"bench": {"baseUrl": ADDRESS + ("" if w.format == "messages" else "/v1"), "apiKey": KEY, "api": api, "models": [{"id": w.model, "contextWindow": w.window, "maxTokens": w.output, "input": ["text"], "reasoning": bool(w.effort), "cost": self.price(),

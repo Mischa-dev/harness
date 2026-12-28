@@ -53,7 +53,7 @@ class Adapter:
         """Starts the sandbox. Everything of it ends when it is killed, and what is in the home and the work folder stays."""
         self.top = top; self.said = queue.Queue(); self.end = None
         read = [(HERE / "inside.py", "/bench/inside.py"), (HERE / "desk.py", "/bench/desk.py"), *self.mounts()]; write = [(top / "model.sock", "/bench/model.sock"), (top / "desk.sock", "/bench/desk.sock"), (self.w.own, "/home/user"), (self.w.files, "/work")]
-        self.log = open(top / "inside.log", "ab"); self.p = subprocess.Popen(box.command([box.PYTHON, "-I", "/bench/inside.py"], "/work", read, write, self.env()), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
+        self.log = open(top / "inside.log", "ab"); self.p = subprocess.Popen(box.command([box.PYTHON, "-I", "/bench/inside.py"], "/work", read, write, self.env()), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, **box.APART)
         threading.Thread(target=self.listen, args=(self.p, self.said), daemon=True).start()
         if not self.hear(30).get("ready"): raise NotReady("the sandbox doesn't start: " + (top / "inside.log").read_text(errors="replace")[-500:])
     @staticmethod

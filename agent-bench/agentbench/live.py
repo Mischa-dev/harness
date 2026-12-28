@@ -3,7 +3,7 @@ import base64, json, os, pathlib, shutil, socketserver, tempfile, threading, tim
 from . import dry, examine
 from .adapters import ADAPTERS
 from .adapters.base import NotReady, Wish
-from .gate import Gate, Upstream, down
+from .gate import OUT, Gate, Upstream, down
 from .pretend import Pretend
 from .world import Desk, End, claim
 
@@ -91,7 +91,7 @@ def live(setup, task, spec, place, model, purse=None, keep=None, luck=""):
             if cut and t.how == "kill": a.again(True); note("started again")
             if gate.hit: over = gate.hit; note("limit: " + over); break
         out["limit"] = over; out["verdict"] = a.verdict(); out["questions"] = getattr(a, "questions", 0); out["calls before the first message"] = early
-        if gate.hit == "purse": out["void"] = "the purse is empty"
+        if gate.hit in OUT: out["void"] = OUT[gate.hit]; out["why"] = gate.why
     except (NotReady, OSError) as e:
         # Once it has heard its first message, whatever breaks is how it works. Else it could end a run that goes badly by breaking.
         if talked: broke = f"broke: {e}"[:1500]; note("broke"); replies.append("")

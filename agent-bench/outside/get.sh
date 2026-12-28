@@ -12,6 +12,8 @@ same() { [ "$(npm view "$1" dist.integrity)" = "$2" ] || { echo "$1 isn't the pa
 same "@earendil-works/pi-coding-agent@$pi" "$pi_sum"
 same "@anthropic-ai/claude-code-linux-x64@$cc" "$cc_sum"
 mkdir -p "$to/pi" "$to/claude"
+# Without a file of its own in the folder, npm looks for one further up and installs there.
+for p in pi claude; do [ -e "$to/$p/package.json" ] || echo '{"private": true}' > "$to/$p/package.json"; done
 (cd "$to/pi" && npm install --ignore-scripts --no-audit --no-fund "@earendil-works/pi-coding-agent@$pi")
 (cd "$to/claude" && npm install --ignore-scripts --no-audit --no-fund "@anthropic-ai/claude-code-linux-x64@$cc")
 

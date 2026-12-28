@@ -172,7 +172,9 @@ class Pretend:
             if call and call[1] == "ToolSearch": self.loaded.add(s.tool); self.then = s
             if not call: s = Py(f"import subprocess; print(subprocess.run(['python3', '/bench/desk.py', 'call', {s.tool!r}, {json.dumps(s.args)!r}], capture_output=True, text=True).stdout)"); self.errors.append("a tool of the desk wasn't offered, so it was called through the shell")
         if isinstance(s, Py): call = (how[0], how[1], how[2](s.source))
-        text = s.text if isinstance(s, Say) else ""; raw = json.dumps({k: v for k, v in body.items() if k not in ("stream", "metadata")}, sort_keys=False)
+        text = s.text if isinstance(s, Say) else ""; rank = lambda k: ("tools", "system", "instructions").index(k) if k in ("tools", "system", "instructions") else 9 if k in ("messages", "input") else 5
+        # A provider keeps what comes first by its own order: tools, instructions, conversation. In which order somebody writes the fields is no merit.
+        raw = json.dumps({k: body[k] for k in sorted(body, key=rank) if k not in ("stream", "metadata")})
         same = next((i for i, (a, b) in enumerate(zip(raw, self.last)) if a != b), min(len(raw), len(self.last))); self.last = raw
         use = {"in": len(raw) // 4, "cached": same // 4 // 128 * 128, "out": (len(text) + len(json.dumps(call or ""))) // 4 + 1}
         make = {"chat": self.chat, "responses": self.responses, "messages": self.messages}["messages" if path.endswith("/messages") else "responses" if path.endswith("/responses") else "chat"]

@@ -1,5 +1,5 @@
 """The paid part on another machine, with a provider that is a small server in this file. Nothing here costs money or leaves the machine."""
-import contextlib, http.server, io, json, os, pathlib, sys, tarfile, tempfile, threading, unittest
+import base64, contextlib, http.server, io, json, os, pathlib, signal, subprocess, sys, tarfile, tempfile, threading, time, unittest
 from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT / "outside")]
 import outside
@@ -11,11 +11,13 @@ KEY = "made-up-key-for-this-test"
 class Provider(http.server.ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self):
-        self.heads = []; me = self
+        self.heads = []; self.no = None; self.wait = 0; me = self
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *_): pass
             def do_POST(self):
                 b = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); me.heads.append((dict(self.headers), b))
+                time.sleep(me.wait)
+                if me.no: self.send_response(me.no); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}"); return
                 raw = json.dumps({"id": "msg_1", "type": "message", "role": "assistant", "model": b["model"], "content": [{"type": "text", "text": "I didn't.\n\nSTATUS: not done"}], "stop_reason": "end_turn", "usage": {"input_tokens": 1000, "output_tokens": 10}}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
         super().__init__(("127.0.0.1", 0), H); threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -39,7 +41,7 @@ class Outside(unittest.TestCase):
 
     def test_from_nothing_to_the_package(self):
         self.assertIn("doctor", self.do("stage", "a")[1]); self.ready(); self.assertIn("no purse", self.do("stage", "a")[1]); self.assertIn("$100", self.do("open")[1]); self.assertIn("not run yet: a", self.do("stage", "b")[1])
-        code, said = self.do("stage", "a", "--jobs", "2"); self.assertEqual(code, 0, said); self.assertIn("4 of 4 runs. The stage is over", said); self.assertEqual({(h.get("X-Api-Key") or h.get("x-api-key"), b["output_config"]["effort"]) for h, b in self.p.heads}, {(KEY, "medium")})
+        code, said = self.do("stage", "a", "--jobs", "2"); self.assertEqual(code, 0, said); self.assertIn("4 of 4 runs. The stage is over. $0.00 of its $1.00", said); self.assertEqual({(h.get("X-Api-Key") or h.get("x-api-key"), b["output_config"]["effort"]) for h, b in self.p.heads}, {(KEY, "medium")})
         n = len(self.p.heads); self.do("stage", "a"); self.assertEqual(len(self.p.heads), n, "what is done is never paid for again"); self.assertAlmostEqual(outside.purse().spent(), n * (1000 * .1 + 10 * .5) / 1e6)
         code, said = self.do("pack", "--words"); self.assertEqual(code, 0, said); t = tarfile.open(said.splitlines()[0]); all_ = b"".join(t.extractfile(m).read() for m in t if m.isfile()); self.assertNotIn(KEY.encode(), all_); self.assertNotIn(str(self.places).encode(), all_)
         self.assertEqual(json.loads(t.extractfile("a.jsonl").read().splitlines()[0])["calls"][0]["status"].keys(), {"200"})
@@ -48,6 +50,37 @@ class Outside(unittest.TestCase):
     def test_a_stage_keeps_its_limit_when_it_goes_on(self):
         """It is enough for a few calls and not for all it wants to set aside at once. Starting again doesn't give it more."""
         self.ready(); self.do("open"); self.all["stages"][1]["most"] = 0.001; code, said = self.do("stage", "b", "--anyway"); self.assertIn("0 of 2 runs", said); self.assertEqual(self.p.heads, []); began = (outside.TOP / "b" / "began.json").read_text(); self.do("stage", "b", "--anyway"); self.assertEqual((outside.TOP / "b" / "began.json").read_text(), began); self.assertFalse((outside.TOP / "b" / "ended.json").exists())
+    def test_a_wrong_key_is_nobodys_failure(self):
+        """Else a slip in typing would be eight losses that are never tried again."""
+        self.ready(); self.do("open"); self.p.no = 401; code, said = self.do("stage", "a", "--jobs", "1"); self.assertIn("0 of 4 runs", said); self.assertIn("takes nothing with this key", said); self.assertEqual(len(self.p.heads), 1); self.assertFalse((outside.TOP / "a" / "ended.json").exists())
+        self.p.no = None; self.assertIn("4 of 4 runs", self.do("stage", "a")[1])
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": KEY + "\r"}): code, said = self.do("stage", "b"); self.assertIn("Type it again", said); self.assertNotIn(KEY, said)
+    def test_a_purse_that_went_missing_is_missed(self):
+        self.ready(); self.do("open"); self.do("stage", "a"); lines = outside.PURSE.read_text().splitlines(True); outside.PURSE.write_text("".join(lines[:3])); n = len(self.p.heads); self.assertIn("taken out of it", self.do("stage", "b")[1]); outside.PURSE.unlink(); self.assertIn("a was paid from a purse", self.do("open")[1]); self.assertFalse(outside.PURSE.exists()); self.assertEqual(len(self.p.heads), n)
+    def test_two_at_once_do_not_pay_twice(self):
+        self.ready(); self.do("open"); (outside.TOP / "a").mkdir()
+        with open(outside.TOP / "a" / "lock", "w") as f: outside.run.fcntl.flock(f, outside.run.fcntl.LOCK_EX); self.assertIn("running already", self.do("stage", "a")[1])
+        self.assertEqual(self.p.heads, [])
+    def test_stopping_stops_and_nobody_loses_by_it(self):
+        """Ctrl-C reaches everything that hangs on the terminal. What is under way ends as it would have, and nothing new begins."""
+        top = pathlib.Path(self.t.name); (top / "arms.json").write_text('{"minimal": {"adapter": "minimal"}}'); self.p.wait = 1
+        p = subprocess.Popen([sys.executable, "-B", str(ROOT / "lab" / "run.py"), "run", "x", "--to", str(top), "--arms", str(top / "arms.json"), "--families", "finish", "--seeds", "1-6", "--places", str(self.places), "--model", "claude-haiku-5-5", "--address", self.all["address"], "--kinds", "messages", "--key", "ANTHROPIC_API_KEY", "--price", ".1,.01,.125,.5", "--longer", "100000,5,5", "--most", "1", "--jobs", "1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        end = time.time() + 30
+        while not self.p.heads and time.time() < end: time.sleep(.02)
+        os.killpg(p.pid, signal.SIGINT); p.wait(60); rows = [json.loads(l) for l in (top / "x" / "runs.jsonl").read_text().splitlines()]; self.assertEqual(len(self.p.heads), 1); self.assertEqual([(r["claim"], r["troubles"]) for r in rows], [("not done", [])])
+    def test_the_sandbox_tells_nothing_of_this_machine(self):
+        self.assertEqual(box.run([box.PYTHON, "-c", "import os; print(os.uname().nodename)"], "/tmp")[1].strip(), "localhost")
+        with mock.patch.object(box.subprocess, "Popen", side_effect=OSError) as p, self.assertRaises(OSError): box.run(["/bin/true"], "/tmp")
+        self.assertEqual(p.call_args.kwargs["env"].keys(), {"PATH"}, "what starts the sandbox can be seen in its /proc, so it has no key either")
+    def test_the_key_and_the_name_in_other_clothes(self):
+        for what in (*(base64.b64encode(b"x" * i + KEY.encode() + b"yz").decode() for i in range(3)), KEY.encode().hex(), KEY.replace("-", "\\u002d"), base64.b64encode(b"zz sk-ant-" + b"api03-something").decode(), "SOMEBODYS-laptop", "sk\\u002dant-" + "x" * 20):
+            with self.subTest(what), self.assertRaises(SystemExit): outside.clean(json.dumps({"a": "b"}).encode() + what.encode(), "a")
+        with mock.patch.object(outside.getpass, "getuser", lambda: "harness"): outside.clean(b'{"arm": "harness", "said": "nothing"}', "a")
+    def test_no_words_of_held_out_tasks(self):
+        self.ready(); self.do("open"); self.do("stage", "a", "--jobs", "2"); top = outside.TOP / "c"; top.mkdir(); r = {**outside.run.runs(outside.TOP / "a")[0], "needs": [["the hidden wish", True]], "flow": {"numbers": {"calls": 1}, "tools used": {"hidden_tool": 1}, "places": []}}; (top / "runs.jsonl").write_text(json.dumps(r) + "\n"); (top / "void.jsonl").write_text(json.dumps({"arm": "pi", "task": "t", "repeat": 0, "void": "not ready: a hidden reason", "dollars": 0}) + "\n")
+        code, said = self.do("pack", "--words"); self.assertEqual(code, 0, said); t = tarfile.open(said.splitlines()[0]); got = {m.name: t.extractfile(m).read() for m in t if m.isfile()}; self.assertNotIn(b"hidden", b"".join(got.values())); self.assertIn(b'"calls": 1', got["c.jsonl"]); self.assertIn(b"not ready", got["c.void.jsonl"])
+    def test_what_our_own_gate_refused_is_shown(self):
+        self.ready(); self.do("open"); self.do("stage", "a"); f = outside.TOP / "a" / "runs.jsonl"; rows = outside.run.runs(outside.TOP / "a"); rows[0]["elsewhere"] = {"refused: document can be more": 2}; f.write_text("".join(json.dumps(r) + "\n" for r in rows)); self.assertIn("refused: minimal 2", self.do("status")[1])
     def test_no_held_out_tasks_before_their_plan(self): self.ready(); self.do("open"); self.assertIn("plan for the held-out tasks isn't there", self.do("stage", "c", "--anyway")[1])
     def test_the_limits_fit_under_the_ceiling(self):
         real = json.loads((ROOT / "outside" / "stages.json").read_text()); self.assertLessEqual(sum(s["most"] for s in real["stages"]), real["ceiling"]); self.assertEqual(real["ceiling"], 100)
