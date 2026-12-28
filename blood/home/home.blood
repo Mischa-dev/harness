@@ -431,6 +431,7 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
         "never" => {
             // Its answers go out through this one.
             if s.value == harness.core.SAY { fail s.wrong("it needs `say`: without that it couldn't answer you") }
+            if s.value.contains(" ") { fail s.wrong("one at a time, and the next on a line of its own") }
             add(mut a.policy.never, s)
         }
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))

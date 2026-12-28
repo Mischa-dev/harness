@@ -72,6 +72,7 @@ reviews/signin.py
 reviews/clouds.py
 reviews/reach.py
 reviews/things.py
+reviews/people.py
 profiles/test.py
 profiles/test_update.py
 container/test.py

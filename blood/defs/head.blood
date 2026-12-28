@@ -192,7 +192,7 @@ priv fn check_value(l: harness.settings.Setting) fails { harness.settings.Proble
             if all.any({ p => p.private }) { fail l.wrong("what is inside of somebody's network, only they can say: `harness set NAME reach ${l.value}`") }
         }
         "wake_for" => if l.value != "all" && l.value != "worth" { fail l.wrong("`wake_for` is `worth`, or `all` to look at everything") }
-        "run" | "server" | "protect" | "unprotect" | "secret" | "ask" | "never" => if words.len() > 1 && (l.name == "run" || l.name == "server" || l.name == "ask" || l.name == "never") { fail l.wrong("one at a time: `${l.name} ${shown(words[0])}`, and the next on a line of its own") }
+        "run" | "server" | "protect" | "unprotect" | "secret" | "ask" | "never" => if words.len() > 1 && (l.name == "run" || l.name == "server" || l.name == "ask" || l.name == "never") { fail l.wrong("one at a time: `${l.name} ${shown(words[0])}`, and the next on a line of its own") } else if l.name == "never" && l.value == "say" { fail l.wrong("it needs `say`: without that it couldn't answer") }
         "must" | "should" => check_proof(l, words)?
         "every" => if !(times_of(l) is .Some(_)) { fail l.wrong("it looks like `every NAME WHEN WORDS`. WHEN is 08:00, `weekdays 08:00`, `monday 08:00`, or a number of minutes from 5 on") }
         "model_needs" => if !(needs_of(l.value) is .Some(_)) { fail l.wrong("it looks like `model_needs pictures context 100000 output 8000`, with any of these") }

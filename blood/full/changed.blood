@@ -35,6 +35,7 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 let key = harness.own.text(ask, "key")
                 if key == harness.own.KEPT { fail oops("that holds what $of has to tell you after your quiet hours, so it can't be paused") }
                 if !(if what == "pause" { s.due.any({ d => d.key == key }) } else { s.parts.paused.any({ d => d.key == key }) }) { fail oops("$of has nothing with the key `$key` that could be ${what}d. See: harness reminders $of") }
+                for d in s.parts.paused { if what == "resume" && d.key == key && d.repeat != .Once && d.at <= now() && d.after(now(), s.parts.clock ?? 0) is .None { fail oops("its last day is over, so it doesn't come again. Set it anew, or take it away: harness reminders $of drop $key") } }
                 leave(of, [.Suspended { key, yes: what == "pause" }])
             }
             "plan" => {

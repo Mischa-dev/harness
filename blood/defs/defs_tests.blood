@@ -61,6 +61,8 @@ test "a head says what is wrong with it, and where" {
         ("name news\nname other\n", "4: `name` is there twice, also in line 3"),
         ("run git\nrun git\n", "4: this is there twice"),
         ("run python3 -c x\n", "3: one at a time"),
+        ("never write edit\n", "3: one at a time"),
+        ("never say\n", "3: it needs `say`"),
         ("reach nmp\n", "3: `reach` knows npm, pypi"),
         ("reach *.example.com\n", "3: `reach` takes exact names"),
         ("reach db.example.com private\n", "3: what is inside of somebody's network, only they can say"),

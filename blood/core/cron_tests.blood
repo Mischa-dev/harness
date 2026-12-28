@@ -54,8 +54,8 @@ test "a line can be written again from what was kept of it" {
 test "how people say that something comes again" {
     let days: fn(u64) -> Repeat = { n => .Until { step: .Days { n }, last: ENDLESS } }
     for (said, is) in [("every day", Repeat.Daily), ("each week", .Weekly), ("every weekday", .Weekdays), ("every 2 days", days(2)), ("Every second day", days(2)), ("every other week", days(14)), ("every 3 weeks", days(21)), ("every 1 day", .Daily),
-        ("every 2 hours", .Every { ms: 7_200_000 }), ("every minute", .Every { ms: 300_000 }), ("every 90 minutes", .Every { ms: 5_400_000 }), ("2880", .Every { ms: 172_800_000 }), ("daily", .Daily), ("", .Once)] { assert Repeat.read(said) == .Some(is) }
-    for said in ["every", "every month", "every 2 weekdays", "every few days", "every -2 days", "every day at 9", "2 days", "sometimes"] { assert Repeat.read(said) is .None }
+        ("every 2 hours", .Every { ms: 7_200_000 }), ("every minute", .Every { ms: 300_000 }), ("every 90 minutes", .Every { ms: 5_400_000 }), ("every 1440 minutes", .Every { ms: 86_400_000 }), ("every 20160 min", .Every { ms: 1_209_600_000 }), ("2880", .Every { ms: 172_800_000 }), ("daily", .Daily), ("", .Once)] { assert Repeat.read(said) == .Some(is) }
+    for said in ["every", "every month", "every 2 weekdays", "every few days", "every -2 days", "every 0 days", "every 0 minutes", "every 1001 weeks", "every 525601 minutes", "every 5000 hours", "every day at 9", "2 days", "sometimes"] { assert Repeat.read(said) is .None }
     assert days(2).words() == ", every 2 days" && days(14).words() == ", every 2 weeks" && Repeat.Daily.until(utc("2031-02-07 23:59")?).words() == ", daily until Fri 2031-02-07"
 }
 

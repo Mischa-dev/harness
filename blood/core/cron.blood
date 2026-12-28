@@ -21,8 +21,10 @@ priv fn spoken(text: str) -> Option<Repeat> {
     let words = [w.clone() for w in text.lower().split(" ") if w != ""]
     if words.len() < 2 || words.len() > 3 || words[0] != "every" && words[0] != "each" { return .None }
     let n: Option<u64> = if words.len() == 2 { .Some(1) } else { match words[1] { "one" => .Some(1), "other" | "second" | "two" => .Some(2), "third" | "three" => .Some(3), w => try w.parse_u64() } }
-    let n = std.num.clamp<u64>(n?, 1, 1_000)
+    let n = n?
     let unit = words[words.len() - 1]
+    let most: u64 = if unit.starts_with("min") { 525_600 } else { 1_000 }
+    if n == 0 || n > most { return .None }
     .Some(match if unit.ends_with("s") { unit[..unit.len() - 1].clone() } else { unit.clone() } {
         "minute" | "min" => .Every { ms: std.num.max<u64>(n, 5) * 60_000 }
         "hour" => .Every { ms: n * 3_600_000 }

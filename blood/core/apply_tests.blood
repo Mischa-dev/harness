@@ -124,10 +124,25 @@ test "everything that is still to be answered goes back when somebody breaks in"
     let s = after([.Heard { key: "1", from: "bo", text: "Where is the key?", trust: .Team, urgent: true, reply_to: "chat/1" }, .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 },
         .Heard { key: "2", from: "bo", text: "And the lamp?", trust: .Team, urgent: true, reply_to: "chat/1" }, .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 },
         asks("owner", .Owner, OWNER), .Asked { reserve: 0, offset: 0 }])
-    assert s.turn is .Some(t) && t.reply_to == OWNER && s.inbox.len() == 1 && s.inbox[0].text == "Where is the key?\n\nAnd the lamp?"
-    // Whoever may less doesn't speak with the voice of somebody who may more.
+    assert s.turn is .Some(t) && t.reply_to == OWNER && [a.text.clone() for a in s.inbox] == ["Where is the key?", "And the lamp?"]
+    // Whoever may less doesn't speak with the voice of somebody who may more, and nobody is forgotten for somebody else.
     let mixed = after([asks("bo", .Team, "chat/1"), .Asked { reserve: 0, offset: 0 }, .Failed { why: .Interrupted, retry_after_ms: 0 }, asks("boss", .Owner, "chat/1"), .Asked { reserve: 0, offset: 0 }])
-    assert mixed.turn is .Some(t) && t.owed is .Some(a) && a.trust == .Owner && a.text == "hi"
+    assert mixed.turn is .Some(t) && [a.trust for a in t.owed] == [Trust.Team, .Owner] && !mixed.by_owner()
+    for e in [Event.Failed { why: .Interrupted, retry_after_ms: 0 }, asks("alone", .Owner, OWNER), ask()] { mixed.apply(.{ at: mixed.at, event: e.clone() }) }
+    assert [(a.from.clone(), a.trust) for a in mixed.inbox] == [("bo (still waiting for your answer)", Trust.Team), ("boss (still waiting for your answer)", .Owner)] && mixed.by_owner()
+}
+
+test "the owner is the owner in a group too, as long as nobody else speaks there" {
+    let night = Rules { quiet_from: 22 * 60, quiet_to: 8 * 60 }
+    let alone = after([asks("boss", .Owner, "chat/1"), ask()])
+    assert alone.by_owner() && alone.owner_free_at(night, at(23), false) is .None
+    for (who, trust) in [("bo", Trust.Team), ("eve", .Outside)] {
+        let both = after([asks("boss", .Owner, "chat/1"), ask(), .Failed { why: .Interrupted, retry_after_ms: 0 }, asks(who, trust, "chat/1")])
+        if trust == .Outside { both.apply(.{ at: both.at, event: .Digested { key: who.clone(), account: "They want in." } }) }
+        both.apply(.{ at: both.at, event: ask() })
+        assert !both.by_owner() && both.owner_free_at(night, at(23), false) is .Some(_)
+    }
+    assert !after([.Planned { due: .{ key: "k", text: "t", at: 0 } }, .Fired { key: "k", next: .None }, ask()]).by_owner()
 }
 
 /// Whether the agent still answers after so many messages in one hour.
@@ -180,6 +195,9 @@ test "a handoff loses neither who waits nor what is unfinished" {
     let s = after([asks("bo", .Team, "chat/1"), ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, asks("cy", .Team, "chat/2"), ask(), replies("my handoff")])
     // The first question was being answered and the second came during the handoff.
     assert s.handoff == "my handoff" && s.messages.is_empty() && [a.reply_to.clone() for a in s.inbox] == ["chat/2", "chat/1"]
+    // From the same place too it is new to the next one, and only who was heard before is said to wait still.
+    s = after([asks("bo", .Team, "chat/1"), ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, asks("cy", .Team, "chat/1"), ask(), replies("my handoff")])
+    assert [a.from.clone() for a in s.inbox] == ["cy", "bo (still waiting for your answer)"]
     s = after([.Planned { due: .{ key: "k", text: "look", at: 0 } }, .Fired { key: "k", next: .None }, ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, ask(), replies("half done")])
     assert next(s, .{}, s.at) is .Ask && s.inbox.len() == 1 && s.inbox[0].text.contains("unfinished")
     // Between turns there is nothing to go on with.

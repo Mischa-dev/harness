@@ -30,6 +30,11 @@ Only what somebody who uses or builds on Harness would notice, newest first. The
 - A request could be counted too small before it went out, by a quarter for plain prose. Pictures and long plans weren't counted at all when it was decided whether a request costs the higher price.
 - What several people wrote while an agent was busy could be lost if its owner broke in.
 - A guard against doing something too early held back a letter that had a day of its own.
+- When two people had asked in a group and the owner broke in from elsewhere, only the later of the two was brought up again. Now both are, each with their name.
+- What the owner asked for in a group didn't count as theirs: a reminder for half past eleven at night came in the morning, and "only your owner can call it off" was said to the owner.
+- `never` with a tool of an MCP server, and `ask` with one that only reads, had no effect once a server had so many tools that they are looked up. And an agent with `never run` could still have a program run by a `must` line for its worker.
+- "Every 1440 minutes" was quietly made every 1000. What can't be set is refused now.
+- `harness reminders NAME resume KEY` said that something comes again whose last day was over.
 - After a page hung, a browser on a small machine could stay stuck for the next site.
 - The benchmark lets nobody think more than its plan says. In the held-out run of 27 December the plain loop did, so what was said about it is withdrawn.
 

@@ -61,7 +61,10 @@ fn cut_off(s: harness.core.State, letters: Vec<harness.core.Event>, works: bool,
 priv fn what_is_open(s: harness.core.State, letters: Vec<harness.core.Event>) -> Vec<str> {
     let out: Vec<str> = []
     let outside: u64 = 0
-    if s.turn is .Some(t) { out.push(if t.owed is .Some(a) && a.trust != .Outside { "It was busy with what ${a.from} wrote: ${harness.core.brief(a.text)}" } else { "It was in the middle of a turn." }) }
+    if s.turn is .Some(t) {
+        for a in t.owed { if a.trust != .Outside { out.push("It was busy with what ${a.from} wrote: ${harness.core.brief(a.text)}") } }
+        if out.is_empty() { out.push("It was in the middle of a turn.") }
+    }
     for a in s.inbox { if a.trust == .Outside { outside += 1 } else if a.urgent && a.key != "" { out.push("Not answered yet, from ${a.from}: ${harness.core.brief(a.text)}") } }
     for l in letters { if l is .Heard { from, text, trust, .. } { if trust == .Outside { outside += 1 } else { out.push("Not read yet, from $from: ${harness.core.brief(text)}") } } }
     if outside > 0 { out.push("$outside messages from outside weren't dealt with.") }

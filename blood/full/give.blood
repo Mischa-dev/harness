@@ -25,12 +25,12 @@ fn Kit.give(kit: Kit, args: std.json.Value, me: harness.policy.Caller) -> harnes
     let (to, back) = (harness.own.text(args, "to"), me.state.answers_to())
     let mine = harness.core.is_owner(to)
     if !mine && harness.host.account_in(to) == "" { fail harness.policy.ToolFailed { why: "a file can only go to your owner, or to someone's account elsewhere" } }
-    let asked = harness.core.is_owner(back)
+    let asked = me.state.by_owner()
     if mine && !asked && me.state.owner_free_at(me.rules, me.now, false) is .Some(at) {
         fail harness.policy.ToolFailed { why: "your owner gets nothing before ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}. Set a reminder and send it then" }
     }
     let f = kit.hands.hand_out(harness.own.text(args, "path"))?
-    let there = if to == harness.core.OWNER && asked { back } else { to }
+    let there = if to == harness.core.OWNER && harness.core.is_owner(back) { back } else { to }
     let gone = harness.host.speak(kit.root, me.name, me.key, there, harness.own.text(args, "text"), [f.clone()]) catch {
         std.sys.IoError { .. } => fail harness.policy.ToolFailed { why: "the disk failed, so it wasn't sent" }
     }
