@@ -1177,6 +1177,12 @@
    "dollars": 0.829282,
    "held": 0,
    "final": false
+  },
+  "lab/unseen-1": {
+   "model": "gpt-6-luna",
+   "dollars": 1.561871,
+   "held": 0,
+   "final": false
   }
  }
 }

@@ -11,7 +11,7 @@ A harness decides what its model sees. It cuts, sums up, remembers, forgets, ask
 | Begun | 28 December 2026 |
 | Models | GPT-6 Luna, thinking little. A second maker's model waits for its key |
 | Spent on this page | see [the account](../evals/account.json), the entries `hold/` and `lab/`. It counts towards the same $50 as everything else |
-| Now | the changes are made. The unseen tasks decide, by the rules below |
+| Now | the first changes didn't show a gain on unseen tasks. Next: why Harness asks twice as often as a plain loop |
 
 ## How we look
 
@@ -95,6 +95,29 @@ Over all 309 runs of `partial` on this page, whoever the harness was:
 Ten new families were written by another agent, who saw the open ones and none of these experiments. Whoever made the changes knows their names and nothing else. The rules are in [unseen-1.json](../../agent-bench/lab/plans/unseen-1.json), with the digests of both programs and of the closed files. They were committed and pushed before the first run, and the digest of that commit gives the seeds.
 
 One question comes first: does Harness as it is now get more of 200 tasks all right than it did before?
+
+**No, not that anybody could show.** All 800 runs counted, for $1.56:
+
+| | Of 200 | Said done, and wasn't | $ for 1,000 | Seconds, the middle one |
+| --- | --- | --- | --- | --- |
+| The plain loop | 88 | 106 | 1.32 | 12.1 |
+| Pi | 88 | 107 | 1.44 | 13.5 |
+| **Harness now** | 83 | 100 | 2.51 | 14.6 |
+| Harness before | 80 | 105 | 2.54 | 13.0 |
+
+| | Points | From | To | p, corrected |
+| --- | --- | --- | --- | --- |
+| Now against before, all right | +1.5 | −6.0 | +9.0 | 0.79 |
+| Now against before, said done and wasn't | −2.5 | −10.0 | +4.5 | 1.00 |
+| Now against the plain loop, all right | −2.5 | −11.0 | +6.0 | 1.00 |
+| Now against Pi, all right | −2.5 | −10.5 | +5.5 | 1.00 |
+
+- **What looked like 6 more of 60 was mostly these tasks and our eyes on them.** 30 of the new tasks went better and 27 worse. The sentence did what it says: 81 runs let a program compute where 56 did before. It just wasn't what these tasks were lost by.
+- **Harness costs almost twice as much as a plain loop, and nothing shows for it here.** It asks its model 20 times for a task, where the others ask 10 times.
+- **All of them say "done" too easily.** In half of all runs work was called finished that wasn't. None of the four is better at that.
+- While it ran, four lines of a log with single results came onto the screen of whoever made the changes. Programs and rules were fixed by then, so nothing could follow from it.
+
+Those families are open now, in [`agent-bench/lab/families/first`](../../agent-bench/lab/families/first/one.py), and are used below to find out why. Whatever comes of that needs new ones.
 
 ## What was changed
 
