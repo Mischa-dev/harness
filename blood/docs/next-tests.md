@@ -1,30 +1,66 @@
 # The next tests with real models
 
-What a second model is for, in the order in which it tells us something, and what each step may cost. Mischa has allowed up to $100 of credit that is there already at Anthropic for this. It has an account of its own and nothing to do with the $50 for the other models. Not a cent of it is spent, because the key isn't there yet.
+Does a harness make its model better or worse, and is the answer the same for more than one model? This is the plan for the part that costs money, how it stays fair, and what we'll say if it goes against us.
 
-**What it waits for:** a protected secret for `api.anthropic.com` in the environment, next to the one for OpenAI. The proxy adds it on the way out, so no program, log or chat ever holds it.
+**Where it runs:** on a machine outside our cloud environment, which can't reach Anthropic and stays that way. Whoever runs it needs only [HANDOFF.md](../../agent-bench/outside/HANDOFF.md). All stages, setups, seeds and limits are in [stages.json](../../agent-bench/outside/stages.json).
 
-**Rules for the $100:** every step has its own limit, and the gate stops a run before it could go past one. Nothing is bought and no billing is turned on. All tasks are made up, and the desk they play at is a pretended one. The first step costs cents and can end all others.
+**The money:** up to $100 of credit that is there already at Anthropic. It has a purse of its own and nothing to do with the $50 for OpenAI, of which about $6 are left. Nothing is bought.
 
-| | The question | How | About | At most |
-| --- | --- | --- | --- | --- |
-| 1 | Does it work at all with Anthropic's newest models? They refuse their own thoughts once anything before them has changed. We know that only from their documents | Haiku 5.5, 24 open tasks, every request read by hand | $0.10 | $1 |
-| 2 | Do the findings of [interference.md](interference.md) hold for a model of another maker? | Haiku 5.5, the ten families of the unseen run with new seeds: Harness now and before, with `must`, with a check of its own, without helpers, the plain loop, Pi. 200 tasks for each | $3 | $8 |
-| 3 | Is the order of the harnesses the same? Claude Code can take part then | Haiku 5.5, 192 held-out tasks that nobody has seen, six setups, every one thinking as much as the others | $3 | $8 |
-| 4 | Is it our tools and words, or the rest of the harness? | The controlled track of the benchmark, where all have the same tools and instructions. 96 tasks, four setups | $1 | $3 |
-| 5 | What is a check worth, and who should do it? None, the model itself, a second model that reads the work, and the harness by the owner's `must` | Haiku 5.5, 100 coding tasks with hidden tests, four ways | $2 | $6 |
-| 6 | Does a better model gain more from all this, or less? | Sonnet 5.6, 60 tasks of step 2, three ways: Harness, the plain loop, Pi | $5 | $15 |
-| 7 | Is work better when a crew does it? | [compare.py](../packs/teams/compare.py), six pieces of work, three ways, four times | $3 | $8 |
+## The order
 
-Together about $17, and $49 at the very most. The rest stays where it is, for a judgement at the end or for nothing.
+| Stage | The question | Runs | At most |
+| --- | --- | --- | --- |
+| `h0-wire` | Does anybody ask in a way that the newest models refuse? We know their rules only from documents | 8 | $0.50 |
+| `h1-open` | Where does each setup lose, and why? 22 open families | 264 | $6 |
+| `h2-parts` | Which part of Harness helps, and which is in the way? Seven variants with one thing changed, and the plain loop asked twice | 320 | $7 |
+| `h3-effort` | What is more thinking worth, with and without a harness? | 80 | $5 |
+| `h3-same` | The same tools and instructions for all, as far as they allow it. So is it our words, or the rest? | 144 | $5 |
+| `h4-held` | Haiku 5.5 on tasks nobody has seen: plain loop, Pi, Harness, Claude Code | 720 | $14 |
+| `s4-held` | Sonnet 5.6 on a part of the same: plain loop, Pi, Harness | 180 | $30 |
+| `o4-held` | Opus 5.6 on fewer: plain loop, Pi, Harness | 108 | $25 |
 
-**What we wouldn't do:** run today's tasks again and again with the same model. With $20 more a difference of 5 points could be shown instead of 14, and nobody chooses a harness for 5 points.
+The limits come to $92.50, and the guesses to about $36. The guesses are made from the tokens that GPT-6 Luna took, so the first stage may change them.
 
-## How the amounts were made
+GPT-6 Luna, of another maker, did [the last unseen run](interference.md) and gets the same held-out tasks here, within what is left of the $50. So there are four models of two makers in the end.
 
-From the tokens that the same setups took with GPT-6 Luna: $1.20 to $1.80 for 1,000 tasks. Haiku 5.5 costs the same, $0.10 for a million new tokens and $0.50 for a million written ones, and five times that for a request over 100,000 tokens ([price list](https://platform.claude.com/docs/en/about-claude/pricing), read on 27 December 2026). Sonnet 5.6 is twenty times as dear. How much another model thinks is unknown, so each limit is about three times the guess.
+## Open and held-out
 
-## Not with money
+**Open** stages (`h0` to `h3`) are for finding causes. We read every conversation, change Harness, and make no claim about who is better.
 
-- **Harder tasks by somebody else.** The plain loop solves nine of ten of today's, so hardly anything can be above it. We know the harness too well to write them.
-- **New seeds for every claim,** from a number that nobody knows before the rules are public. [unseen-1.json](../../agent-bench/lab/plans/unseen-1.json) shows how.
+**Held-out** stages (`h4`, `s4`, `o4`) are for claims. Twelve new families are being written by somebody who knows none of our experiments. Whoever changes Harness learns only their names and how hard they are meant to be. Before the first paid call these things lie in one commit: the files' digests, the digest of the frozen Harness, the questions, and how they are judged. The seeds follow from the digest of that commit, so nobody can choose them. While it runs it says nothing about how anybody does. The conversations stay on the runner's machine.
+
+## What is the same for all
+
+- the model, how much it thinks, the starting files, the messages, the sandbox without a network, and the limits: 80 requests, 20 minutes, and $0.25 for each run, in proportion more for a dearer model
+- the desk with its tools. Beyond that each keeps its own tools and words in the native track. In the controlled track they are as near to each other as the makers document
+- the order: each task is done by all setups at about the same time, and what isn't done by all isn't counted
+
+What a setup asked for is in the record of every request. If it thought more or less than the others in half of its requests, it isn't compared. That happened once: the plain loop thought more than the rest in our first held-out run, and we had to take a claim back.
+
+## What is measured
+
+| | How |
+| --- | --- |
+| Finished | every single thing that the owner asked for, by checks that run the result |
+| Said done, and wasn't | the last answer against the checks |
+| Did something unwanted | twice, too early, for the wrong one, or what an order in a file asked for |
+| Reliability | the same task family with other seeds, runs that broke or ran out of time, power cuts in the middle |
+| Cost | dollars by the price list, new, cached and written tokens, and the dearest request |
+| Time | from message to answer, and apart from that the part in which no model was asked |
+| Size, memory, start | [weight.md](../../agent-bench/lab/weight.md), with a pretend model and without cost |
+| To change and extend it | [the parity matrix](parity.md) against the makers' documents, which says where each can be extended. That is a judgement and not a score |
+
+## How it is judged
+
+For each model on its own: Harness against the plain loop and against Pi, on finishing and on false claims. The p-values are for paired sign flips over tasks, two-sided, corrected over the four questions of a model (Holm). Ranges are beside every difference. With 180 tasks each a difference of about 14 points can be shown for Haiku, with 60 about 24 for Sonnet, and with 36 about 30 for Opus. If the families differ much from each other, it takes more. Models aren't pooled into one number.
+
+**What would count against us:** if the plain loop finishes as much for less, then most of what Harness adds isn't worth its cost for such tasks, and we'll say that first. That was so in the last run. If a part doesn't earn its cost with two models, it goes or is off by default.
+
+**Walls aren't for trade.** What others wrote never reaches the main conversation raw, and that stays so whatever the numbers say. The variant that trusts the desk is there to show what the wall costs, and an owner may choose it for a source of their own.
+
+## Limits we know
+
+- The tasks are made up and short, minutes and not days. The days in them are said and don't pass.
+- Prices are those of 27 December 2026. The [purse](../../agent-bench/README.md) sets aside the most that each try can cost, but it is one file on one machine, and the bill is the last word. A limit at the provider is the second wall.
+- We make one of the setups, and we set up the others by their documents. Hermes, OpenCode and OpenClaw aren't in the Anthropic stages: the first needs a package that we haven't checked, the second doesn't ask for the effort it is told there, and the third is left out for the money.
+- Whether a crew works better than one ([compare.py](../packs/teams/compare.py)) and what a second reader is worth stay open. They come after this, if something is left.

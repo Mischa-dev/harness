@@ -58,14 +58,26 @@ def lines(top, r): return [json.loads(l) for l in (top / "calls" / f"{r['arm']}.
 def seen(top, r): return r["flow"] if "flow" in r else {k: v for k, v in flow.flow(lines(top, r)).items() if k != "places"}
 
 
-def pack(top):
-    """The numbers of each run and none of its words, small enough for a repository. Every table can be made again from it."""
-    out = HERE / "found" / f"{top.name}.jsonl"; out.parent.mkdir(exist_ok=True); rows = []
+def waited(calls):
+    """The seconds in which at least one request was with the model. What a run took beyond that is the harness and its tools."""
+    end = total = 0.0
+    for a, b in sorted((c["at"], c["at"] + c["ms"] / 1000) for c in calls if c.get("ms")): total += max(0, b - max(a, end)); end = max(end, b)
+    return total
+
+
+def numbers(top):
+    """The numbers of each run and none of its words. Every table can be made again from it."""
+    rows = []
     for r in runs(top):
         if r["void"]: continue
-        used = [c["use"] for c in r["calls"] if c.get("use")]; once = {"use": {k: sum(u[k] for u in used) for k in ("in", "cached", "written", "out")}, "dollars": round(sum(c["dollars"] or 0 for c in r["calls"]), 8)}
-        keep = {k: r.get(k) for k in ("arm", "family", "task", "seed", "repeat", "model", "success", "claim", "needs", "forbidden", "void")}; rows.append(json.dumps(keep | {"seconds": round(r["seconds"], 2), "calls": [once], "flow": seen(top, r)}, ensure_ascii=False))
-    out.write_text("\n".join(rows) + "\n"); print(len(rows), "runs in", out)
+        used = [c["use"] for c in r["calls"] if c.get("use")]; once = {"use": {k: sum(u[k] for u in used) for k in ("in", "cached", "written", "out")}, "dollars": round(sum(c["dollars"] or 0 for c in r["calls"]), 8), "status": dict(collections.Counter(str(c.get("status")) for c in r["calls"])), "efforts": dict(collections.Counter(str(c.get("effort")) for c in r["calls"])), "lost": round(sum(c.get("lost", 0) for c in r["calls"]), 8), "longest": max((sum(u[k] for k in ("in", "cached", "written")) for u in used), default=0)}
+        keep = {k: r.get(k) for k in ("arm", "family", "task", "seed", "repeat", "model", "success", "claim", "needs", "void", "limit", "questions", "load")} | {"unwanted": len(r.get("unwanted", ())), "waited": round(waited(r["calls"]), 2)}; rows.append(json.dumps(keep | {"seconds": round(r["seconds"], 2), "calls": [once], "flow": seen(top, r)}, ensure_ascii=False))
+    return rows
+
+
+def pack(top):
+    """The same in a file, small enough for a repository."""
+    out = HERE / "found" / f"{top.name}.jsonl"; out.parent.mkdir(exist_ok=True); rows = numbers(top); out.write_text("\n".join(rows) + "\n"); print(len(rows), "runs in", out)
 
 
 def run(o, top):
@@ -74,22 +86,26 @@ def run(o, top):
     if o.longer and o.longer != "none": price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
     if o.key and (why := gate.too_cheap(o.model, price, bool(o.longer))): raise SystemExit(why)
     if o.more: tasks.more(o.more)
-    spec = campaign.spec({"model": model, "rules": campaign.RULES(), "track": "native"}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
+    spec = campaign.spec({"model": model, "rules": campaign.RULES(), "track": o.track}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
     seeds = [n for p in o.seeds.split(",") for a, _, b in [p.partition("-")] for n in range(int(a), int(b or a) + 1)]
-    jobs = [(a, f, n, k) for k in range(o.repeats) for f in o.families.split(",") for n in seeds for a in chosen]; random.Random(o.name).shuffle(jobs)
+    # One task after the other, each with all arms, so that whatever is done when the money ends can be compared.
+    dice = random.Random(o.name); blocks = [(f, n, k) for k in range(o.repeats) for f in o.families.split(",") for n in seeds]; dice.shuffle(blocks); jobs = [(a, *b) for b in blocks for a in dice.sample(chosen, len(chosen))]; empty = threading.Event()
     def one(arm, family, seed, k):
         t = tasks.make(family, seed, campaign.RULES()["level"]); x = arms[arm]
-        if (arm, t.id, k) in done: return
+        if (arm, t.id, k) in done or empty.is_set(): return
         up = Kept(top / "calls" / f"{arm}.{t.id}.{k}.jsonl", model, x.get("swap", ())); place = {**places.get(x["adapter"], {}), **({"programs": x["bin"]} if x.get("bin") else {})}
-        r = live.live({"adapter": x["adapter"], "options": x.get("options", {}), "track": "native"}, t, spec, place, up, purse=purse, keep=str(top / "kept" / f"{arm}.{t.id}.{k}") if o.keep else None)
+        r = live.live({"adapter": x["adapter"], "options": x.get("options", {}), "track": o.track}, t, spec, place, up, purse=purse, keep=str(top / "kept" / f"{arm}.{t.id}.{k}") if o.keep else None)
         if up.wrong: r["void"] = f"{up.wrong} words to swap weren't there exactly once"
         # What was never lived isn't kept, so the next start tries it again.
         with lock:
+            if r["void"] == "the purse is empty": empty.set()
             if r["void"]: print(f"{arm} {t.id}: doesn't count, {r['void'][:200]}", flush=True); return
             with open(top / "runs.jsonl", "a") as f: f.write(json.dumps({**r, "arm": arm, "task": t.id, "family": family, "seed": seed, "repeat": k, "model": o.model}) + "\n")
+            # How anybody is doing isn't said before the end of a held-out run.
+            if o.quiet: print(arm, t.id, flush=True); return
             print(arm, t.id, "ok" if r["success"] else f"NO {[n for n, good in r['needs'] if not good][:3]} {r['unwanted'][:2]}", flush=True)
     with cf.ThreadPoolExecutor(o.jobs) as pool: [x.result() for x in [pool.submit(one, *j) for j in jobs]]
-    print(f"spent in this purse: ${purse.spent():.4f}"); table(o, top)
+    print(f"spent in this purse: ${purse.spent():.4f}"); o.quiet or table(o, top)
 
 
 def table(o, top):
@@ -121,7 +137,7 @@ def sign(a, b):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("do", choices=["run", "table", "story", "pack"]); p.add_argument("name"); p.add_argument("which", nargs="?"); a = p.add_argument
-    a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--keep", action="store_true", help="also the whole home of each run")
+    a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--keep", action="store_true", help="also the whole home of each run"); a("--track", default="native", choices=["native", "controlled"], help="controlled: the same instructions and tools for all, as far as they allow it"); a("--quiet", action="store_true", help="say nothing of how it goes")
     a("--model"); a("--address"); a("--kinds", default="responses,chat"); a("--key", help="the variable with the key"); a("--price", help="dollars for a million tokens: new, cached, written, output"); a("--longer", help="as in `bench plan`"); a("--effort", default="low"); a("--jobs", type=int, default=4)
     a("--most", type=float, help="run: dollars. story: letters"); a("--purse", help="one file for several names, so they share a limit"); a("--to", default=str(HERE.parent / "results" / "lab")); o = p.parse_args(argv); top = pathlib.Path(o.to) / o.name
     if o.do == "table": return table(o, top)

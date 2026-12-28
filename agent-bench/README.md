@@ -50,7 +50,11 @@ A key is only ever named, never given. The gate reads it from the variable, and 
 
 Some providers charge more for all of a request once it is long. `--longer 100000,5,5` says that one which reads more than 100,000 tokens costs five times as much, for what it reads and for what it writes. Claude Haiku 5.5 did that in December 2026.
 
-`--most` is a hard limit over everything that ever used the same purse. Before each call the most that it can cost is set aside in that file. If this could go over the limit, the call isn't made. What was set aside and never settled counts as spent. If money was spent elsewhere under the same limit, write it into the file first, as `{"id": "before", "dollars": 1.23}`.
+`--most` is a limit over everything that ever used the same purse. Before each call the most that it can cost is set aside in that file. If this could go over the limit, the call isn't made. What was set aside and never settled counts as spent, and so does a try that failed and may have been paid for all the same.
+
+The purse needs a ceiling of its own, which no command can go over: `./bench purse ~/agent-bench-purse.jsonl --ceiling 20`. It can go down and never up. If money was spent elsewhere under the same limit, add `--spent 1.23`. Prices can't be lower than those in [prices.json](agentbench/prices.json), and for a model that isn't there you have to say what long requests cost, or `--longer none`. **It holds as long as** there is one purse on one machine, the prices are right, and a token has at least one byte. If a call ever costs more than was set aside, the purse shuts.
+
+To run the paid part on another machine there is [outside/HANDOFF.md](outside/HANDOFF.md).
 
 A run that was broken off goes on with the same command. The result is in `results/NAME/`:
 
