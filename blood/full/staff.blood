@@ -39,6 +39,8 @@ layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): har
             else if !kit.programs.is_empty() {
                 let which = if kit.programs.contains("*") { "" } else { ": ${std.text.join(kit.programs, ", ")}" }
                 let about = harness.small.swap(s.description, "work area.", "work area$which.")
+                // Who may use one shouldn't hear that there is none.
+                for s in ["bash", "sh"] { if kit.programs.contains(s) { about = harness.small.swap(about, "There is no shell and", "A shell is a program too: {program: \"$s\", args: [\"-c\", \"grep -c done *.log | sort\"]}. There is"); break } }
                 if kit.goes != "" { about = harness.small.swap(about, "no network.", "no network but https to ${kit.goes}.") }
                 all.push(harness.core.ToolSpec { description: about, ..s.clone() })
             }
