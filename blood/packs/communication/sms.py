@@ -49,7 +49,7 @@ class Sms(Paid):
             if not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not re.fullmatch(r"\+\d{6,15}", number): raise SystemExit("One of these isn't right. Nothing was changed.")
             with open(self.folder + "/settings", "a") as f: f.write(f"to {self.here.agent()}\naccount {account}\nnumber {number}\n")
         name = ask("The SID of an API key (SK…), or nothing if you use the Auth Token:", False) or self.here.setting("account")
-        given["key"] = base64.b64encode(f"{name}:{ask('Its secret, or the Auth Token')}".encode()).decode()
+        word = ask("Its secret, or the Auth Token"); given["key"] = word and base64.b64encode(f"{name}:{word}".encode()).decode()
 
     def routes(self, given): return [Route("twilio", self.here.setting("service") or API, "Authorization: Basic", "key")]
     def why(self, said): code = str(said.get("code", "")); return code, WHY.get(code) or said.get("message", "")

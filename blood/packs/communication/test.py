@@ -840,6 +840,53 @@ def test_it_can_be_had_and_be_gone(K):
         assert "Traceback" not in k.do("nonsense").stderr
     finally: k.close()
 
+def tree(home):
+    """Every file of a home with what is in it and who may read it, but for what the harness itself writes while it runs."""
+    out = {}
+    for d, ds, fs in os.walk(home):
+        ds[:] = [x for x in ds if not (d == home and x in ("store", "log", "run")) and not (x == "out" and not os.listdir(f"{d}/{x}"))]
+        for n in [*ds, *fs]:
+            at = f"{d}/{n}"
+            if not n.endswith((".log", ".sock", ".pid", ".lock")) and n != "life": out[os.path.relpath(at, home)] = (oct(os.lstat(at).st_mode), None if os.path.isdir(at) else open(at, "rb").read())
+    return out
+
+@each
+def test_what_was_put_in_can_be_taken_out(K):
+    """With `setup.py`, over a conversation, and with an answer that never went out. The home is what it was then, to the byte."""
+    k = K(lambda a: say(f"You said: {newest(a)[-60:]}"), setup=False); shutil.rmtree(k.folder); lines = [l for l in (SETTINGS.format(url=k.world.url) + k.more()).splitlines() if not l.startswith("to ")]
+    fake = k.home.path + "-bin"; config = k.home.path + "-config"; os.makedirs(fake); open(fake + "/systemctl", "w").write(f'#!/bin/sh\necho "$@" >> "{fake}/asked"\n'); os.chmod(fake + "/systemctl", 0o755)
+    env = {**k.env(), "PATH": fake + ":" + os.environ["PATH"], "XDG_CONFIG_HOME": config}
+    go = lambda *w, i="": subprocess.run([sys.executable, str(PACK / "setup.py"), *w], env=env, input=i, capture_output=True, text=True, timeout=90)
+    try:
+        # Somebody else was there before, and what the owner wrote by hand stays.
+        os.makedirs(k.home.path + "/channels/pigeon"); open(k.home.path + "/people", "w").write("strangers 2\n\nperson owner\naccount pigeon:1\n# from my phone\napprove yes\n"); os.chmod(k.home.path + "/people", 0o640)
+        k.home.start(); k.home.stop(); before = tree(k.home.path); assert "not here" in next(l for l in go("list").stdout.splitlines() if l.startswith(K.name))
+        assert go("add", K.name, "nobody").returncode != 0 and go("remove", K.name, i="yes\n").returncode != 0 and tree(k.home.path) == before
+        # Without a key nothing stays.
+        assert go("add", K.name, "ada", *[x for l in lines for x in ("--line", l)], i="").returncode != 0 or K.name == "signal"
+        if K.name == "signal": assert go("remove", K.name, i="yes\n").returncode == 0
+        assert tree(k.home.path) == before, {x for x in tree(k.home.path) if x not in before}
+        out = go("add", K.name, "ada", "--service", *[x for l in lines for x in ("--line", l)], i=k.keys); assert out.returncode == 0 and "systemd keeps it running" in out.stdout, out.stdout + out.stderr
+        file = f"{config}/systemd/user/harness-{K.name}.service"; assert K.file in open(file).read() and "enable --now" in open(fake + "/asked").read()
+        k.home.start(); k.start().up(); assert "runs" in next(l for l in go("list").stdout.splitlines() if l.startswith(K.name)) and "still running" in go("remove", K.name, i="yes\n").stderr; assert not os.path.exists(file)
+        for who, name in ((OWNER, "owner"), (BO, "Bo")): number = re.search(r"\d{8}", k.do("pair", name).stdout)[0]; k.writes(who, number); until(lambda: number not in open(k.folder + "/pairing").read() or json.load(open(k.folder + "/pairing"))["until"] == 0, 20)
+        k.writes(BO, "hello you"); k.hears("hello you", k.private(BO)); k.kill(); os.makedirs(k.home.agent + "/out", exist_ok=True)
+        with open(k.home.agent + "/out/zz.json", "w") as f: json.dump({"at": 1, "for": f"{K.name}:{k.account(BO)}", "agent": "ada", "line": {"said": "too late"}}, f)
+        with open(k.home.agent + "/out/yy.json", "w") as f: json.dump({"at": 1, "for": "pigeon:1", "agent": "ada", "line": {"said": "for another"}}, f)
+        k.home.stop(); assert "Nothing was changed" in go("remove", K.name, i="no\n").stderr and os.path.exists(k.folder)
+        out = go("remove", K.name, i="yes\n"); assert out.returncode == 0 and "waited to go out" in out.stdout, out.stdout + out.stderr
+        assert os.listdir(k.home.agent + "/out") == ["yy.json"]; os.unlink(k.home.agent + "/out/yy.json")
+        now = tree(k.home.path); assert now == before, {x: (before.get(x), now.get(x)) for x in {*now, *before} if now.get(x) != before.get(x)}
+    finally: k.close(); shutil.rmtree(fake, ignore_errors=True); shutil.rmtree(config, ignore_errors=True)
+
+def test_what_goes_from_people_and_what_stays():
+    from gateway import HEAD, MINE, without
+    paired = "\nperson owner\naccount discord:1\n" + MINE + "\nperson Bo\naccount discord:2\n"
+    assert without(HEAD + paired, "discord") == HEAD and without("strangers 3\n" + paired, "discord") == "strangers 3\n" and without(paired, "disco") == paired
+    # Somebody in two places keeps the other one, and a yes that is there for that stays.
+    both = "person Bo\naccount discord:2\naccount slack:U2\n\nperson owner\naccount slack:U1\naccount discord:1\napprove no\n"; assert without(both, "discord") == both.replace("account discord:2\n", "").replace("account discord:1\n", "")
+    assert without("team discord\nteam slack\n", "discord") == "team slack\n" and without("person Bo\n# my brother\naccount discord:2\n", "discord") == "person Bo\n# my brother\n"
+
 def parent(p):
     # It can go between two looks at it.
     try: return open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1]

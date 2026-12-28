@@ -322,6 +322,8 @@ class Gateway:
 
     def offer(self, who, place=False):
         if not who or who != who.strip() or len(who) > 60 or any(c in who for c in "\n("): raise SystemExit("That is no name for a person.")
+        # What is for the owner alone would go there.
+        if place and who == "owner": raise SystemExit("A group can't be you. Give it a name of its own.")
         number = str(10_000_000 + secrets.randbelow(90_000_000)); self._pairing(who, number, int(time.time() * 1000) + 3_600_000, 0, place); return number
     def _pairing(self, who, number, until, tries, place): secret(self.folder + "/pairing", json.dumps({"who": who, "number": number, "until": until, "tries": tries, "place": bool(place)}) + "\n")
 
@@ -560,9 +562,10 @@ class Gateway:
             print(f"Send this number {f'where several are, and that place is {who} from then on' if place else 'to it in private, and that account is ' + ('yours' if who == 'owner' else 'the one of ' + who)}. It is good for an hour: {number}")
         else:
             it.only_one()
-            print(f"This takes away {it.folder} with its keys. The {it.name}: accounts in {it.home}/people stay there, and are of no use without it.")
+            print(f"This takes away {it.folder} with its keys, the {it.name}: accounts in {it.home}/people, and what waits to go out there.")
             if ask("Type yes:", False) != "yes": raise SystemExit("Nothing was changed.")
-            shutil.rmtree(it.folder); print(f"Done. The key still works at {cls.title} until you end it there.")
+            for line in take_out(it.home, it.name): print("  " + line)
+            print(f"Done. The key still works at {cls.title} until you end it there.")
 
 
 class Stay(urllib.request.HTTPRedirectHandler):
@@ -589,11 +592,57 @@ def secret(path, text):
     with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f: f.write(text); f.flush(); os.fsync(f.fileno())
     os.rename(path + ".new", path)
 
+# What pairing writes into `people`.
+HEAD = "# Who may reach your agents from elsewhere. `strangers 20` would let that many messages of anyone\n# else be read in an hour, by a reader that can do nothing.\n"
+MINE = "# Whether you can allow things from there. Whoever holds your phone can, too.\napprove yes\n"
+
 def add_person(home, who, account):
     new = not os.path.exists(home + "/people")
     with open(home + "/people", "a", encoding="utf-8") as f:
-        if new: f.write("# Who may reach your agents from elsewhere. `strangers 20` would let that many messages of anyone\n# else be read in an hour, by a reader that can do nothing.\n")
-        f.write(f"\nperson {who}\naccount {account}\n" + ("# Whether you can allow things from there. Whoever holds your phone can, too.\napprove yes\n" if who == "owner" else "")); f.flush(); os.fsync(f.fileno())
+        if new: f.write(HEAD)
+        f.write(f"\nperson {who}\naccount {account}\n" + (MINE if who == "owner" else "")); f.flush(); os.fsync(f.fileno())
+
+def without(people, name):
+    """The text of `people` without one channel. What pairing wrote goes whole. Of what you wrote yourself only its accounts do."""
+    word, parts = lambda l: (l.split() or [""])[0], [[]]
+    for l in people.splitlines(True):
+        if word(l) == "team" and l.split()[1:] == [name]: continue
+        if word(l) in ("person", "strangers", "team"): parts.append([parts[-1].pop()] if parts[-1] and not parts[-1][-1].strip() else [])      # The empty line in front belongs to it.
+        parts[-1].append(l)
+    kept = []
+    for p in parts:
+        rest = [l for l in p if not (word(l) == "account" and l.split(None, 1)[1].startswith(name + ":"))]
+        if rest != p and not [l for l in rest if l.strip() and word(l) != "person" and l not in MINE.splitlines(True)]: continue
+        kept += rest
+    return "".join(kept)
+
+def take_out(home, name):
+    """All that a channel left in a home. Answers what that was. The folder goes last, so whoever is stopped in the middle can do it again."""
+    did, file = [], home + "/people"
+    if os.path.exists(file):
+        was = open(file, encoding="utf-8").read(); now = without(was, name)
+        if now != was:
+            if now == HEAD: os.unlink(file)
+            else: mode = os.stat(file).st_mode & 0o777; secret(file, now); os.chmod(file, mode)
+            did.append(f"its accounts in {file}")
+    letters = 0
+    for f in pathlib.Path(home, "agents").glob("*/out/*"):
+        try: to = json.loads(f.read_text(encoding="utf-8")).get("for", "")
+        except (OSError, ValueError, AttributeError): continue
+        if to.startswith(name + ":"): letters += f.suffix == ".json"; f.unlink(missing_ok=True)
+    if letters: did.append(f"{letters} thing{'s' * (letters != 1)} that waited to go out")
+    shutil.rmtree(f"{home}/channels/{name}", ignore_errors=True); did.append(f"{home}/channels/{name}")
+    try: os.rmdir(home + "/channels")
+    except OSError: pass         # There are others.
+    return did
+
+def held(folder):
+    """Whether the channel in this folder is running."""
+    try:
+        with open(folder + "/running") as f: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError: return False
+    except OSError: return True
+    return False
 
 def beside(name):
     """A program of the harness."""
