@@ -1396,3 +1396,21 @@ No model had said a word. OpenAI turned away every one of the 82 requests, becau
 - While looking for the reason one of us printed a record whole, and with it the files of one held-out task. The program was frozen before that and stays so. The results will be given with that family and without it.
 
 The tasks are still unseen by any model. They wait for an account that takes requests.
+
+## Three red tests, and what was behind them (28 December 2026)
+
+Three tests failed on GitHub after the last push. Each of them had failed before, now and then, and had passed when tried again.
+
+- **A limit for each day that wasn't there.** The test for text messages failed once in a review and then never again. This time the pretended service had noted at which address it was asked, and the account was missing in it. The channel had read its settings while the test was saving them. An owner's editor does the same: it empties the file first. In that moment a channel had no daily limit, no account, and took its owner for a stranger. Now a changed file counts once it is the same a tenth of a second later.
+- **A site that stayed shut.** When a page hangs, the browser ends it, as Chromium would give the next page of that site the same stuck process. That was our repair of the day before, and we had written beside it that it hadn't been tried. It asked for the end and went on without knowing whether it came. With that request turned off, the old program says the same words as on GitHub. The new one then closes the browser and starts another.
+- **A file that was still there.** This one was the test. After a key is renewed, what would help to finish it after a crash is taken away last, and the test looked a moment too early. Held up by half a second at each deletion, the old test fails every time and the new one doesn't.
+
+So two of three were faults that a user could have met, and "it passes the second time" was hiding them.
+
+## What got slower (28 December 2026)
+
+All was measured once more at the end, and two numbers are worse.
+
+**Opening an agent with 1,100 turns takes 0.49 ms and took 0.17.** It keeps 12,000 bytes of the last talk now and not 1,200. The same program with the old number needs 0.22 ms. What it buys is 35 of 40 tasks over several days and not 20. So it stays, and the goal of 0.25 ms is missed.
+
+**A short reply takes 0.1 ms longer than at the start of all this.** It did at the end of phase one, too, and the gate had let it pass then. Between three and six tenths of it are two lines that tell whoever watches that their message was heard and which model is thinking. We didn't raise the limit. It is with the others in [the proposal](budget-proposal.md).

@@ -29,7 +29,7 @@ SAID = [
     (R, "| yes: {} MB, and {} ms from a message to the answer (99% under {}), in the test host |", lambda r: [f"{r.scale['growth'][-1]['anon_kb'] / 1024:.0f}", f"{r.scale['work']['reply_random_agent_ms']['p50']:.1f}", f"{r.scale['work']['reply_random_agent_ms']['p99']:.1f}"]),
     (R, "| {} ({} to {}) bytes: with so few it is lost in the noise. {} with a million |", lambda r: [*(r.took("bytes_for_each_more_agent", a).replace("-", "−") for a in ("median", "from", "to")), f"{r.scale['growth'][-1]['bytes_each']['anon']:.0f}"]),
     (R, "| {} MB of their own. **Missed** if shared pages count: {} MB.", lambda r: [r.took("idle_kb, one agent, own, with broker", by=1000, digits=1), r.took("idle_kb, one agent, with shared code, with broker", by=1000, digits=1)]),
-    (R, "| {} ({} to {}) µs |\n| Searching", lambda r: [r.took("open_1100_turns_p50_us", a) for a in ("median", "from", "to")]),
+    (R, "| **missed** since an agent keeps ten times as much of the last talk: {} ({} to {}) µs |\n| Searching", lambda r: [r.took("open_1100_turns_p50_us", a) for a in ("median", "from", "to")]),
     (R, "| {} and {} ms. For a word that is in every message {} ms |", lambda r: [r.took("search_10000_messages_p50_us", by=1000, digits=1), r.took("search_1000000_messages_p50_us", by=1000, digits=1), r.took("search_1000000_messages_common_words_p50_us", by=1000)]),
     (R, "**missed:** {} KB. It was {} |", lambda r: [f"{r.context['lives']['now']['mean_bytes'] / 1000:.1f}", f"{r.context['lives']['as before']['mean_bytes'] / 1000:.0f}"]),
     (R, "**missed:** {} KB, {} MB for `harness` and `broker`, and {} MB with every face, channel and tool. The page for everything is {} MB more |", lambda r: [f"{r.now('tiny_bytes') / 1000:.0f}", r.mb("harness_bytes", "broker_bytes"), r.mb("installed_bytes"), r.mb("harness_desk_bytes")]),
@@ -44,7 +44,7 @@ SAID = [
     (B, "| `harness-beside`, `harness-reach`, `harness-sign` | {} | who", lambda r: [r.sum("beside", "reach", "sign")]),
     (B, "`harness-agent`, `harness-prove` | {} | while", lambda r: [r.sum("part", "keep", "shelf", "agent", "prove")]),
     (B, "| `harness-beside` | {} | 500,000 as", lambda r: [r.sum("beside")]),
-    *[(B, f"| `harness-{n}` | {{}} | {most} |", lambda r, n=n: [r.sum(n)]) for n, most in (("prove", "658,000"), ("agent", "901,000"), ("sign", "725,000"), ("reach", "513,000"))],
+    *[(B, f"| `harness-{n}` | {{}} | {most} |", lambda r, n=n: [r.sum(n)]) for n, most in (("prove", "717,000"), ("agent", "912,000"), ("sign", "725,000"), ("reach", "513,000"))],
 ]
 # What the front page says that is no measurement. In its table of aims only the last column is one.
 NONE = re.compile(r"127\.0\.0\.1:11434|0\.1\.0|x86[-_]64|ARM64|SHA256SUMS|Ubuntu 24\.04|22:00-08:00|AGENTS=1000000|QUICK=1|row of 32 bytes|4 cores at 2\.1 GHz|^  [123]  .*$", re.M)

@@ -12,7 +12,7 @@ Whose models?
   3  anything that speaks like OpenAI, such as a model on this machine
 ```
 
-After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.6 MB on disk for the usual five programs and 12.0 for all of them, 1.1 MB of memory of its own while it waits, and no processor.
+After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.7 MB on disk for the usual five programs and 12.5 for all of them, 1.1 MB of memory of its own while it waits, and no processor.
 
 **Status:** complete enough to use, tried with a small model on one machine and with no real account. What it adds is that it remembers, wakes, asks and survives. It doesn't make the model cleverer: on new tasks it finished no more than a plain loop and cost about twice as much ([the report](docs/phase-two.md)). The Rust runtime in this repository is still the one that is deployed.
 
@@ -77,15 +77,15 @@ The last run, on a virtual machine with 4 cores at 2.1 GHz and a pretend model t
 | | Aim | Measured |
 | --- | --- | --- |
 | A million agents at rest | possible | yes: 43 MB, and 0.5 ms from a message to the answer (99% under 1.4), in the test host |
-| Each more agent, with 1,000 | 128 bytes | 49 (−78 to 221) bytes: with so few it is lost in the noise. 44 with a million |
-| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.7 MB. Both without TLS, for which OpenSSL takes several more |
-| Opening an agent with 1,100 turns | 250 µs | 155 (150 to 159) µs |
-| Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.3 and 4.4 ms. For a word that is in every message 76 ms |
+| Each more agent, with 1,000 | 128 bytes | 131 (33 to 152) bytes: with so few it is lost in the noise. 44 with a million |
+| Memory of one agent, both programs | 2 MB | 0.9 MB of their own. **Missed** if shared pages count: 3.5 MB. Both without TLS, for which OpenSSL takes several more |
+| Opening an agent with 1,100 turns | 250 µs | **missed** since an agent keeps ten times as much of the last talk: 491 (483 to 666) µs |
+| Searching 10,000 and 1,000,000 messages | 1 and 10 ms | 0.4 and 2.8 ms. For a word that is in every message 11 ms |
 | Processor at rest | none | none |
 | Average request in a long life | 5 KB | **missed:** 12.2 KB. It was 172 |
-| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 870 KB, 2.6 MB for `harness` and `broker`, and 12.0 MB with every face, channel and tool. The page for everything is 0.7 MB more |
-| Start | 1 ms | **missed:** 2.1 (1.7 to 2.4) ms |
-| The harness's part of a turn | 250 µs | **missed:** 639 (607 to 1,208) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 323 without a disk |
+| Smallest agent, and everything installed | 250 KB, 1.5 MB | **missed:** 978 KB, 2.7 MB for `harness` and `broker`, and 12.5 MB with every face, channel and tool. The page for everything is 0.8 MB more |
+| Start | 1 ms | **missed:** 2.9 (2.7 to 3.0) ms |
+| The harness's part of a turn | 250 µs | **missed:** 732 (660 to 767) µs after 100 turns, with writes that must reach the disk, which this one confirms in 0.04 ms. 333 without a disk |
 
 [The journal](docs/journal.md) says why each was missed, and what else went wrong.
 

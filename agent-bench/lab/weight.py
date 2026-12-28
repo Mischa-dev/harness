@@ -69,7 +69,7 @@ def main():
 
 def page(out, times):
     mb = lambda n: f"{n / 1e6:.1f} MB" if n < 1e8 else f"{n / 1e6:.0f} MB"; ms = lambda s: f"{1000 * s:.0f} ms"; rows = []
-    for n, r in out.items(): rows.append(f"| {n} | {r['version'] or 'unknown'} | {mb(r['disk'])} | " + (f"{mb(r['memory'])} | {ms(r['first'])} | {ms(r['own'])} | {r['asked'] / 1000:.1f} KB | {'yes' if r['stays'] else 'no'} |" if "memory" in r else "didn't run | | | | |"))
+    for n, r in out.items(): rows.append(f"| {n} | {(r['version'] or 'unknown').split(' Install')[0]} | {mb(r['disk'])} | " + (f"{mb(r['memory'])} | {ms(r['first'])} | {ms(r['own'])} | {r['asked'] / 1000:.1f} KB | {'yes' if r['stays'] else 'no'} |" if "memory" in r else "didn't run | | | | |"))
     return f"""# What each harness weighs
 
 With a pretend model that answers at once. So whatever is left is the harness, and not a cent was paid. The task is a week of promises with a desk, {int(next(iter(out.values())).get('messages', 0))} messages. Medians of {times} runs, one after the other on one machine.
