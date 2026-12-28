@@ -92,18 +92,18 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
             if !me.by_runtime { words = harness.core.unsealed(words) }
             let back = me.state.answers_to()
             if !harness.core.is_owner(to) { Outlet.deliver(me.key, to, words, back)?; return .Some(did(if to == back && !me.by_runtime { harness.core.ANSWERED } else { SENT }, [])) }
-            let asked = me.by_runtime || harness.core.is_owner(back)
+            let asked = me.by_runtime || me.state.by_owner()
             let urgent = if args.get_view("urgent") is .Some(v) { v.as_bool() ?? false } else { false }
             if !asked && me.state.owner_free_at(me.rules, me.now, urgent) is .Some(at) { return .Some(keep(words, at, me)) }
             // They hear it where they wrote from.
-            Outlet.deliver(me.key, if to == harness.core.OWNER && asked && !me.by_runtime { back } else { to }, words, "")?
+            Outlet.deliver(me.key, if to == harness.core.OWNER && harness.core.is_owner(back) && !me.by_runtime { back } else { to }, words, "")?
             did(SENT, if asked { [] } else { [.Spoke] })
         }
         "remind" => remind(args, text(args, "to"), me)?
         "wait_for" => {
             has_room(me)?
             stays_paused(me, key)?
-            let asked = harness.core.is_owner(me.state.answers_to()) || promised(me, key) is .Some(_)
+            let asked = me.state.by_owner() || promised(me, key) is .Some(_)
             let due = harness.core.Due { key: key.clone(), text: "${text(args, "what")} -> ${text(args, "then")}", at: harness.core.NEWS, asked, repeat: if is_yes(args, "every_time") { harness.core.EVERY_TIME } else { .Once } }
             did("Noted. News of it wakes you${if due.repeat == .Once { "" } else { " every time" }}.", [.Planned { due }])
         }
@@ -133,7 +133,7 @@ pub fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> Option<ha
         "forget" => {
             let words = text(args, "words").trim().clone()
             // It can't be taken back. What a part does outside of a turn, the owner has allowed it.
-            if words != "" && me.state.turn is .Some(t) && !t.asked && !harness.core.is_owner(t.reply_to) {
+            if words != "" && me.state.turn is .Some(t) && !t.asked && !me.state.by_owner() {
                 fail problem("only your owner can have words wiped, and nobody else, and they didn't ask for it now. A note you can drop by its `key`")
             }
             let events = forget(me.name, me.state.notes, key, words)?
@@ -188,13 +188,13 @@ priv fn has_room(me: harness.policy.Caller) -> () fails { harness.policy.ToolFai
 
 /// What the owner paused is for them to change, or it would come back by being set again.
 priv fn stays_paused(me: harness.policy.Caller, key: str) -> () fails { harness.policy.ToolFailed } {
-    if me.state.parts.paused.any({ d => d.key == key }) && !harness.core.is_owner(me.state.answers_to()) { fail problem("your owner has paused that one, and only they can change it") }
+    if me.state.parts.paused.any({ d => d.key == key }) && !me.state.by_owner() { fail problem("your owner has paused that one, and only they can change it") }
 }
 
 /// What the owner asked for, as long as it isn't them who speaks now. Models drop such things in passing, when they tidy up or
 /// set a routine again that goes on by itself.
 priv fn promised(me: harness.policy.Caller, key: str) -> Option<harness.core.Due> {
-    if harness.core.is_owner(me.state.answers_to()) { return .None }
+    if me.state.by_owner() { return .None }
     for d in me.state.due { if d.key == key && d.asked { return .Some(d.clone()) } }
     .None
 }
@@ -233,7 +233,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
     if repeat is .Until { last, .. } && at + me.rules.offset.to_i64() * 60_000 > last { fail problem("it would end before it comes for the first time, on ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}") }
     has_room(me)?
     stays_paused(me, text(args, "key"))?
-    let asked = harness.core.is_owner(me.state.answers_to()) && !repeat.is_often()
+    let asked = me.state.by_owner() && !repeat.is_often()
     let due = harness.core.Due { key: text(args, "key"), text: text(args, "text"), at, repeat, tell: to.clone(), asked }
     if promised(me, due.key) is .Some(d) {
         due.asked = true
@@ -329,7 +329,7 @@ priv fn recall(words: str, me: harness.policy.Caller) -> str needs { harness.sto
     if words.trim() == "" { fail problem("give a few words to look for") }
     // The question itself isn't an answer, so what is part of this turn doesn't count.
     let began = me.state.budget.last
-    if me.state.turn is .Some(t) && t.owed is .Some(a) { began = std.num.min<i64>(began, a.at) }
+    if me.state.turn is .Some(t) { for a in t.owed { began = std.num.min<i64>(began, a.at) } }
     let found = try { harness.past.recall(me.name, me.state.struck, words, began, RECALLED, me.rules.offset)? } catch { _ => fail problem("the log can't be read right now") }
     if found.is_empty() { "Nothing found. Other words for the same thing may find it." } else { "${harness.past.FOUND}${std.text.join(found, "")}" }
 }

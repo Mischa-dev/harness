@@ -115,7 +115,7 @@ fn State.too_early(s: State, mark: u64, name: str, arguments: str) -> Option<str
 ///
 /// If the owner is speaking and it still sees what it did, it knows what "again" means.
 fn State.did_before(s: State, mark: u64, offset: i32) -> Option<str> {
-    let owner = if s.turn is .Some(t) && t.owed is .Some(a) { a.trust == .Owner } else { false }
+    let owner = s.turn is .Some(t) && t.owed.any({ a => a.trust == .Owner })
     for a in s.parts.acts {
         if a.mark != mark || a.asked || a.at >= s.budget.last || owner && !a.past || s.is_again(a) { continue }
         let how = if a.worked { "" } else { ", and nobody knows if it worked" }

@@ -178,5 +178,5 @@ fn State.wipe(mut s: State, words: str) {
     wipe_due(mut s.parts.paused, words)
     for w in mut s.workers { w.task = without(w.task, words) }
     s.handoff = without(s.handoff, words)
-    s.edit_turn { mut t => if t.owed is .Some(a) { t.owed = .Some(Arrival { text: without(a.text, words), ..a.clone() }) } }
+    s.edit_turn { mut t => for a in mut t.owed { a.text = without(a.text, words) } }
 }

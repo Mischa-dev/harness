@@ -333,7 +333,7 @@ const URGENT_EXTRA: u64 = 3
 /// When words for the owner may go out: `.None` is now. What they asked for always may. Anything
 /// else waits for the end of quiet hours, and past the day's allowance for the next morning.
 pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Option<i64> {
-    if s.turn is .Some(t) && (is_owner(t.reply_to) || t.asked) { return .None }
+    if s.by_owner() || s.turn is .Some(t) && t.asked { return .None }
     let day = day_of(now, rules)
     let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
     let (from, to) = (rules.quiet_from, rules.quiet_to)
@@ -400,8 +400,11 @@ priv fn State.joins(s: State, a: Arrival) -> bool {
 /// Whether the turn that is open goes on to answer this one. The owner may do that from anywhere, except from a group while they
 /// wait for an answer in private: turned to the group in the middle of that, it would say there what was meant for them alone.
 fn State.breaks_in(s: State, a: Arrival) -> bool {
-    a.trust == .Owner && (is_owner(a.reply_to) || !(s.turn is .Some(t) && is_owner(t.reply_to) && t.owed is .Some(_)))
+    a.trust == .Owner && (is_owner(a.reply_to) || !(s.turn is .Some(t) && is_owner(t.reply_to) && !t.owed.is_empty()))
 }
+
+/// Whether only the owner speaks in this turn, wherever they wrote. In a group somebody else may have joined in.
+pub fn State.by_owner(s: State) -> bool { s.turn is .Some(t) && (is_owner(t.reply_to) || !t.owed.is_empty() && t.owed.all({ a => a.trust == .Owner })) }
 
 /// How many more messages may go out this hour.
 pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {

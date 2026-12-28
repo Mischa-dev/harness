@@ -258,8 +258,8 @@ pub struct Turn {
     /// Model calls so far.
     pub steps: u64 = 0
     pub reply_to: str = ""
-    /// What the reply is for. If the owner breaks in, it goes back to the inbox to be answered next.
-    pub owed: Option<Arrival> = .None
+    /// What the reply is for. If the owner breaks in, all of it goes back to the inbox to be answered next.
+    pub owed: Vec<Arrival> = []
     /// Steps in a row where every call failed or the answer was cut off.
     pub stuck: u64 = 0
     /// This turn's last words become the handoff.

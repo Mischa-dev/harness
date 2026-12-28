@@ -14,7 +14,7 @@ priv enum Record {
 /// ignored, and rebuilt from everything that happened. What is added so that states without it keep
 /// their bytes, like the files in [[harness.core.Parts]], doesn't change it, unless not knowing it does harm: 20 is for whether words from
 /// outside were heard, and 21 because a program from before would take the bits of [[harness.core.Parts]]`.misfits` for jobs.
-pub const SHAPE: u32 = 21
+pub const SHAPE: u32 = 22
 /// Less than this isn't worth keeping a state for, because it is read again as quickly.
 const SHORT: u64 = 2_048
 
@@ -162,7 +162,7 @@ pub fn Agent.rest(mut a: Agent, due: u64) needs { harness.store.Shelf } fails { 
 /// The keys of messages that no turn has answered. Outside words count once a reader has told of them.
 priv fn Agent.waits(a: Agent) -> Vec<str> {
     let out = [m.key.clone() for m in a.state.inbox if m.key != "" && m.read]
-    if a.state.turn is .Some(t) { if t.owed is .Some(m) { out.push(m.key.clone()) } }
+    if a.state.turn is .Some(t) { for m in t.owed { out.push(m.key.clone()) } }
     out
 }
 
