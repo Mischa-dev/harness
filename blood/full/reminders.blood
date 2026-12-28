@@ -79,7 +79,7 @@ harness reminders [NAME]                       what is planned, and how it went 
 harness reminders [NAME] pause KEY             it doesn't come until you bring it back
 harness reminders [NAME] resume KEY            it comes again from its next time on
 harness reminders [NAME] drop KEY              take it away
-harness reminders [NAME] add KEY WHEN WORDS    WHEN is "2027-03-01 09:00", a line of cron such as "0 9 1 * *", or a number of minutes
+harness reminders [NAME] add KEY WHEN WORDS    WHEN is "2027-03-01 09:00", a line of cron such as "0 9 1 * *", or "every 3 hours"
 """
 
 /// `harness reminders`. All of it goes through the harness, as from any other client.

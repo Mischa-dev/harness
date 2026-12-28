@@ -115,7 +115,7 @@ A client gets it as a line of its own, `{"proof":"verified","work":"27fc…","fo
 - **You can watch it.** `python3 demo/assurance.py` has a piece of work verified, then changes the work, the rules, the owner's test and the checker, one at a time, and lets a later worker change what an earlier one did. The verdict is gone each time. It also plays the cases that got through before this existed, with the programs from then if you have them.
 - **All that a rule looks at is part of what the verdict is about.** That is the work, the paths that the rule names, the files for the check, the program and every path outside that its line names. If one of them changes, `harness proof` no longer says yes.
 - **Somebody tried to get past it.** `python3 reviews/claims.py` has their attacks and ours, on real programs. Each of them worked before it was closed.
-- **It was tried on real programs.** `python3 proof/test.py` has the cases that got through before: a missing checker, a test that fails, no tests at all, and a pass from before the last change. `python3 proof/false_success.py` shows them on a harness without this.
+- **It was tried on real programs.** `python3 proof/test.py` has the cases that got through before: a missing checker, a test that fails, no tests at all, and a pass from before the last change. `python3 proof/false_success.py` shows them on a harness without this, and with `--must` that today's calls none of them done.
 
 What isn't proved: that a check is a good one, that the work does what you meant, and that the programs which run it are right. Code that is tested runs in the same process as its test, so work that is made to deceive its own test can. Take checks that look from outside if that matters to you, and keep them in `checks/`.
 

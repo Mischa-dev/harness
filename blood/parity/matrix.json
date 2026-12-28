@@ -3937,17 +3937,18 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "index/",
      "agent/"
     ],
     "interface": "recall; harness log --search",
     "test": [
+     "full/lives.py::test_what_was_said_before_a_talk_was_put_away_is_found_again",
      "agent/live_tests.blood::the agent can find what was said long ago, and read a cut result to its end",
      "full/e2e.py::test_the_commands_to_look_at_a_life"
     ],
-    "limits": "The search that you type is tested in the installed program. The one that the agent makes, and what comes up by itself, only in the test host and in measurements. It goes by words and not by meaning. On questions nobody had seen the answer was in sight for about three in four (docs/journal.md)."
+    "limits": "It goes by words and not by meaning. On questions nobody had seen the answer was in sight for about three in four (docs/journal.md)."
    },
    "competitors": {
     "hermes": {
@@ -4078,18 +4079,19 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/",
      "mind/"
     ],
     "interface": "fold, keep, bring in settings",
     "test": [
+     "full/lives.py::test_a_very_long_talk_goes_on_and_keeps_what_was_noted",
      "core/apply_tests.blood::a conversation is put away in whole turns, and the new one starts with the notes",
      "full/e2e.py::test_a_very_large_message_is_taken_and_the_next_turn_is_quick",
      "exam/exam_tests.blood::months of life replays to the same state"
     ],
-    "limits": "Putting a conversation away was tested in the test host and in simulated months. In the installed program only one very long message. In the first month sending everything shows more than looking things up: 38 of 42 answers in sight, and 29 (docs/limits.md)."
+    "limits": "Tested with 200 KB in one talk. What nobody noted has to be found again, and in the first month sending everything shows more than looking things up: 38 of 42 answers in sight, and 29 (docs/limits.md)."
    },
    "competitors": {
     "hermes": {
@@ -5388,9 +5390,11 @@
      "agent/live_tests.blood::the same thing at the same time is planned once",
      "exam/scenarios/quiet-week.scenario",
      "agent/live_tests.blood::a line of cron as models write it, and a day that is long gone",
-     "agent/live_tests.blood::what a reminder leaves out is said"
+     "agent/live_tests.blood::what a reminder leaves out is said",
+     "core/cron_tests.blood::how people say that something comes again",
+     "agent/live_tests.blood::every second day until a day, and what is due at the same time"
     ],
-    "limits": "It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday, `fri#L` for the last Friday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. With GPT-6 Luna, 60 sentences by an author who had seen nothing of the harness, three times each: 81 of the first 90 were planned right, and after one more change 85 of the other 90, 94%. We wanted 95. What was really set, with the next two times, stands in the terminal and on the page whatever the agent says of it, and not in a messenger. A cron line that a model gets wrong most often, with a day of the month and a weekday, is refused, and a time that is left out is named to it. A line that would come more often than every five minutes is refused."
+    "limits": "It repeats once, each day, on weekdays, each week, every so many days, weeks, hours or minutes, or by a line of cron, with `mon#1` for the first Monday, `fri#L` for the last Friday and `L` for the last day of a month. Any of it can end on a day. All go by the clock of the owner's zone, also after it was changed. With GPT-6 Luna, 60 sentences by an author who had seen nothing of the harness, three times each: 81 of the first 90 were planned right, and after one more change 85 of the other 90, 94%. We wanted 95. What was really set, with the next two times, stands in the terminal and on the page whatever the agent says of it, and not in a messenger. A cron line that a model gets wrong most often, with a day of the month and a weekday, is refused, and a time that is left out is named to it. A line that would come more often than every five minutes is refused."
    },
    "competitors": {
     "hermes": {
@@ -6673,14 +6677,16 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "core/next.blood",
      "docs/settings.md"
     ],
     "interface": "look_every 1440",
-    "test": [],
-    "limits": "No test plays a life in which it looks around by itself."
+    "test": [
+     "full/lives.py::test_an_agent_that_looks_around_writes_only_with_a_reason"
+    ],
+    "limits": "With a pretended model. How often a real one writes without a reason was never measured."
    },
    "competitors": {
     "hermes": {
@@ -19803,17 +19809,18 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "full/staff.blood",
      "home/"
     ],
     "interface": "helper NAME",
     "test": [
+     "full/lives.py::test_small_jobs_go_to_the_cheap_model",
      "home/home_tests.blood::settings and character change what they say",
      "agent/live_tests.blood::talk wakes the agent only if a cheaper model finds it worth that, and is seen later either way"
     ],
-    "limits": "For readers and for sorting out. The tests see that the setting is read and that somebody else is asked. None sees that the cheaper model gets the request. A worker can't be given a model of its own."
+    "limits": "For readers and for sorting out. A worker can't be given a model of its own."
    },
    "competitors": {
     "hermes": {
@@ -20080,19 +20087,20 @@
     "complete"
    ],
    "ours": {
-    "status": "implemented but unverified",
+    "status": "verified end-to-end",
     "path": [
      "wire/",
      "agent/"
     ],
     "interface": "cache 1h",
     "test": [
+     "full/lives.py::test_most_of_what_is_sent_was_sent_before",
      "agent/live_tests.blood::what the model saw before never changes, so a provider can cache it",
      "wire/body_tests.blood::marks go on the system prompt, the stable message and the last one, never on thinking",
      "wire/answer_tests.blood::an Anthropic answer has its text, call, thinking and cache usage",
      "full/e2e.py::test_openai_itself_is_asked_in_its_newer_format"
     ],
-    "limits": "The tests see that what is sent stays the same and is marked. None goes through the installed program and counts what a provider kept. With one real provider it was measured (docs/journal.md)."
+    "limits": "The test sees that over 95% of what is sent was sent before, byte for byte. What a provider makes of that was measured with one (docs/journal.md)."
    },
    "competitors": {
     "hermes": {

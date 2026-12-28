@@ -2,6 +2,20 @@
 
 Only what somebody who uses or builds on Harness would notice, newest first. The whole story, with what went wrong, is in [the journal](journal.md), and where the work stands in [WORK.md](../WORK.md). Nothing here is released yet: it is all on the branch `claude/blood-phase-2`.
 
+## 28 December 2026
+
+**New**
+- A reminder can come every second day, every three weeks or every two hours, and end on a day: "every second day until Friday". Before, an agent had to work out the days by itself, and got some of them wrong.
+- `proof/false_success.py` says of any build whether it still calls four pieces of unfinished work done.
+
+**Better**
+- Two reminders for two people at the same time are no longer taken for one that was set twice.
+- An agent that sets a message for somebody is shown what they will get, word for word, and told how to set something that it has to do itself.
+
+**Mended**
+- After a page hung, a browser on a small machine could stay stuck for the next site.
+- The benchmark lets nobody think more than its plan says. In the held-out run of 27 December the plain loop did, so what was said about it is withdrawn.
+
 ## 27 December 2026
 
 **New**

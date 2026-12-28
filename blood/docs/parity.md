@@ -52,7 +52,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 32 | 4 |  | 8 |  |  |  |  |  |
+| **Blood** | 36 |  |  | 8 |  |  |  |  |  |
 | Hermes Agent | 4 | 32 |  | 7 |  |  |  | 1 |  |
 | OpenClaw | 3 | 34 |  | 6 |  |  |  | 1 |  |
 | Pi | 1 | 17 |  | 6 | 4 |  | 4 | 9 | 3 |
@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 58 | 5 | 15 | 23 | 3 |  | 3 |  |  |
+| **Blood** | 63 |  | 15 | 23 | 3 |  | 3 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 74 | 6 | 26 | 28 | 5 |  | 6 |  |  |
+| **Blood** | 79 | 1 | 26 | 28 | 5 |  | 6 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -227,12 +227,12 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It switches the lights and tells me when the washing is done (office-home) | a month | ◇ | 2 | 1 | 3 | 1 | 5 | Loved by some. Doors and heating need a yes, and we have that. | A recipe, with which tools may act without asking. |
 | I sign in with the account I already pay for, instead of buying an API key (start-subscription) | an hour | – | 4 | 2 | 2 | 4 | 4 | It decides if trying it costs money. The broker holds a fixed key today, and a sign-in needs one that is renewed. | Read which providers allow it for third parties, then teach the broker a key that renews itself. Begin with one provider that allows it in writing. |
 | It reads a change like a strict colleague and tells me what is wrong (code-review) | a week | ◔ | 2 | 1 | 2 | 1 | 4 | The reviewer exists and can't be asked from outside. | Measure what it finds in changes with known mistakes, and how often it is wrong. |
-| Small jobs go to a cheap model by themselves (cost-small-jobs) | a week | ○ | 2 | 1 | 2 | 1 | 4 | The half that saves most is there, and a mistake in it would only be seen on the bill. | One end-to-end test with two models, a cheap one for the reader. Then let `hire` name one of the models in the settings. |
 | A chat app that I have already talks with my agent (ext-openai-api) | a week | ◐ | 2 | 2 | 2 | 2 | 4 | Many faces at once for one small program. The apps send a whole conversation each time, and ours has one life, so it needs a decision. | Try it with two chat apps, and find out how to tell a request for a title. |
-| A very long conversation goes on without losing what matters (mem-long-talk) | a week | ○ | 2 | 2 | 3 | 3 | 4 | A known loss with a setting against it. | A test in full/ with a small `fold` and a fact from before it. Choose `keep` by the length of a life. |
-| I ask about something from months ago, and it finds it (mem-search-past) | a week | ○ | 2 | 2 | 3 | 3 | 4 | What isn't found is as if it was forgotten. | One test in full/ that asks about something from before the last conversation. Then measure the quarter that is missed by kind, before anything with meaning is added. |
+| I write to it on Discord (reach-discord) | a week | ◐ | 3 | 3 | 1 | 3 | 4 | The second messenger Hermes users name. It needs a connection that stays open, and groups. | Try it with the real Discord, on a server made for that. |
+| It is in our Slack (reach-slack) | a week | ◐ | 3 | 3 | 1 | 3 | 4 | Work means many people, so it needs the same groups that Discord does. | Try it with the real Slack, in a workspace made for that, and read its documentation. |
+| It lives on a small board or a rented server for a few euros (start-small-machine) | a week | ◔ | 2 | 2 | 2 | 2 | 4 | It is our strongest side and nobody can check it yet, because it was never run on such a machine. | Run the e2e tests on real ARM64 hardware once, and note memory and time. |
 
-31 more are in the tables below.
+26 more are in the tables below.
 
 ## Getting started
 
@@ -299,8 +299,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | What I tell it once it knows from then on | **●** | ○ | ○ | ◇ | ? | ○ | ◔ | ◔ | ○ | ○ | ○ | – |
-| I ask about something from months ago, and it finds it | **○** | ○ | ○ | ◔ | ? | ◔ | ◔ | ○ | ○ | ○ | ◔ | – |
-| A very long conversation goes on without losing what matters | **○** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
+| I ask about something from months ago, and it finds it | **●** | ○ | ○ | ◔ | ? | ◔ | ◔ | ○ | ○ | ○ | ◔ | – |
+| A very long conversation goes on without losing what matters | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | – |
 | I see what it knows about me, correct it, and have something wiped for good | **●** | ○ | ○ | · | ? | ○ | ? | ? | ○ | ○ | ○ | · |
 | I use another kind of memory than the one that comes with it | **●** | ○ | ○ | ◇ | ◇ | ◇ | ◇ | ◇ | – | ○ | ○ | – |
 | It writes down how it did something, and does it better the next time | **◔** | ○ | ○ | ? | ? | ◔ | ◔ | ◔ | ○ | ? | ? | – |
@@ -310,8 +310,8 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I give it a folder of documents and ask about them | **◔** | ○ | ○ | ◇ | ○ | ◔ | ? | ? | ◔ | ◔ | ? | ◔ |
 
 - `mem-facts` verified end-to-end. Use: harness memory; it notes by itself. 2 tests. A note leaves the first view when there are more than 4,000 bytes of them, and comes back when its words fit.
-- `mem-search-past` implemented but unverified. Use: recall; harness log --search. 2 tests. The search that you type is tested in the installed program. The one that the agent makes, and what comes up by itself, only in the test host and in measurements. It goes by words and not by meaning. On questions nobody had seen the answer was in sight for about three in four (docs/journal.md).
-- `mem-long-talk` implemented but unverified. Use: fold, keep, bring in settings. 3 tests. Putting a conversation away was tested in the test host and in simulated months. In the installed program only one very long message. In the first month sending everything shows more than looking things up: 38 of 42 answers in sight, and 29 (docs/limits.md).
+- `mem-search-past` verified end-to-end. Use: recall; harness log --search. 3 tests. It goes by words and not by meaning. On questions nobody had seen the answer was in sight for about three in four (docs/journal.md).
+- `mem-long-talk` verified end-to-end. Use: fold, keep, bring in settings. 4 tests. Tested with 200 KB in one talk. What nobody noted has to be found again, and in the first month sending everything shows more than looking things up: 38 of 42 answers in sight, and 29 (docs/limits.md).
 - `mem-edit-forget` verified end-to-end. Use: harness memory note; harness memory forget; "forget that". 3 tests. Wiped words leave its sight and not the disk. Only removing the whole agent does that.
 - `mem-provider` verified end-to-end. Use: packs/learning/setup.py memory ada; recall(), settle() in a part. 5 tests. The example keeps everything in an SQLite file on this machine. Whatever stands there has to be an MCP server that the owner calls trusted. A service on the web that others write to can't be used for what comes up by itself. No known memory service was tried, and nobody compared the example with what is built in.
 - `mem-learn-skill` partial. Use: packs/learning/setup.py add ada; /learned. Or learns yes. 5 tests. With the pack it looks back once a day, proposes one way of working, tries it on new cases with and without it under a limit in money, and asks. With GPT-6 Luna the whole pack kept 94 of 100 house rules where an agent without it kept 89, for 1.5 times the money, which is less than we had asked for beforehand, so no profile switches it on. The model that writes the text writes the cases too. Without the pack it writes skills only if you switch that on, and nothing tries them. That was 91 of 100, which can be chance.
@@ -334,10 +334,10 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | What came due while it was off is made up for, once, and it says so | **●** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
 | I give it a goal for weeks, and it keeps going until it is reached | **●** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ? | ? | ◔ | – |
 | It repeats something until it is really done, and then stops by itself | **●** | ○ | ○ | ◇ | ? | ○ | ○ | ◔ | ◔ | ? | ? | – |
-| It looks around now and then by itself, and writes only if there is a reason | **○** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ○ | ◔ | – |
+| It looks around now and then by itself, and writes only if there is a reason | **●** | ○ | ○ | ? | ? | ◔ | ? | ? | ○ | ○ | ◔ | – |
 
 - `time-remind` verified end-to-end. Use: "remind me at five". 5 tests. The machine has to be on, and the harness has to run: see `harness service install`. In one test the clock is moved while the harness is stopped. Whether a real model writes down the right time for your words is in `exam/`, not here.
-- `time-words` partial. Use: "every weekday at eight"; "on the first of the month". 7 tests. It repeats once, each day, on weekdays, each week, after a number of minutes, or by a line of cron, with `mon#1` for the first Monday, `fri#L` for the last Friday and `L` for the last day of a month. All go by the clock of the owner's zone, also after it was changed. With GPT-6 Luna, 60 sentences by an author who had seen nothing of the harness, three times each: 81 of the first 90 were planned right, and after one more change 85 of the other 90, 94%. We wanted 95. What was really set, with the next two times, stands in the terminal and on the page whatever the agent says of it, and not in a messenger. A cron line that a model gets wrong most often, with a day of the month and a weekday, is refused, and a time that is left out is named to it. A line that would come more often than every five minutes is refused.
+- `time-words` partial. Use: "every weekday at eight"; "on the first of the month". 9 tests. It repeats once, each day, on weekdays, each week, every so many days, weeks, hours or minutes, or by a line of cron, with `mon#1` for the first Monday, `fri#L` for the last Friday and `L` for the last day of a month. Any of it can end on a day. All go by the clock of the owner's zone, also after it was changed. With GPT-6 Luna, 60 sentences by an author who had seen nothing of the harness, three times each: 81 of the first 90 were planned right, and after one more change 85 of the other 90, 94%. We wanted 95. What was really set, with the next two times, stands in the terminal and on the page whatever the agent says of it, and not in a messenger. A cron line that a model gets wrong most often, with a day of the month and a weekday, is refused, and a time that is left out is named to it. A line that would come more often than every five minutes is refused.
 - `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
 - `time-no-model` verified end-to-end. Use: every() in a part; `every` in a crew. 4 tests. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
@@ -346,7 +346,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `time-missed` verified end-to-end. Use: nothing to do, it is always so. 6 tests. You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for.
 - `time-goal` verified end-to-end. Use: harness part add goals.js; /goals. 4 tests. A plan over days with notes. Whether a real model reaches more with it was not measured.
 - `time-loop-done` verified end-to-end. Use: loop() in a part; settle(). 3 tests. For code, by the coder. For anything else you write a part. There is no plain "until this is so".
-- `time-heartbeat` implemented but unverified. Use: look_every 1440. No test. No test plays a life in which it looks around by itself.
+- `time-heartbeat` verified end-to-end. Use: look_every 1440. 1 test. With a pretended model. How often a real one writes without a reason was never measured.
 
 ## Reaching it from elsewhere
 
@@ -583,15 +583,15 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | | Blood | Hermes | OpenClaw | Pi | OpenCode | Claude | Codex | Goose | Letta | NullClaw | ZeroClaw | loop |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | I see what it costs, by day and by model | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ○ | ◔ | ○ | – |
-| Small jobs go to a cheap model by themselves | **○** | ○ | ○ | ◇ | ○ | ○ | ◔ | ? | ○ | ○ | ○ | – |
+| Small jobs go to a cheap model by themselves | **●** | ○ | ○ | ◇ | ○ | ○ | ◔ | ? | ○ | ○ | ○ | – |
 | If a provider is down, another one takes over | **●** | ○ | ○ | ? | ? | ○ | ? | ? | ? | ○ | ○ | – |
-| Long conversations stay cheap, because what didn't change isn't paid for in full again | **○** | ○ | ○ | ○ | ○ | ○ | ○ | ? | ? | ? | ◔ | – |
+| Long conversations stay cheap, because what didn't change isn't paid for in full again | **●** | ○ | ○ | ○ | ○ | ○ | ○ | ? | ? | ? | ◔ | – |
 | It is small: little memory, little on disk, few words sent with each request | **●** | ◔ | ◔ | ○ | ? | ◔ | ? | ? | ? | ○ | ○ | ○ |
 
 - `cost-usage` verified end-to-end. Use: harness usage; harness cost [NAME] [--by agent,day,kind,about,model,part,channel,woke,worker] [--json]; the page. 5 tests. Only with prices in the settings. The log doesn't say which model a reader was, so its row says `not noted`, and not what the daily limit was on earlier days. It goes through all of a life each time it is asked.
-- `cost-small-jobs` implemented but unverified. Use: helper NAME. 2 tests. For readers and for sorting out. The tests see that the setting is read and that somebody else is asked. None sees that the cheaper model gets the request. A worker can't be given a model of its own.
+- `cost-small-jobs` verified end-to-end. Use: helper NAME. 3 tests. For readers and for sorting out. A worker can't be given a model of its own.
 - `cost-fallback` verified end-to-end. Use: model main spare. 3 tests. None that we know of.
-- `cost-cache` implemented but unverified. Use: cache 1h. 4 tests. The tests see that what is sent stays the same and is marked. None goes through the installed program and counts what a provider kept. With one real provider it was measured (docs/journal.md).
+- `cost-cache` verified end-to-end. Use: cache 1h. 5 tests. The test sees that over 95% of what is sent was sent before, byte for byte. What a provider makes of that was measured with one (docs/journal.md).
 - `cost-light` verified end-to-end. Use: nothing to do, it is always so. 2 tests. About 1 MB while it waits. Requests of a long life are 12.2 KB and were meant to be 5. With the same tasks it cost 0.22 times what Hermes did and as much as Pi (docs/evidence.md).
 
 ## Running it
