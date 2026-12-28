@@ -8,15 +8,16 @@ reason, and what the walls keep back is meant to be kept back.
 A run is a file of lines {"kind", "ask", "got"}: the request, and the raw answer."""
 import collections, json, re
 
-FACT = re.compile(r"\d{4}-\d{2}-\d{2}|[A-Z]{1,5}-\d{2,}|\d+(?:[.,]\d+)+|\d{3,}")
+FACT = re.compile(r"\d{4}-\d{2}-\d{2}|[A-Z]{1,5}-\d{2,}|\d+(?:\.\d+)+|\d+,\d{1,2}(?![\d,])|\d{3,}")
+THOUSANDS = re.compile("(?<![\\d,.])\\d{1,3}(?:[,'\u2019\u202f\u00a0]\\d{3})+(?![\\d,])")
 CUT = re.compile(r"bytes put away|\[\.\.\. |\[\d+\+? more\]|truncated|output too long|Read on with|isn't all of|characters omitted|lines omitted", re.I)
 BAD = re.compile(r"^\s*(error\b|not run\b|that didn't work|there is no |failed\b)", re.I)
 SUMS = re.compile(r"\bsum\(|\.reduce\(|\+=|\bawk\b|\bjq\b.*add")
 
 
 def facts(text):
-    """Dates, numbers and names with a number: what can't be guessed when it is missing."""
-    return set(FACT.findall(text))
+    """Dates, numbers and names with a number: what can't be guessed when it is missing. `10,050` is the same as `10050`."""
+    return set(FACT.findall(THOUSANDS.sub(lambda m: re.sub(r"\D", "", m[0]), text)))
 
 
 def words(c):
