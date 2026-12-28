@@ -13,6 +13,7 @@ sudo apt-get install -y bubblewrap git curl python3 make clang lld       # and n
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0            # so that tasks can run in a sandbox. Set it back to 1 afterwards. If there is no such setting, it isn't needed
 git clone https://github.com/mischa-dev/harness && cd harness && git checkout COMMIT && cd agent-bench
 outside/get.sh ~/compared                       # Pi, Claude Code and Harness, in fixed versions. Ten minutes or more
+#   with the kit that you got in private: PROGRAMS=~/runner-kit-3dc1ad15/bin outside/get.sh ~/compared     # one minute, and no compiler
 python3 outside/outside.py doctor               # free. Every setup does two tasks with a pretend model that is as strict as the real ones
 python3 outside/outside.py open                 # the purse, with a ceiling of $100. Once
 
@@ -38,7 +39,7 @@ What you may see on the way:
 - **`takes nothing with this key`:** the key is wrong or shut, the credit is used up, a spend limit is reached, or it may not use this model. Nothing was counted against anybody. Put it right and start the same command again.
 - **`the provider gave no answer`** again and again, with many `failed` in `status`: it's too many requests at once for your account. Use `--jobs 1`, or wait.
 - **`the runs here cost …, and the purse knows of only …`,** or anything about a purse that can't be used: stop and bring that back. Don't mend `purse.jsonl` and don't open a new one.
-- **`doctor` has to be run again after every change of the commit.** Stay in this folder for that (`git fetch && git checkout COMMIT`), because the purse is in it. What is compared stays the same: `outside/get.sh` builds Harness from the commit that the held-out plan froze, whichever one is checked out.
+- **`doctor` has to be run again after every change of the commit.** Stay in this folder for that (`git fetch && git checkout COMMIT`), because the purse is in it. What is compared stays the same: `outside/get.sh` takes Harness from the commit that the held-out plan froze, whichever one is checked out, and checks it against [frozen.sha256](frozen.sha256). All of Pi and Claude Code is fixed in [locks](locks).
 - **If you began with `3dc1ad1`:** what has run counts, and you can go on with the newer commit. Only this was wrong there: when an account reaches its spend limit in the middle of an answer, that commit takes the run for a failed task. If `status` shows calls that cost something and brought nothing, say so when you bring it back. We can tell them apart from the numbers.
 
 | Stage | Model | Runs | Guess | At most | |
