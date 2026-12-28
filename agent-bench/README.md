@@ -139,6 +139,7 @@ Whether a small model says anything about harnesses is another question. On 4 co
 - The checkers were tried with one right solution for each task, in several shapes, and never by a real model or a person. They may refuse right work that is done in a way nobody thought of. The runs that failed have to be read, and the report shows them first.
 - Harness, Hermes and OpenClaw have no documented way to take out their own instructions, so in the controlled track these stay beside the common text.
 - Harness isn't allowed to use a shell for its commands, the others are. That is how it's documented.
+- The digest of a task covers what a harness sees of it, and not the hidden inputs that its work is tried with. Those follow from the family and the seed, so a changed family is noticed by the digest of its file and not by that of the task. To add them now would make every published result look like that of another task.
 - Seconds are measured on whatever else the machine is doing.
 - What a harness does by itself while nobody talks to it, such as its own alarms, isn't tested: the days here are only told. Messages that come in while it works are tested only as an interruption.
 - One held-out run was made so far, with one model and in the native track. The controlled track, where all have the same tools and instructions, has none yet.
