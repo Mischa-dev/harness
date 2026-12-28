@@ -81,6 +81,22 @@ def test_what_the_owner_asks_for_in_a_group_reaches_them_in_private_at_night():
         in_group(o, "do say " + json.dumps({"to": "owner", "text": "Bo says hi"}), by=8); time.sleep(1); assert not any("Bo says hi" in g for g in o.quiet(2))
 
 
+# Reminders.
+
+def test_so_many_minutes_are_as_many_as_were_said():
+    # Every 1,440 minutes is once a day. It came every 1,000 minutes, a bit earlier each day.
+    with sam() as o:
+        o.do(("remind", {"key": "oven", "text": "Look at the oven", "repeat": "every 1440 minutes"})); assert "1000" not in A.due(o) and "2026-03-03 09:0" in A.due(o), A.due(o)
+        for wrong in ("every 0 days", "every 5000 weeks"): got = o.do(("remind", {"key": "wrong", "text": "x", "at": "2026-03-04 09:00", "repeat": wrong})); assert "wrong:" not in A.due(o), (wrong, A.due(o))
+
+def test_what_ended_while_it_was_paused_isnt_said_to_come_again():
+    # "It comes again", and it was gone.
+    with sam() as o:
+        o.do(("remind", {"key": "pill", "text": "Take the pill", "at": "2026-03-03 09:00", "repeat": "daily", "until": "2026-03-04"})); assert "Paused" in o.h.run("reminders", "sam", "pause", "pill").stdout
+        o.later(at="2026-03-04 08:00"); assert "comes again" in o.h.run("reminders", "sam", "resume", "pill").stdout and "Wed 2026-03-04 09:00" in A.due(o), A.due(o); o.h.run("reminders", "sam", "pause", "pill")
+        o.later(at="2026-03-06 10:00"); r = o.h.run("reminders", "sam", "resume", "pill"); assert "comes again" not in r.stdout and "its last day is over" in r.stderr and "pill: paused" in A.due(o), (r, A.due(o))
+
+
 if __name__ == "__main__":
     bad = 0
     for name, t in list(globals().items()):
