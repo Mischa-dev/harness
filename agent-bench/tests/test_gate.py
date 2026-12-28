@@ -1,7 +1,9 @@
 """Counting and limits. Every request here goes through a real socket, to a provider that is a small server in this file."""
 import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
 from unittest import mock
-from agentbench import pretend
+from agentbench import pretend, tasks
+from agentbench.adapters import ADAPTERS
+from agentbench.adapters.base import Wish
 from agentbench.world import Use
 from agentbench.gate import EXTRA, KNOWN, MARGIN, OUT, Broke, Gate, Purse, Upstream, cost, down, most, thinks, too_cheap, unbounded, usage_of
 
@@ -86,6 +88,17 @@ class Limits(unittest.TestCase):
         body = {"model": "real", "input": [late, {"role": "user", "content": "hello"}]}; tools = pretend.tools_of(body); use = Use("send", {"to": "it's"})
         self.assertEqual(pretend.shell(tools)[:2], ("functions", "exec")); self.assertIn("tools.exec_command(", pretend.shell(tools)[2]("print(1)")); self.assertEqual(pretend.desk_call(tools, use, set())[:2], ("functions", "exec")); self.assertIn('mcp__desk__send"]({"to": "it\'s"})', pretend.desk_call(tools, use, set())[2])
         self.make([self.OK]); self.assertIsNone(self.gate.level("responses", body)); self.assertEqual(self.gate.changed, {"tools that run at the provider": 1}); self.assertEqual([t["type"] for t in body["input"][0]["tools"]], ["namespace"])
+    def test_the_order_of_the_fields_is_no_merit(self):
+        """The pretended model says how much was kept, by the order in which a provider reads: tools, instructions, conversation. Else whoever writes the conversation first looks dear."""
+        got = []
+        for order in (("model", "messages", "tools", "system"), ("system", "tools", "messages", "model")):
+            p = pretend.Pretend(tasks.make("finish", 1), "right"); p.turn(); said = [{"role": "user", "content": "hello " * 400}]
+            for n in (1, 2): body = {"model": "m", "messages": said * n, "system": "s" * 4000, "tools": [{"name": "bash", "description": "d" * 4000, "input_schema": {"type": "object", "properties": {"command": {"type": "string"}}}}]}; use = usage_of(b"".join(p.answer("/v1/messages", {k: body[k] for k in order})[2]), "messages")[0]
+            p.closed.set(); got.append(use["cached"])
+        self.assertGreater(min(got), 2000); self.assertLess(abs(got[0] - got[1]), 200)
+    def test_who_can_be_told_the_price_of_long_requests_is_told(self):
+        w = Wish({}, {}, "native", "m", "messages", "medium", 200000, 8192, {"in": .1, "cached": .01, "written": .125, "out": .5, "over": 100000, "more_in": 5, "more_out": 5}, False, self.top, self.top, "", None); ADAPTERS["pi"](w).setup()
+        cost_ = json.loads((self.top / ".pi/agent/models.json").read_text())["providers"]["bench"]["models"][0]["cost"]; self.assertEqual(cost_["tiers"], [{"inputTokensAbove": 100000, "input": .5, "output": 2.5, "cacheRead": .05, "cacheWrite": .625}])
     def test_calls_end(self):
         g = self.make([self.OK]); self.assertEqual([ask(g)[0] for _ in range(7)], [200] * 5 + [400] * 2); self.assertEqual((len(self.provider.asked), self.gate.hit), (5, "calls"))
     def test_dollars_end(self):
