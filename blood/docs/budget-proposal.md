@@ -32,8 +32,20 @@ There were 7 programs when the limit was set, and there are 14 now. The seven th
 | `harness-beside`, `harness-reach`, `harness-sign` | 1,930,008 | who has a packed channel or model, lets programs reach a host, or signs in |
 | `harness-part`, `harness-keep`, `harness-shelf`, `harness-agent`, `harness-prove` | 5,575,896 | while a command is typed, or work is checked |
 
-So what grew is on the disk and not in memory. The sum also says little about anybody's installation: the smallest profile takes 5 of them. **The proposal** is a limit for each profile, measured from its archive, and none for the sum. Those who only want the sum smaller can have 1.2 MB of it back by making `part`, `keep` and `shelf` one program (2,545,632 bytes instead of 3,784,288, measured on 26 December, before `harness update` came). We didn't, because then what reads a stranger's index and archives would be inside the program that writes down a yes.
+So what grew is on the disk and not in memory. The sum also says little about anybody's installation: the smallest profile takes 5 of them. **The proposal** is a limit for each profile, and none for the sum (the table below). Those who only want the sum smaller can have 1.2 MB of it back by making `part`, `keep` and `shelf` one program (2,545,632 bytes instead of 3,784,288, measured on 26 December, before `harness update` came). We didn't, because then what reads a stranger's index and archives would be inside the program that writes down a yes.
 Whoever finds that acceptable can say so.
+
+**What each profile would be held to,** as built on 28 December. It is what was measured and 2%, as for single programs. None of these was set before the profile was made, so none says that we kept to a plan: they only stop what comes next from growing unseen.
+
+| Profile | Programs | Bytes | Limit asked for |
+| --- | --- | --- | --- |
+| `embedded`, the library and the broker | 2 | 1,218,485 | 1,240,000 |
+| `minimal` | 5 | 6,682,984 | 6,820,000 |
+| `personal` | 9 | 8,776,664 | 8,950,000 |
+| `server` | 9 | 9,098,056 | 9,280,000 |
+| `developer` | 9 | 9,493,760 | 9,680,000 |
+
+`complete` has everything, so a limit for it would be the sum again.
 
 ## 2. `harness-keep`
 
