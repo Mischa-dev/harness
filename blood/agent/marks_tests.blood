@@ -466,3 +466,40 @@ test "a copy has its marks from the beginning, and finds what the first one find
         }
     }
 }
+
+test "nothing is lost when sorted marks are cut or damaged while two pieces became one" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let (x, became_one): (u64, u64) = (77, 0)
+            for round in 0..14u64 {
+                go_on("a", mut x, 60)?
+                let .Some(last) = harness.store.Shelf.last("a")? else { assert false; return }
+                sort_now(last)?
+                let before = marked("a")?
+                let two = if sorted_before(last, before)? is .Some(b) { sorted_before(last, before - b.long)? is .Some(_) } else { false }
+                let size = merge_back(last, before)?
+                if two && size != before { became_one += 1 }
+                let whole = std.bytes.Bytes.new()
+                let _ = harness.store.Shelf.marks(last, [(0, size)], mut whole)?
+                assert whole.len() == size
+                assert differs("a", mut x, [])? == ""
+                for _ in 0..3u64 {
+                    let cut = next(mut x) % size
+                    let part = std.bytes.Bytes.new()
+                    part.push_bytes(whole.view_range(0, cut))
+                    if next(mut x) % 2 == 0 { while part.len() < size { part.push_byte(0) } }
+                    harness.store.Shelf.add_marks(last, 0, part)?
+                    let count = harness.agent.count_of("a")?
+                    assert differs("a", mut x, [i for i in 0..count if i % 5 == 0])? == ""
+                    keep_up(last, 0, count, 1_000_000, [])?
+                    assert differs("a", mut x, [i for i in 0..count if i % 5 == 0])? == ""
+                }
+                // As if nothing had happened, so that there is something to join the next time.
+                harness.store.Shelf.add_marks(last, 0, whole)?
+            }
+            assert became_one > 0
+        }
+    }
+}
