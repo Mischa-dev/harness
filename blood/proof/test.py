@@ -423,11 +423,11 @@ def test_what_no_copy_has_stays_as_it_is_and_a_link_stays_a_link():
     rounds = (marks(one="yes", two="yes"), [call("run", program="python3", args=["-c", "import os; os.unlink('to'); os.symlink('two.txt', 'to'); os.chmod('tool', 0o644); os.makedirs('deep/er'); open('deep/er/x', 'w').write('x'); os.unlink('old/a'); os.rmdir('old')"]), *marks(one="no", big="no")], [])
     with World(plays(*rounds), THREE + "aside big.txt\n") as w:
         outside = pathlib.Path(w.h.path).parent / "outside"; outside.mkdir(); (outside / "x").write_text("mine")
-        os.symlink("one.txt", w.path("to")); w.path("tool").write_text("#!/bin/sh\n"); w.path("tool").chmod(0o755); w.path("old").mkdir(); w.path("old/a").write_text("a"); w.path("old").chmod(0o755)
+        os.symlink("one.txt", w.path("to")); w.path("tool").write_text("#!/bin/sh\n"); w.path("tool").chmod(0o755); w.path("old").mkdir(); w.path("old/a").write_text("a"); w.path("old/a").chmod(0o755); w.path("old").chmod(0o755)
         w.path(".env").write_text("for nobody\n"); w.path("big.txt").write_text("aside\n"); os.symlink(outside, w.path("out"))
         w.ask(); assert ".env" not in {p.name for p in pathlib.Path(w.h.path, "proof").rglob("*")} and "for nobody" not in proof(w, "diff", ends=0)
         w.path(".env").write_text("still for nobody\n"); (outside / "x").write_text("mine too"); proof(w, "restore", ends=0)
-        assert os.readlink(w.path("to")) == "one.txt" and w.path("tool").stat().st_mode & 0o777 == 0o755 and not w.path("deep").exists() and w.path("old/a").read_text() == "a"
+        assert os.readlink(w.path("to")) == "one.txt" and w.path("tool").stat().st_mode & 0o777 == 0o755 and not w.path("deep").exists() and w.path("old/a").read_text() == "a" and os.access(w.path("old/a"), os.X_OK)
         assert w.path(".env").read_text() == "still for nobody\n" and w.path("big.txt").read_text() == "no\n" and os.readlink(w.path("out")) == str(outside) and (outside / "x").read_text() == "mine too"
 
 def test_a_link_in_the_place_of_a_folder_leads_nothing_out():
