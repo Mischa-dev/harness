@@ -107,12 +107,18 @@ let
     ${lib.concatStrings (lib.mapAttrsToList (a: d: let
       gives = pkgs.writeText "given" (lib.concatMapStrings (g: g + "\n") d.give);
     in ''
+      # First what was given by this configuration before and isn't in it any more. So that is gone also if the source can't be reached now, and
+      # nothing new begins with it. What couldn't be taken away stays on the list, and is tried again the next time.
+      left=
+      if [ -e .placed/given_${a} ] && [ -e agents/${a}/from ]; then
+        while IFS= read -r had <&3; do
+          if grep -qxF -- "$had" ${gives}; then continue; fi
+          said=$(harness agent take ${a} "$had" --yes < /dev/null 2>&1) || case $said in *"so there is nothing to take away"*) ;; *) left+=$had$'\n'; bad=1 ;; esac
+          printf '%s\n' "$said"
+        done 3< .placed/given_${a}
+      fi
       if harness agent install ${lib.escapeShellArg "${d.source} at ${d.revision}"} --as ${a} ${lib.concatMapStringsSep " " (g: "--give ${lib.escapeShellArg g}") d.give} --yes; then
-        # What was given by this configuration before, and isn't in it any more.
-        if [ -e .placed/given_${a} ]; then
-          while IFS= read -r had <&3; do grep -qxF -- "$had" ${gives} || harness agent take ${a} "$had" --yes < /dev/null || bad=1; done 3< .placed/given_${a}
-        fi
-        install -m 600 ${gives} .placed/given_${a}
+        { cat ${gives}; printf %s "$left"; } > .placed/given_${a}.new; mv .placed/given_${a}.new .placed/given_${a}
         ${lib.optionalString (d.settings != null) "place ${pkgs.writeText "settings" d.settings} agents/${a}/settings"}
       else echo "${a} stays as it was." >&2; bad=1; fi
     '') h.agents)}
