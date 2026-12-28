@@ -17,10 +17,13 @@ for p in pi claude; do [ -e "$to/$p/package.json" ] || echo '{"private": true}' 
 (cd "$to/pi" && npm install --ignore-scripts --no-audit --no-fund "@earendil-works/pi-coding-agent@$pi")
 (cd "$to/claude" && npm install --ignore-scripts --no-audit --no-fund "@anthropic-ai/claude-code-linux-x64@$cc")
 
-# Harness is built from this very commit. The first time takes ten minutes or more.
-(cd "$here/../blood" && tools/get-blood.sh && PATH="$HOME/.blood/bin:$PATH" && export PATH && blood pkg fetch && make small-now)
+# Harness is always built from the commit that the held-out plan froze, so whatever is mended in this folder doesn't change what is
+# compared. The first time takes ten minutes or more.
+frozen=3dc1ad15e9e1fc733f1b962f796ec0d274029663; from="$to/source-$frozen"
+[ -e "$from/blood/Makefile" ] || { mkdir -p "$from"; git -C "$here/.." archive -o "$from/source.tar" "$frozen" blood; tar -xf "$from/source.tar" -C "$from"; rm "$from/source.tar"; }
+(cd "$from/blood" && tools/get-blood.sh && PATH="$HOME/.blood/bin:$PATH" && export PATH && blood pkg fetch && make small-now)
 mkdir -p "$to/harness"
-for p in broker chat harness harness-part harness-prove; do cp "$here/../blood/bin/small/$p" "$to/harness/"; done
+for p in broker chat harness harness-part harness-prove; do cp "$from/blood/bin/small/$p" "$to/harness/"; done
 
 python3 - "$to" "$node" "$here/places.json" <<'P'
 import json, pathlib, sys

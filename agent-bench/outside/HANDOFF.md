@@ -35,10 +35,11 @@ What you may see on the way:
 - **It takes hours.** With another model a run took 15 to 25 seconds, and it may take 20 minutes. Four go at once, so `h1-open` takes half an hour at best. Nobody knows yet how fast these models are here.
 - **Ctrl-C** lets the runs that are under way end, up to 20 minutes, and begins no new one. Pressed twice it stops at once. What was set aside for those stays spent, and they are done again.
 - **`Not all of them`:** start the same command again. If it says that the limit of the stage is all but spent, and starting again adds no run, that's the end of it: go on with the next one and `--anyway`, and say so when you bring it back. Never give a stage more money.
-- **`takes nothing with this key`:** the key is wrong or shut, the credit is used up, or it may not use this model. Nothing was counted against anybody. Put it right and start the same command again.
-- **`the provider gave no answer`** again and again, with many `failed` in `status`: it's too many requests at once for your account, or the spend limit in the Console is reached. Use `--jobs 1`, or wait.
+- **`takes nothing with this key`:** the key is wrong or shut, the credit is used up, a spend limit is reached, or it may not use this model. Nothing was counted against anybody. Put it right and start the same command again.
+- **`the provider gave no answer`** again and again, with many `failed` in `status`: it's too many requests at once for your account. Use `--jobs 1`, or wait.
 - **`the runs here cost …, and the purse knows of only …`,** or anything about a purse that can't be used: stop and bring that back. Don't mend `purse.jsonl` and don't open a new one.
-- **`doctor` has to be run again after every change of the commit.** Stay in this folder for that (`git fetch && git checkout COMMIT`, then `outside/get.sh ~/compared` if Harness has changed), because the purse is in it.
+- **`doctor` has to be run again after every change of the commit.** Stay in this folder for that (`git fetch && git checkout COMMIT`), because the purse is in it. What is compared stays the same: `outside/get.sh` builds Harness from the commit that the held-out plan froze, whichever one is checked out.
+- **If you began with `3dc1ad1`:** what has run counts, and you can go on with the newer commit. Only this was wrong there: when an account reaches its spend limit in the middle of an answer, that commit takes the run for a failed task. If `status` shows calls that cost something and brought nothing, say so when you bring it back. We can tell them apart from the numbers.
 
 | Stage | Model | Runs | Guess | At most | |
 | --- | --- | --- | --- | --- | --- |

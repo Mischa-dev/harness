@@ -1,5 +1,5 @@
 {
- "digest": "a43252690e630811bf8d1f226c603370574afb4f0a7950f13073e5d91ccde06d",
+ "digest": "994eea607bb90e52dd406f1ea5bbc4c492ca3b0d8bd269f8545c8eb0058d91db",
  "files": {
   "PROTOCOL.md": "cdafb2ca9ea3121c34c9af027e5b2686714639b9f07be52eee366fccff98a14f",
   "agentbench/__init__.py": "608730ca728d7b4e6348bea6c3eee47a25c171fa98e571cbabd47f666b9951a8",
@@ -16,7 +16,7 @@
   "agentbench/dry.py": "fbe1ebce19730211cc3218503ccdf2fa754bcea8984690f677637745cf86c8e2",
   "agentbench/estimate.py": "4cb09e2157f2e57fecfbbba45b8f4310d2f904199557589153d51a3771a70643",
   "agentbench/examine.py": "9a4724487fae2bbaf0628103ff20c15d27fae7900c0674493e8a2ffe4dcf998f",
-  "agentbench/gate.py": "1496a7deb756cf293037eb853721d577dcb46da413aab87346a3bf3a7cdc0f5c",
+  "agentbench/gate.py": "a217035079734a424e3bceb6b3fa0e4d12925c989e334da2797b39a588cb0a4e",
   "agentbench/inside.py": "07a4d7b7cb270f660c23c070511ec1f7f353992960984a36b4b391d43a69ca98",
   "agentbench/live.py": "96a865c87796e2e4e48285d3a0b9abf647b458ec89ce3d4312326c453024817f",
   "agentbench/lock.py": "0e346ebb5d64f8c545e325a17a77fea9c2c315f59447388b86df0698865dcd18",
@@ -187,6 +187,16 @@
     "agentbench/results.py"
    ],
    "before": "0fb2351c2b9818130a43bf0ecc282c7d371adeb7dbf97b49bd0455ffa6e293d1"
+  },
+  {
+   "version": 12,
+   "at": "2026-12-28T08:56:19+00:00",
+   "digest": "994eea607bb90e52dd406f1ea5bbc4c492ca3b0d8bd269f8545c8eb0058d91db",
+   "reason": "An error of the provider inside an answer that began with 200 is told apart from an answer. An account without money ends a run and voids what it had, whichever way the provider says so. No published run is touched: 1 of 11,604 calls had no answer",
+   "changed": [
+    "agentbench/gate.py"
+   ],
+   "before": "456c457a6b217dcc6275902b111831c3b9e6759256df847680d4482dcf06d922"
   }
  ]
 }

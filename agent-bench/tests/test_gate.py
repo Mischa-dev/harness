@@ -105,6 +105,23 @@ class Limits(unittest.TestCase):
         g = self.make([self.OK], dollars=1e-4, calls=99); [ask(g) for _ in range(5)]; self.assertEqual((len(self.provider.asked), self.gate.hit), (2, "dollars"))
     def test_errors_are_tried_again_here(self):
         g = self.make([(503, b"{}"), self.OK]); self.assertEqual(ask(g)[0], 200); self.assertFalse(down(self.gate.end(), 9)); self.assertEqual(self.gate.spent["calls"], 1)
+    SPENT = {"type": "insufficient_quota", "code": "organization_spend_limit_exceeded", "message": "Your organization has reached its configured enforced spend limit."}
+    def test_an_account_without_money_is_no_failure_of_the_harness(self):
+        """A provider may say so with 429, or begin an answer with 200 and say it there. 25 runs counted as failed for that on 28 December 2026."""
+        inside = sse({"type": "response.created", "response": {"id": "resp_1", "error": None, "usage": None}}, {"type": "error", "error": self.SPENT}, {"type": "response.failed", "response": {"error": self.SPENT, "usage": None}})
+        for status, raw in ((429, json.dumps({"error": self.SPENT}).encode()), (200, inside), (400, json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."}}).encode())):
+            with self.subTest(status):
+                (self.top / "p").unlink(missing_ok=True); purse = Purse(self.top / "p", 1.0); g = self.make([(status, raw)], purse, tries=4); ask(g); self.assertEqual((len(self.provider.asked), self.gate.hit, purse.spent()), (1, "account", 0)); self.assertIn("nothing with this key", self.gate.why)
+                ask(g); self.assertEqual(len(self.provider.asked), 1, "nothing more is asked"); self.gate.close(); self.gate = None; (self.top / "g").unlink()
+    def test_an_error_inside_an_answer(self):
+        """Whose fault it was counts, not the 200 that it began with. What it cost nobody said."""
+        for kind, fault in (("server_error", True), ("overloaded_error", True), ("rate_limit_exceeded", True), ("context_length_exceeded", False), ("invalid_request_error", False)):
+            with self.subTest(kind):
+                g = self.make([(200, sse({"type": "response.created", "response": {"error": None}}, {"type": "response.failed", "response": {"error": {"code": kind, "message": "no"}}})), self.OK]); ask(g); self.assertEqual(down(self.gate.end(), 9), fault); self.assertTrue(self.gate.rows[0]["unknown"]); self.assertIsNone(self.gate.hit)
+                ask(g); self.assertFalse(down(self.gate.end(), 9), "it was answered in the end"); self.gate.close(); self.gate = None; (self.top / "g").unlink()
+    def test_words_of_a_model_about_money_close_nothing(self):
+        said = "Error: insufficient_quota, your credit balance is too low"
+        self.make([(200, json.dumps({"choices": [{"message": {"content": said}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).encode())]); ask(str(self.top / "g")); self.assertIsNone(self.gate.hit); self.assertFalse(down(self.gate.end(), 9))
     def test_no_answer_counts_as_the_most(self):
         """It was sent, so it may have been paid for. It isn't sent again, and the purse isn't given the money back."""
         purse = Purse(self.top / "p", 1.0); g = self.make([None, self.OK], purse); self.assertEqual(ask(g)[0], 502); self.assertEqual(len(self.provider.asked), 1); self.assertTrue(self.gate.rows[0]["unknown"]); self.assertGreaterEqual(purse.spent(), 100 * 10 / 1e6); self.assertTrue(down(self.gate.end(), 9))

@@ -117,11 +117,17 @@ def dearer(raw, name):
     return None
 
 
+def trouble(raw):
+    """The error that an answer consists of or ends with, as the provider says it, or {}. What a model writes is never in there."""
+    return next((o["error"] for e, those in events(raw) for o in those if isinstance(o.get("error"), dict)), {})
+
+
 def closed(status, raw):
-    """Why the provider will take nothing at all with this key, or None. No harness can help that, so it isn't held against one. A limit of money that
-    is reached comes as 429 and is told apart by nobody, but it leaves a run without an answer too."""
-    e = next((e.get("error") for e, _ in events(raw) if isinstance(e.get("error"), dict)), {}); kind = str(e.get("type"))
-    if status in (401, 402) or status in (400, 403, 404) and (kind in ("authentication_error", "billing_error", "permission_error", "not_found_error") or "credit balance" in str(e.get("message"))): return f"the provider takes nothing with this key: {status}, {kind[:40]}"
+    """Why the provider will take nothing at all with this key, or None. No harness can help that, so it isn't held against one. That a limit of money is
+    reached may come with 400 or 429, or inside an answer that began with 200."""
+    e = trouble(raw); kind = str(e.get("type"))
+    if any(w in f"{kind} {e.get('code')}" for w in ("insufficient_quota", "spend_limit", "billing")) or status != 200 and any(w in str(e.get("message")).lower() for w in ("credit balance", "api usage limits", "spend limit")): return f"the provider takes nothing with this key: {status}, {str(e.get('code') or kind)[:40]}"
+    if status in (401, 402) or status in (400, 403, 404) and (kind in ("authentication_error", "billing_error", "permission_error", "not_found_error")): return f"the provider takes nothing with this key: {status}, {kind[:40]}"
     return None
 
 
@@ -233,7 +239,7 @@ class Upstream:
                 c = self.connect(); c.connect(); sending = True; c.request("POST", path, raw, sent); r = c.getresponse()
                 if r.status in (408, 409, 425, 429) or r.status >= 500:
                     said = r.read()[:2000]; c.close()
-                    if last: return r.status, r.headers.get("Content-Type", "application/json"), [said]
+                    if last or closed(r.status, said): return r.status, r.headers.get("Content-Type", "application/json"), [said]
                     if r.status not in FREE:
                         try: lost()
                         except Broke: return r.status, r.headers.get("Content-Type", "application/json"), [said]
@@ -253,7 +259,7 @@ def down(rows, at):
     """The last thing this run heard of its model was an error of the provider, after all tries, or it has waited five minutes for a word."""
     rows = [r for r in rows if r["status"] != 0]
     if not rows: return False
-    s = rows[-1]["status"]; return at - rows[-1]["at"] > 300 if s is None else s == 429 or s >= 500
+    s = rows[-1]["status"]; return at - rows[-1]["at"] > 300 if s is None else s == 429 or s >= 500 or any(w in rows[-1].get("failed", "") for w in ("server_error", "api_error", "overloaded", "rate_limit", "timeout", "unavailable"))
 
 
 def late(body):
@@ -376,6 +382,9 @@ class Gate:
         finally:
             use, refused = usage_of(got, kind) if status == 200 or status not in (*FREE, 599) else ({"in": 0, "cached": 0, "written": 0, "out": 0}, False)
             if "broke" in row: use = None
+            shut = closed(status, got) if isinstance(self.model, Upstream) else None; e = trouble(got) if status == 200 and not use else {}
+            if e: row["failed"] = f"{e.get('type')} {e.get('code')}"[:80]
+            if e and shut: use = {"in": 0, "cached": 0, "written": 0, "out": 0}     # it was turned away at the door
             with self.lock:
                 row["id"], row["model"] = named(got); row["status"] = status; row["ms"] = round(1000 * (self.now() - start)); row["use"] = use; row["refused"] = refused
                 if use:
@@ -383,7 +392,7 @@ class Gate:
                     if times != 1: row["times"] = times
                 else: row["dollars"] = row["most"]; row["unknown"] = True; tokens = len(raw) // 4      # the provider didn't say. It counts as the most it can have been
                 self.spent["dollars"] += row["dollars"]; self.spent["tokens"] += tokens
-            odd = dearer(got, self.name) if self.purse else None; shut = closed(status, got) if isinstance(self.model, Upstream) else None
+            odd = dearer(got, self.name) if self.purse else None
             if odd: row["odd"] = odd
             if shut and not self.hit:
                 with self.lock: self.hit, self.why = "account", shut
