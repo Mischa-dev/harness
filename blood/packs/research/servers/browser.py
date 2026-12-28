@@ -569,7 +569,10 @@ class Browser:
             except No as e: wrong = f"Step {i} didn't work: {e}." + ("" if i == 1 else f" The {i - 1} before it {'is' if i == 2 else 'are'} done."); break
             except Slow:
                 # Chromium gives a site that is opened again the process that it had, also if that one is stuck. So it is ended first.
-                t = self.at; self.tell("Page.crash", t.session); self.until(lambda: t.crashed, 3); self.ask("Target.createTarget", url="about:blank"); self.until(lambda: self.at is not t, 3); self.tell("Target.closeTarget", targetId=t.target); wrong = f"Step {i} didn't work: the page doesn't answer any more, so its tab was closed. Nothing was sent."; break
+                t = self.at; self.tell("Page.crash", t.session); ended = self.until(lambda: t.crashed or t not in self.tabs, 5); wrong = f"Step {i} didn't work: the page doesn't answer any more, so {'its tab' if ended else 'the browser'} was closed. Nothing was sent."
+                # If nobody hears that it ended, only a new browser is sure to be without it.
+                if not ended: self.stop(); break
+                self.ask("Target.createTarget", url="about:blank"); self.until(lambda: self.at not in (t, None), 3); self.tell("Target.closeTarget", targetId=t.target); break
         out = [wrong or ("Done." if len(steps) == 1 else f"All {len(steps)} steps are done.")]
         for mark, h in list(self.held.items()):
             if self.yes.get(mark, 0) > time.time() and not self.journal.before(mark): out.append("Your owner said yes to exactly this before. " + self.release(mark)); break

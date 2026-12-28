@@ -212,6 +212,9 @@ def test_a_site_opens_again_after_one_of_its_pages_hung():
         shutil.copytree(PACK + "/servers", t + "/servers"); f = t + "/servers/chromium.py"; s = open(f).read(); assert s.count("--mute-audio ") == 1; open(f, "w").write(s.replace("--mute-audio ", "--mute-audio --renderer-process-limit=1 "))
         with Agent(w, servers=t + "/servers") as a:
             for _ in range(3): a.go("evil", "/hangs"); has(a.do("click Hang"), "doesn't answer any more"); has(a.go("evil", "/endless"), "Done."); has(a.look(), "Line 1 goes")
+        # And when it can't be ended.
+        f = t + "/servers/browser.py"; s = open(f).read(); assert s.count('"Page.crash"') == 1; open(f, "w").write(s.replace('"Page.crash"', '"Page.bringToFront"'))
+        with Agent(w, servers=t + "/servers") as a: a.go("evil", "/hangs"); has(a.do("click Hang"), "the browser was closed. Nothing was sent"); has(a.go("evil", "/endless"), "Done."); has(a.look(), "Line 1 goes")
 
 def test_an_answer_that_got_lost():
     w = web(); w.lost = True; fill = ("fill Name = Sam", "fill Phone = 020123456", "choose Time = 18:00", "click Friday, March 6", "click Book the table")
