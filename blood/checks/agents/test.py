@@ -65,6 +65,8 @@ def test_what_an_agent_may_do_more_needs_a_yes_for_exactly_that():
         # Nearly the same is not the same.
         r.yes("news: daily_limit 400"); no(r.check(ends=1), "    news: daily_limit 40\n")
         r.edit("agents.yes", "400", "40"); assert "2 new things they may do, each with a yes" in r.check()
+        # The harness takes this one too, and nobody could say if it is more.
+        r.edit("news/agent.md", "daily_limit 40", "daily_limit +4"); no(r.check(ends=1), "`daily_limit +4` can't be compared")
 
 def test_a_yes_from_before_doesnt_count_again():
     with Repo() as r:
