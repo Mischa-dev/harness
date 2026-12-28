@@ -2,7 +2,7 @@
 
 The question: does a harness make its model better or worse, and does the answer hold for more than one model? Three of Anthropic's models, the same tasks for everybody, at most $100 of credit that is there already. The runner needs no access to our cloud environment, and nothing here changes a setting of it.
 
-**What is ready:** the trial, the open stages and all checks. **What isn't:** the held-out tasks (`h4`, `s4`, `o4`). Somebody else is writing them, and they come with a later commit, after Harness is frozen. The command says so until then.
+**What is ready:** the trial, the open stages and all checks, tried from a fresh clone as an ordinary user. **What waits:** the held-out stages (`h4`, `s4`, `o4`). Their tasks and [their plan](../lab/plans/unseen-2.json) are here. They begin only after somebody has looked at what the open stages say, with a commit that you get for that. Until then don't start them.
 
 ## Ten minutes of typing
 
