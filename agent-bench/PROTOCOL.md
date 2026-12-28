@@ -54,6 +54,8 @@ These are also measured, each with its own correction:
 
 Dollars, tokens, calls and seconds are given as ratios with a range, and as curves: how much is done within a tenth of the limit, two tenths, and so on. The dollars are worked out from the counted tokens and the prices in the plan, not taken from a bill. A call whose usage the provider didn't say counts as the most it can have cost, and is marked as unknown. Seconds depend on what else the machine did, so nothing is concluded from them.
 
+Beside that, any two setups that are compared are put side by side with the same budget of dollars, tokens or seconds for each task: what a run of the two used in the middle, and twice that. What was done with more doesn't count there. This describes and isn't judged. A run that would have been stopped might have found a shorter way.
+
 ## Limits
 
 They are the same for all: 0.25 dollars, 80 calls, 3 million tokens and 20 minutes for one run, and 8192 tokens for one answer. A run that hits a limit ends, and what is there is judged. That is no exclusion.

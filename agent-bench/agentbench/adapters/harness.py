@@ -22,7 +22,7 @@ class Harness(Adapter):
         super().ready(); w = self.w; p = w.price; route = "/main/" if w.format != "messages" else "/main/"
         path, form = {"responses": ("responses", "responses"), "messages": ("messages", "anthropic"), "chat": ("chat/completions", "openai")}[w.format]
         think = {"responses": [f'send reasoning {json.dumps({"effort": w.effort})}'], "chat": [f"send reasoning_effort {json.dumps(w.effort)}"], "messages": [f'send output_config {json.dumps({"effort": w.effort})}']}[w.format] if w.effort else []
-        (self.home / "settings").write_text("\n".join(["model main", f"  format {form}", f"  path {route}{path}", f"  id {w.model}", f"  context {w.window}", f"  max_output {w.output}", f"  input {p['in']}", f"  output {p['out']}", f"  cache_read {p['cached']}", f"  cache_write {p['written']}", *("  " + t for t in think)]) + "\n")
+        (self.home / "settings").write_text("\n".join(["model main", f"  format {form}", f"  path {route}{path}", f"  id {w.model}", f"  context {w.window}", f"  max_output {w.output}", f"  input {p['in']}", f"  output {p['out']}", f"  cache_read {p['cached']}", f"  cache_write {p['written']}", *([f"  over {p['over']:.0f} {p['more_in']:g} {p['more_out']:g}"] if p.get("over") else []), *("  " + t for t in think)]) + "\n")
         own = self.home / "agents" / NAME; rules = ["files /work", "run *", "daily_limit 100", *(["server desk"] if w.desk else []), *w.options.get("settings", [])]
         # What the owner says has to hold is in the message for everybody. This hands the same words to the part of it that checks.
         if w.options.get("must") and w.visible: rules.append("must visible run " + " ".join(w.visible))

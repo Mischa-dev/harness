@@ -48,6 +48,9 @@ class Counting(unittest.TestCase):
                           ("messages", sse({"type": "message_start", "message": {"usage": {**said["usage"], "output_tokens": 1}}}, {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 7}}))):
             with self.subTest(kind): self.assertEqual(usage_of(raw, kind), (want, False))
         self.assertAlmostEqual(cost(want, PRICE), (40 + 6 + 70) / 1e6)
+    def test_a_long_request_costs_more(self):
+        long = {**PRICE, "over": 100, "more_in": 5.0, "more_out": 2.0}; use = lambda a, b, c: {"in": a, "cached": b, "written": c, "out": 7}
+        self.assertAlmostEqual(cost(use(40, 60, 0), long), (40 + 6 + 70) / 1e6); self.assertAlmostEqual(cost(use(40, 60, 1), long), (5 * (40 + 6 + 1.25) + 2 * 70) / 1e6); self.assertAlmostEqual(cost(use(0, 101, 0), long), (5 * 10.1 + 2 * 70) / 1e6)
     def test_what_is_not_said_is_not_nothing(self):
         self.assertIsNone(usage_of(sse({"choices": [{"delta": {"content": "x"}}]}), "chat")[0]); self.assertIsNone(usage_of(sse({"type": "message_start", "message": {"usage": {"input_tokens": 3, "output_tokens": 1}}}), "messages")[0])
 
@@ -85,6 +88,9 @@ class Limits(unittest.TestCase):
             if self.gate.rows[0]["dollars"] is not None: break
             threading.Event().wait(.02)
         self.assertTrue(self.gate.rows[0].get("unknown")); self.assertGreater(self.gate.rows[0]["dollars"], 100 * 10 / 1e6)
+    def test_enough_is_set_aside_for_a_long_request(self):
+        for over, short in ((10_000, True), (50, False)):
+            with self.subTest(over): self.make([self.OK]); self.gate.price = {**PRICE, "over": over, "more_in": 5.0, "more_out": 5.0}; g = self.gate; ask(str(self.top / "g")); r = g.rows[0]; self.assertAlmostEqual(r["most"], (r["bytes"] * 2.0 + 100 * 10) / 1e6 * (1 if short else 5)); g.close(); self.gate = None; (self.top / "g").unlink()
     def test_the_purse_refuses_before_it_is_too_late(self):
         most = 1.2e-3 * 3; purse = Purse(self.top / "p", most); g = self.make([self.OK], purse, calls=99, dollars=9); [ask(g) for _ in range(60)]
         self.assertEqual(self.gate.hit, "purse"); self.assertLessEqual(purse.spent(), most); n = len(self.provider.asked); ask(g); self.assertEqual(len(self.provider.asked), n)

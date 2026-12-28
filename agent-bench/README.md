@@ -48,6 +48,8 @@ A key is only ever named, never given. The gate reads it from the variable, and 
 
 `--price` is dollars for a million tokens: new input, cached input, input written to the cache, output.
 
+Some providers charge more for all of a request once it is long. `--longer 100000,5,5` says that one which reads more than 100,000 tokens costs five times as much, for what it reads and for what it writes. Claude Haiku 5.5 did that in December 2026.
+
 `--most` is a hard limit over everything that ever used the same purse. Before each call the most that it can cost is set aside in that file. If this could go over the limit, the call isn't made. What was set aside and never settled counts as spent. If money was spent elsewhere under the same limit, write it into the file first, as `{"id": "before", "dollars": 1.23}`.
 
 A run that was broken off goes on with the same command. The result is in `results/NAME/`:
