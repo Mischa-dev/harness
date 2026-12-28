@@ -96,7 +96,7 @@ How it compares with the earlier versions: [size and speed](docs/versus.md), and
 - **Remembers.** Everything is kept word for word. Before each turn it looks up what matters now, and `recall` searches all of it.
 - **Has a sense of time.** Reminders, routines, quiet hours, and a number of unasked messages for each day.
 - **Works.** Files, web pages, programs in a sandbox, MCP servers, small scripts over many files or results, and workers that go on side by side.
-- **Is where you are.** In the terminal, in the browser, on your phone through Telegram, behind a service of your own, and inside your own programs as a C library. Each is a program of its own, so a server without anyone at it doesn't carry them.
+- **Is where you are.** In the terminal, in the browser, on your phone and in a group through Telegram, behind a service of your own, and inside your own programs as a C library. Each is a program of its own, so a server without anyone at it doesn't carry them.
 - **Sees and hands over.** Pictures, text files and PDFs come in, and files go out. Voice notes need [a pack](packs/voice/README.md).
 - **Can't call its own work verified.** You say what has to hold, and [the harness checks it](docs/proof.md) before the answer goes out.
 - **Grows without a rebuild.** A tool, a command, a routine or another way to run a turn is a [part](docs/parts.md): one JavaScript file, or a program in Python, TypeScript, Rust or anything else, in a sandbox. `harness part new NAME` writes a first one.

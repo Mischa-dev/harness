@@ -1183,6 +1183,12 @@
    "dollars": 1.561871,
    "held": 0,
    "final": false
+  },
+  "lab/reader-1": {
+   "model": "gpt-6-luna",
+   "dollars": 0.374118,
+   "held": 0,
+   "final": false
   }
  }
 }
