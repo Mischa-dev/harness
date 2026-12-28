@@ -116,6 +116,8 @@ jobs:
       - run: python3 proof/test.py
       - run: python3 checks/test.py
       - run: python3 checks/delegation/test.py && python3 checks/delegation/controls.py
+      # What the owner of a repository with agents puts into their own CI, saying no for each of its reasons.
+      - run: python3 checks/agents/test.py
       - run: python3 demo/assurance.py
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py

@@ -84,8 +84,10 @@ fn change(root: str, ask: std.json.Value) -> str needs { harness.host.Office, ha
                 if why == "" { fail oops("say why you take it as it is. That is kept beside what was found") }
                 leave(of, [.Accepted { why: why.clone() }, .Added { text: "Your owner takes your last work as it is, although it wasn't verified: $why" }])
             }
+            // `harness proof ada restore` did that. Here it is only told.
+            "restored" => leave(of, [.Added { text: "Your owner put your files back as they were when your work was checked before. Look at a file before you go on with it." }])
             "part_gone" => clear_after(root, of, harness.own.text(ask, "part"))?
-            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, rename, away, begin, plan, pause, resume, judge, accept or part_gone")
+            _ => fail oops("`change` is model, note, forget, undo, redo, allow, copy, rename, away, begin, plan, pause, resume, judge, accept, restored or part_gone")
         }
         ""
     } catch {

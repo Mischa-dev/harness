@@ -332,6 +332,15 @@ def test_a_copy_of_the_work_from_before_that_is_another_says_nothing():
             w.h.provider.brain = brain; r = w.ask()
             assert told(r) != meddle and w.verdicts()[-1] == ("unclear" if meddle else "verified"), (meddle, r, w.verdicts())
 
+def test_a_file_that_nobody_may_see_doesnt_keep_a_check_from_the_work_as_it_was():
+    look = "must tests with before run python3 look.py\n"; see = "import os\nassert open('.before/sums.py').read() != open('sums.py').read() and not any('.env' in names for _, _, names in os.walk('.'))\n"
+    with World(good, look, look__py=see) as w:
+        w.path(".env").write_text("for nobody\n"); w.path("deep").mkdir(); w.path("deep/.env").write_text("for nobody\n"); r = w.ask(); assert told(r), r
+        assert "for nobody" not in "".join(p.read_text() for p in pathlib.Path(w.h.path, "proof").rglob("*") if p.is_file())
+    # One that comes or goes changes the work, as before.
+    def brain(a): return say(DONE) if results(a) else call("run", program="python3", args=["-c", "open('sums.py', 'a').write('#')"])
+    with World(brain, look, look__py=see) as w: w.path(".env").write_text("x"); assert told(w.ask()); w.path(".env").unlink(); assert "has changed since" in w.h.run("proof", "ada").stdout
+
 def test_a_check_sees_what_was_done_and_not_what_is_told():
     """It has every call of this turn and none of the one before, and the harness's file is there whatever the agent puts in its place."""
     with World(good, "must see with did run python3 see.py\n", see__py=CHECK) as w:
@@ -348,6 +357,139 @@ def test_mistakes_in_the_settings_are_found_before_they_count():
         with World(good, line + "\n") as w:
             out = w.h.run("check"); assert out.returncode != 0 and "agents/ada/settings:" in out.stdout + out.stderr, (line, out)
     with World(good) as w: assert "tests" not in w.h.run("check").stdout
+
+# The best attempt of a turn is kept.
+
+THREE = "".join(f"must {n} run grep -q yes {n}.txt\n" for n in ("one", "two", "three"))
+
+def plays(*rounds, heard=None):
+    """One round of calls each time that it is asked something or sent back, and then it says that it is done."""
+    left, todo = list(rounds), []
+    def brain(a):
+        if a.messages[-1]["role"] != "tool":
+            if heard is not None: heard.append(newest(a))
+            todo[:] = left.pop(0) if left else []
+        return todo.pop(0) if todo else say(DONE)
+    return brain
+
+def marks(**all): return [call("run", program="python3", args=["-c", f"import sys; open(sys.argv[1] + '.txt', 'w').write(sys.argv[2])", n, t + "\n"]) for n, t in all.items()]
+
+def kept(w): return sorted(p.name for p in pathlib.Path(w.h.path, "proof/before").glob("*") if p.name.split(".")[-1] in ("best", "tries", "left", "new"))
+
+def proof(w, *args, ends=1):
+    out = w.h.run("proof", "ada", *args); assert out.returncode == ends, (args, out.returncode, out.stdout, out.stderr); return out.stdout + out.stderr
+
+def tree(w): return {str(p.relative_to(w.path(""))): os.readlink(p) if p.is_symlink() else (p.read_bytes(), p.stat().st_mode & 0o777) for p in w.path("").rglob("*") if p.is_symlink() or p.is_file()}
+
+WORSE = (marks(one="yes", two="yes", three="no"), marks(one="no", extra="new"), [])
+
+def test_an_attempt_that_was_better_is_told_shown_and_comes_back_when_its_owner_says_so():
+    heard = []
+    with World(plays(*WORSE, heard=heard), THREE) as w:
+        r = w.ask(); assert not told(r) and w.verdicts()[-1] == "failed", r
+        # Nothing happened to the work by itself, and the agent heard what it had broken.
+        now = tree(w); assert w.path("one.txt").read_text() == "no\n" and w.path("extra.txt").exists() and kept(w) == ["ada.best", "ada.tries"]
+        assert "This held when your work was checked before in this turn." in heard[2] and "checked before in this turn" not in heard[1], heard
+        out = proof(w); assert "Attempt 1 of 2 was better: `one` held then and doesn't now." in out and "harness proof ada restore" in out, out
+        out = proof(w, "diff", ends=0); assert "one.txt\n  - no\n  + yes\n" in out and "extra.txt: would go" in out and "two.txt" not in out and tree(w) == now, out
+        out = proof(w, "restore", ends=0); then = tree(w); assert w.path("one.txt").read_text() == "yes\n" and not w.path("extra.txt").exists(), out
+        assert "as it was at attempt 1" in out and "It isn't verified." in out and "failed  three" in out and "passed  one" in out, out
+        out = proof(w); assert "has changed since" in out and "You put the work back as it was at attempt 1" in out, out
+        # The same words once more, and what was there before is there again.
+        proof(w, "restore", ends=0); assert tree(w) == now; proof(w, "restore", ends=0); assert tree(w) == then
+        w.h.provider.brain = plays(marks(three="yes"), heard=heard); r = w.ask("go on")
+        assert told(r) and "Your owner put your files back" in w.h.provider.asked[-1].all and not kept(w), (r, kept(w))
+
+def test_what_was_taken_back_is_verified_only_at_the_end_of_a_turn():
+    """Even if all of it holds by now, because the owner did the rest by hand."""
+    with World(plays(*WORSE), THREE) as w:
+        w.ask(); proof(w, "restore", ends=0); w.path("three.txt").write_text("yes\n")
+        out = proof(w); assert not out.startswith("verified") and "has changed since" in out, out
+        w.c.send(show="proof", of="ada", id=7); assert w.c.until("id")["verdict"] == "failed"
+
+def test_the_first_of_two_that_are_as_good_is_the_best():
+    with World(plays(marks(one="yes"), marks(one="no", two="yes"), marks(two="no", three="no", one="no"), []), THREE) as w:
+        w.ask(); out = proof(w); assert "Attempt 1 of 3 was better: `one` held then" in out, out
+        proof(w, "restore", ends=0); assert w.path("one.txt").read_text() == "yes\n" and not w.path("two.txt").exists()
+
+def test_nothing_is_kept_where_nothing_was_better():
+    for brain, must in ((plays(marks(one="yes", two="yes", three="yes")), THREE), (plays(marks(one="yes"), marks(two="yes"), []), THREE), (plays(marks(one="yes"), marks(one="no", two="yes"), []), THREE),
+                        (plays(marks(one="no"), marks(extra="x"), []), THREE.splitlines()[0] + "\n"), (plays(marks(one="no")), ""),
+                        (plays(marks(one="yes"), marks(one="no"), marks(one="yes", two="yes", three="yes")), THREE)):
+        with World(brain, must) as w:
+            w.ask(); assert not kept(w), (must, kept(w), w.verdicts()); assert "was better" not in proof(w, ends=0 if w.verdicts()[-1:] == ["verified"] else 1) and "is kept" in proof(w, "restore")
+
+def test_what_no_copy_has_stays_as_it_is_and_a_link_stays_a_link():
+    rounds = (marks(one="yes", two="yes"), [call("run", program="python3", args=["-c", "import os; os.unlink('to'); os.symlink('two.txt', 'to'); os.chmod('tool', 0o644); os.makedirs('deep/er'); open('deep/er/x', 'w').write('x'); os.unlink('old/a'); os.rmdir('old')"]), *marks(one="no", big="no")], [])
+    with World(plays(*rounds), THREE + "aside big.txt\n") as w:
+        outside = pathlib.Path(w.h.path).parent / "outside"; outside.mkdir(); (outside / "x").write_text("mine")
+        os.symlink("one.txt", w.path("to")); w.path("tool").write_text("#!/bin/sh\n"); w.path("tool").chmod(0o755); w.path("old").mkdir(); w.path("old/a").write_text("a"); w.path("old/a").chmod(0o755); w.path("old").chmod(0o755)
+        w.path(".env").write_text("for nobody\n"); w.path("big.txt").write_text("aside\n"); os.symlink(outside, w.path("out"))
+        w.ask(); assert ".env" not in {p.name for p in pathlib.Path(w.h.path, "proof").rglob("*")} and "for nobody" not in proof(w, "diff", ends=0)
+        w.path(".env").write_text("still for nobody\n"); (outside / "x").write_text("mine too"); proof(w, "restore", ends=0)
+        assert os.readlink(w.path("to")) == "one.txt" and w.path("tool").stat().st_mode & 0o777 == 0o755 and not w.path("deep").exists() and w.path("old/a").read_text() == "a" and os.access(w.path("old/a"), os.X_OK)
+        assert w.path(".env").read_text() == "still for nobody\n" and w.path("big.txt").read_text() == "no\n" and os.readlink(w.path("out")) == str(outside) and (outside / "x").read_text() == "mine too"
+
+def test_a_link_in_the_place_of_a_folder_leads_nothing_out():
+    """Whoever works there can put a link where a folder was. What comes back goes into the folder, and never through the link."""
+    rounds = ([call("write", path="in/a.txt", text="then\n"), *marks(one="yes", two="yes")], marks(one="no"), [])
+    with World(plays(*rounds), THREE) as w:
+        w.ask(); outside = pathlib.Path(w.h.path).parent / "outside"; outside.mkdir(); (outside / "a.txt").write_text("mine")
+        w.path("in/a.txt").unlink(); w.path("in").rmdir(); os.symlink(outside, w.path("in")); proof(w, "restore", ends=0)
+        assert (outside / "a.txt").read_text() == "mine" and not w.path("in").is_symlink() and w.path("in/a.txt").read_text() == "then\n"
+
+def test_a_copy_that_somebody_changed_isnt_put_back():
+    with World(plays(*WORSE), THREE) as w:
+        w.ask(); now = tree(w); at = pathlib.Path(w.h.path, "proof/before/ada.best/one.txt"); at.chmod(0o644); at.write_text("yes, and more\n")
+        for what in ("diff", "restore"): assert "Somebody changed the copy" in proof(w, what)
+        assert tree(w) == now
+
+def test_more_than_may_be_kept_is_only_told():
+    with World(plays(*WORSE), THREE) as w:
+        with w.path("large").open("wb") as f: f.truncate(257 << 20)
+        w.c = w.h.start(); w.c.s.settimeout(90); w.ask(); assert kept(w) == ["ada.tries"]
+        out = proof(w); assert "Attempt 1 of 2 was better" in out and "No copy of it was kept" in out and "restore" not in out, out; assert "is kept" in proof(w, "restore")
+
+def test_the_copy_goes_with_the_next_work_and_with_its_agent():
+    with World(plays(*WORSE), THREE) as w:
+        w.ask(); assert kept(w) == ["ada.best", "ada.tries"]
+        w.h.provider.brain = plays([]); w.ask("how are you?"); assert kept(w) == ["ada.best", "ada.tries"], "a talk is no work"
+        w.h.provider.brain = plays(marks(one="yes", three="yes"), []); w.ask("go on"); assert not kept(w), kept(w)
+        w.h.provider.brain = plays(*WORSE); w.ask("and again"); assert kept(w); w.h.stop(); out = w.h.run("remove", "ada", stdin="ada\n"); assert not kept(w), (out.stdout, out.stderr)
+
+def test_nobody_puts_back_what_somebody_works_on():
+    with World(plays(*WORSE), THREE) as w:
+        w.ask(); w.h.provider.brain = plays([call("run", program="python3", args=["-c", "import time; open('begun', 'w').close(); time.sleep(4)"])]); w.c.send(to="ada", say="go on")
+        for _ in range(2000):
+            if w.path("begun").exists(): break
+            time.sleep(0.005)
+        assert "at work, in the same files" in proof(w, "restore") and w.path("one.txt").read_text() == "no\n"; w.c.until("said")
+
+def test_a_turn_that_was_stopped_had_nothing_better():
+    """The only attempt that was looked at is the best and the last one. Its copy goes when the next turn begins."""
+    with World(plays(marks(one="yes"), [call("run", program="python3", args=["-c", "import time; open('begun', 'w').close(); time.sleep(20)"])]), THREE) as w:
+        w.c = w.h.start(); w.c.send(to="ada", say="go")
+        for _ in range(4000):
+            if w.path("begun").exists(): break
+            time.sleep(0.005)
+        assert kept(w) == ["ada.best", "ada.tries"]; w.c.send(to="ada", stop=True); time.sleep(1.2); assert "was better" not in proof(w)
+        w.h.provider.brain = plays([]); w.ask("how are you?"); assert not kept(w), kept(w)
+
+def test_a_kill_at_any_moment_leaves_no_half_copy_that_counts():
+    for wait in (0.02, 0.1, 0.25, 0.4):
+        with World(plays(marks(one="yes", two="yes", three="no"), marks(one="no"), []), THREE) as w:
+            w.c = w.h.start(); w.c.send(to="ada", say="go")
+            for _ in range(4000):
+                if w.path("one.txt").exists(): break
+                time.sleep(0.002)
+            time.sleep(wait); w.h.kill(); w.h.provider.brain = plays(marks(one="no"), marks(one="no", extra="x"), []); w.c = w.h.start()
+            for n in range(400):
+                # It may be through before anybody could watch.
+                w.c.send(show="agent", of="ada", id=n)
+                if not w.c.until("id")["agent"]["busy"]: break
+                time.sleep(0.02)
+            out = proof(w); out2 = w.h.run("proof", "ada", "restore"); said = out2.stdout + out2.stderr
+            assert ("was better" in out and "restore" in out) == (out2.returncode == 0), (wait, out, said); assert out2.returncode or w.path("one.txt").read_text() == "yes\n", said
 
 if __name__ == "__main__":
     words = " ".join(sys.argv[1:]).replace(" ", "_"); failed = 0; ran = 0

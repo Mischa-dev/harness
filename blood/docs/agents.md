@@ -173,6 +173,8 @@ $ harness agent lock examples/agents/coder --check
 $ harness agent test examples/agents/coder
 ```
 
+[The check `agents`](../checks/agents/README.md) goes further, and is for a repository whose agents others rely on. It says no if one of them may do more than before and nobody said yes to exactly that, if a lock doesn't fit, or if there is no way back from an update. It tries that in homes that it makes and takes away again. It has a recipe for GitHub too, and an agent that edits definitions can be held to it.
+
 ## What it doesn't do
 
 - An `id` isn't a signature. It says that an author means the same agent, and anybody can copy it. Who wrote something is known by where you get it from, and that it hasn't changed by its commit and digest.

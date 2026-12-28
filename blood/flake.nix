@@ -50,7 +50,7 @@
         pname = "harness-programs";
         version = "0.1.0";
         # What the programs aren't made of can change without building them again.
-        src = nixpkgs.lib.cleanSourceWith { src = self; filter = path: _: !(builtins.elem (nixpkgs.lib.removePrefix "${self}/" path) [ "docs" "packs" "parity" "checks" "consumers" "profiles" "profile" "README.md" "flake.nix" "flake.lock" ]); };
+        src = nixpkgs.lib.cleanSourceWith { src = self; filter = path: _: !(builtins.elem (nixpkgs.lib.removePrefix "${self}/" path) [ "docs" "packs" "parity" "checks" "nix" "consumers" "profiles" "profile" "README.md" "flake.nix" "flake.lock" ]); };
         nativeBuildInputs = [ (compiler pkgs host) ];
         SMALL_CC = (native pkgs).BLOOD_CC;
         dontStrip = true;
@@ -94,6 +94,10 @@ $3
     in {
       # `nix build ./blood#personal`. Without a name it is all of it.
       packages = each (pkgs: host: nixpkgs.lib.genAttrs profiles (profile pkgs host) // { blood = compiler pkgs host; programs = programs pkgs host; default = profile pkgs host "complete"; });
+      # `services.harness` for a machine with NixOS. docs/install.md
+      nixosModules.default = import ./nix/module.nix self;
+      # `nix flake check ./blood` builds the programs and has a whole machine live with them.
+      checks = each (pkgs: host: { refuses = import ./nix/refuses.nix { inherit pkgs nixpkgs; module = self.nixosModules.default; }; nixos = import ./nix/test.nix { inherit pkgs; module = self.nixosModules.default; package = self.packages.${pkgs.stdenv.hostPlatform.system}.server; }; });
       # `nix develop ./blood`: all it takes to build, test and measure.
       devShells = each (pkgs: host: {
         default = pkgs.mkShell { SMALL_CC = (native pkgs).BLOOD_CC; packages = [ (compiler pkgs host) pkgs.bubblewrap pkgs.poppler-utils pkgs.openssl pkgs.curl pkgs.python3 pkgs.gnumake pkgs.nodejs ]; };

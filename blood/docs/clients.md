@@ -147,6 +147,7 @@ A text over 4,000 bytes has `"cut":true`. **`entry`** with `"n":N` gives the `th
 | `"change":"undo"` | Put back the files that she changed in her last turn, and the turn before that the next time. `"redo"` goes the other way. The answer has `files`, and in `left` those that somebody changed since, which stay. It is refused while she works |
 | `"change":"judge","check":"looks","yes":true` | Say that a check which is for the owner holds. With `"yes":false` it needs `"why"`, and she hears it. [When work counts as done](proof.md) |
 | `"change":"accept","why":"only a draft"` | Take her last work as it is, although it wasn't verified. What was found stays as it is |
+| `"change":"restored"` | Tell her that you put her files back as they were at an earlier check. `harness proof ada restore` does that and then says this. By itself it changes no file |
 | `"change":"allow","call":7` | Say yes to call 7, which waits for one, and never be asked for the same tool with the same arguments again. With `"any":true` for every call of this tool. It becomes an `allow` line in her settings |
 | `"change":"copy","to":"bea"` | A new agent with her life so far, or with `"before":N` the part before thing number N. `harness copy` gets the folder ready first, so use that. What was wiped is gone from the copy too |
 | `"change":"rename","to":"bea"` | Another name for her, with all she knows. It waits up to 10 seconds until she rests. Whoever watches `ada` has to watch `bea` from then on |

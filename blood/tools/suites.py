@@ -20,6 +20,7 @@ agents/test.py
 proof/test.py
 checks/test.py
 checks/delegation/test.py
+checks/agents/test.py
 consumers/test.py
 examples/embedded/test.py
 sdk/tests/sdks.py

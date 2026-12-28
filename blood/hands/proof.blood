@@ -7,8 +7,8 @@
 namespace harness.hands
 
 /// How much there may be to look at, in bytes and in files.
-const MOST_WORK: u64 = 2_147_483_648
-const MOST_PIECES: u64 = 200_000
+pub const MOST_WORK: u64 = 2_147_483_648
+pub const MOST_PIECES: u64 = 200_000
 const PIECE: u64 = 65_536
 
 /// Why there is no telling. It is never the same as a failure.

@@ -204,7 +204,52 @@ nix run ./blood#minimal
 
 Each has the same files as the archive, and brings bubblewrap, curl, poppler, Python and OpenSSL along. The folder has another name after each update, so give `harness service install` again then, and add the profile again. On 2026-12-26 all six were built with Nix 2.34.6 on x86-64, and `minimal` and `personal` were used once: a first answer, `harness doctor`, and the packs in and out. For ARM64 they were only evaluated. CI doesn't build them.
 
-NixOS has no `/usr/bin/bwrap` and no `/usr/bin/prlimit`. Give the first in `~/.harness/settings` with `bwrap /run/current-system/sw/bin/bwrap`. The second is found in both places. Nobody has tried it on NixOS yet.
+NixOS has no `/usr/bin/bwrap` and no `/usr/bin/prlimit`. Give the first in `~/.harness/settings` with `bwrap /run/current-system/sw/bin/bwrap`. The second is found in both places. The module below does that by itself.
+
+### NixOS
+
+```nix
+{
+  inputs.harness.url = "git+https://example.com/you/harness?dir=blood";
+  outputs = { nixpkgs, harness, ... }: {
+    nixosConfigurations.box = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [ harness.nixosModules.default {
+        services.harness = {
+          enable = true;
+          profile = "server";
+          homes.main = {
+            settings = ''
+              model main
+                format anthropic
+                path /main/v1/messages
+                id NAME-OF-A-MODEL
+            '';
+            routes.main = { upstream = "https://api.anthropic.com"; header = "x-api-key"; key = "/run/secrets/anthropic"; };
+            agents.news = {
+              source = "https://github.com/someone/agents//news";
+              revision = "1d9a454f4eb7369c395f7b7f6c60672e63b29c37";
+              give = [ "part shelf" ];
+            };
+          };
+        };
+      } ];
+    };
+  };
+}
+```
+
+Then `harness-main` is `harness` for that home, as in `harness-main ask news "what's new?"`. Each name in `homes` has a service, a folder `/var/lib/harness/NAME` and a command of its own. Without `settings` a home is one that you set up by hand: `sudo harness-main init …`, put `bwrap /run/current-system/sw/bin/bwrap` into its `settings`, and `systemctl start harness-main`.
+
+- **Keys are only paths.** systemd reads the file and hands it to the broker (`LoadCredential`). It is never copied, and a path in the store is refused, because every program and every agent can read the store. So don't write a key into `settings` or `environment` either. A new key counts after `systemctl restart harness-main`.
+- **Agents come at a whole commit,** and get what `give` names and nothing else. What you take out of `give` is taken away. An agent that you take out altogether stays with all it knows, until `harness-main agent remove`. If its source can't be reached, it stays as it was, the others go on, and `harness-main-agents.service` has failed.
+- **Before other programs start, there is a backup** in `/var/lib/harness/NAME/backups`, made by the programs of last time if they are still there. The last five stay. If it can't be made, nothing starts, and the log says why. `backup.enable = false` goes on without one. It has [what a backup has](moving.md#a-backup): not the files that agents work on, unless you say `backup.withFiles`. Going back to an older generation of the system brings back the programs, and never what your agents knew.
+- **Nothing is deleted.** Take a home or the module out, and `/var/lib/harness` stays.
+- `harness-main ask` and its like only work while the service runs, and say so. Another harness that was started by hand in the same home is stopped when the service starts.
+- **What an agent may run has to be there.** Python, Git and a shell are. For anything else, name its package in `programs`, such as `programs = [ pkgs.nodejs ];`.
+- A setting that you changed by hand in a home with `settings` is replaced at the next start. Yours is beside it as `settings.yours`, and one from before that as `settings.yours.~1~`.
+
+The service is started, stopped and started again as the one of `harness service` is, and has walls that a service of a user can't have: it sees no home folder, writes only below its own, has no devices, no rights of root, and only the calls to the kernel that it needs. Four that you may miss are left out, because the kernel lets nobody make the sandbox of an agent's program behind them, or because programs of agents need what they forbid: `ProtectKernelTunables`, `ProtectKernelLogs`, `ProtectHostname`, and `MemoryDenyWriteExecute`.
 
 ## ARM64
 
