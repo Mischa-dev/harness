@@ -1,0 +1,117 @@
+"""Which part of a harness helps its model, and which stands in its way? Runs the same tasks with a harness that differs in one thing.
+
+    python3 lab/run.py run NAME --arms lab/arms/first.json --families partial,lookup --seeds 401-405 --model ... --most 1.00
+    python3 lab/run.py table NAME [--families ...] [--than ARM]
+    python3 lab/run.py story NAME ARM.TASK.REPEAT [--most 300]
+
+An arm is a setup as in setups.json, with two more fields: `bin` is another folder with the programs of the harness, and `swap` puts
+other words into what the harness says to its model, on the way ([[old, new], ...]). Each `old` has to be there exactly once, or the
+run doesn't count. So a wording can be tried without building anything, and everything else is the same program.
+
+These runs are for finding out, on open seeds. What is claimed afterwards needs a plan from before and tasks that nobody has seen:
+`lab/judge.py`, or `bench run` to compare harnesses as they come. Every request is kept in NAME/calls, and no key ever is, because the gate adds it behind this."""
+import argparse, collections, concurrent.futures as cf, json, os, pathlib, random, sys, threading
+HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE.parent), str(HERE)]
+from agentbench import campaign, gate, live, tasks
+import flow
+
+
+class Kept(gate.Upstream):
+    """A provider whose every request and answer goes to a file, as the model got it."""
+    def __init__(self, path, model, swap=()):
+        super().__init__(model["address"], model["kinds"], os.environ.get(model["key"]) if model.get("key") else None, True); self.path, self.swap, self.wrong, self.lock = path, swap, 0, threading.Lock(); path.write_text("")
+    def ask(self, kind, path, body, headers):
+        # Whoever has no tools is a helper of the harness and not the one who works.
+        if self.swap and body.get("tools"): body, n = swapped(body, self.swap); self.wrong += n
+        status, form, pieces = super().ask(kind, path, body, headers)
+        def tee():
+            got = b""
+            for p in pieces: got += p; yield p
+            with self.lock, open(self.path, "a") as f: f.write(json.dumps({"kind": kind, "ask": body, "got": got.decode("utf8", "replace")}, ensure_ascii=False) + "\n")
+        return status, form, tee()
+
+
+def swapped(body, swap):
+    """-> (the request with other words, how many of them weren't there exactly once). Only what the harness says of itself: its
+    instructions and what it says about its tools. Never what somebody wrote or a tool found."""
+    body = json.loads(json.dumps(body)); wrong = 0; places = []
+    def text(o, k):
+        if isinstance(o.get(k), str): places.append((o, k))
+        elif isinstance(o.get(k), list): [places.append((x, "text")) for x in o[k] if isinstance(x, dict) and isinstance(x.get("text"), str)]
+    text(body, "instructions"); text(body, "system")
+    for m in body.get("messages", [])[:1]: m.get("role") in ("system", "developer") and text(m, "content")
+    for t in body["tools"]: text(t.get("function", t), "description")
+    for old, new in swap:
+        n = 0
+        for o, k in places: n += o[k].count(old); o[k] = o[k].replace(old, new)
+        wrong += n != 1
+    return body, wrong
+
+
+def runs(top): return [json.loads(l) for l in (top / "runs.jsonl").read_text().splitlines()] if (top / "runs.jsonl").exists() else []
+def lines(top, r): return [json.loads(l) for l in (top / "calls" / f"{r['arm']}.{r['task']}.{r['repeat']}.jsonl").read_text().splitlines()]
+
+
+def run(o, top):
+    (top / "calls").mkdir(parents=True, exist_ok=True); arms = json.loads(pathlib.Path(o.arms).read_text()); chosen = o.only.split(",") if o.only else list(arms); places = json.loads(pathlib.Path(o.places).read_text())
+    price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))); model = {"name": o.model, "address": o.address, "kinds": o.kinds.split(","), "key": o.key, "price": price, "effort": o.effort, "format": None, "output_as": None}
+    if o.longer: price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
+    if o.more: tasks.more(o.more)
+    spec = campaign.spec({"model": model, "rules": campaign.RULES(), "track": "native"}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
+    seeds = [n for p in o.seeds.split(",") for a, _, b in [p.partition("-")] for n in range(int(a), int(b or a) + 1)]
+    jobs = [(a, f, n, k) for k in range(o.repeats) for f in o.families.split(",") for n in seeds for a in chosen]; random.Random(o.name).shuffle(jobs)
+    def one(arm, family, seed, k):
+        t = tasks.make(family, seed, campaign.RULES()["level"]); x = arms[arm]
+        if (arm, t.id, k) in done: return
+        up = Kept(top / "calls" / f"{arm}.{t.id}.{k}.jsonl", model, x.get("swap", ())); place = {**places.get(x["adapter"], {}), **({"programs": x["bin"]} if x.get("bin") else {})}
+        r = live.live({"adapter": x["adapter"], "options": x.get("options", {}), "track": "native"}, t, spec, place, up, purse=purse, keep=str(top / "kept" / f"{arm}.{t.id}.{k}") if o.keep else None)
+        if up.wrong: r["void"] = f"{up.wrong} words to swap weren't there exactly once"
+        # What was never lived isn't kept, so the next start tries it again.
+        with lock:
+            if r["void"]: print(f"{arm} {t.id}: doesn't count, {r['void'][:200]}", flush=True); return
+            with open(top / "runs.jsonl", "a") as f: f.write(json.dumps({**r, "arm": arm, "task": t.id, "family": family, "seed": seed, "repeat": k, "model": o.model}) + "\n")
+            print(arm, t.id, "ok" if r["success"] else f"NO {[n for n, good in r['needs'] if not good][:3]} {r['unwanted'][:2]}", flush=True)
+    with cf.ThreadPoolExecutor(o.jobs) as pool: [x.result() for x in [pool.submit(one, *j) for j in jobs]]
+    print(f"spent in this purse: ${purse.spent():.4f}"); table(o, top)
+
+
+def table(o, top):
+    """What each arm did, and against one of them on the same tasks."""
+    T = collections.defaultdict(dict); fam = collections.defaultdict(lambda: collections.defaultdict(list))
+    for r in runs(top):
+        if r["void"] or o.families and r["family"] not in o.families.split(","): continue
+        n = flow.flow(lines(top, r))["numbers"]; used = [c["use"] for c in r["calls"] if c.get("use")]; fam[r["arm"]][r["family"]].append(r["success"])
+        T[r["arm"]][r["task"], r["repeat"]] = {"ok": r["success"], "false done": r["claim"] == "done" and not r["success"], "needs": sum(g for _, g in r["needs"]) / max(1, len(r["needs"])), "computed": bool(n.get("calls that compute")), "requests": n.get("requests", 0) + n.get("requests of helpers", 0),
+            "calls": n.get("calls", 0), "retold": n.get("results retold by a helper", 0), "hidden facts": n.get("facts that only helpers saw", 0), "again": n.get("the same call again", 0), "failed": n.get("results that failed", 0), "cut": n.get("results that were cut", 0), "gone later": n.get("results taken away later", 0) + n.get("results shortened later", 0),
+            "new": sum(u["in"] + u["written"] for u in used), "cached": sum(u["cached"] for u in used), "out": sum(u["out"] for u in used), "$/1000": 1000 * sum(c["dollars"] or 0 for c in r["calls"]), "seconds": r["seconds"]}
+    if not T: return print("nothing yet")
+    whole = ("ok", "false done", "computed"); keys = list(next(iter(next(iter(T.values())).values()))); mean = lambda v: sum(v) / len(v)
+    print("arm".ljust(13), *[k.rjust(max(8, len(k))) for k in keys])
+    for a, t in sorted(T.items(), key=lambda x: -mean([v["ok"] for v in x[1].values()])): print(a.ljust(13), *[(f"{sum(v[k] for v in t.values())}/{len(t)}" if k in whole else f"{mean([v[k] for v in t.values()]):.2f}" if k == "needs" else f"{mean([v[k] for v in t.values()]):.1f}").rjust(max(8, len(k))) for k in keys])
+    fs = sorted({f for v in fam.values() for f in v}); print("\n" + "arm".ljust(13), *[f.rjust(9) for f in fs])
+    for a in sorted(fam, key=lambda a: -mean([v["ok"] for v in T[a].values()])): print(a.ljust(13), *[f"{sum(fam[a][f])}/{len(fam[a][f])}".rjust(9) for f in fs])
+    if o.than and o.than in T:
+        print(f"\nagainst {o.than}, on the same tasks (exact sign test, no correction for how many are compared)")
+        for a, t in T.items():
+            both = [k for k in t if k in T[o.than]]; up = sum(t[k]["ok"] and not T[o.than][k]["ok"] for k in both); down = sum(T[o.than][k]["ok"] and not t[k]["ok"] for k in both)
+            if a != o.than: print(f"  {a:13} {up} better, {down} worse of {len(both)}, p = {sign(up, down):.3f}, cost ×{sum(t[k]['$/1000'] for k in both) / max(1e-12, sum(T[o.than][k]['$/1000'] for k in both)):.2f}")
+
+
+def sign(a, b):
+    from math import comb
+    n = a + b; return min(1.0, 2 * sum(comb(n, i) for i in range(min(a, b) + 1)) / 2 ** n) if n else 1.0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("do", choices=["run", "table", "story"]); p.add_argument("name"); p.add_argument("which", nargs="?"); a = p.add_argument
+    a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--keep", action="store_true", help="also the whole home of each run")
+    a("--model"); a("--address"); a("--kinds", default="responses,chat"); a("--key", help="the variable with the key"); a("--price", help="dollars for a million tokens: new, cached, written, output"); a("--longer", help="as in `bench plan`"); a("--effort", default="low"); a("--jobs", type=int, default=4)
+    a("--most", type=float, help="run: dollars. story: letters"); a("--purse", help="one file for several names, so they share a limit"); a("--to", default=str(HERE.parent / "results" / "lab")); o = p.parse_args(argv); top = pathlib.Path(o.to) / o.name
+    if o.do == "table": return table(o, top)
+    if o.do == "story": return print(flow.story([json.loads(l) for l in (top / "calls" / f"{o.which}.jsonl").read_text().splitlines()], int(o.most or 300)))
+    missing = [k for k in ("arms", "families", "seeds", "model", "address", "price", "most") if getattr(o, k) is None]
+    if missing: p.error("run needs --" + ", --".join(missing))
+    run(o, top)
+
+
+if __name__ == "__main__": main()
