@@ -204,7 +204,7 @@ The script goes by how the code of Blood 0.0.24 looks. It compares every line it
 
 | Shown on 28 December 2026, with Blood 0.0.24 | |
 | --- | --- |
-| Every block that was changed does the same: 3,510 in `tiny`, 3,637 in the library, 8,585 in `harness`, and those of the 11 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
+| Every block that was changed does the same: 3,510 in `tiny`, 3,637 in the library, 8,585 in `harness`, and those of the 15 other builds, one of them `harness` for ARM64 | Z3, for all values, under what is assumed below |
 | Outside of these blocks only names in crash reports, and wishes about speed, size and place differ | compared as text |
 | About 740 single changes in what Blood writes, such as another number, another comparison or a call in between, are left alone or still come out right | tried one by one, at two places of each kind in `tiny`. The script as it was until then turned 163 of them into something wrong, without a word |
 | The check notices when the script is broken: 20 ways in what it writes, 2 in what it looks at | `check.py --broken` |

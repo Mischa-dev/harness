@@ -32,6 +32,7 @@ PROGRAMS = {
     "chat": ("chat", "harness.chat.main", True), "web": ("web", "harness.web.main", True), "harness-part": ("parts/cli", "harness.parts_cli.main", True),
     "harness-keep": ("keep", "harness.keep.main", True), "harness-shelf": ("shelves", "harness.shelves.main", True), "harness-prove": ("prover", "harness.prover.main", True),
     "harness-desk": ("desk", "harness.desk.main", True), "telegram": ("channel/telegram", "harness.telegram.main", True), "webhook": ("channel/webhook", "harness.webhook.main", True),
+    "harness-agent": ("defs/cli", "harness.defs_cli.main", True), "harness-beside": ("beside", "harness.beside.main", True), "harness-sign": ("signin", "harness.signin.main", True), "harness-reach": ("reach/cli", "harness.reach_cli.main", True),
     "harness-arm64": ("full", "harness.full.main", False),
 }
 
@@ -127,6 +128,9 @@ def program(name, files, compiler, to, workers):
 def main():
     asked = [a for a in sys.argv[1:] if not a.startswith("--")] or (list(PROGRAMS) if "--all" in sys.argv else ["tiny", "library"])
     if unknown := [a for a in asked if a not in PROGRAMS]: sys.exit(f"I don't know {unknown}. There are {', '.join(PROGRAMS)}.")
+    # What the Makefile builds and nobody is given: a pretended model, a trial of the host, measurements and the exam.
+    built = re.search(r"^PROGRAMS := (.*)$", (BLOOD / "Makefile").read_text(), re.M)[1].split()
+    if new := set(built) - set(PROGRAMS) - {"fake", "trial", "bench", "exam"}: sys.exit(f"the Makefile builds {', '.join(sorted(new))}, and this doesn't know of it")
     failed, start = 0, time.time()
     with tempfile.TemporaryDirectory(prefix="small-") as temp, concurrent.futures.ProcessPoolExecutor(int(os.environ.get("JOBS", os.cpu_count() or 2))) as workers:
         temp = Path(temp); first = None
