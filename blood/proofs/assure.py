@@ -202,7 +202,8 @@ def there(ledger, root=ROOT, ci=None):
             wrong.append(f"{id}: CI doesn't run `{rest}`, or doesn't mind if it fails")
         elif kind == "ci" and program(rest):
             n, said = asserts(program(rest), root), ledger["programs"].get(program(rest))
-            if said is None or n < said:
+            # More is a gap as well: as long as the list is behind, as many can go again and nobody notices.
+            if n != said:
                 wrong.append(f"{id}: {program(rest)} asserts {n} things, and `programs` says {said}")
     named_ = {x[5:] if x.startswith("test:") else x[7:] for _, x in all_checks(ledger) if x.startswith(("test:", "search:"))}
     wrong += [f"`tests` has a number for what nobody names: {x}" for x in ledger["tests"] if x not in named_]

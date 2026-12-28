@@ -25,7 +25,7 @@ The method says how much a claim is worth, and nothing may be called more than i
 `make assure` fails when
 
 - a claim names a theorem, a test, a command of CI, a file or a way to break it that isn't there. A command counts only if CI runs it for each change and stops when it fails: not in a comment, not with `|| true`, not with an `if:`. Some packs have a program of their own that breaks them in one place after the other. As a way to break something, `ci:` names such a program, and its file has to be among the sources,
-- a named test isn't what it was. `tests` has how often each asserts something and a number for what it does, with the helpers that it calls in files of tests. The gate says what the new number is. `programs` has how often a test program asserts something, and that may not get less,
+- a named test isn't what it was. `tests` has how often each asserts something and a number for what it does, with the helpers that it calls in files of tests. The gate says what the new number is. `programs` has how often a test program asserts something, and that has to be exact: when tests are added the number goes up with them, and without a word in `eased` it never gets less,
 - a theorem says something else than it did, or a definition that it goes back to does. `Audit.lean` gives each a number for that, so an assumption can't slip in,
 - a theorem rests on anything but `propext`, `Classical.choice` and `Quot.sound`, which are Lean's own mathematics. `sorry` would show up there, and so would anything that trusts a compiled program,
 - the model and the core differ in any line of the traces, or nothing happened in them,

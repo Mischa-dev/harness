@@ -133,6 +133,9 @@ def test_a_test_that_was_emptied_is_noticed():
         program = root / "proof/test.py"
         program.write_text(program.read_text().replace("assert ", "bool ", 1).replace("bool ", "", 1))
         noticed(assure.there(LEDGER, root), "proof/test.py asserts")
+        # One more has to be written down, or that one can go again.
+        program.write_text((assure.ROOT / "proof/test.py").read_text() + "\nassert True\n")
+        noticed(assure.there(LEDGER, root), "proof/test.py asserts")
     # What a test calls is part of it.
     with tempfile.TemporaryDirectory() as temp:
         file = Path(temp) / "a/b_tests.blood"
