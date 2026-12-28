@@ -13504,14 +13504,16 @@
     "status": "verified end-to-end",
     "path": [
      "consumers/coder/parts/coder.js",
-     "packs/developer/setup.py"
+     "packs/developer/setup.py",
+     "prover/"
     ],
-    "interface": "harness part add consumers/coder/parts/coder.js; packs/developer/setup.py check NAME --tests COMMAND --old-tests PATHS",
+    "interface": "harness part add consumers/coder/parts/coder.js; packs/developer/setup.py check NAME --tests COMMAND --old-tests PATHS; harness proof NAME diff, restore",
     "test": [
      "consumers/test.py::test_the_coder_is_not_done_before_the_checks_pass",
-     "packs/developer/tests/test.py::test_a_broken_fix_whose_own_tests_pass_is_held_back"
+     "packs/developer/tests/test.py::test_a_broken_fix_whose_own_tests_pass_is_held_back",
+     "proof/test.py::test_an_attempt_that_was_better_is_told_shown_and_comes_back_when_its_owner_says_so"
     ],
-    "limits": "Only if you take the coder or the pack `developer`, and tell it what the checks are.",
+    "limits": "Only if you take the coder or the pack `developer`, and tell it what the checks are. If a repair made it worse, the best attempt is kept, and you can take it back. That is then no verified work, and it isn't kept for helpers.",
     "setup": [
      "harness new kit",
      "copy agent.md and the settings",
@@ -17792,13 +17794,15 @@
     "path": [
      "defs/",
      "shelves/",
-     "parts/consent.blood"
+     "parts/consent.blood",
+     "checks/agents/"
     ],
-    "interface": "harness agent plan; harness part update",
+    "interface": "harness agent plan; harness part update; checks/agents for CI",
     "test": [
      "agents/test.py::test_an_update_that_wants_more_doesnt_get_it_by_itself",
      "agents/test.py::test_an_old_plan_and_one_that_was_changed_do_nothing",
-     "full/shelves.py::test_nothing_of_a_package_runs_before_the_yes_and_then_it_has_to_be_what_it_said"
+     "full/shelves.py::test_nothing_of_a_package_runs_before_the_yes_and_then_it_has_to_be_what_it_said",
+     "checks/agents/test.py::test_a_yes_from_before_doesnt_count_again"
     ],
     "limits": "For agents, parts, skills, checks and imports. For a pack with a setup.py it is what that program prints.",
     "setup": [
@@ -18520,15 +18524,19 @@
     "status": "verified end-to-end",
     "path": [
      "defs/",
-     "agents/"
+     "agents/",
+     "checks/agents/",
+     "nix/"
     ],
-    "interface": "harness agent init; validate; plan; apply; diff",
+    "interface": "harness agent init; validate; plan; apply; diff; checks/agents in your CI; services.harness on NixOS",
     "test": [
      "agents/test.py::test_every_command_of_the_page",
      "agents/test.py::test_the_doctor_finds_what_is_wrong",
-     "agents/test.py::test_what_is_given_away_has_nothing_of_its_owner"
+     "agents/test.py::test_what_is_given_away_has_nothing_of_its_owner",
+     "checks/agents/test.py::test_what_an_agent_may_do_more_needs_a_yes_for_exactly_that",
+     "checks/agents/test.py::test_with_a_harness_that_runs_each_keeps_its_life"
     ],
-    "limits": "Agents one by one. The home around them, with providers, people and channels, is files too, but no command plans changes to it. The module for NixOS was built and never run on a real NixOS.",
+    "limits": "Agents one by one. The home around them, with providers, people and channels, is files too, but no command plans changes to it. On NixOS the module writes the settings and brings the agents at a commit. A whole NixOS machine was tried in an emulator, with a pretend model, and no real one.",
     "setup": [
      "harness agent init FOLDER"
     ],
