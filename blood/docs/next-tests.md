@@ -29,7 +29,7 @@ GPT-6 Luna, of another maker, did [the last unseen run](interference.md) and get
 
 **Open** stages (`h0` to `h3`) are for finding causes. We read every conversation, change Harness, and make no claim about who is better.
 
-**Held-out** stages (`h4`, `s4`, `o4`) are for claims. Twelve new families are being written by somebody who knows none of our experiments. Whoever changes Harness learns only their names and how hard they are meant to be. Before the first paid call these things lie in one commit: the files' digests, the digest of the frozen Harness, the questions, and how they are judged. The seeds follow from the digest of that commit, so nobody can choose them. While it runs it says nothing about how anybody does. The conversations stay on the runner's machine.
+**Held-out** stages (`h4`, `s4`, `o4`) are for claims. Twelve new families are being written by somebody who knows none of our experiments. Whoever changes Harness learns only their names and how hard they are meant to be. Before the first paid call these things lie in one commit: the files' digests, the digest of the frozen Harness, the questions, and how they are judged. The plan also names a public number that isn't there yet, a list of everything that is published for the Go language from a certain minute on. Commit and number together give the seeds. With the commit alone, which was our way until a reviewer pointed at it, we could have made it again until its tasks suited us. While it runs it says nothing about how anybody does. The conversations stay on the runner's machine.
 
 ## What is the same for all
 
@@ -54,7 +54,9 @@ What a setup asked for is in the record of every request. If it thought more or 
 
 ## How it is judged
 
-For each model on its own: Harness against the plain loop and against Pi, on finishing and on false claims. The p-values are for paired sign flips over tasks, two-sided, corrected over the four questions of a model (Holm). Ranges are beside every difference. With 180 tasks each a difference of about 14 points can be shown for Haiku, with 60 about 24 for Sonnet, and with 36 about 30 for Opus. If the families differ much from each other, it takes more. Models aren't pooled into one number.
+For each model on its own: Harness against the plain loop and against Pi, on finishing and on false claims. The p-values are for paired sign flips over tasks, two-sided, corrected over the four questions of a model (Holm). Ranges are beside every difference. Claude Code is only told beside them, with a range and no verdict, and only for Haiku: for the other two models there is no money for it.
+
+Who gets no verdict: a setup that asked for another effort than planned in half of its requests or more, one of which more than 5% of the runs didn't count, and everybody if fewer than 80% of the tasks were done by all. A run that didn't count is done again alone, and not with its whole block as in the [protocol](../../agent-bench/PROTOCOL.md) of the benchmark, because that would cost too much of this money. With 180 tasks each a difference of about 14 points can be shown for Haiku, with 60 about 24 for Sonnet, and with 36 about 30 for Opus. If the families differ much from each other, it takes more. Models aren't pooled into one number.
 
 **What would count against us:** if the plain loop finishes as much for less, then most of what Harness adds isn't worth its cost for such tasks, and we'll say that first. That was so in the last run. If a part doesn't earn its cost with two models, it goes or is off by default.
 
@@ -64,5 +66,7 @@ For each model on its own: Harness against the plain loop and against Pi, on fin
 
 - The tasks are made up and short, minutes and not days. The days in them are said and don't pass, for anybody. On open tasks with a clock that follows the owner Harness did better with our newest memory than without. We didn't give that clock to Harness alone in the held-out stages, because the others don't have it.
 - Prices are those of 27 December 2026. The [purse](../../agent-bench/README.md) sets aside the most that each try can cost, but it is one file on one machine, and the bill is the last word. A limit at the provider is the second wall.
+- Every run may cost the same, and who says more before it begins gets there sooner. Claude Code sends about 52 KB before the first word, Harness 10 and the plain loop 2. That is how they come. How many runs ended by a limit stands beside each result.
+- A program that ends with an error before it asked its model anything gets its message again. Harness doesn't, because it is a program that stays. That is a small disadvantage for us.
 - We make one of the setups, and we set up the others by their documents. Hermes, OpenCode and OpenClaw aren't in the Anthropic stages: the first needs a package that we haven't checked, the second doesn't ask for the effort it is told there, and the third is left out for the money.
 - Whether a crew works better than one ([compare.py](../packs/teams/compare.py)) and what a second reader is worth stay open. They come after this, if something is left.

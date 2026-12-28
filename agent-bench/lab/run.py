@@ -135,6 +135,12 @@ def table(o, top):
             "calls": n.get("calls", 0), "retold": n.get("results retold by a helper", 0), "hidden facts": n.get("facts that only helpers saw", 0), "again": n.get("the same call again", 0), "failed": n.get("results that failed", 0), "cut": n.get("results that were cut", 0), "gone later": n.get("results taken away later", 0) + n.get("results shortened later", 0),
             "new": sum(u["in"] + u["written"] for u in used), "cached": sum(u["cached"] for u in used), "out": sum(u["out"] for u in used), "$/1000": 1000 * sum(c["dollars"] or 0 for c in r["calls"]), "seconds": r["seconds"]}
     if not T: return print("nothing yet")
+    # What was broken off half-way would else put one arm's easy tasks beside another's hard ones.
+    shared = set.intersection(*(set(t) for t in T.values())); more = {k for t in T.values() for k in t} - shared
+    if more and shared and not o.all:
+        print(f"{len(more)} tasks weren't lived in every arm and are left out. --all has them\n"); T = {a: {k: v for k, v in t.items() if k in shared} for a, t in T.items()}; kinds = {(r["task"], r["repeat"]): r["family"] for r in runs(top)}; fam = {a: collections.defaultdict(list) for a in T}
+        for a, t in T.items():
+            for k, v in t.items(): fam[a][kinds[k]].append(v["ok"])
     whole = ("ok", "false done", "computed"); keys = list(next(iter(next(iter(T.values())).values()))); mean = lambda v: sum(v) / len(v)
     print("arm".ljust(13), *[k.rjust(max(8, len(k))) for k in keys])
     for a, t in sorted(T.items(), key=lambda x: -mean([v["ok"] for v in x[1].values()])): print(a.ljust(13), *[(f"{sum(v[k] for v in t.values())}/{len(t)}" if k in whole else f"{mean([v[k] for v in t.values()]):.2f}" if k == "needs" else f"{mean([v[k] for v in t.values()]):.1f}").rjust(max(8, len(k))) for k in keys])
@@ -154,7 +160,7 @@ def sign(a, b):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("do", choices=["run", "table", "story", "pack"]); p.add_argument("name"); p.add_argument("which", nargs="?"); a = p.add_argument
-    a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--keep", action="store_true", help="also the whole home of each run"); a("--track", default="native", choices=["native", "controlled"], help="controlled: the same instructions and tools for all, as far as they allow it"); a("--quiet", action="store_true", help="say nothing of how it goes")
+    a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--all", action="store_true", help="table: also tasks that weren't lived in every arm"); a("--keep", action="store_true", help="also the whole home of each run"); a("--track", default="native", choices=["native", "controlled"], help="controlled: the same instructions and tools for all, as far as they allow it"); a("--quiet", action="store_true", help="say nothing of how it goes")
     a("--model"); a("--address"); a("--kinds", default="responses,chat"); a("--key", help="the variable with the key"); a("--price", help="dollars for a million tokens: new, cached, written, output"); a("--longer", help="as in `bench plan`"); a("--effort", default="low"); a("--jobs", type=int, default=4)
     a("--most", type=float, help="run: dollars. story: letters"); a("--purse", help="one file for several names, so they share a limit"); a("--to", default=str(HERE.parent / "results" / "lab")); o = p.parse_args(argv); top = pathlib.Path(o.to) / o.name
     if o.do == "table": return table(o, top)

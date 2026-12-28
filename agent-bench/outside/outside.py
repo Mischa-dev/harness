@@ -70,8 +70,9 @@ def go(o):
         at = ROOT / s["plan"]; at.exists() or sys.exit("the plan for the held-out tasks isn't there yet. Wait for the commit that brings it"); plan = json.loads(at.read_text()); more = ROOT / plan["folder"]; commit = git("log", "--diff-filter=A", "--format=%H", "--", s["plan"]).splitlines()[-1]
         wrong = [f"{n}: another file" for n, d in plan["files"].items() if hashlib.sha256((more / n).read_bytes()).hexdigest() != d]
         if git("log", "--format=%H", "--", s["plan"]) != commit: wrong.append("the plan was changed after it was made")
+        mine = plan.get("stages", {}).get(s["name"], {}); wrong += [f"stages.json and the plan have another {k}" for k, v in (("arms", s["arms"]), ("model", s["model"]), ("effort", s["effort"]), ("tasks of each family", s["seeds each"])) if mine and mine.get(k) != v]
         if wrong: sys.exit("\n".join(wrong))
-        seeds = judge.seeds({"tasks of each family": s["seeds each"]}, commit); families = plan["families"]
+        seeds = judge.seeds({"tasks of each family": s["seeds each"]}, judge.key(at, commit)); families = plan["families"]
     else: seeds, families = s["seeds"], s["families"]
     p = purse(); mine = TOP / s["name"] / "began.json"; mine.parent.mkdir(parents=True, exist_ok=True)
     if not mine.exists(): mine.write_text(json.dumps({"spent before": p.spent(), "at": int(time.time())}))

@@ -6,7 +6,7 @@ The question: does a harness make its model better or worse, and does the answer
 
 ## Ten minutes of typing
 
-A Linux machine or container of its own, x86-64, Ubuntu 24.04, 4 cores, 8 GB of memory and 15 GB of disk, with nothing private on it. The repository is private, so you need a login for GitHub that can read it, and COMMIT from whoever sent you here. Work in `tmux` or something like it, so that a lost connection doesn't end a stage. Then, as an ordinary user, in bash:
+A Linux machine or container of its own, x86-64, Ubuntu 24.04, 4 cores, 8 GB of memory and 15 GB of disk, with nothing private on it. You need COMMIT from whoever sent you here. Work in `tmux` or something like it, so that a lost connection doesn't end a stage. Then, as an ordinary user, in bash:
 
 ```sh
 sudo apt-get install -y bubblewrap git curl python3 make clang lld       # and node 22.19 or later, with npm
