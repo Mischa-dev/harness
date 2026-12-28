@@ -1,6 +1,7 @@
 {
  "about": "What the outside runner does, in this order. `most` is the limit of a stage, `guess` what it may take. Together the limits are below the ceiling, and what is over stays unspent.",
  "ceiling": 100,
+ "requests": 160,
  "address": "https://api.anthropic.com/v1",
  "key": "ANTHROPIC_API_KEY",
  "arms": {

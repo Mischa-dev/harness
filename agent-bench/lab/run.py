@@ -90,7 +90,9 @@ def run(o, top):
     if o.longer and o.longer != "none": price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
     if o.key and (why := gate.too_cheap(o.model, price, bool(o.longer))): raise SystemExit(why)
     if o.more: tasks.more(o.more)
-    spec = campaign.spec({"model": model, "rules": campaign.RULES(), "track": o.track}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
+    rules = campaign.RULES()
+    if o.requests: rules["limits"]["calls"] = o.requests
+    spec = campaign.spec({"model": model, "rules": rules, "track": o.track}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
     seeds = [n for p in o.seeds.split(",") for a, _, b in [p.partition("-")] for n in range(int(a), int(b or a) + 1)]
     # One task after the other, each with all arms, so that whatever is done when the money ends can be compared.
     dice = random.Random(o.name); blocks = [(f, n, k) for k in range(o.repeats) for f in o.families.split(",") for n in seeds]; dice.shuffle(blocks); jobs = [(a, *b) for b in blocks for a in dice.sample(chosen, len(chosen))]; empty = threading.Event(); silent = [0]
@@ -161,7 +163,7 @@ def sign(a, b):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="lab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); p.add_argument("do", choices=["run", "table", "story", "pack"]); p.add_argument("name"); p.add_argument("which", nargs="?"); a = p.add_argument
     a("--arms"); a("--only", help="some of the arms"); a("--families"); a("--more", help="a folder with families by somebody else"); a("--seeds"); a("--repeats", type=int, default=1); a("--places", default=str(HERE.parent / "places.json")); a("--than"); a("--all", action="store_true", help="table: also tasks that weren't lived in every arm"); a("--keep", action="store_true", help="also the whole home of each run"); a("--track", default="native", choices=["native", "controlled"], help="controlled: the same instructions and tools for all, as far as they allow it"); a("--quiet", action="store_true", help="say nothing of how it goes")
-    a("--model"); a("--address"); a("--kinds", default="responses,chat"); a("--key", help="the variable with the key"); a("--price", help="dollars for a million tokens: new, cached, written, output"); a("--longer", help="as in `bench plan`"); a("--effort", default="low"); a("--jobs", type=int, default=4)
+    a("--model"); a("--address"); a("--kinds", default="responses,chat"); a("--key", help="the variable with the key"); a("--price", help="dollars for a million tokens: new, cached, written, output"); a("--longer", help="as in `bench plan`"); a("--effort", default="low"); a("--jobs", type=int, default=4); a("--requests", type=int, help="the most that one run may ask, for every arm alike. Without it the 80 of the rules")
     a("--most", type=float, help="run: dollars. story: letters"); a("--purse", help="one file for several names, so they share a limit"); a("--to", default=str(HERE.parent / "results" / "lab")); o = p.parse_args(argv); top = pathlib.Path(o.to) / o.name
     if o.do == "table": return table(o, top)
     if o.do == "pack": return pack(top)

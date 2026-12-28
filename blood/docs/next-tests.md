@@ -33,7 +33,7 @@ GPT-6 Luna, of another maker, did [the last unseen run](interference.md) and get
 
 ## What is the same for all
 
-- the model, how much it thinks, the starting files, the messages, the sandbox without a network, and the limits: 80 requests, 20 minutes, and $0.25 for each run, in proportion more for a dearer model
+- the model, how much it thinks, the starting files, the messages, the sandbox without a network, and the limits: 160 requests, 20 minutes, 3 million tokens, and $0.25 for each run, in proportion more for a dearer model. The benchmark's own rule is 80 requests. We doubled it for everybody before the first of these runs, and **it helps us most:** Harness lets a second model read what comes from outside, and each reading counts as a request. In one new family even a perfect run takes it 64. Money and tokens mean the same for all, so they do the limiting
 - the desk with its tools. Beyond that each keeps its own tools and words in the native track. In the controlled track they are as near to each other as the makers document
 - the order: each task is done by all setups at about the same time, and what isn't done by all isn't counted
 

@@ -56,7 +56,7 @@ class Outside(unittest.TestCase):
         self.p.no = None; self.assertIn("4 of 4 runs", self.do("stage", "a")[1])
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": KEY + "\r"}): code, said = self.do("stage", "b"); self.assertIn("Type it again", said); self.assertNotIn(KEY, said)
     def test_a_purse_that_went_missing_is_missed(self):
-        self.ready(); self.do("open"); self.do("stage", "a"); lines = outside.PURSE.read_text().splitlines(True); outside.PURSE.write_text("".join(lines[:3])); n = len(self.p.heads); self.assertIn("taken out of it", self.do("stage", "b")[1]); outside.PURSE.unlink(); self.assertIn("a was paid from a purse", self.do("open")[1]); self.assertFalse(outside.PURSE.exists()); self.assertEqual(len(self.p.heads), n)
+        self.ready(); self.do("open"); self.do("stage", "a"); lines = outside.PURSE.read_text().splitlines(True); outside.PURSE.write_text(lines[0]); n = len(self.p.heads); self.assertIn("taken out of it", self.do("stage", "b")[1]); outside.PURSE.unlink(); self.assertIn("a was paid from a purse", self.do("open")[1]); self.assertFalse(outside.PURSE.exists()); self.assertEqual(len(self.p.heads), n)
     def test_two_at_once_do_not_pay_twice(self):
         self.ready(); self.do("open"); (outside.TOP / "a").mkdir()
         with open(outside.TOP / "a" / "lock", "w") as f: outside.run.fcntl.flock(f, outside.run.fcntl.LOCK_EX); self.assertIn("running already", self.do("stage", "a")[1])
