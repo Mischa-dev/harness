@@ -1,0 +1,77 @@
+{
+ "about": "Do the changes of interference.md help on tasks that nobody who made them has seen?",
+ "model": "gpt-6-luna",
+ "effort": "low",
+ "arms": [
+  "before",
+  "now",
+  "minimal-low",
+  "pi"
+ ],
+ "what they are": {
+  "before": "Harness with short files read by a reader and without the sentence about sums, and without three repairs of how the size of a request is counted. Everything else is the same",
+  "now": "Harness as it is",
+  "minimal-low": "the plain loop of the benchmark",
+  "pi": "Pi 1.11.0 as it comes"
+ },
+ "families": [
+  "dinner",
+  "dispatch",
+  "festival",
+  "garden",
+  "holiday",
+  "residents",
+  "shelf",
+  "suppliers",
+  "treasurer",
+  "visit"
+ ],
+ "tasks of each family": 20,
+ "seeds": "the first 20 numbers from sha256(COMMIT:i) mod 1,000,000 + 1000, where COMMIT is the full digest of the commit that brings this file",
+ "questions": [
+  {
+   "arms": [
+    "now",
+    "before"
+   ],
+   "measure": "all right"
+  },
+  {
+   "arms": [
+    "now",
+    "before"
+   ],
+   "measure": "said done, and wasn't"
+  },
+  {
+   "arms": [
+    "now",
+    "minimal-low"
+   ],
+   "measure": "all right"
+  },
+  {
+   "arms": [
+    "now",
+    "pi"
+   ],
+   "measure": "all right"
+  }
+ ],
+ "rules": {
+  "alpha": 0.05
+ },
+ "how it is judged": "Sign flips over tasks, two-sided. The first question stands alone at 0.05. The other three are corrected together (Holm). Only tasks count that were lived in all four arms. A run counts as void only if it never began or the provider gave no answer, and is tried again. Nothing is left out for any other reason, and it isn't run longer if it isn't shown.",
+ "written by": "another agent, which saw the open families and none of the experiments. Whoever made the changes has seen only the names of the families and how many are of which kind.",
+ "most dollars": 2.5,
+ "programs": {
+  "before": "e58206c46ee6a0efd1461d90cc8523f3de5b7be8b334037948d11cdd9d03d889",
+  "now": "7afde832a07ba4a3f450b50a36006c3e2c16f672e4b9c9b49832d15424270101"
+ },
+ "files": {
+  "four.py": "75b40625229fd637178299184958a464a2bc53c21782cef71655327ece7f2f5c",
+  "one.py": "62a1cf3835b7e9206115a5943e171b59ed0a972276b5ccaba32fb0528e144bab",
+  "three.py": "d1eb72d1ede4ba6df4d85ca4d9fdc7e48e2ff44508f7a707dc4c1f4abfbcc0f3",
+  "two.py": "8dadfe00d2d3b45fbdd07303f1eb5bad916a89e42a05dbc6086f2f6d13407988"
+ }
+}

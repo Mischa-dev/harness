@@ -8,8 +8,8 @@ An arm is a setup as in setups.json, with two more fields: `bin` is another fold
 other words into what the harness says to its model, on the way ([[old, new], ...]). Each `old` has to be there exactly once, or the
 run doesn't count. So a wording can be tried without building anything, and everything else is the same program.
 
-These runs are for finding out, on open seeds. They are no comparison: that is `bench run`, with a plan that was fixed before. Every
-request is kept in NAME/calls, and no key ever is, because the gate adds it behind this."""
+These runs are for finding out, on open seeds. What is claimed afterwards needs a plan from before and tasks that nobody has seen:
+`lab/judge.py`, or `bench run` to compare harnesses as they come. Every request is kept in NAME/calls, and no key ever is, because the gate adds it behind this."""
 import argparse, collections, concurrent.futures as cf, json, os, pathlib, random, sys, threading
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE.parent), str(HERE)]
 from agentbench import campaign, gate, live, tasks
