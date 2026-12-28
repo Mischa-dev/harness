@@ -41,7 +41,7 @@ class Outside(unittest.TestCase):
 
     def test_from_nothing_to_the_package(self):
         self.assertIn("doctor", self.do("stage", "a")[1]); self.ready(); self.assertIn("no purse", self.do("stage", "a")[1]); self.assertIn("$100", self.do("open")[1]); self.assertIn("not run yet: a", self.do("stage", "b")[1])
-        code, said = self.do("stage", "a", "--jobs", "2"); self.assertEqual(code, 0, said); self.assertIn("4 of 4 runs. The stage is over", said); self.assertEqual({(h.get("X-Api-Key") or h.get("x-api-key"), b["output_config"]["effort"]) for h, b in self.p.heads}, {(KEY, "medium")})
+        code, said = self.do("stage", "a", "--jobs", "2"); self.assertEqual(code, 0, said); self.assertIn("4 of 4 runs. The stage is over. $0.00 of its $1.00", said); self.assertEqual({(h.get("X-Api-Key") or h.get("x-api-key"), b["output_config"]["effort"]) for h, b in self.p.heads}, {(KEY, "medium")})
         n = len(self.p.heads); self.do("stage", "a"); self.assertEqual(len(self.p.heads), n, "what is done is never paid for again"); self.assertAlmostEqual(outside.purse().spent(), n * (1000 * .1 + 10 * .5) / 1e6)
         code, said = self.do("pack", "--words"); self.assertEqual(code, 0, said); t = tarfile.open(said.splitlines()[0]); all_ = b"".join(t.extractfile(m).read() for m in t if m.isfile()); self.assertNotIn(KEY.encode(), all_); self.assertNotIn(str(self.places).encode(), all_)
         self.assertEqual(json.loads(t.extractfile("a.jsonl").read().splitlines()[0])["calls"][0]["status"].keys(), {"200"})

@@ -1,6 +1,6 @@
 """The paid part of the benchmark on a machine of its own. HANDOFF.md says how.
 
-    python3 outside/outside.py doctor --places places.json      what is missing here. Costs nothing
+    python3 outside/outside.py doctor [--places places.json]      what is missing here. Costs nothing
     python3 outside/outside.py open                             makes the purse, with its ceiling. Once
     python3 outside/outside.py stage NAME [--jobs 4]            runs a stage, or goes on with it. Costs money
     python3 outside/outside.py status                           what was spent and what came out
@@ -76,12 +76,12 @@ def go(o):
     p = purse(); mine = TOP / s["name"] / "began.json"; mine.parent.mkdir(parents=True, exist_ok=True)
     if not mine.exists(): mine.write_text(json.dumps({"spent before": p.spent(), "at": int(time.time())}))
     # A stage that is gone on with has the same limit as before, and not a new one.
-    most = min(ALL["ceiling"], json.loads(mine.read_text())["spent before"] + s["most"]); arms = TOP / s["name"] / "arms.json"; arms.write_text(json.dumps({a: {k: v for k, v in ALL["arms"][a].items() if k != "what"} for a in s["arms"]})); k = gate.KNOWN[s["model"]]
+    first = json.loads(mine.read_text())["spent before"]; most = min(ALL["ceiling"], first + s["most"]); arms = TOP / s["name"] / "arms.json"; arms.write_text(json.dumps({a: {k: v for k, v in ALL["arms"][a].items() if k != "what"} for a in s["arms"]})); k = gate.KNOWN[s["model"]]
     code = run.main(["run", s["name"], "--to", str(TOP), "--arms", str(arms), "--families", ",".join(families), "--more", str(more), "--seeds", seeds if isinstance(seeds, str) else ",".join(map(str, seeds)), "--places", known["places"], "--model", s["model"], "--address", ALL["address"], "--kinds", "messages", "--key", ALL["key"],
                      "--price", ",".join(str(k[x]) for x in ("in", "cached", "written", "out")), "--longer", f"{k['over']},{k['more_in']},{k['more_out']}" if k["over"] else "none", "--effort", s["effort"], "--track", s.get("track", "native"), "--jobs", str(o.jobs), "--purse", str(PURSE), "--most", str(most), *(["--quiet"] if s["kind"] == "held-out" else [])])
     want = len(families) * len(seeds.split(",") if isinstance(seeds, str) and "-" not in seeds else seeds if not isinstance(seeds, str) else range(int(seeds.split("-")[0]), int(seeds.split("-")[1]) + 1)) * len(s["arms"]); have = len(run.runs(TOP / s["name"]))
     if have >= want: (TOP / s["name"] / "ended.json").write_text(json.dumps({"runs": have, "at": int(time.time())}))
-    print(f"{have} of {want} runs. " + ("The stage is over." if have >= want else "Not all of them: start the same command again, unless the limit of the stage is reached.")); status(o); return code or 0
+    print(f"{have} of {want} runs. " + ("The stage is over." if have >= want else "Not all of them: start the same command again, unless the limit of the stage is reached.") + f" ${p.spent() - first:.2f} of its ${s['most']:.2f} are spent or set aside."); status(o); return code or 0
 
 
 def status(o):

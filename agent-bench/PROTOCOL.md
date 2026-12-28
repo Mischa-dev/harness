@@ -60,7 +60,7 @@ Beside that, any two setups that are compared are put side by side with the same
 
 They are the same for all: 0.25 dollars, 80 calls, 3 million tokens and 20 minutes for one run, and 8192 tokens for one answer. The dollars are for a model that takes $0.50 for a million tokens it writes. A dearer one gets more in proportion, so that every model may do as much. A run that hits a limit ends, and what is there is judged. That is no exclusion.
 
-The gate sets aside the most that a call can cost before it is made, in one purse for all runs, whose ceiling is in the file itself. A try that may have been paid for although it failed stays in the purse as the most it can have been. What can't be counted beforehand isn't asked: files and pictures that are somewhere else, documents, and conversations that the provider has. If a call ever costs more than was set aside, the purse shuts.
+The gate sets aside the most that a call can cost before it is made, in one purse for all runs, whose ceiling is in the file itself. A try that may have been paid for although it failed stays in the purse as the most it can have been. What can't be counted beforehand isn't asked: files and pictures that are somewhere else, documents, and conversations that the provider has. If a call ever costs more than was set aside, the purse shuts. It also shuts if an answer comes from another model, in a dearer way, in several rounds or with tools of the provider, because nobody asked for that. In the format `messages` only fields and tools that are known here go out.
 
 ## Comparisons
 
@@ -112,7 +112,8 @@ A run that has a result is never done again. One that was broken off without a r
 Only this: a block is void if for one of its runs
 
 - the provider gave no answer at the end, after five tries that the gate makes for everybody, or left the last call open for more than five minutes, or
-- the harness, its sandbox or its desk didn't start, before any message was sent.
+- the harness, its sandbox or its desk didn't start, before any message was sent, or
+- nothing more can be asked by anybody: the purse is empty or can't be used, or the provider takes nothing with this key. Then everything stops there.
 
 Then the whole block is void, for all setups, and is done again, at most twice. All void runs stay in the raw record. A setup that made more than 5% of the blocks void gets no verdict. Beside each result stands what it would be if every void run were a failure of the setup that made it. A crash of a harness after the first message is no reason: that is how it works. Only a program that ends with an error before it asked the model for anything gets the same message again, up to four times, as its owner would do. Each time is in the record.
 

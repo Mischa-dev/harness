@@ -6,13 +6,13 @@ The question: does a harness make its model better or worse, and does the answer
 
 ## Ten minutes of typing
 
-A Linux machine or container of its own, x86-64, Ubuntu 24.04, 4 cores, 8 GB of memory and 15 GB of disk, with nothing private on it. Then, as an ordinary user:
+A Linux machine or container of its own, x86-64, Ubuntu 24.04, 4 cores, 8 GB of memory and 15 GB of disk, with nothing private on it. The repository is private, so you need a login for GitHub that can read it, and COMMIT from whoever sent you here. Work in `tmux` or something like it, so that a lost connection doesn't end a stage. Then, as an ordinary user, in bash:
 
 ```sh
 sudo apt-get install -y bubblewrap git curl python3 make clang lld       # and node 22.19 or later, with npm
-sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0            # so that tasks can run in a sandbox. Undo it afterwards
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0            # so that tasks can run in a sandbox. Set it back to 1 afterwards. If there is no such setting, it isn't needed
 git clone https://github.com/mischa-dev/harness && cd harness && git checkout COMMIT && cd agent-bench
-outside/get.sh ~/compared                       # Pi, Claude Code and Harness, in fixed versions
+outside/get.sh ~/compared                       # Pi, Claude Code and Harness, in fixed versions. Ten minutes or more
 python3 outside/outside.py doctor               # free. Every setup does two tasks with a pretend model that is as strict as the real ones
 python3 outside/outside.py open                 # the purse, with a ceiling of $100. Once
 
@@ -29,6 +29,16 @@ python3 outside/outside.py pack --words         # what to bring back
 ```
 
 A stage that was broken off goes on with the same command. What has a result is never paid for again.
+
+What you may see on the way:
+
+- **It takes hours.** With another model a run took 15 to 25 seconds, and it may take 20 minutes. Four go at once, so `h1-open` takes half an hour at best. Nobody knows yet how fast these models are here.
+- **Ctrl-C** lets the runs that are under way end, up to 20 minutes, and begins no new one. Pressed twice it stops at once. What was set aside for those stays spent, and they are done again.
+- **`Not all of them`:** start the same command again. If it says that the limit of the stage is all but spent, and starting again adds no run, that's the end of it: go on with the next one and `--anyway`, and say so when you bring it back. Never give a stage more money.
+- **`takes nothing with this key`:** the key is wrong or shut, the credit is used up, or it may not use this model. Nothing was counted against anybody. Put it right and start the same command again.
+- **`the provider gave no answer`** again and again, with many `failed` in `status`: it's too many requests at once for your account, or the spend limit in the Console is reached. Use `--jobs 1`, or wait.
+- **`the runs here cost …, and the purse knows of only …`,** or anything about a purse that can't be used: stop and bring that back. Don't mend `purse.jsonl` and don't open a new one.
+- **`doctor` has to be run again after every change of the commit.** Stay in this folder for that (`git fetch && git checkout COMMIT`, then `outside/get.sh ~/compared` if Harness has changed), because the purse is in it.
 
 | Stage | Model | Runs | Guess | At most | |
 | --- | --- | --- | --- | --- | --- |
@@ -49,10 +59,11 @@ The limits add up to $92.50. The guesses come from the tokens that another model
 - Best is a key of its own, in a workspace of its own **with a spend limit of $100 in the Console**, and with automatic reloading off. That is a second wall that doesn't depend on our code. Delete the key when it is over.
 - Before each request the most that it can cost is set aside in `results/outside/purse.jsonl`: every byte as a token at the dearest rate for input, 2,000 tokens for what the provider adds, the whole answer that it may write, a tenth on top, and all of it at the rate for long requests if it could be one (Haiku 5.5 takes five times as much over 100,000 tokens). If that could go over a limit, the request isn't made.
 - A second try after an error that may have been paid for sets aside its own amount, and the first stays spent.
+- If an answer says that it came from another model, in a dearer way or with tools of the provider, the purse shuts too. Work that a workspace keeps in the US costs a tenth more, and is counted so.
 - **What this can't do:** it is one file on one machine. A second copy has a purse of its own, so run it in one place only. The prices are those of 27 December 2026. If a request ever costs more than was set aside, the purse shuts, and by then that one request is paid for.
 
 ## What comes back
 
-`pack` makes one file with the numbers of each run, the purse, the versions and the commit. With `--words` the conversations of the open stages are in it too. All tasks are made up. It looks through everything for the key, for what looks like one, and for the name of the machine, of you and of your home, and packs nothing if it finds any. **Don't open or send the conversations of the held-out stages:** whoever works on Harness mustn't see them.
+`pack` makes one file with the numbers of each run, the purse, the versions and the commit. With `--words` the conversations of the open stages are in it too. All tasks are made up. It looks through everything for the key, for what looks like one, and for the name of the machine, of you and of your home, also in a few encodings, and packs nothing if it finds any. Pack in the window that still has the key, or it can only look for what looks like one. If it finds something in a conversation, pack without `--words` and say so. **Don't open or send the conversations of the held-out stages:** whoever works on Harness mustn't see them.
 
-Send it back with its SHA-256. Which tasks, seeds, setups and limits there are is in [stages.json](stages.json), what is asked of the results in [../../blood/docs/next-tests.md](../../blood/docs/next-tests.md), and the rules in [PROTOCOL.md](../PROTOCOL.md).
+Send the file and its SHA-256 back to whoever sent you here, not to a public place. Which tasks, seeds, setups and limits there are is in [stages.json](stages.json), what is asked of the results in [../../blood/docs/next-tests.md](../../blood/docs/next-tests.md), and the rules in [PROTOCOL.md](../PROTOCOL.md).
