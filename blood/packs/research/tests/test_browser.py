@@ -12,11 +12,11 @@ def see(): return "see /opt/pw-browsers\n" if chromium().startswith("/opt/pw-bro
 
 class Agent:
     """Whoever uses the server, as the harness does."""
-    def __init__(self, web, allowed=("shop", "table", "club", "lists", "app", "evil"), more="", place=None, program=""):
-        self.web = web; self.place = place or tempfile.mkdtemp(prefix="browser-"); self.own = place is None; os.makedirs(self.place + "/work", exist_ok=True)
+    def __init__(self, web, allowed=("shop", "table", "club", "lists", "app", "evil"), more="", place=None, program="", servers=PACK + "/servers"):
+        self.web, self.servers = web, servers; self.place = place or tempfile.mkdtemp(prefix="browser-"); self.own = place is None; os.makedirs(self.place + "/work", exist_ok=True)
         with open(self.place + "/settings", "w") as f: f.write(f"program {program or chromium()}\n{see()}no_sandbox {'yes' if os.getuid() == 0 else 'no'}\nwork {self.place}/work\n" + "".join(f"site {web.at(a.split()[0], '')} private {' '.join(a.split()[1:])}\n" for a in allowed) + more)
         self.n = 0; self.start()
-    def start(self): self.p = subprocess.Popen([sys.executable, "-B", PACK + "/servers/browser.py", self.place], stdin=subprocess.PIPE, stdout=subprocess.PIPE); self.raw("initialize", protocolVersion="2025-06-18")
+    def start(self): self.p = subprocess.Popen([sys.executable, "-B", self.servers + "/browser.py", self.place], stdin=subprocess.PIPE, stdout=subprocess.PIPE); self.raw("initialize", protocolVersion="2025-06-18")
     def write(self, method, **params): self.n += 1; self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}).encode() + b"\n"); self.p.stdin.flush()
     def raw(self, method, **params): self.write(method, **params); return json.loads(self.p.stdout.readline())["result"]
     def use(self, name, **a): r = self.raw("tools/call", name=name, arguments=a); self.failed, self.all = r["isError"], r; return r["content"][0]["text"]
@@ -206,9 +206,12 @@ def test_pages_that_break_the_browser():
         pid = int(subprocess.run(["pgrep", "-P", str(a.p.pid)], capture_output=True, text=True).stdout.split()[0]); os.kill(pid, signal.SIGKILL); time.sleep(0.5); said = a.do("click Teapot"); assert "no page is open" in said or "broke down" in said, said; has(a.go("shop"), "Done.")
 
 def test_a_site_opens_again_after_one_of_its_pages_hung():
+    """On a machine with little memory two pages of one site share a process, and one that hangs hangs both. So this has no more than one."""
     w = web()
-    with Agent(w) as a:
-        for _ in range(3): a.go("evil", "/hangs"); has(a.do("click Hang"), "doesn't answer any more"); has(a.go("evil", "/endless"), "Done."); has(a.look(), "Line 1 goes")
+    with tempfile.TemporaryDirectory() as t:
+        shutil.copytree(PACK + "/servers", t + "/servers"); f = t + "/servers/chromium.py"; s = open(f).read(); assert s.count("--mute-audio ") == 1; open(f, "w").write(s.replace("--mute-audio ", "--mute-audio --renderer-process-limit=1 "))
+        with Agent(w, servers=t + "/servers") as a:
+            for _ in range(3): a.go("evil", "/hangs"); has(a.do("click Hang"), "doesn't answer any more"); has(a.go("evil", "/endless"), "Done."); has(a.look(), "Line 1 goes")
 
 def test_an_answer_that_got_lost():
     w = web(); w.lost = True; fill = ("fill Name = Sam", "fill Phone = 020123456", "choose Time = 18:00", "click Friday, March 6", "click Book the table")
