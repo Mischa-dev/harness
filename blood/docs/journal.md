@@ -1304,3 +1304,31 @@ The failed development runs with promises over several days showed three kinds o
 **None of that is an improvement we could show,** and none is a loss either: with 32 tasks, three more or less are chance. We keep it because an owner can now say "until Friday" and it ends, which it couldn't before.
 
 Of the seven failures that were left, one was ours. A guard holds a letter back while news could still call it off, and it held back one that had a day of its own. That is mended, with a test. Two came from the test itself: the machine's clock says 2026 and the task plays in 2031.
+
+## What twenty more promises turned up (28 December 2026)
+
+The list of promises about safety had holes: things we say in the documents and that had no number, so nobody would have noticed when they stopped being true. Twenty were added, each with a check and with a way to break it that the check has to notice. Writing them down found three things that weren't so.
+
+- **An agent could stand still for good.** If one step brought many results that didn't fit into a request together, the provider refused, the harness asked the same again, and nothing ever got smaller. After the second refusal each result is now cut to how it begins, and the agent can read on where it needs to.
+- **A request was counted too small.** When older results are put away, a quarter of their bytes came off the count. Plain prose has up to eight bytes for a token, so that took off more than was there. It is an eighth now.
+- **Pictures and long plans weren't counted** when it was decided whether a request is a long one that costs more.
+
+**The search through all orders of events has two workers in it now,** with stops, crashes and midnight: between 87,000 and 211,000 states each, and all of them were looked at. Two of these searches first took 7 GB and were made smaller until 1.8 were enough, so they fit on GitHub's machines.
+
+**That a worker can't do anything its giver couldn't is proven** in the model, and compared with the real walls in 12,000 random cases. Parts and definitions aren't in that model. And one thing is as it is: a stop from the owner doesn't reach workers that are already at it. Whether it should is for an owner to say.
+
+## Agents, shelves and small pictures in the page (28 December 2026)
+
+Whatever needed a terminal in the audit now works in `harness desk` too: where an agent came from, what an update changes, going back, putting one away, and adding a part from a shelf. What the owner agrees to is exactly the plan that was shown. If the source moved in between, it is refused, and the page says so.
+
+A part can show a panel now. It sends data and never markup, so a part can't draw something that looks like a question from the harness. Its buttons only offer words, and the owner sees them before they are sent.
+
+**On a big screen with 1,000 turns the first look takes 119 ms** (136 for the slowest twentieth), as before.
+
+## Work that didn't pass is kept (28 December 2026)
+
+When an agent tries four times and the third was the best, the third used to be gone. `harness proof ada diff` shows the best attempt so far, and `restore` brings it back. It is one copy for each agent, up to 256 MB, and it goes when something passes.
+
+Two more for people who keep agents in Git: `checks/agents` says in a pull request what an agent would be allowed to do that it wasn't before, and fails until somebody has written the yes into the repository. And there is a module for NixOS. It passed in an emulator, with the walls of systemd around it. Nobody has it on a real machine.
+
+A rule of the form "must … with before" could never be shown to hold in a folder with a `.env` in it, because the copy to compare with leaves such files out. That is mended.

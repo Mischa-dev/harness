@@ -7,12 +7,25 @@ Only what somebody who uses or builds on Harness would notice, newest first. The
 **New**
 - A reminder can come every second day, every three weeks or every two hours, and end on a day: "every second day until Friday". Before, an agent had to work out the days by itself, and got some of them wrong.
 - `proof/false_success.py` says of any build whether it still calls four pieces of unfinished work done.
+- Groups on Telegram: `harness phone pair --place Garden`. Whoever is in the group can write there, and what you ask in private is still answered in private.
+- The morning overview can have your calendar and your mail in it.
+- `harness desk` shows where each agent came from, what an update would change, and shelves to add parts from. Every new right is asked for by itself, and nothing is ticked beforehand.
+- A part can show something: numbers, a table, a list and buttons, in the terminal chat and in `harness desk`.
+- `harness proof ada diff` and `restore`: the best attempt at a piece of work that didn't pass, kept until one does.
+- `checks/agents` looks at agents in a repository before they are merged, and `nix/module.nix` runs Harness as a service on NixOS. That was tried in an emulator only.
+- `never TOOL` in the settings takes a tool away from an agent.
 
 **Better**
 - Two reminders for two people at the same time are no longer taken for one that was set twice.
 - An agent that sets a message for somebody is shown what they will get, word for word, and told how to set something that it has to do itself.
+- Sums are done by a program and no longer by eye. On tasks with damaged tables that was the difference between right and wrong ([how we know](interference.md)).
+- A short file that an agent asks about is shown to it as it is. Before, a second model read it and only its answer came back.
 
 **Mended**
+- Many long results at once could stop an agent for good, because no request with them was ever small enough. Now each is cut to how it begins.
+- A request could be counted too small before it went out, by a quarter for plain prose. Pictures and long plans weren't counted at all when it was decided whether a request costs the higher price.
+- What several people wrote while an agent was busy could be lost if its owner broke in.
+- A guard against doing something too early held back a letter that had a day of its own.
 - After a page hung, a browser on a small machine could stay stuck for the next site.
 - The benchmark lets nobody think more than its plan says. In the held-out run of 27 December the plain loop did, so what was said about it is withdrawn.
 
