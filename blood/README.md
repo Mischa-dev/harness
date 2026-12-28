@@ -14,7 +14,7 @@ Whose models?
 
 After that you talk with it. Tell it "every weekday at eight, tell me what is due today", and it does. It is there when you close the terminal, on your phone and in your browser as well, and it is small: 6.6 MB on disk for the usual five programs and 12.0 for all of them, 1.1 MB of memory of its own while it waits, and no processor.
 
-**Status:** complete enough to use, tried with a small model on one machine. The Rust runtime in this repository is still the one that is deployed.
+**Status:** complete enough to use, tried with a small model on one machine and with no real account. What it adds is that it remembers, wakes, asks and survives. It doesn't make the model cleverer: on new tasks it finished no more than a plain loop and cost about twice as much ([the report](docs/phase-two.md)). The Rust runtime in this repository is still the one that is deployed.
 
 ## Try it
 
@@ -37,7 +37,7 @@ From this repository, `make demo` is a tour with a pretend model, without a key 
 | You want | |
 | --- | --- |
 | to talk | `harness`, `harness web` in the browser, `harness phone` on your phone |
-| to see and change everything in a browser | `harness desk`. [More about it](docs/desk.md) |
+| to see everything in a browser, and change most of it | `harness desk`. [More about it](docs/desk.md) |
 | it in a script | `echo "What changed?" \| harness ask`, with `--file PATH` for a file |
 | no questions at the start | `harness init anthropic MODEL < key` |
 | to change something | `harness set quiet 22:00-08:00`, or [any other setting](docs/settings.md) |
