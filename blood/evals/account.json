@@ -1249,6 +1249,18 @@
    "dollars": 0.417955,
    "held": 0,
    "final": false
+  },
+  "lab/l4-wire": {
+   "model": "gpt-6-luna",
+   "dollars": 0.0092,
+   "held": 0,
+   "final": false
+  },
+  "lab/l4-held, turned away": {
+   "model": "gpt-6-luna",
+   "dollars": 0,
+   "held": 0.37,
+   "final": false
   }
  }
 }

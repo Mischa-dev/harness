@@ -6,7 +6,7 @@
 
 You can install Harness as a personal assistant from an archive that you build yourself, define agents in Git, and have work count as done only when something other than the model has checked it. It is small, it came back from every kill we tried, and with a cheap model it costs little.
 
-**It gets a little less done than Codex, and nobody knows yet how it compares with a plain loop.** On 192 new tasks with a cheap model Harness solved 157 and Codex 174 ([the run](../../agent-bench/published/held-2/README.md)). The plain loop solved 177, but by a mistake of ours it was allowed to think more than the others. And everything that reaches the outside world was tried with stand-ins, not with an account.
+**With a cheap model it gets a little less done than Codex, and no more than a plain loop does.** On 192 new tasks Harness solved 157 and Codex 174 ([the run](../../agent-bench/published/held-2/README.md)). The plain loop solved 177 there, but by a mistake of ours it was allowed to think more than the others. On 200 other new tasks, thinking the same, the plain loop solved 88, Pi 88 and Harness 83, which is no difference that can be shown, and Harness cost about twice as much ([the search for the reason](interference.md)). One fault was found and mended since. Whether that helps on new tasks isn't known: OpenAI turned that test away, because the account is at its spend limit. And everything that reaches the outside world was tried with stand-ins, not with an account.
 
 **What matters most:**
 
@@ -59,8 +59,10 @@ Everything else in this table is older, or from documents:
 | --- | --- | --- |
 | **Wins** | Cost with one cheap model: 0.4, 0.22 and 0.27 times OpenCode, Hermes and OpenClaw | On two sealed sets, before this phase, against the versions of that week. OpenCode has since become another program |
 | **Ties** | Whole tasks against Pi, OpenCode, Hermes and OpenClaw, and promises over weeks against an agent with one plain list | No difference was shown. That isn't the same as none |
-| **Open** | Whole tasks against a plain loop | 72 against 56% on one sealed set where neither was thinking. In the open tasks 67 and 68%. The pilot and the held-out run of the new benchmark say nothing about it, as the loop was allowed to think more there |
-| **Loses** | Cost with a stronger model: 1.25 times Pi | One sealed set |
+| | Whole tasks against a plain loop, both thinking little: 83 and 88 of 200 | One set of new tasks ([interference.md](interference.md)). An older sealed set where neither was thinking had 72 against 56%. The pilot and held-2 say nothing about it, as the loop was allowed to think more there |
+| **Open** | Promises over several days, since the fault with them was mended | 35 of 40 on open tasks that we had looked at, 20 before, and 29 for the plain loop. New tasks for it are waiting |
+| | Any of this with Claude models | The plan and a kit for a machine outside are there ([next-tests.md](next-tests.md)). No run yet |
+| **Loses** | Cost against Pi: 1.38 times with the cheap model, 1.25 with a stronger one. Against a plain loop about twice | One sealed set each |
 | | How many services it connects to. Talking aloud on a phone. An app for the desktop. Mac and Windows. Signing in with a subscription | By their documents, against Hermes and OpenClaw |
 | **Can't be compared yet** | Real accounts, real phones, a person's real weeks, anybody else's size and memory | Nobody measured |
 
@@ -72,7 +74,11 @@ Everything else in this table is older, or from documents:
 
 **What didn't pay off:** a crew of agents instead of one, learning from what went wrong (5.8 points for 1.5 times the money, so it isn't in `personal`), a second round on finding old messages (78.1 and 78.5%). The reader that looks at what comes from outside before the agent does nearly doubles the calls for mail.
 
-All runs with a real model together cost about $35.40 of the $50 allowed.
+**Does the harness hold its model back?** We took it apart, piece by piece, on open tasks, and followed what the model is shown. The one real fault was forgetting: from one day to the next too little of what was said stayed in sight. Fewer tools, results without the reader, and looking at the work once more made no difference that could be shown. The wall between the agent and what strangers write stayed up in all of it. It is part of what Harness costs more.
+
+**How well does it find things in somebody else's conversations?** In LoCoMo, 1,150 questions about seven long friendships, everything that holds the answer was among what the lookup shows for 51.5% with the usual setting and 67.2% with eight times as much text. A search from the textbook has 47.6 to 61.2%. No model answered, and nothing was tuned on it.
+
+All runs with a real model together cost about $45 of the $50 allowed. On 28 December OpenAI began to refuse everything, because the account had reached the spend limit that its owner has set there.
 
 ## 3. What is proved, and about what?
 
@@ -85,12 +91,16 @@ There is no "formally verified harness" here. [guarantees.md](guarantees.md) has
 - **Only tested:** everything else, with the sandbox, the disk and the broker among it.
 - **Not covered:** that only one of several machines works for an agent at a time, that a provider's bill is what we counted, and that a request always fits by the provider's own count.
 
+Four programs weren't in the list of the check that the small programs do the same, and for two days that check let blocks stand in for others that weren't alike. Mended, it finds nothing wrong in any of the 18.
+
 Trying to prove things, and writing down what we promise, found fourteen that weren't true, and those are mended. The last three: many long results at once could stop an agent for good, a request was counted too small before it went out, and pictures weren't counted at all when it was decided whether a request costs the higher price. It all rests on Blood's compiler, LLVM, the linker, the kernel, bubblewrap, OpenSSL, a disk that keeps what it says it kept, right prices, and one program for each agent.
 
 ## 4. Where is it uncertain?
 
 - Whether it is any better at real work. Our tasks are made up, and most differences need several times as many of them.
-- How it does with other models. Nearly all runs were with one cheap one.
+- How it does with other models. Nearly all runs were with one cheap one. Our cloud environment takes no key for Anthropic, so the runs with Claude models can only be made on a machine outside, and haven't been.
+- Whether our own benchmark is wrong somewhere. In the last week it was, three times: the plain loop was allowed to think more, the limit on money had holes, and runs that the provider turned away were taken for failures. The first spoiled a comparison that we had published. The others were found before they could.
+- Whether the new tasks are still new. Whoever wrote them knows none of our experiments, and we don't read them, but they are in this public repository, and the files of one came before our eyes by mistake. The results will be given with that kind of task and without.
 - What nobody thought of. Each of a dozen reviewers found something real, and so did the last two nights: a mail that hid who sent it, a channel that one crowd could stop, a team whose runner could die when somebody asked for the board, and a broker that blamed the provider when it was out of files itself. The last two came to light only because a test failed once on a slower machine.
 - The benchmark's rules were written before the run that counts, and changed once after the pilot. They are by the same author as Harness.
 - A failure that nobody has explained is in [WORK.md](../WORK.md): a disk that "failed" once, for no reason that we know.
@@ -118,4 +128,4 @@ Trying to prove things, and writing down what we promise, found fourteen that we
 4. Yes or no to [the limits](budget-proposal.md).
 5. A licence, a signature, and a place to download it from.
 6. Harder and longer tasks in the benchmark, where a harness can matter at all, by somebody else.
-7. A stronger model with the checks and with the packs.
+7. The runs that are planned: about $3 with Luna once OpenAI's limit is raised, and up to $100 with Claude models outside.
