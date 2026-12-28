@@ -43,9 +43,11 @@ class Town:
     def people(self):
         """Folders for all of them. `ada` stays as she is, and only shows what a new one looks like."""
         os.makedirs(self.path + "/parts", exist_ok=True); open(self.path + "/parts/tide.js", "w").write(PART); self.kind = {}
+        # A line hears only the agent that it wrote to last, and those that it watches. So each line has agents of its own, by their names.
+        self.lots = 1 + max(0, min(self.count, 5_000) // 100)
         kinds = [k for k, (share, _, _) in KINDS.items() for _ in range(share)]; self.rng.shuffle(kinds)
         for i in range(self.count):
-            n, k = f"a{i}", kinds[i % 100]; to = f"{self.path}/agents/{n}"; shutil.copytree(self.path + "/agents/ada", to); self.kind[n] = k; more = "gather 0\n"
+            n, k = f"g{i % self.lots}-{i}", kinds[i % 100]; to = f"{self.path}/agents/{n}"; shutil.copytree(self.path + "/agents/ada", to); self.kind[n] = k; more = "gather 0\n"
             if k == "skilled":
                 more += "run ls\npart tide any\n"
                 for s in range(8): os.makedirs(f"{to}/skills/way{s}"); open(f"{to}/skills/way{s}/SKILL.md", "w").write(f"---\ndescription: what to do about a {WORDS[s]}\n---\n" + "Look at it twice before you begin. " * 40)
@@ -59,8 +61,8 @@ class Town:
             except OSError:
                 if self.host.poll() is not None: raise RuntimeError(open(self.top + "/log").read()[-2000:])
                 time.sleep(0.0005)
-        took = (time.perf_counter() - t) * 1e3; self.lines += [Client(self.path + "/harness.sock") for _ in range(max(0, min(self.count, 5_000) // 100))]
-        for c in self.lines: c.s.settimeout(300)
+        took = (time.perf_counter() - t) * 1e3; self.lines += [Client(self.path + "/harness.sock") for _ in range(self.lots - 1)]
+        for i, c in enumerate(self.lines): c.s.settimeout(300); c.send(watch=f"g{i}-")
         return took
     def stop(self):
         for c in self.lines: c.close()
@@ -68,7 +70,7 @@ class Town:
     def all_hear(self, who):
         """One message to each at the same moment. Answers how long each waited, by kind, and how long all of it took."""
         began, waits, by = {}, {k: [] for k in KINDS}, {}
-        for i, n in enumerate(who): by.setdefault(i % len(self.lines), []).append(n)
+        for n in who: by.setdefault(int(n[1:].split("-")[0]), []).append(n)
         start = time.perf_counter()
         for i, ns in by.items():
             for n in ns: began[n] = time.perf_counter(); self.lines[i].send(to=n, say=f"The {self.rng.choice(WORDS)} by the {self.rng.choice(WORDS)} is number {self.rng.randrange(10_000)}.")
@@ -110,12 +112,12 @@ def lived(bin, count):
         loud, others = who[0], who[1:51]; c = t.Client(t.path + "/harness.sock"); before = time.perf_counter()
         for i in range(300): c.send(to=loud, say=f"Number {i}. " + "Look at this. " * 20)
         waits, _ = t.all_hear(others); out["beside_a_flood_ms"] = rounded(pct([x for v in waits.values() for x in v])); c.close()
-        # Everything due in one minute.
+        # Everything due in one minute. The pretend model only says something and does nothing, so each is reminded once and asks again.
         due = t.names[::5]; now = time.time(); at = (int(now + len(due) / 2_000 + 20) // 60 + 1) * 60; words = time.strftime("%Y-%m-%d %H:%M", time.gmtime(at))
         for n in due: t.lines[0].send(change="plan", of=n, key="tide", text="Look at the tide", at=words); t.lines[0].until("changed")
         time.sleep(max(0, at - time.time() - 1)); n = t.asked(); seen = []; pids = below(t.host.pid); u = used(pids)
-        while (k := t.asked() - n) < len(due) and time.time() < at + 600: seen.append((time.time() - at, k)); time.sleep(0.02)
-        took = time.time() - at; out["due_at_once"] = {"agents": len(due), "asked": t.asked() - n, "first_s": next((s for s, k in seen if k), took), "half_s": next((s for s, k in seen if k >= len(due) / 2), took), "all_s": took, "a_second": len(due) / took, "processor_s": used(pids) - u}
+        while (k := t.asked() - n) < 2 * len(due) and time.time() < at + 600: seen.append((time.time() - at, k)); time.sleep(0.02)
+        took = time.time() - at; out["due_at_once"] = {"agents": len(due), "asked": t.asked() - n, "first_s": next((s for s, k in seen if k), took), "half_s": next((s for s, k in seen if k >= len(due)), took), "all_s": took, "a_second": len(due) / took, "processor_s": used(pids) - u}
         time.sleep(3); out["after_own_kb"] = own_kb(below(t.host.pid)); out["errors"] = open(t.top + "/log").read()[-500:]
         return rounded(out)
     finally: t.close()
