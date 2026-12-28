@@ -46,6 +46,7 @@ packs/research/tests/test.py
 packs/learning/tests/test.py
 packs/learning/tests/controls.py
 packs/assistant/tests/test.py
+packs/assistant/tests/test_week.py
 packs/assistant/tests/controls.py
 packs/voice/tests/test_sound.py
 packs/voice/tests/test.py

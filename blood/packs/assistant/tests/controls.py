@@ -13,15 +13,20 @@ BREAKS = [
     ("what was brought at once comes once more", "parts/urgent.js", 'host.call("cancel", { key: HELD, sure: true }); return w.text', "return w.text", "says_what_is_urgent"),
     ("a goal is never looked at again", "parts/goals.js", '<= day(host.now(), host.look("me").offset)', '< ""', "a_goal_comes"),
     ("no quiet hours", "settings", "quiet 22:00-07:30", "quiet 22:00-22:01", "waits_for_the_morning"),
+    ("a correction isn't kept", "skills/morning/SKILL.md", "goes into the note `overview` with `remember`", "is good to know", "week_of_mornings", "test_week.py"),
+    ("nobody notes what was told", "skills/morning/SKILL.md", "bring the note `told` up to date with `remember`", "think of what comes next", "week_of_mornings", "test_week.py"),
+    ("a mail is judged by its subject", "skills/morning/SKILL.md", "Read those", "Think of those", "week_of_mornings", "test_week.py"),
+    ("the overview of the morning comes at night", "skills/morning/SKILL.md", "If it is evening already", "If you are tired", "was_missed", "test_week.py"),
+    ("no quiet hours before the overview", "settings", "quiet 22:00-07:30", "quiet 22:00-22:01", "week_of_mornings", "test_week.py"),
 ]
 if __name__ == "__main__":
     bad = ran = 0
-    for what, part, old, new, test in BREAKS:
+    for what, part, old, new, test, *file in BREAKS:
         if not all(w in what for w in " ".join(sys.argv[1:]).split()): continue
         ran += 1
         with tempfile.TemporaryDirectory(prefix="assistant-control-") as d:
             shutil.copytree(PACK, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("tests")); at = f"{d}/{part}"; text = open(at).read(); assert text.count(old) == 1, (what, text.count(old)); open(at, "w").write(text.replace(old, new))
-            out = subprocess.run([sys.executable, HERE + "/test.py", test], env={**os.environ, "ASSISTANT_PACK": d}, capture_output=True, text=True, timeout=120)
+            out = subprocess.run([sys.executable, f"{HERE}/{(file or ['test.py'])[0]}", test], env={**os.environ, "ASSISTANT_PACK": d}, capture_output=True, text=True, timeout=120)
             # It has to fail in what the test looks at, and not because the broken part can't be added.
             seen = "FAILS" in out.stdout and ("AssertionError" in out.stderr or "TimeoutError" in out.stderr) and "in add\n" not in out.stderr; bad += not seen
             print("noticed    " if seen else "NOT NOTICED", what, flush=True)
