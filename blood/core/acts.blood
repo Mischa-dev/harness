@@ -101,7 +101,8 @@ fn State.too_early(s: State, mark: u64, name: str, arguments: str) -> Option<str
         // Long enough to try again if something was down.
         if d.at != NEWS || s.parts.news.any({ n => n.key == d.key && n.at > s.at - DAY }) { continue }
         let (what, then) = d.both()
-        if !is_for(arguments, then) { continue }
+        // What has a day of its own as well doesn't wait for this.
+        if !is_for(arguments, then) || s.due.any({ o => o.at != NEWS && is_for(arguments, o.text) }) { continue }
         // It may have looked for itself.
         let found = s.messages.any({ m => m.at >= s.budget.last && m.parts.any({ p => if p is .Result { text, failed: false, .. } { is_about(text, what) } else { false } }) })
         if !found { return .Some("Not run, because it seems too early. You are to do it when this happens: ${brief(what)}. Nothing new says that it has. If somebody told you, or this is about something else, call it again. If not, leave it: it stays on your list.") }

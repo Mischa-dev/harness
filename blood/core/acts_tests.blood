@@ -103,6 +103,14 @@ priv fn told(s: State, words: str) -> State {
     out
 }
 
+test "what is on a day isn't held back because news could still call it off" {
+    let off: Event = .Planned { due: .{ key: "off", text: "Owner says K-8783 is settled -> Cancel the Monday reminder. Do not send Tove a note about K-8783.", at: NEWS } }
+    let monday: Event = .Planned { due: .{ key: "monday", text: "If nobody said that K-8783 is settled, send Tove a note about it.", at: 1_900_000_000_000 } }
+    let (alone, both) = (after([off.clone(), asks("cy", .Team, "chat/1"), ask()]), after([off.clone(), monday.clone(), asks("cy", .Team, "chat/1"), ask()]))
+    assert alone.second_thought(1, "note", "{\"to\":\"Tove\",\"ref\":\"K-8783\"}", 0) is .Some(_)
+    assert both.second_thought(1, "note", "{\"to\":\"Tove\",\"ref\":\"K-8783\"}", 0) is .None
+}
+
 test "no more acts are kept than are of use" {
     let s = State {}
     for i in 1u64..40u64 {
