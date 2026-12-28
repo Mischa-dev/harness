@@ -1141,8 +1141,10 @@ def test_a_conversation_in_a_terminal():
         if not a.tools: return say("It was paid.")
         if "earlier call" in n: return say("Rent is paid.")
         if "rent please" in n: return say("I asked you.") if results(a) else call("bank__pay", bill="rent\u202e \x1b[2J")
+        # Whoever types fast enough is heard while "steer" is still being answered, and then both stand there.
+        if "slow again" in n: return slowly(*[f"more{i} " for i in range(300)], pause=0.01)
         if "steer" in n: return say("Steered.")
-        if "slow" in n: return slowly(*[("more" if "slow again" in n else "word") + f"{i} " for i in range(300)], pause=0.01)
+        if "slow" in n: return slowly(*[f"word{i} " for i in range(300)], pause=0.01)
         if "wide" in n: return say("\u732b" * 60 + " \x1b]0;title\x07\x1b[31mred\x1b[0m\u202e end")
         if results(a): return say("There is **one** file.")
         return call("look", path=".") if "look" in n else say("Hello, Sam.")
