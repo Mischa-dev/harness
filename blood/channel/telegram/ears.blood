@@ -4,7 +4,7 @@ namespace harness.telegram
 fn listen(p: harness.channel.Place, main: str) needs { Air } {
     let c = harness.net.Client.new(line_to(p)) catch { _ => { p.warn("there are too many open files"); return } }
     defer c.close()
-    greet(p, main, mut c)
+    let me = greet(p, main, mut c)
     let (after, wait) = (0i64, 0u64)
     while true {
         let news = ask(mut c, "getUpdates", "{\"timeout\":50,\"limit\":20,\"offset\":$after,\"allowed_updates\":[\"message\",\"callback_query\"]}") catch { harness.channel.Declined { status, why, wait_ms } => {
@@ -17,7 +17,7 @@ fn listen(p: harness.channel.Place, main: str) needs { Air } {
         for i in 0..news.len() {
             let .Some(u) = news.at_view(i) else { break }
             // One that can't be handed over now is asked for again, and nothing after it goes first.
-            let done = try { hear(p, main, mut c, u)?; true } catch { harness.channel.Declined { why, wait_ms, .. } => {
+            let done = try { hear(p, main, me, mut c, u)?; true } catch { harness.channel.Declined { why, wait_ms, .. } => {
                 wait = harness.channel.longer(wait, wait_ms)
                 if wait > 30_000 { p.warn("a message can't be fetched ($why). The next try is in ${wait / 1_000} s") }
                 std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
@@ -31,9 +31,12 @@ fn listen(p: harness.channel.Place, main: str) needs { Air } {
     }
 }
 
+/// The bot, as Telegram knows it.
+struct Me { id: i64, name: str }
+
 /// Finds out what the bot is called, and says at the terminal how to reach it. The first time that is with a
 /// number, and a wrong key isn't worth keeping.
-priv fn greet(p: harness.channel.Place, main: str, mut c: harness.net.Client) needs { Air } {
+priv fn greet(p: harness.channel.Place, main: str, mut c: harness.net.Client) -> Me needs { Air } {
     loop (wait: u64 = 0) {
         // The broker takes a moment.
         std.sys.Clock.sleep(std.time.millis(if wait == 0 { 20 } else { wait.to_i64() }))
@@ -46,49 +49,75 @@ priv fn greet(p: harness.channel.Place, main: str, mut c: harness.net.Client) ne
             continue(if wait < 1_000 { wait * 2 + 20 } else { harness.channel.longer(wait, wait_ms) })
         } }
         let bot = harness.own.text(me, "username")
+        let it = Me { id: harness.own.number(me, "id") ?? 0, name: bot.clone() }
         let people = harness.host.people_in(p.root) ?? harness.host.People {}
         if people.all.any({ x => x.accounts.any({ a => harness.host.channel_of(a) == p.name }) }) {
             harness.channel.say("$main can be reached at @$bot on Telegram. Ctrl-C ends that, and nothing gets lost meanwhile.\n")
-            return
+            return it
         }
-        let number = p.offer(harness.host.ME) catch { _ => { p.warn("a number can't be made. Try `telegram pair owner`"); return } }
+        let number = p.offer(harness.host.ME) catch { _ => { p.warn("a number can't be made. Try `telegram pair owner`"); return it } }
         harness.channel.say("Now send this to @$bot on Telegram: $number\n")
-        return
+        return it
     }
 }
 
 /// One update. It comes back once the agent has it.
-priv fn hear(p: harness.channel.Place, main: str, mut c: harness.net.Client, u: std.json.Value) needs { Air } fails { harness.channel.Declined } {
+priv fn hear(p: harness.channel.Place, main: str, me: Me, mut c: harness.net.Client, u: std.json.Value) needs { Air } fails { harness.channel.Declined } {
     if u.get_view("callback_query") is .Some(q) { pressed(p, mut c, q); return }
     let .Some(m) = u.get_view("message") else { return }
-    let chat = private_chat(m)
+    let (chat, group) = chat_in(m)
     if chat == 0 { return }
-    let by = p.account("$chat")
+    let (by, at, place) = (p.account("$chat"), "", "")
     let id = harness.own.number(m, "message_id") ?? 0
-    let text = harness.own.text(m, "text")
-    if text == "" { text = harness.own.text(m, "caption") }
-    let paired = p.pair(by, text) catch {
+    let key = "m$id"
+    let (paired, people, text, meant) = try {
+        let people = harness.host.people_in(p.root)?
+        let text = named(p, people, m)
+        let said: Option<str> = if group { to_bot(text, me, m) } else { .Some(text.clone()) }
+        let meant = said is .Some(_)
+        if said is .Some(s) { text = s.clone() }
+        // A group that has grown goes on under another number.
+        if harness.own.number(m, "migrate_to_chat_id") is .Some(new) && people.who(by) is .Some(g) && g.name != "" && people.who(p.account("$new")) is .None { harness.channel.add_person(p.root, g.name, p.account("$new"), false)? }
+        (p.pair(by, text, group)?, people, text, meant)
+    } catch {
         std.sys.IoError { path, kind } => { p.warn("$path: ${kind.message()}"); fail harness.channel.Declined { status: 0, why: "the disk failed" } }
         harness.settings.Problem { file, line, what } => { p.warn("$file:$line: $what"); fail harness.channel.Declined { status: 0, why: "the file `people` has a mistake" } }
     }
-    match paired {
-        .No => {}
-        .Wrong => return
-        .Now(_) | .Before => {
-            // Not a message, because only one thread sends those.
-            let _ = try ask(mut c, "setMessageReaction", "{\"chat_id\":$chat,\"message_id\":$id,\"reaction\":[{\"type\":\"emoji\",\"emoji\":\"👍\"}]}")
-            if paired is .Now(who) { harness.channel.say("$main can be reached by ${if who == harness.host.ME { "you" } else { who }} now.\n") }
-            return
+    if !(paired is .No) {
+        if paired is .Wrong { return }
+        react(mut c, chat, id, !(paired is .Misplaced))
+        if paired is .Now(who) { harness.channel.say("$main can be reached by ${if who == harness.host.ME { "you" } else { who }} now.\n") }
+        if paired is .Misplaced { p.warn("a number for a group counts only there, and one for a person only in private. If a group has read it, make a new one") }
+        return
+    }
+    if group {
+        // One that the owner hasn't turned on is as if she weren't there.
+        let .Some(g) = people.who(by) else { return }
+        if g.name == "" { return }
+        let who = person(m)
+        if !meant || who == 0 { return }
+        let topic = if harness.agent.is_true(m, "is_topic_message") { harness.own.number(m, "message_thread_id") ?? 0 } else { 0 }
+        at = if topic == 0 { by.clone() } else { "$by/$topic" }
+        // The owner's name for it, since anybody there may change its own.
+        place = "${g.name}, where everybody reads your answer"
+        // The same number from the same person can be there in private too.
+        key = "${at[p.name.len() + 1..]} m$id"
+        if counts_alone("$chat") {
+            count(p, "in$chat", id)
+            // Not one of the numbers that all the others share.
+            key.push(".")
         }
+        by = p.account("$who")
     }
     if text.starts_with("/start") { return }
     if text == "/stop" || text == "/resume" {
-        let _ = p.bring("{\"to\":${std.json.encode(main)},\"by\":${std.json.encode(by)},\"key\":\"m$id\",\"${text[1..]}\":true}")
+        let done = p.bring("{\"to\":${std.json.encode(main)},\"by\":${std.json.encode(by)},\"key\":\"$key\",\"${text[1..]}\":true}")
+        // A stranger isn't told anything.
+        if done is .Kept || done is .Refused(_) { react(mut c, chat, id, done is .Kept) }
         return
     }
     let files: Vec<harness.channel.Brings> = []
     // Nobody needs to fetch what nobody will read.
-    let people = harness.host.people_in(p.root) ?? harness.host.People {}
     let welcome = people.strangers > 0 || people.who(by) is .Some(_)
     if attached(m) is .Some(file) && welcome {
         let (file_id, name) = file
@@ -103,15 +132,79 @@ priv fn hear(p: harness.channel.Place, main: str, mut c: harness.net.Client, u: 
     // Someone else wrote what they pass on, so a reader looks at it first.
     let passed_on = m.get_view("forward_origin") is .Some(_) || m.get_view("forward_date") is .Some(_)
     let copied = !files.is_empty()
-    let _ = p.bring((harness.channel.Message { by, key: "m$id", name: name_of(m), text, passed_on, files }).line(main))
+    let _ = p.bring((harness.channel.Message { by, key, name: name_of(m), text, passed_on, files, at, place }).line(main))
     if copied { let _ = try std.sys.Fs.remove("${p.folder()}/in") }
 }
 
-/// The number of the private chat a message is from, or 0. In a group, anyone could speak. In a private chat
-/// it is the number of the person.
-fn private_chat(m: std.json.Value) -> i64 {
-    let .Some(chat) = m.get_view("chat") else { return 0 }
-    if harness.own.text(chat, "type") == "private" { harness.own.number(chat, "id") ?? 0 } else { 0 }
+/// An answer without words, because only one thread sends messages.
+priv fn react(mut c: harness.net.Client, chat: i64, id: i64, good: bool) needs { harness.net.Host } {
+    let _ = try ask(mut c, "setMessageReaction", "{\"chat_id\":$chat,\"message_id\":$id,\"reaction\":[{\"type\":\"emoji\",\"emoji\":\"${if good { "👍" } else { "👎" }}\"}]}")
+}
+
+/// The number of the chat a message is from, and whether several are in it. In a private chat it is the number of the person.
+/// 0 is one that nobody is heard in.
+fn chat_in(m: std.json.Value) -> (i64, bool) {
+    let .Some(chat) = m.get_view("chat") else { return (0, false) }
+    let (kind, number) = (harness.own.text(chat, "type"), harness.own.number(chat, "id") ?? 0)
+    if kind == "private" { (number, false) } else if kind == "group" || kind == "supergroup" { (number, true) } else { (0, false) }
+}
+
+/// The number of whoever wrote in a group, or 0. Who writes in the name of the group or of a channel is nobody we could
+/// know, and bots that answer each other never stop.
+fn person(m: std.json.Value) -> i64 {
+    let .Some(from) = m.get_view("from") else { return 0 }
+    if m.get_view("sender_chat") is .Some(_) || harness.agent.is_true(from, "is_bot") { 0 } else { harness.own.number(from, "id") ?? 0 }
+}
+
+/// What is said to the bot in a group, without its name in front, or nothing if it is only said near it. It is meant if its
+/// name is in it, or if it answers one of its messages.
+fn to_bot(text: str, me: Me, m: std.json.Value) -> Option<str> {
+    let (name, from) = ("@${me.name}", 0u64)
+    loop {
+        let i = text.find_fold_from(name, from) catch { _ => break }
+        from = i + name.len()
+        // `@ada_bot2` is another one.
+        if from < text.len() && (std.text.is_ascii_alnum(text.byte(from)) || text.byte(from) == '_') { continue }
+        let (before, after) = (text[..i].clone(), text[from..].trim().clone())
+        // `/stop@ada_bot` is how Telegram itself writes a command in a group.
+        let command = before.starts_with("/") && !before.contains(" ") && !before.contains("\n")
+        if before.trim() != "" && !command { return .Some(text.clone()) }
+        if !command && (after.starts_with(",") || after.starts_with(":")) { after = after[1..].trim().clone() }
+        return .Some(if after != "" { after } else if command { before } else { text.clone() })
+    }
+    // Everything in a topic looks like an answer to the message that began it, and the bot may have begun it.
+    let .Some(to) = m.get_view("reply_to_message") else { return .None }
+    if to.get_view("forum_topic_created") is .Some(_) { return .None }
+    if to.get_view("from") is .Some(f) && harness.own.number(f, "id") == .Some(me.id) { .Some(text.clone()) } else { .None }
+}
+
+/// The words of a message. Somebody who has no `@name` is mentioned by what they call themselves. If that is a stranger it is
+/// for the reader alone, so their account stands there, or what the owner calls them.
+fn named(p: harness.channel.Place, people: harness.host.People, m: std.json.Value) -> str {
+    let (text, marks) = (harness.own.text(m, "text"), "entities")
+    if text == "" { text = harness.own.text(m, "caption"); marks = "caption_entities" }
+    let .Some(all) = m.get_view(marks) else { return text }
+    for i in 0..all.len() {
+        // From the end, so the places of the others stay right.
+        let .Some(e) = all.at_view(all.len() - 1 - i) else { continue }
+        let .Some(user) = e.get_view("user") else { continue }
+        let name = p.account("${harness.own.number(user, "id") ?? 0}")
+        if people.who(name) is .Some(k) && k.name != "" { name = k.name.clone() }
+        let start = harness.own.number(e, "offset") ?? 0
+        let end = start + std.num.max<i64>(harness.own.number(e, "length") ?? 0, 0)
+        text = "${text[..place_of(text, start)]}@$name${text[place_of(text, end)..]}"
+    }
+    text
+}
+
+/// Telegram counts in halves of UTF-16.
+priv fn place_of(text: str, n: i64) -> u64 {
+    let seen: i64 = 0
+    for (at, c) in text.char_indices() {
+        if seen >= n { return at }
+        seen += if c > 0xFFFF { 2 } else { 1 }
+    }
+    text.len()
 }
 
 priv fn name_of(m: std.json.Value) -> str {
@@ -123,10 +216,10 @@ priv fn name_of(m: std.json.Value) -> str {
 fn attached(m: std.json.Value) -> Option<(str, str)> {
     // There is one for each size. The last is the largest.
     if m.get_view("photo") is .Some(sizes) { if sizes.at_view(sizes.len().saturating_sub(1)) is .Some(p) { return .Some((harness.own.text(p, "file_id"), "photo.jpg")) } }
-    for (kind, name) in [("document", "file"), ("voice", "voice.ogg"), ("audio", "audio.mp3"), ("video", "video.mp4"), ("video_note", "video.mp4"), ("animation", "animation.mp4"), ("sticker", "sticker.webp")] {
-        if m.get_view(kind) is .Some(f) {
+    for kind in "document/voice.ogg/audio.mp3/video.mp4/video_note.mp4/animation.mp4/sticker.webp".split("/") {
+        if m.get_view(kind[..kind.find(".") ?? kind.len()]) is .Some(f) {
             let own = harness.own.text(f, "file_name")
-            return .Some((harness.own.text(f, "file_id"), if own == "" { name.clone() } else { own }))
+            return .Some((harness.own.text(f, "file_id"), if own == "" { kind.clone() } else { own }))
         }
     }
     .None

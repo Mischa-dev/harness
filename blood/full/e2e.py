@@ -1622,7 +1622,7 @@ def test_an_agent_on_the_phone():
     try:
         paid = with_server(h, {"pay": "ask"}); c = h.start(); shown = bot.start(tg.KEY)
         word = re.search(r"@ada_bot on Telegram: (\d{8})", shown.readline() + shown.readline()).group(1)
-        tg.writes("00000000", who=666); tg.writes(word, who=8, kind="group"); tg.writes(word); assert "can be reached by you" in shown.readline()
+        tg.writes("00000000", who=666); tg.writes("hello all", who=8, kind="group"); tg.writes(word); assert "can be reached by you" in shown.readline()
         assert "person owner\naccount telegram:7\n" in open(h.path + "/people").read()
         assert os.stat(h.path + "/channels/telegram/key").st_mode & 0o777 == 0o600
         tg.writes("hello"); assert tg.hears("You said:")["chat_id"] == 7

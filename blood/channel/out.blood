@@ -232,8 +232,10 @@ pub fn Place.speak(p: Place, main: str, longest: u64, act: Do -> Result<i64, Dec
                             for t in mut typing { t.until = until }
                             let key = harness.own.text(v, "kept")
                             if key.starts_with("${p.name}:") {
-                                let gap = key.find(" ") ?? key.len()
-                                let to = key[p.name.len() + 1..gap].clone()
+                                // `telegram:7 m12`, or `telegram:7 -45/3 m12` for what was said where several are.
+                                let gap = key.rfind(" ") ?? key.len()
+                                let first = key.find(" ") ?? gap
+                                let to = if first < gap { key[first + 1..gap].clone() } else { key[p.name.len() + 1..gap].clone() }
                                 newest = std.num.max<i64>(newest, number_in(key[gap..]))
                                 typing.retain { t => t.to != to }
                                 typing.push(.{ to, until })

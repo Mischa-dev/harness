@@ -10,6 +10,8 @@ telegram                 carry messages. The first time, it asks for the bot's k
                          pair your phone. `harness phone` is the same
 telegram pair owner      a number that makes another account yours
 telegram pair NAME       a number that makes an account that of someone you know
+telegram pair --place NAME
+                         a number that turns it on in a group, which is called NAME from then on
 """
 const SERVER: str = "https://api.telegram.org"
 
@@ -23,9 +25,12 @@ pub fn main() -> u8 {
             if !std.sys.Fs.exists("${p.root}/settings")? { fail harness.channel.oops("There is no harness here yet. Make one with `harness init`.") }
             // With an address it speaks to that instead, which is for tests.
             if args.is_empty() || args.len() == 1 && args[0].starts_with("http") { run(p, if args.is_empty() { SERVER } else { args[0] })?; return 0 }
-            if args.len() == 2 && args[0] == "pair" {
+            let shared = args.len() == 3 && args[1] == "--place"
+            if args.len() == 2 && args[0] == "pair" || shared && args[0] == "pair" {
                 if !std.sys.Fs.exists("${p.folder()}/settings")? { fail harness.channel.oops("There is no bot yet. Run `telegram` first.") }
-                harness.channel.say("Within an hour, they send this to the bot: ${p.offer(args[1])?}\n")
+                if shared && args[2] == harness.host.ME { fail harness.channel.oops("A group can't be you. Give it a name of its own.") }
+                let number = p.offer(args[args.len() - 1], shared)?
+                harness.channel.say("Within an hour, ${if shared { "somebody says this in the group, with the bot's name in front, as in `@your_bot 12345678`" } else { "they send this to the bot" }}: $number\n")
                 return 0
             }
             std.sys.Stdio.eprintln(USAGE.trim_end())
