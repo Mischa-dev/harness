@@ -71,6 +71,10 @@ def go(o):
         wrong = [f"{n}: another file" for n, d in plan["files"].items() if hashlib.sha256((more / n).read_bytes()).hexdigest() != d]
         if git("log", "--format=%H", "--", s["plan"]) != commit: wrong.append("the plan was changed after it was made")
         mine = plan.get("stages", {}).get(s["name"], {}); wrong += [f"stages.json and the plan have another {k}" for k, v in (("arms", s["arms"]), ("model", s["model"]), ("effort", s["effort"]), ("tasks of each family", s["seeds each"])) if mine and mine.get(k) != v]
+        # The same source gives the same program, byte for byte, so what was frozen can be told from what wasn't.
+        for a, d in plan.get("programs", {}).items():
+            at_ = pathlib.Path(json.loads(pathlib.Path(known["places"]).read_text()).get(a, {}).get("programs", "nowhere")) / "harness"
+            if not at_.exists() or hashlib.sha256(at_.read_bytes()).hexdigest() != d: wrong.append(f"{a} isn't the program that the plan froze. Run outside/get.sh again at this commit")
         if wrong: sys.exit("\n".join(wrong))
         seeds = judge.seeds({"tasks of each family": s["seeds each"]}, judge.key(at, commit)); families = plan["families"]
     else: seeds, families = s["seeds"], s["families"]

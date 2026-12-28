@@ -1,5 +1,5 @@
 """The paid part on another machine, with a provider that is a small server in this file. Nothing here costs money or leaves the machine."""
-import base64, contextlib, http.server, io, json, os, pathlib, signal, subprocess, sys, tarfile, tempfile, threading, time, unittest
+import base64, contextlib, hashlib, http.server, io, json, os, pathlib, signal, subprocess, sys, tarfile, tempfile, threading, time, unittest
 from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT / "outside")]
 import outside
@@ -81,6 +81,20 @@ class Outside(unittest.TestCase):
         code, said = self.do("pack", "--words"); self.assertEqual(code, 0, said); t = tarfile.open(said.splitlines()[0]); got = {m.name: t.extractfile(m).read() for m in t if m.isfile()}; self.assertNotIn(b"hidden", b"".join(got.values())); self.assertIn(b'"calls": 1', got["c.jsonl"]); self.assertIn(b"not ready", got["c.void.jsonl"])
     def test_what_our_own_gate_refused_is_shown(self):
         self.ready(); self.do("open"); self.do("stage", "a"); f = outside.TOP / "a" / "runs.jsonl"; rows = outside.run.runs(outside.TOP / "a"); rows[0]["elsewhere"] = {"refused: document can be more": 2}; f.write_text("".join(json.dumps(r) + "\n" for r in rows)); self.assertIn("refused: minimal 2", self.do("status")[1])
+    def test_a_held_out_stage_keeps_to_its_plan(self):
+        """In a repository of its own: the plan is pushed, its number is drawn, and only then and only with what was frozen does it begin."""
+        top = pathlib.Path(self.t.name) / "repo"; more = top / "lab" / "f"; more.mkdir(parents=True); (more / "x.py").write_text("FAMILIES = {}")
+        def git(*a): return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", "-C", str(top), *a], capture_output=True, text=True, check=True).stdout.strip()
+        folder = pathlib.Path(self.t.name) / "programs"; folder.mkdir(); (folder / "harness").write_text("frozen"); self.places.write_text(json.dumps({"harness": {"programs": str(folder)}}))
+        c = self.all["stages"][2] | {"plan": "lab/p.json"}; mine = {"arms": c["arms"], "model": c["model"], "effort": c["effort"], "tasks of each family": 1}; self.all["stages"][2] = c
+        plan = {"folder": "lab/f", "files": {"x.py": hashlib.sha256(b"FAMILIES = {}").hexdigest()}, "families": ["finish"], "programs": {"harness": hashlib.sha256(b"frozen").hexdigest()}, "beacon": {"url": "", "at": 0, "from": "noon"}, "stages": {"c": mine}}
+        git("init", "-q"); (top / "lab" / "p.json").write_text(json.dumps(plan)); git("add", "."); git("commit", "-qm", "plan")
+        with mock.patch.object(outside, "ROOT", top):
+            self.ready(); self.do("open"); again = lambda: self.do("stage", "c", "--anyway")[1]; self.assertIn("isn't drawn yet", again()); self.assertEqual(self.p.heads, [])
+            outside.judge.draw(top / "lab" / "p.json", lambda url: b"1"); (folder / "harness").write_text("newer"); self.assertIn("isn't the program that the plan froze", again()); (folder / "harness").write_text("frozen")
+            (more / "x.py").write_text("#"); self.assertIn("x.py: another file", again()); (more / "x.py").write_text("FAMILIES = {}"); c["effort"] = "high"; self.assertIn("another effort", again()); c["effort"] = "medium"; self.assertEqual(self.p.heads, [])
+            said = again(); self.assertIn("The stage is over", said); self.assertNotIn("NO [", said); [seed] = outside.judge.seeds({"tasks of each family": 1}, outside.judge.key(top / "lab" / "p.json", git("rev-parse", "HEAD"))); self.assertIn(f"finish-{seed}", said)
+            (top / "lab" / "p.json").write_text(json.dumps(plan | {"x": 1})); git("commit", "-qam", "changed"); self.ready(); self.assertIn("changed after it was made", again())
     def test_no_held_out_tasks_before_their_plan(self): self.ready(); self.do("open"); self.assertIn("plan for the held-out tasks isn't there", self.do("stage", "c", "--anyway")[1])
     def test_the_limits_fit_under_the_ceiling(self):
         real = json.loads((ROOT / "outside" / "stages.json").read_text()); self.assertLessEqual(sum(s["most"] for s in real["stages"]), real["ceiling"]); self.assertEqual(real["ceiling"], 100)
