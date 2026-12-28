@@ -181,6 +181,11 @@ SPLIT ?= dev
 context-bench: $(OUT)/iq-ask
 	@python3 iq/bench.py context --split $(SPLIT)
 
+# The search alone, on long talks that aren't ours: DATA=FILE, which `python3 iq/locomo.py --fetch FOLDER` gets. They may not be used
+# commercially, so they aren't here. The first three lives are for trying things.
+locomo: $(OUT)/iq-ask
+	@IQ_ASK=$(abspath $(OUT))/iq-ask python3 iq/locomo.py $(DATA) --lives 3,4,5,6,7,8,9 --out docs/locomo.json
+
 # The same with a small model on this machine, which is slow: over a minute for a question. IQ_MODELS is
 # a folder outside the repository. `python3 iq/bench.py estimate` says what a paid model would cost.
 MODEL ?= qwen3-4b

@@ -1,0 +1,273 @@
+{
+ "data": {
+  "from": "https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json",
+  "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4"
+ },
+ "lives": [
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9
+ ],
+ "ways": {
+  "ours, 2,500 bytes": {
+   "questions": 1150,
+   "whole_lines_bytes": 1666,
+   "request_bytes": 7766,
+   "all_in_sight": {
+    "ours": 0.5148,
+    "the newest": 0.0104,
+    "BM25": 0.4757,
+    "BM25 with its neighbours": 0.5217
+   },
+   "part_in_sight": {
+    "ours": 0.5691,
+    "the newest": 0.0114,
+    "BM25": 0.5185,
+    "BM25 with its neighbours": 0.5623
+   },
+   "by_kind": {
+    "several lines together": {
+     "questions": 206,
+     "ours": 0.1165,
+     "the newest": 0.0,
+     "BM25": 0.068,
+     "BM25 with its neighbours": 0.0243
+    },
+    "when": {
+     "questions": 230,
+     "ours": 0.5783,
+     "the newest": 0.0087,
+     "BM25": 0.5217,
+     "BM25 with its neighbours": 0.5522
+    },
+    "with common sense": {
+     "questions": 73,
+     "ours": 0.2192,
+     "the newest": 0.0,
+     "BM25": 0.1781,
+     "BM25 with its neighbours": 0.1644
+    },
+    "one line": {
+     "questions": 641,
+     "ours": 0.6537,
+     "the newest": 0.0156,
+     "BM25": 0.624,
+     "BM25 with its neighbours": 0.7114
+    }
+   },
+   "more_than": {
+    "the newest": [
+     50.4,
+     48.9,
+     51.7
+    ],
+    "BM25": [
+     3.9,
+     2.9,
+     5.0
+    ],
+    "BM25 with its neighbours": [
+     -0.7,
+     -4.3,
+     2.5
+    ]
+   }
+  },
+  "ours, 5,000 bytes": {
+   "questions": 1150,
+   "whole_lines_bytes": 3152,
+   "request_bytes": 9827,
+   "all_in_sight": {
+    "ours": 0.5739,
+    "the newest": 0.0252,
+    "BM25": 0.5278,
+    "BM25 with its neighbours": 0.5809
+   },
+   "part_in_sight": {
+    "ours": 0.6359,
+    "the newest": 0.0282,
+    "BM25": 0.5821,
+    "BM25 with its neighbours": 0.6317
+   },
+   "by_kind": {
+    "several lines together": {
+     "questions": 206,
+     "ours": 0.165,
+     "the newest": 0.0,
+     "BM25": 0.0971,
+     "BM25 with its neighbours": 0.0777
+    },
+    "when": {
+     "questions": 230,
+     "ours": 0.6391,
+     "the newest": 0.0174,
+     "BM25": 0.5696,
+     "BM25 with its neighbours": 0.5957
+    },
+    "with common sense": {
+     "questions": 73,
+     "ours": 0.2192,
+     "the newest": 0.0137,
+     "BM25": 0.1918,
+     "BM25 with its neighbours": 0.2055
+    },
+    "one line": {
+     "questions": 641,
+     "ours": 0.7223,
+     "the newest": 0.0374,
+     "BM25": 0.6895,
+     "BM25 with its neighbours": 0.78
+    }
+   },
+   "more_than": {
+    "the newest": [
+     54.9,
+     52.4,
+     56.7
+    ],
+    "BM25": [
+     4.6,
+     2.7,
+     6.7
+    ],
+    "BM25 with its neighbours": [
+     -0.7,
+     -2.8,
+     1.1
+    ]
+   }
+  },
+  "ours, 10,000 bytes": {
+   "questions": 1150,
+   "whole_lines_bytes": 5653,
+   "request_bytes": 13372,
+   "all_in_sight": {
+    "ours": 0.6339,
+    "the newest": 0.0513,
+    "BM25": 0.5765,
+    "BM25 with its neighbours": 0.6426
+   },
+   "part_in_sight": {
+    "ours": 0.7026,
+    "the newest": 0.0608,
+    "BM25": 0.6375,
+    "BM25 with its neighbours": 0.6979
+   },
+   "by_kind": {
+    "several lines together": {
+     "questions": 206,
+     "ours": 0.2233,
+     "the newest": 0.0,
+     "BM25": 0.1456,
+     "BM25 with its neighbours": 0.1214
+    },
+    "when": {
+     "questions": 230,
+     "ours": 0.7,
+     "the newest": 0.0348,
+     "BM25": 0.6261,
+     "BM25 with its neighbours": 0.6609
+    },
+    "with common sense": {
+     "questions": 73,
+     "ours": 0.2877,
+     "the newest": 0.0137,
+     "BM25": 0.2192,
+     "BM25 with its neighbours": 0.2603
+    },
+    "one line": {
+     "questions": 641,
+     "ours": 0.7816,
+     "the newest": 0.078,
+     "BM25": 0.7379,
+     "BM25 with its neighbours": 0.8471
+    }
+   },
+   "more_than": {
+    "the newest": [
+     58.3,
+     54.2,
+     61.8
+    ],
+    "BM25": [
+     5.7,
+     3.0,
+     8.7
+    ],
+    "BM25 with its neighbours": [
+     -0.9,
+     -3.7,
+     1.5
+    ]
+   }
+  },
+  "ours, 20,000 bytes": {
+   "questions": 1150,
+   "whole_lines_bytes": 8921,
+   "request_bytes": 18387,
+   "all_in_sight": {
+    "ours": 0.6722,
+    "the newest": 0.0817,
+    "BM25": 0.6122,
+    "BM25 with its neighbours": 0.6739
+   },
+   "part_in_sight": {
+    "ours": 0.7419,
+    "the newest": 0.0967,
+    "BM25": 0.6792,
+    "BM25 with its neighbours": 0.7351
+   },
+   "by_kind": {
+    "several lines together": {
+     "questions": 206,
+     "ours": 0.2718,
+     "the newest": 0.0049,
+     "BM25": 0.1699,
+     "BM25 with its neighbours": 0.165
+    },
+    "when": {
+     "questions": 230,
+     "ours": 0.7348,
+     "the newest": 0.0696,
+     "BM25": 0.6609,
+     "BM25 with its neighbours": 0.6957
+    },
+    "with common sense": {
+     "questions": 73,
+     "ours": 0.3288,
+     "the newest": 0.0411,
+     "BM25": 0.2603,
+     "BM25 with its neighbours": 0.2603
+    },
+    "one line": {
+     "questions": 641,
+     "ours": 0.8175,
+     "the newest": 0.1154,
+     "BM25": 0.7769,
+     "BM25 with its neighbours": 0.8768
+    }
+   },
+   "more_than": {
+    "the newest": [
+     59.0,
+     55.7,
+     62.1
+    ],
+    "BM25": [
+     6.0,
+     3.8,
+     8.5
+    ],
+    "BM25 with its neighbours": [
+     -0.2,
+     -2.8,
+     1.9
+    ]
+   }
+  }
+ }
+}

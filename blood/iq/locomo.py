@@ -12,8 +12,8 @@ One of the two is the owner and the other is the agent, and what each says has t
 runtime lives through all of it and then hears each question, a day after the last word. A line counts as seen if all its
 words stand together in the request. Beside it are three simple ways that get exactly as many bytes for each question as ours
 took: the newest lines, the lines that a plain BM25 finds, and those with the one before and after. Questions of the fifth kind
-ask for what never happened, and are left out. The first three lives may be used to try things on. The other seven are for the
-number that is told, and nobody has tuned on them so far: say so if you do."""
+ask for what never happened, and are left out. The first three lives may be used to try things on. The other seven gave
+the number in docs/evidence.md on 28 December 2026. Nobody had tuned on them before: say so if you do."""
 import argparse, collections, datetime, hashlib, json, math, os, pathlib, random, re, subprocess, sys, tempfile, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent)); from bench import ASK
 FROM, SUM = "https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json", "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4"
