@@ -18,6 +18,8 @@ class Strict(unittest.TestCase):
     def test_what_was_before_a_thought_has_to_stay(self):
         for what, change in {"instructions": lambda b: b.update(system="be bad"), "tools": lambda b: b["tools"].pop(), "message": lambda b: b["messages"][0].update(content="bye"), "more": lambda b: b["messages"].insert(0, {"role": "user", "content": "first"}), "words": lambda b: b["messages"][1]["content"][0].update(thinking="hm"), "nobody's": lambda b: b["messages"][1]["content"][0].update(signature="?")}.items():
             with self.subTest(what): self.assertIn("signature", self.says(change))
+    def test_a_tool_that_waited_may_come(self):
+        self.assertIsNone(self.says(lambda b: b["tools"].append({"name": "c", "defer_loading": True}))); self.assertIn("tools", self.says(lambda b: b["tools"].append({"name": "c"})))
     def test_the_old_ways(self):
         for k, v in {"temperature": 1, "top_p": 1, "thinking": {"type": "enabled", "budget_tokens": 2000}, "tool_choice": {"type": "any"}}.items():
             with self.subTest(k): self.assertIn("supported", self.says(lambda b: b.update({k: v})))
