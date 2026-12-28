@@ -113,7 +113,7 @@ def main():
     some = [s for s in SUITES if not sys.argv[1:] or any(w in s for w in sys.argv[1:])]; bad = []
     if not some: sys.exit("none of them has these words in its path")
     for s in some:
-        start = time.time(); p = subprocess.run([sys.executable, *s.split()], cwd=HERE, env={**os.environ, "EXECUTION_STANDIN": "1"}, capture_output=True, text=True, errors="replace")
+        start = time.time(); p = subprocess.run([sys.executable, *s.split()], cwd=HERE, stdin=subprocess.DEVNULL, env={**os.environ, "EXECUTION_STANDIN": "1"}, capture_output=True, text=True, errors="replace")
         out = (p.stdout + p.stderr).strip().splitlines(); print(f"{'FAIL' if p.returncode else 'ok  '} {s}  ({time.time() - start:.0f} s)  {out[-1][:120] if out else ''}", flush=True)
         if p.returncode: bad.append(s); print("\n".join("     " + l for l in out[-30:]), flush=True)
     print(f"{len(some) - len(bad)} of {len(some)} suites passed" + (f". These didn't: {', '.join(bad)}" if bad else "")); sys.exit(bool(bad))
