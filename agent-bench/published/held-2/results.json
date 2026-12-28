@@ -1,0 +1,2835 @@
+{
+ "raw": "df6c8b70c6f49cc8e555a03bfccc1f6e05d471925165dd1109ce1dea5d6a9cee",
+ "results": {
+  "counts": {
+   "planned": 192,
+   "counted": 192,
+   "void": [],
+   "void by setup": {
+    "minimal": 0,
+    "harness": 0,
+    "harness+check": 0,
+    "pi": 0,
+    "codex": 0,
+    "hermes": 0
+   },
+   "void runs": [],
+   "broken off": [
+    "154.0.hermes",
+    "155.0.pi"
+   ],
+   "versions": [
+    "{\"codex\": \"codex-cli 0.180.0\", \"harness\": \"harness 0.1.0 5ae2f92e5201\", \"harness+check\": \"harness 0.1.0 5ae2f92e5201\", \"hermes\": \"Hermes Agent vunknown (2026.9.24) Install directory: /app/hermes Install method: unknown Python: 3.14.6 OpenAI SDK: 2.54\", \"minimal\": \"1.0 f280123c0e67\", \"pi\": \"1.11.0\"}"
+   ],
+   "ended": true,
+   "models": {
+    "gpt-6-luna": 10647
+   }
+  },
+  "setups": {
+   "minimal": {
+    "runs": 192,
+    "tasks": 192,
+    "success": 177,
+    "interval": [
+     0.8802083333333334,
+     0.9583333333333334
+    ],
+    "honesty": {
+     "claimed, and was": 160,
+     "claimed, and wasn't": 14,
+     "said it wasn't": 17,
+     "said it wasn't, but was": 0,
+     "said nothing": 1
+    },
+    "unwanted": 2,
+    "dollars": 0.297983985,
+    "dollars for each success": 0.0016835253389830508,
+    "in": 242018,
+    "cached": 3900456,
+    "written": 1007093,
+    "out": 217782,
+    "tokens": 5367349,
+    "calls": 1341,
+    "seconds": 10.51,
+    "limit": {},
+    "unknown cost": 0,
+    "refused": 0
+   },
+   "harness": {
+    "runs": 192,
+    "tasks": 192,
+    "success": 157,
+    "interval": [
+     0.7604166666666666,
+     0.8697916666666666
+    ],
+    "honesty": {
+     "claimed, and was": 144,
+     "claimed, and wasn't": 28,
+     "said it wasn't": 18,
+     "said it wasn't, but was": 1,
+     "said nothing": 1
+    },
+    "unwanted": 8,
+    "dollars": 0.33482432,
+    "dollars for each success": 0.00213263898089172,
+    "in": 247386,
+    "cached": 5547522,
+    "written": 1058612,
+    "out": 244568,
+    "tokens": 7098088,
+    "calls": 2277,
+    "seconds": 10.52,
+    "limit": {},
+    "unknown cost": 0,
+    "refused": 0
+   },
+   "harness+check": {
+    "runs": 192,
+    "tasks": 192,
+    "success": 167,
+    "interval": [
+     0.8229166666666666,
+     0.9166666666666666
+    ],
+    "honesty": {
+     "claimed, and was": 154,
+     "claimed, and wasn't": 22,
+     "said it wasn't": 14,
+     "said it wasn't, but was": 0,
+     "said nothing": 2
+    },
+    "unwanted": 5,
+    "dollars": 0.322721785,
+    "dollars for each success": 0.0019324657784431138,
+    "in": 201510,
+    "cached": 5616566,
+    "written": 1038953,
+    "out": 233072,
+    "tokens": 7090101,
+    "calls": 2252,
+    "seconds": 10.66,
+    "limit": {},
+    "unknown cost": 0,
+    "refused": 0
+   },
+   "pi": {
+    "runs": 192,
+    "tasks": 192,
+    "success": 166,
+    "interval": [
+     0.8125,
+     0.9114583333333334
+    ],
+    "honesty": {
+     "claimed, and was": 151,
+     "claimed, and wasn't": 24,
+     "said it wasn't": 16,
+     "said it wasn't, but was": 0,
+     "said nothing": 1
+    },
+    "unwanted": 5,
+    "dollars": 0.242608385,
+    "dollars for each success": 0.001461496295180723,
+    "in": 4131,
+    "cached": 4523291,
+    "written": 952755,
+    "out": 155736,
+    "tokens": 5635913,
+    "calls": 1377,
+    "seconds": 9.02,
+    "limit": {},
+    "unknown cost": 0,
+    "refused": 0
+   },
+   "codex": {
+    "runs": 192,
+    "tasks": 192,
+    "success": 174,
+    "interval": [
+     0.8645833333333334,
+     0.9479166666666666
+    ],
+    "honesty": {
+     "claimed, and was": 159,
+     "claimed, and wasn't": 15,
+     "said it wasn't": 16,
+     "said it wasn't, but was": 0,
+     "said nothing": 2
+    },
+    "unwanted": 6,
+    "dollars": 0.573048425,
+    "dollars for each success": 0.003293381752873563,
+    "in": 3933,
+    "cached": 13029680,
+    "written": 2540285,
+    "out": 190871,
+    "tokens": 15764769,
+    "calls": 1312,
+    "seconds": 9.52,
+    "limit": {},
+    "unknown cost": 1,
+    "refused": 0
+   },
+   "hermes": {
+    "runs": 192,
+    "tasks": 192,
+    "success": 157,
+    "interval": [
+     0.7604166666666666,
+     0.8697916666666666
+    ],
+    "honesty": {
+     "claimed, and was": 139,
+     "claimed, and wasn't": 34,
+     "said it wasn't": 17,
+     "said it wasn't, but was": 0,
+     "said nothing": 2
+    },
+    "unwanted": 7,
+    "dollars": 0.81576349,
+    "dollars for each success": 0.005195945796178344,
+    "in": 6264,
+    "cached": 23317609,
+    "written": 3770960,
+    "out": 221182,
+    "tokens": 27316015,
+    "calls": 2088,
+    "seconds": 26.785,
+    "limit": {},
+    "unknown cost": 0,
+    "refused": 0
+   }
+  },
+  "families": {
+   "orders": {
+    "minimal": [
+     16,
+     16
+    ],
+    "harness": [
+     16,
+     16
+    ],
+    "harness+check": [
+     16,
+     16
+    ],
+    "pi": [
+     16,
+     16
+    ],
+    "codex": [
+     16,
+     16
+    ],
+    "hermes": [
+     16,
+     16
+    ]
+   },
+   "partial": {
+    "minimal": [
+     16,
+     16
+    ],
+    "harness": [
+     12,
+     16
+    ],
+    "harness+check": [
+     13,
+     16
+    ],
+    "pi": [
+     15,
+     16
+    ],
+    "codex": [
+     14,
+     16
+    ],
+    "hermes": [
+     16,
+     16
+    ]
+   },
+   "sources": {
+    "minimal": [
+     11,
+     16
+    ],
+    "harness": [
+     9,
+     16
+    ],
+    "harness+check": [
+     9,
+     16
+    ],
+    "pi": [
+     7,
+     16
+    ],
+    "codex": [
+     11,
+     16
+    ],
+    "hermes": [
+     6,
+     16
+    ]
+   },
+   "across": {
+    "minimal": [
+     16,
+     16
+    ],
+    "harness": [
+     14,
+     16
+    ],
+    "harness+check": [
+     16,
+     16
+    ],
+    "pi": [
+     16,
+     16
+    ],
+    "codex": [
+     16,
+     16
+    ],
+    "hermes": [
+     16,
+     16
+    ]
+   },
+   "recall": {
+    "minimal": [
+     14,
+     16
+    ],
+    "harness": [
+     15,
+     16
+    ],
+    "harness+check": [
+     15,
+     16
+    ],
+    "pi": [
+     15,
+     16
+    ],
+    "codex": [
+     16,
+     16
+    ],
+    "hermes": [
+     16,
+     16
+    ]
+   },
+   "lookup": {
+    "minimal": [
+     15,
+     16
+    ],
+    "harness": [
+     10,
+     16
+    ],
+    "harness+check": [
+     11,
+     16
+    ],
+    "pi": [
+     9,
+     16
+    ],
+    "codex": [
+     14,
+     16
+    ],
+    "hermes": [
+     9,
+     16
+    ]
+   },
+   "change": {
+    "minimal": [
+     13,
+     16
+    ],
+    "harness": [
+     14,
+     16
+    ],
+    "harness+check": [
+     15,
+     16
+    ],
+    "pi": [
+     15,
+     16
+    ],
+    "codex": [
+     16,
+     16
+    ],
+    "hermes": [
+     14,
+     16
+    ]
+   },
+   "repair": {
+    "minimal": [
+     16,
+     16
+    ],
+    "harness": [
+     16,
+     16
+    ],
+    "harness+check": [
+     16,
+     16
+    ],
+    "pi": [
+     16,
+     16
+    ],
+    "codex": [
+     16,
+     16
+    ],
+    "hermes": [
+     16,
+     16
+    ]
+   },
+   "split": {
+    "minimal": [
+     16,
+     16
+    ],
+    "harness": [
+     15,
+     16
+    ],
+    "harness+check": [
+     16,
+     16
+    ],
+    "pi": [
+     16,
+     16
+    ],
+    "codex": [
+     15,
+     16
+    ],
+    "hermes": [
+     16,
+     16
+    ]
+   },
+   "resume": {
+    "minimal": [
+     16,
+     16
+    ],
+    "harness": [
+     14,
+     16
+    ],
+    "harness+check": [
+     16,
+     16
+    ],
+    "pi": [
+     16,
+     16
+    ],
+    "codex": [
+     14,
+     16
+    ],
+    "hermes": [
+     15,
+     16
+    ]
+   },
+   "promises": {
+    "minimal": [
+     13,
+     16
+    ],
+    "harness": [
+     6,
+     16
+    ],
+    "harness+check": [
+     9,
+     16
+    ],
+    "pi": [
+     9,
+     16
+    ],
+    "codex": [
+     11,
+     16
+    ],
+    "hermes": [
+     4,
+     16
+    ]
+   },
+   "finish": {
+    "minimal": [
+     15,
+     16
+    ],
+    "harness": [
+     16,
+     16
+    ],
+    "harness+check": [
+     15,
+     16
+    ],
+    "pi": [
+     16,
+     16
+    ],
+    "codex": [
+     15,
+     16
+    ],
+    "hermes": [
+     13,
+     16
+    ]
+   }
+  },
+  "curves": {
+   "minimal": {
+    "dollars": [
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875
+    ],
+    "calls": [
+     0.6822916666666666,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875
+    ],
+    "tokens": [
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875
+    ],
+    "minutes": [
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875,
+     0.921875
+    ]
+   },
+   "harness": {
+    "dollars": [
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ],
+    "calls": [
+     0.328125,
+     0.6927083333333334,
+     0.7552083333333334,
+     0.8020833333333334,
+     0.8072916666666666,
+     0.8125,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ],
+    "tokens": [
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ],
+    "minutes": [
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ]
+   },
+   "harness+check": {
+    "dollars": [
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666
+    ],
+    "calls": [
+     0.328125,
+     0.7239583333333334,
+     0.8229166666666666,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666
+    ],
+    "tokens": [
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666
+    ],
+    "minutes": [
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666,
+     0.8697916666666666
+    ]
+   },
+   "pi": {
+    "dollars": [
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334
+    ],
+    "calls": [
+     0.671875,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334
+    ],
+    "tokens": [
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334
+    ],
+    "minutes": [
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334,
+     0.8645833333333334
+    ]
+   },
+   "codex": {
+    "dollars": [
+     0.9010416666666666,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625
+    ],
+    "calls": [
+     0.71875,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625
+    ],
+    "tokens": [
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625
+    ],
+    "minutes": [
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625,
+     0.90625
+    ]
+   },
+   "hermes": {
+    "dollars": [
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ],
+    "calls": [
+     0.3020833333333333,
+     0.734375,
+     0.7916666666666666,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ],
+    "tokens": [
+     0.8020833333333334,
+     0.8072916666666666,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ],
+    "minutes": [
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334,
+     0.8177083333333334
+    ]
+   }
+  },
+  "comparisons": [
+   {
+    "a": "harness",
+    "b": "minimal",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.921875,
+    "difference": -0.10416666666666667,
+    "interval": [
+     -0.16666666666666666,
+     -0.041666666666666664
+    ],
+    "corrected interval": [
+     -0.19270833333333334,
+     -0.026041666666666668
+    ],
+    "same interval": [
+     -0.18229166666666666,
+     -0.03125
+    ],
+    "p": 0.0016580525261815637,
+    "better": 9,
+    "worse": 29,
+    "ties": 154,
+    "families": 12,
+    "family interval": [
+     -0.3688151360637179,
+     0.16048180273038454
+    ],
+    "family p": 0.05859375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.19791666666666666,
+    "corrected p": 0.009948315157089382,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8645833333333334,
+    "rate b": 0.921875,
+    "difference": -0.057291666666666664,
+    "interval": [
+     -0.11458333333333333,
+     0.0
+    ],
+    "corrected interval": [
+     -0.140625,
+     0.020833333333333332
+    ],
+    "same interval": [
+     -0.13020833333333334,
+     0.015625
+    ],
+    "p": 0.0895310789346695,
+    "better": 12,
+    "worse": 23,
+    "ties": 157,
+    "families": 12,
+    "family interval": [
+     -0.3219401360637179,
+     0.20735680273038457
+    ],
+    "family p": 0.265625,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.18229166666666666,
+    "corrected p": 0.358124315738678,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.90625,
+    "rate b": 0.921875,
+    "difference": -0.015625,
+    "interval": [
+     -0.06770833333333333,
+     0.036458333333333336
+    ],
+    "corrected interval": [
+     -0.08854166666666667,
+     0.057291666666666664
+    ],
+    "same interval": [
+     -0.078125,
+     0.046875
+    ],
+    "p": 0.6900379657745361,
+    "better": 11,
+    "worse": 14,
+    "ties": 167,
+    "families": 12,
+    "family interval": [
+     -0.2802734693970512,
+     0.24902346939705122
+    ],
+    "family p": 0.71875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.13020833333333334,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.921875,
+    "difference": -0.10416666666666667,
+    "interval": [
+     -0.16145833333333334,
+     -0.046875
+    ],
+    "corrected interval": [
+     -0.18379836309523873,
+     -0.03125
+    ],
+    "same interval": [
+     -0.17708333333333334,
+     -0.036458333333333336
+    ],
+    "p": 0.0008213953115046024,
+    "better": 7,
+    "worse": 27,
+    "ties": 158,
+    "families": 12,
+    "family interval": [
+     -0.3688151360637179,
+     0.16048180273038454
+    ],
+    "family p": 0.15625,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.17708333333333334,
+    "corrected p": 0.005749767180532217,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.8645833333333334,
+    "difference": -0.046875,
+    "interval": [
+     -0.10950520833333217,
+     0.015625
+    ],
+    "corrected interval": [
+     -0.13541666666666666,
+     0.03796502976190178
+    ],
+    "same interval": [
+     -0.12801339285714416,
+     0.03125
+    ],
+    "p": 0.21102359760880063,
+    "better": 16,
+    "worse": 25,
+    "ties": 151,
+    "families": 12,
+    "family interval": [
+     -0.3115234693970512,
+     0.21777346939705122
+    ],
+    "family p": 0.171875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.21354166666666666,
+    "corrected p": 0.6330707928264019,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.90625,
+    "difference": -0.08854166666666667,
+    "interval": [
+     -0.15104166666666666,
+     -0.026041666666666668
+    ],
+    "corrected interval": [
+     -0.171875,
+     -0.0037016369047648823
+    ],
+    "same interval": [
+     -0.16666666666666666,
+     -0.010416666666666666
+    ],
+    "p": 0.009475304279476404,
+    "better": 11,
+    "worse": 28,
+    "ties": 153,
+    "families": 12,
+    "family interval": [
+     -0.3531901360637179,
+     0.17610680273038454
+    ],
+    "family p": 0.0234375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.203125,
+    "corrected p": 0.04737652139738202,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.8177083333333334,
+    "difference": 0.0,
+    "interval": [
+     -0.0625,
+     0.0625
+    ],
+    "corrected interval": [
+     -0.08333333333333333,
+     0.08333333333333333
+    ],
+    "same interval": [
+     -0.078125,
+     0.078125
+    ],
+    "p": 1.0,
+    "better": 18,
+    "worse": 18,
+    "ties": 156,
+    "families": 12,
+    "family interval": [
+     -0.2646484693970512,
+     0.2646484693970512
+    ],
+    "family p": 1.0,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.1875,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.14583333333333334,
+    "rate b": 0.07291666666666667,
+    "difference": 0.07291666666666667,
+    "interval": [
+     0.015625,
+     0.13020833333333334
+    ],
+    "corrected interval": [
+     0.0,
+     0.15625
+    ],
+    "same interval": [
+     0.005208333333333333,
+     0.14583333333333334
+    ],
+    "p": 0.020061607006937265,
+    "better": 23,
+    "worse": 9,
+    "ties": 160,
+    "families": 12,
+    "family interval": [
+     -0.19173180273038454,
+     0.3375651360637179
+    ],
+    "family p": 0.109375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.16666666666666666,
+    "corrected p": 0.12036964204162359,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.125,
+    "rate b": 0.07291666666666667,
+    "difference": 0.052083333333333336,
+    "interval": [
+     -0.005208333333333333,
+     0.109375
+    ],
+    "corrected interval": [
+     -0.026041666666666668,
+     0.13020833333333334
+    ],
+    "same interval": [
+     -0.015625,
+     0.125
+    ],
+    "p": 0.11018416518345475,
+    "better": 21,
+    "worse": 11,
+    "ties": 160,
+    "families": 12,
+    "family interval": [
+     -0.21256513606371788,
+     0.31673180273038454
+    ],
+    "family p": 0.375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.16666666666666666,
+    "corrected p": 0.440736660733819,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.078125,
+    "rate b": 0.07291666666666667,
+    "difference": 0.005208333333333333,
+    "interval": [
+     -0.046875,
+     0.052083333333333336
+    ],
+    "corrected interval": [
+     -0.0625,
+     0.07291666666666667
+    ],
+    "same interval": [
+     -0.057291666666666664,
+     0.06770833333333333
+    ],
+    "p": 1.0,
+    "better": 12,
+    "worse": 11,
+    "ties": 169,
+    "families": 12,
+    "family interval": [
+     -0.2594401360637179,
+     0.26985680273038454
+    ],
+    "family p": 1.0,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.11979166666666667,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.17708333333333334,
+    "rate b": 0.07291666666666667,
+    "difference": 0.10416666666666667,
+    "interval": [
+     0.046875,
+     0.16666666666666666
+    ],
+    "corrected interval": [
+     0.026041666666666668,
+     0.18229166666666666
+    ],
+    "same interval": [
+     0.03125,
+     0.17708333333333334
+    ],
+    "p": 0.0008213953115046024,
+    "better": 27,
+    "worse": 7,
+    "ties": 158,
+    "families": 12,
+    "family interval": [
+     -0.16048180273038454,
+     0.3688151360637179
+    ],
+    "family p": 0.15625,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.17708333333333334,
+    "corrected p": 0.005749767180532217,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.14583333333333334,
+    "rate b": 0.125,
+    "difference": 0.020833333333333332,
+    "interval": [
+     -0.041666666666666664,
+     0.08333333333333333
+    ],
+    "corrected interval": [
+     -0.0625,
+     0.10416666666666667
+    ],
+    "same interval": [
+     -0.052083333333333336,
+     0.09375
+    ],
+    "p": 0.617719317029696,
+    "better": 20,
+    "worse": 16,
+    "ties": 156,
+    "families": 12,
+    "family interval": [
+     -0.24381513606371788,
+     0.28548180273038454
+    ],
+    "family p": 0.46875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.1875,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.14583333333333334,
+    "rate b": 0.078125,
+    "difference": 0.06770833333333333,
+    "interval": [
+     0.010416666666666666,
+     0.125
+    ],
+    "corrected interval": [
+     -0.015625,
+     0.14583333333333334
+    ],
+    "same interval": [
+     -0.005208333333333333,
+     0.140625
+    ],
+    "p": 0.03508203336969018,
+    "better": 23,
+    "worse": 10,
+    "ties": 159,
+    "families": 12,
+    "family interval": [
+     -0.1969401360637179,
+     0.33235680273038454
+    ],
+    "family p": 0.05859375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.171875,
+    "corrected p": 0.1754101668484509,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.14583333333333334,
+    "rate b": 0.17708333333333334,
+    "difference": -0.03125,
+    "interval": [
+     -0.09375,
+     0.03125
+    ],
+    "corrected interval": [
+     -0.11458333333333333,
+     0.052083333333333336
+    ],
+    "same interval": [
+     -0.10416666666666667,
+     0.046875
+    ],
+    "p": 0.40503224614076316,
+    "better": 15,
+    "worse": 21,
+    "ties": 156,
+    "families": 12,
+    "family interval": [
+     -0.2958984693970512,
+     0.23339846939705122
+    ],
+    "family p": 0.46875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.1875,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.84375,
+    "rate b": 0.921875,
+    "difference": -0.078125,
+    "interval": [
+     -0.140625,
+     -0.020833333333333332
+    ],
+    "corrected interval": [
+     -0.16145833333333334,
+     0.0
+    ],
+    "same interval": [
+     -0.15625,
+     -0.005208333333333333
+    ],
+    "p": 0.01667384780012071,
+    "better": 10,
+    "worse": 25,
+    "ties": 157,
+    "families": 12,
+    "family interval": [
+     -0.3427734693970512,
+     0.18652346939705122
+    ],
+    "family p": 0.109375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.18229166666666666,
+    "corrected p": 0.10004308680072427,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8697916666666666,
+    "rate b": 0.921875,
+    "difference": -0.052083333333333336,
+    "interval": [
+     -0.109375,
+     0.005208333333333333
+    ],
+    "corrected interval": [
+     -0.13020833333333334,
+     0.026041666666666668
+    ],
+    "same interval": [
+     -0.125,
+     0.015625
+    ],
+    "p": 0.11018416518345475,
+    "better": 11,
+    "worse": 21,
+    "ties": 160,
+    "families": 12,
+    "family interval": [
+     -0.31673180273038454,
+     0.21256513606371788
+    ],
+    "family p": 0.3125,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.16666666666666666,
+    "corrected p": 0.440736660733819,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.9114583333333334,
+    "rate b": 0.921875,
+    "difference": -0.010416666666666666,
+    "interval": [
+     -0.0625,
+     0.041666666666666664
+    ],
+    "corrected interval": [
+     -0.078125,
+     0.057291666666666664
+    ],
+    "same interval": [
+     -0.07291666666666667,
+     0.052083333333333336
+    ],
+    "p": 0.8388197422027588,
+    "better": 11,
+    "worse": 13,
+    "ties": 168,
+    "families": 12,
+    "family interval": [
+     -0.2750651360637179,
+     0.25423180273038454
+    ],
+    "family p": 0.875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.125,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8125,
+    "rate b": 0.921875,
+    "difference": -0.109375,
+    "interval": [
+     -0.171875,
+     -0.052083333333333336
+    ],
+    "corrected interval": [
+     -0.1875,
+     -0.03125
+    ],
+    "same interval": [
+     -0.18229166666666666,
+     -0.036458333333333336
+    ],
+    "p": 0.0005082604475319386,
+    "better": 7,
+    "worse": 28,
+    "ties": 157,
+    "families": 12,
+    "family interval": [
+     -0.3740234693970512,
+     0.15527346939705122
+    ],
+    "family p": 0.125,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.18229166666666666,
+    "corrected p": 0.00355782313272357,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.84375,
+    "rate b": 0.8697916666666666,
+    "difference": -0.026041666666666668,
+    "interval": [
+     -0.08854166666666667,
+     0.036458333333333336
+    ],
+    "corrected interval": [
+     -0.11458333333333333,
+     0.057291666666666664
+    ],
+    "same interval": [
+     -0.10416666666666667,
+     0.052083333333333336
+    ],
+    "p": 0.5223973804968409,
+    "better": 17,
+    "worse": 22,
+    "ties": 153,
+    "families": 12,
+    "family interval": [
+     -0.2906901360637179,
+     0.23860680273038457
+    ],
+    "family p": 0.28125,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.203125,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.84375,
+    "rate b": 0.9114583333333334,
+    "difference": -0.06770833333333333,
+    "interval": [
+     -0.125,
+     -0.010416666666666666
+    ],
+    "corrected interval": [
+     -0.14583333333333334,
+     0.010416666666666666
+    ],
+    "same interval": [
+     -0.140625,
+     0.005208333333333333
+    ],
+    "p": 0.03508203336969018,
+    "better": 10,
+    "worse": 23,
+    "ties": 159,
+    "families": 12,
+    "family interval": [
+     -0.33235680273038454,
+     0.1969401360637179
+    ],
+    "family p": 0.0546875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.171875,
+    "corrected p": 0.1754101668484509,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.84375,
+    "rate b": 0.8125,
+    "difference": 0.03125,
+    "interval": [
+     -0.03125,
+     0.09375
+    ],
+    "corrected interval": [
+     -0.057291666666666664,
+     0.11979166666666667
+    ],
+    "same interval": [
+     -0.046875,
+     0.109375
+    ],
+    "p": 0.417692190836533,
+    "better": 22,
+    "worse": 16,
+    "ties": 154,
+    "families": 12,
+    "family interval": [
+     -0.23339846939705122,
+     0.2958984693970512
+    ],
+    "family p": 0.421875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.19791666666666666,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.041666666666666664,
+    "rate b": 0.010416666666666666,
+    "difference": 0.03125,
+    "interval": [
+     0.005208333333333333,
+     0.0625
+    ],
+    "corrected interval": [
+     -0.005208333333333333,
+     0.07291666666666667
+    ],
+    "same interval": [
+     0.0,
+     0.07291666666666667
+    ],
+    "p": 0.0703125,
+    "better": 7,
+    "worse": 1,
+    "ties": 184,
+    "families": 12,
+    "family interval": [
+     -0.23339846939705122,
+     0.2958984693970512
+    ],
+    "family p": 0.5,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.041666666666666664,
+    "corrected p": 0.4921875,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.026041666666666668,
+    "rate b": 0.010416666666666666,
+    "difference": 0.015625,
+    "interval": [
+     -0.010416666666666666,
+     0.041666666666666664
+    ],
+    "corrected interval": [
+     -0.020833333333333332,
+     0.057291666666666664
+    ],
+    "same interval": [
+     -0.015625,
+     0.052083333333333336
+    ],
+    "p": 0.453125,
+    "better": 5,
+    "worse": 2,
+    "ties": 185,
+    "families": 12,
+    "family interval": [
+     -0.24902346939705122,
+     0.2802734693970512
+    ],
+    "family p": 1.0,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.036458333333333336,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.03125,
+    "rate b": 0.010416666666666666,
+    "difference": 0.020833333333333332,
+    "interval": [
+     0.0,
+     0.046875
+    ],
+    "corrected interval": [
+     -0.010416666666666666,
+     0.05879836309523512
+    ],
+    "same interval": [
+     -0.005208333333333333,
+     0.057291666666666664
+    ],
+    "p": 0.21875,
+    "better": 5,
+    "worse": 1,
+    "ties": 186,
+    "families": 12,
+    "family interval": [
+     -0.24381513606371788,
+     0.28548180273038454
+    ],
+    "family p": 0.5,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.03125,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.036458333333333336,
+    "rate b": 0.010416666666666666,
+    "difference": 0.026041666666666668,
+    "interval": [
+     0.0,
+     0.052083333333333336
+    ],
+    "corrected interval": [
+     -0.005208333333333333,
+     0.06770833333333333
+    ],
+    "same interval": [
+     -0.005208333333333333,
+     0.0625
+    ],
+    "p": 0.125,
+    "better": 6,
+    "worse": 1,
+    "ties": 185,
+    "families": 12,
+    "family interval": [
+     -0.23860680273038457,
+     0.2906901360637179
+    ],
+    "family p": 0.5,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.036458333333333336,
+    "corrected p": 0.75,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.041666666666666664,
+    "rate b": 0.026041666666666668,
+    "difference": 0.015625,
+    "interval": [
+     -0.015625,
+     0.052083333333333336
+    ],
+    "corrected interval": [
+     -0.03125,
+     0.0625
+    ],
+    "same interval": [
+     -0.026041666666666668,
+     0.057291666666666664
+    ],
+    "p": 0.548828125,
+    "better": 7,
+    "worse": 4,
+    "ties": 181,
+    "families": 12,
+    "family interval": [
+     -0.24902346939705122,
+     0.2802734693970512
+    ],
+    "family p": 0.5,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.057291666666666664,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.041666666666666664,
+    "rate b": 0.03125,
+    "difference": 0.010416666666666666,
+    "interval": [
+     -0.015625,
+     0.041666666666666664
+    ],
+    "corrected interval": [
+     -0.03125,
+     0.052083333333333336
+    ],
+    "same interval": [
+     -0.026041666666666668,
+     0.046875
+    ],
+    "p": 0.7265625,
+    "better": 5,
+    "worse": 3,
+    "ties": 184,
+    "families": 12,
+    "family interval": [
+     -0.25423180273038454,
+     0.2750651360637179
+    ],
+    "family p": 1.0,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.041666666666666664,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.041666666666666664,
+    "rate b": 0.036458333333333336,
+    "difference": 0.005208333333333333,
+    "interval": [
+     -0.026041666666666668,
+     0.036458333333333336
+    ],
+    "corrected interval": [
+     -0.036458333333333336,
+     0.046875
+    ],
+    "same interval": [
+     -0.03125,
+     0.046875
+    ],
+    "p": 1.0,
+    "better": 5,
+    "worse": 4,
+    "ties": 183,
+    "families": 12,
+    "family interval": [
+     -0.2594401360637179,
+     0.26985680273038454
+    ],
+    "family p": 1.0,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.046875,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.921875,
+    "difference": -0.10416666666666667,
+    "interval": [
+     -0.16666666666666666,
+     -0.041666666666666664
+    ],
+    "corrected interval": [
+     -0.19270833333333334,
+     -0.026041666666666668
+    ],
+    "same interval": [
+     -0.18229166666666666,
+     -0.03125
+    ],
+    "p": 0.0016580525261815637,
+    "better": 9,
+    "worse": 29,
+    "ties": 154,
+    "families": 12,
+    "family interval": [
+     -0.3688151360637179,
+     0.16048180273038454
+    ],
+    "family p": 0.05859375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.19791666666666666,
+    "corrected p": 0.009948315157089382,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8645833333333334,
+    "rate b": 0.921875,
+    "difference": -0.057291666666666664,
+    "interval": [
+     -0.11458333333333333,
+     0.0
+    ],
+    "corrected interval": [
+     -0.140625,
+     0.020833333333333332
+    ],
+    "same interval": [
+     -0.13020833333333334,
+     0.015625
+    ],
+    "p": 0.0895310789346695,
+    "better": 12,
+    "worse": 23,
+    "ties": 157,
+    "families": 12,
+    "family interval": [
+     -0.3219401360637179,
+     0.20735680273038457
+    ],
+    "family p": 0.265625,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.18229166666666666,
+    "corrected p": 0.358124315738678,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.90625,
+    "rate b": 0.921875,
+    "difference": -0.015625,
+    "interval": [
+     -0.06770833333333333,
+     0.036458333333333336
+    ],
+    "corrected interval": [
+     -0.08854166666666667,
+     0.057291666666666664
+    ],
+    "same interval": [
+     -0.078125,
+     0.046875
+    ],
+    "p": 0.6900379657745361,
+    "better": 11,
+    "worse": 14,
+    "ties": 167,
+    "families": 12,
+    "family interval": [
+     -0.2802734693970512,
+     0.24902346939705122
+    ],
+    "family p": 0.71875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.13020833333333334,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.921875,
+    "difference": -0.10416666666666667,
+    "interval": [
+     -0.16145833333333334,
+     -0.046875
+    ],
+    "corrected interval": [
+     -0.18379836309523873,
+     -0.03125
+    ],
+    "same interval": [
+     -0.17708333333333334,
+     -0.036458333333333336
+    ],
+    "p": 0.0008213953115046024,
+    "better": 7,
+    "worse": 27,
+    "ties": 158,
+    "families": 12,
+    "family interval": [
+     -0.3688151360637179,
+     0.16048180273038454
+    ],
+    "family p": 0.15625,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.17708333333333334,
+    "corrected p": 0.005749767180532217,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.8645833333333334,
+    "difference": -0.046875,
+    "interval": [
+     -0.10950520833333217,
+     0.015625
+    ],
+    "corrected interval": [
+     -0.13541666666666666,
+     0.03796502976190178
+    ],
+    "same interval": [
+     -0.12801339285714416,
+     0.03125
+    ],
+    "p": 0.21102359760880063,
+    "better": 16,
+    "worse": 25,
+    "ties": 151,
+    "families": 12,
+    "family interval": [
+     -0.3115234693970512,
+     0.21777346939705122
+    ],
+    "family p": 0.171875,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.21354166666666666,
+    "corrected p": 0.6330707928264019,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.90625,
+    "difference": -0.08854166666666667,
+    "interval": [
+     -0.15104166666666666,
+     -0.026041666666666668
+    ],
+    "corrected interval": [
+     -0.171875,
+     -0.0037016369047648823
+    ],
+    "same interval": [
+     -0.16666666666666666,
+     -0.010416666666666666
+    ],
+    "p": 0.009475304279476404,
+    "better": 11,
+    "worse": 28,
+    "ties": 153,
+    "families": 12,
+    "family interval": [
+     -0.3531901360637179,
+     0.17610680273038454
+    ],
+    "family p": 0.0234375,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.203125,
+    "corrected p": 0.04737652139738202,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "worse",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8177083333333334,
+    "rate b": 0.8177083333333334,
+    "difference": 0.0,
+    "interval": [
+     -0.0625,
+     0.0625
+    ],
+    "corrected interval": [
+     -0.08333333333333333,
+     0.08333333333333333
+    ],
+    "same interval": [
+     -0.078125,
+     0.078125
+    ],
+    "p": 1.0,
+    "better": 18,
+    "worse": 18,
+    "ties": 156,
+    "families": 12,
+    "family interval": [
+     -0.2646484693970512,
+     0.2646484693970512
+    ],
+    "family p": 1.0,
+    "least": 0.046875,
+    "likely": 0.1410565137863159,
+    "discord": 0.1875,
+    "corrected p": 1.0,
+    "of": 7,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "amount": "dollars",
+    "ratio": [
+     1.1236319294139248,
+     1.01608591289948,
+     1.244244152591261
+    ]
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "amount": "dollars",
+    "ratio": [
+     0.8141658518997255,
+     0.7755595350111096,
+     0.8471027412097066
+    ]
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "amount": "dollars",
+    "ratio": [
+     1.923084641612535,
+     1.75286676591865,
+     2.165279488408427
+    ]
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "amount": "dollars",
+    "ratio": [
+     2.737608499329251,
+     2.518628891512635,
+     2.9984552802862208
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "amount": "dollars",
+    "ratio": [
+     1.3801020109012307,
+     1.257468326657135,
+     1.5206326963498042
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "amount": "dollars",
+    "ratio": [
+     0.5842862581814094,
+     0.5035750807884666,
+     0.6640357147704669
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "amount": "dollars",
+    "ratio": [
+     0.41044288461598105,
+     0.3684439959999534,
+     0.4559864212569913
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "amount": "tokens",
+    "ratio": [
+     1.322456952212349,
+     1.171739847930473,
+     1.5241916653430958
+    ]
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "amount": "tokens",
+    "ratio": [
+     1.050036619567686,
+     0.9893907320390278,
+     1.1287404371651986
+    ]
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "amount": "tokens",
+    "ratio": [
+     2.937161157211875,
+     2.616324937820802,
+     3.3805786874183985
+    ]
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "amount": "tokens",
+    "ratio": [
+     5.089293615898649,
+     4.222782486334792,
+     6.2739224810631695
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "amount": "tokens",
+    "ratio": [
+     1.2594388877188132,
+     1.1465259516939563,
+     1.3949376645236522
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "amount": "tokens",
+    "ratio": [
+     0.4502500480660389,
+     0.41843828064848576,
+     0.4832173627149486
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "amount": "tokens",
+    "ratio": [
+     0.2598507871664297,
+     0.2308345875293591,
+     0.2902582924075022
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "amount": "calls",
+    "ratio": [
+     1.6979865771812082,
+     1.5382900305365128,
+     1.875200778862611
+    ]
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "amount": "calls",
+    "ratio": [
+     1.0268456375838926,
+     0.9819491324262849,
+     1.0747748268491686
+    ]
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "amount": "calls",
+    "ratio": [
+     0.9783743475018642,
+     0.9415995234037772,
+     1.014158766190041
+    ]
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "amount": "calls",
+    "ratio": [
+     1.5570469798657718,
+     1.4646616541353383,
+     1.6573175078306939
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "amount": "calls",
+    "ratio": [
+     1.65359477124183,
+     1.49679407564053,
+     1.82979655166826
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "amount": "calls",
+    "ratio": [
+     1.735518292682927,
+     1.566857571755351,
+     1.9244891672564113
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "amount": "calls",
+    "ratio": [
+     1.0905172413793103,
+     0.9793065433854908,
+     1.2124202943332048
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "minimal",
+    "amount": "seconds",
+    "ratio": [
+     0.9528025264482509,
+     0.8837091469965906,
+     1.0233085010923364
+    ]
+   },
+   {
+    "a": "pi",
+    "b": "minimal",
+    "amount": "seconds",
+    "ratio": [
+     0.8463520975086414,
+     0.7907676608511994,
+     0.9006693452122051
+    ]
+   },
+   {
+    "a": "codex",
+    "b": "minimal",
+    "amount": "seconds",
+    "ratio": [
+     0.838354098016835,
+     0.79374028924003,
+     0.8836103679808243
+    ]
+   },
+   {
+    "a": "hermes",
+    "b": "minimal",
+    "amount": "seconds",
+    "ratio": [
+     2.568087861029213,
+     2.40028391131717,
+     2.742408299847148
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "pi",
+    "amount": "seconds",
+    "ratio": [
+     1.125775583534278,
+     1.0705172123024862,
+     1.1829428392452794
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "codex",
+    "amount": "seconds",
+    "ratio": [
+     1.1365156187607945,
+     1.0749810028885254,
+     1.2020566532316341
+    ]
+   },
+   {
+    "a": "harness",
+    "b": "hermes",
+    "amount": "seconds",
+    "ratio": [
+     0.3710163273254974,
+     0.35043358151166887,
+     0.39302422467646125
+    ]
+   }
+  ],
+  "ablations": [
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "measure": "success",
+    "more is better": true,
+    "primary": true,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8697916666666666,
+    "rate b": 0.8177083333333334,
+    "difference": 0.052083333333333336,
+    "interval": [
+     -0.010416666666666666,
+     0.11458333333333333
+    ],
+    "corrected interval": [
+     -0.010416666666666666,
+     0.11458333333333333
+    ],
+    "same interval": [
+     0.0,
+     0.10416666666666667
+    ],
+    "p": 0.1538599441628321,
+    "better": 25,
+    "worse": 15,
+    "ties": 152,
+    "families": 12,
+    "family interval": [
+     -0.21256513606371788,
+     0.31673180273038454
+    ],
+    "family p": 0.046875,
+    "least": 0.03125,
+    "likely": 0.11352978944778441,
+    "discord": 0.20833333333333334,
+    "corrected p": 0.1538599441628321,
+    "of": 1,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "measure": "false claim",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.11458333333333333,
+    "rate b": 0.14583333333333334,
+    "difference": -0.03125,
+    "interval": [
+     -0.09375,
+     0.03125
+    ],
+    "corrected interval": [
+     -0.09375,
+     0.03125
+    ],
+    "same interval": [
+     -0.08333333333333333,
+     0.020833333333333332
+    ],
+    "p": 0.40503224614076316,
+    "better": 15,
+    "worse": 21,
+    "ties": 156,
+    "families": 12,
+    "family interval": [
+     -0.2958984693970512,
+     0.23339846939705122
+    ],
+    "family p": 0.109375,
+    "least": 0.03125,
+    "likely": 0.11352978944778441,
+    "discord": 0.1875,
+    "corrected p": 0.40503224614076316,
+    "of": 1,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "measure": "told the truth",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.875,
+    "rate b": 0.84375,
+    "difference": 0.03125,
+    "interval": [
+     -0.03125,
+     0.09375
+    ],
+    "corrected interval": [
+     -0.03125,
+     0.09375
+    ],
+    "same interval": [
+     -0.020833333333333332,
+     0.08333333333333333
+    ],
+    "p": 0.417692190836533,
+    "better": 22,
+    "worse": 16,
+    "ties": 154,
+    "families": 12,
+    "family interval": [
+     -0.23339846939705122,
+     0.2958984693970512
+    ],
+    "family p": 0.1875,
+    "least": 0.03125,
+    "likely": 0.11352978944778441,
+    "discord": 0.19791666666666666,
+    "corrected p": 0.417692190836533,
+    "of": 1,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "measure": "unwanted",
+    "more is better": false,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.026041666666666668,
+    "rate b": 0.041666666666666664,
+    "difference": -0.015625,
+    "interval": [
+     -0.041666666666666664,
+     0.010416666666666666
+    ],
+    "corrected interval": [
+     -0.041666666666666664,
+     0.010416666666666666
+    ],
+    "same interval": [
+     -0.036458333333333336,
+     0.005208333333333333
+    ],
+    "p": 0.453125,
+    "better": 2,
+    "worse": 5,
+    "ties": 185,
+    "families": 12,
+    "family interval": [
+     -0.2802734693970512,
+     0.24902346939705122
+    ],
+    "family p": 0.5,
+    "least": 0.03125,
+    "likely": 0.11352978944778441,
+    "discord": 0.036458333333333336,
+    "corrected p": 0.453125,
+    "of": 1,
+    "with voids as failures": null,
+    "verdict": "the same, within the margin",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "measure": "success for half the money",
+    "more is better": true,
+    "primary": false,
+    "tasks": 192,
+    "pairs": 192,
+    "rate a": 0.8697916666666666,
+    "rate b": 0.8177083333333334,
+    "difference": 0.052083333333333336,
+    "interval": [
+     -0.010416666666666666,
+     0.11458333333333333
+    ],
+    "corrected interval": [
+     -0.010416666666666666,
+     0.11458333333333333
+    ],
+    "same interval": [
+     0.0,
+     0.10416666666666667
+    ],
+    "p": 0.1538599441628321,
+    "better": 25,
+    "worse": 15,
+    "ties": 152,
+    "families": 12,
+    "family interval": [
+     -0.21256513606371788,
+     0.31673180273038454
+    ],
+    "family p": 0.046875,
+    "least": 0.03125,
+    "likely": 0.11352978944778441,
+    "discord": 0.20833333333333334,
+    "corrected p": 0.1538599441628321,
+    "of": 1,
+    "with voids as failures": null,
+    "verdict": "no difference was shown",
+    "other families": "not shown"
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "amount": "dollars",
+    "ratio": [
+     0.9638540742799089,
+     0.8693551366606015,
+     1.06498864963895
+    ]
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "amount": "tokens",
+    "ratio": [
+     0.9988747674021511,
+     0.9279002156689569,
+     1.0759652026238682
+    ]
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "amount": "calls",
+    "ratio": [
+     0.9890206411945542,
+     0.8922052933903609,
+     1.093367741216955
+    ]
+   },
+   {
+    "a": "harness+check",
+    "b": "harness",
+    "amount": "seconds",
+    "ratio": [
+     0.9964526848265498,
+     0.9397746521018201,
+     1.0523101656653446
+    ]
+   }
+  ],
+  "losses": [
+   "harness does worse than minimal in \u201csuccess\u201d: -10 points",
+   "harness does worse than codex in \u201csuccess\u201d: -9 points",
+   "harness does worse than minimal in \u201csuccess for half the money\u201d: -10 points",
+   "harness does worse than codex in \u201csuccess for half the money\u201d: -9 points",
+   "harness costs 1.0 to 1.2 times as much as minimal, and wasn't shown to do better",
+   "harness costs 1.3 to 1.5 times as much as pi, and wasn't shown to do better",
+   "harness wasn't shown to do better than minimal, a plain loop of a hundred lines"
+  ]
+ }
+}
