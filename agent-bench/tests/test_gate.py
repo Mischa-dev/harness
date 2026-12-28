@@ -107,7 +107,7 @@ class Limits(unittest.TestCase):
         g = self.make([(503, b"{}"), self.OK]); self.assertEqual(ask(g)[0], 200); self.assertFalse(down(self.gate.end(), 9)); self.assertEqual(self.gate.spent["calls"], 1)
     SPENT = {"type": "insufficient_quota", "code": "organization_spend_limit_exceeded", "message": "Your organization has reached its configured enforced spend limit."}
     def test_an_account_without_money_is_no_failure_of_the_harness(self):
-        """A provider may say so with 429, or begin an answer with 200 and say it there. 25 runs counted as failed for that on 28 December 2026."""
+        """A provider may say so with 429, or begin an answer with 200 and say it there. 26 runs counted as failed for that on 28 December 2026."""
         inside = sse({"type": "response.created", "response": {"id": "resp_1", "error": None, "usage": None}}, {"type": "error", "error": self.SPENT}, {"type": "response.failed", "response": {"error": self.SPENT, "usage": None}})
         for status, raw in ((429, json.dumps({"error": self.SPENT}).encode()), (200, inside), (400, json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."}}).encode())):
             with self.subTest(status):
