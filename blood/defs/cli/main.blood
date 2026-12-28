@@ -14,6 +14,7 @@ harness agent apply --plan FILE    do that
 harness agent install SOURCE       both at once, with a question in between. --preview is the same as plan
 harness agent run NAME or FOLDER   talk with it. A folder is installed first, or brought up to date
 
+harness agent list                 who is here, where each came from and what it was before. --json
 harness agent update NAME          to what its source has now. at REVISION, --from SOURCE, --preview
 harness agent diff NAME [SOURCE]   how it differs from the version before, or from another
 harness agent rollback NAME        to the version before, or one more with a number
@@ -103,6 +104,7 @@ priv fn command() -> u8 needs { Hands, std.sys.Random } fails { harness.settings
             "apply" if given == 0 && s.has("plan") || given == 1 => return apply_file(root, if given == 1 { s.words[0].clone() } else { s.get("plan") }, s.get("agree"))?
             "rollback" if given == 1 || given == 2 => return roll_back(root, s)?
             "give" | "take" if given >= 2 => return give(root, args[0], s)?
+            "list" if given == 0 => { list(root, s.has("json"))?; return 0 }
             "remove" if given == 1 => { put_away(root, s.words[0])?; return 0 }
             "bring" if given == 1 => { bring(root, s.words[0])?; return 0 }
             "clean" if given == 0 => { clean(root, s.has("yes"))?; return 0 }
@@ -290,7 +292,10 @@ priv fn address(source: str) -> str { source[..source.find(" at ") ?? source.len
 /// Shows a plan, asks if there is something to ask, and does it.
 priv fn settle(root: str, s: Said, m: harness.defs.Made, w: Option<harness.defs.Whole>, at: Start, preview: bool) -> u8 needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
     let p = m.plan
-    if s.has("json") { say("{\"plan\":${std.json.encode(p)},\"changes\":${std.json.encode(m.changes)},\"agree\":${std.json.encode(p.code())}}\n") } else { show_plan(m, w, preview) }
+    if s.has("json") {
+        let says = if w is .Some(w) { ",\"version\":${std.json.encode(w.value("version"))},\"about\":${std.json.encode(w.value("about"))}" } else { "" }
+        say("{\"plan\":${std.json.encode(p)},\"changes\":${std.json.encode(m.changes)},\"agree\":${std.json.encode(p.code())}$says}\n")
+    } else { show_plan(m, w, preview) }
     if s.has("out") { put(s.get("out"), p.text())? }
     if preview {
         if !s.has("json") && !is_there("$root/settings") { say("\nThere is no harness on this machine, so this is what a new one would say.\n"); return 0 }

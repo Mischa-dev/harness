@@ -65,6 +65,8 @@ A line in a definition does one of three things. A line that isn't known is a mi
 
 What belongs to you can't come with an agent: `owner`, `zone`, `files`, `model`, `also`, `helper`, and `allow`, which is a yes for good.
 
+`harness agent list` says for each agent here where it came from, which version it is, what it asked for and didn't get, and what it can go back to. With `--json` it is for programs, and [the page](desk.md#agents-and-parts) is made of it.
+
 `harness agent schema` prints the same as a [JSON Schema](agent.schema.json), for editors and programs. `harness agent show SOURCE --json` gives a definition in that form, and `harness agent init FOLDER --json` writes one from it.
 
 ### Parts

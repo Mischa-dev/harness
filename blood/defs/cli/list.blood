@@ -1,0 +1,59 @@
+/// Who is here and where each came from, for people and for a page that draws it.
+namespace harness.defs_cli
+
+/// A version that an agent had before.
+@derive(std.Json)
+struct Before { number: u64, version: str, source: str, commit: str, whole: bool }
+
+@derive(std.Json)
+struct Row {
+    name: str
+    /// Empty for one that isn't from a definition.
+    source: str
+    commit: str
+    version: str
+    about: str
+    given: Vec<str>
+    /// What it asked for and didn't get.
+    refused: Vec<str>
+    /// The files that it is made of are here, and are what they were.
+    whole: bool
+    before: Vec<Before>
+}
+
+/// No network is asked, and nothing of an agent runs.
+priv fn list(root: str, json: bool) needs { Hands, harness.defs.Trees } fails { harness.settings.Problem } {
+    let all = [row_of(root, n) for n in agents_in(root)]
+    let away = [e.name.clone() for e in (std.sys.Fs.list("$root/away") catch { _ => [] }) if e.kind is .Dir && !e.name.starts_with(".")]
+    away.sort()
+    if json { say("{\"agents\":${std.json.encode(all)},\"away\":${std.json.encode(away)}}\n"); return }
+    if all.is_empty() && away.is_empty() { say("There is no agent here yet. `harness agent install SOURCE` gets one, and `harness new NAME` makes one.\n"); return }
+    for a in all {
+        say("${a.name}${if a.version == "" { "" } else { "  ${plain(a.version)}" }}\n")
+        if a.about != "" { say("  ${plain(a.about)}\n") }
+        say(if a.source == "" { "  made here, and not from a definition\n" } else { "  from ${plain(a.source)}${if a.commit == "" { "" } else { ", ${a.commit}" }}\n" })
+        if !a.whole { say("  What it is made of was changed or is gone. See: harness agent doctor ${a.name}\n") }
+        if !a.refused.is_empty() { say("  asked for and didn't get: ${plain(std.text.join([harness.defs.short(r) for r in a.refused], ", "))}\n") }
+        for b in a.before { say("  before, number ${b.number}: ${plain(if b.version == "" { b.source } else { "${b.version}, ${b.source}" })}${if b.whole { "" } else { ", which isn't here any more" }}\n") }
+    }
+    for n in away { say("$n is away. `harness agent bring $n` gets it back.\n") }
+}
+
+priv fn row_of(root: str, name: str) -> Row needs { harness.defs.Trees, std.sys.Fs } {
+    let from = text_at("${agent_folder(root, name)}/from") catch { _ => "" }
+    let (whole, version, about) = says_of(root, from)
+    let before: Vec<Before> = []
+    if from != "" { for e in earlier(root, name) {
+        if e.1 == from { continue }
+        let (w, v, _) = says_of(root, e.1)
+        before.push(.{ number: e.0, version: v, source: harness.defs.noted(e.1, "source"), commit: harness.defs.noted(e.1, "commit"), whole: w })
+    } }
+    .{ name: name.clone(), source: harness.defs.noted(from, "source"), commit: harness.defs.noted(from, "commit"), version, about, given: harness.defs.given_in(from), refused: harness.defs.refused_in(from), whole, before }
+}
+
+/// Whether the files are here, and what they say about themselves.
+priv fn says_of(root: str, from: str) -> (bool, str, str) needs { harness.defs.Trees, std.sys.Fs } {
+    if from == "" { return (true, "", "") }
+    let w: Option<harness.defs.Whole> = try whole_of(root, from)
+    if w is .Some(w) { (true, w.value("version"), w.value("about")) } else { (false, "", "") }
+}
