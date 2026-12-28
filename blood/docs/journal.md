@@ -1362,3 +1362,15 @@ Before the benchmark may spend up to $100 with Anthropic, the part that watches 
 All of that is closed, with a test for each. **Then somebody else tried to break it, and it broke:** an answer that claimed fewer than no tokens gave money back, down to 200 dollars below zero. A key that was pasted with the end of a line in it could stand in the record of a run. A wrong key counted as a failure of every harness. And a lost purse could be replaced by a full one. Nine such ways are closed now, and an attack with 32 threads, killed programs and broken streams stayed under its dollar three times. What is left is written where the limit is explained: it is one file on one machine, and the bill of the provider is the last word.
 
 The pretended model learned to say no as Anthropic's newest models do, from their documents. With that we found that we had set up Pi in a way that every request would have been refused, which would have looked like Pi failing.
+
+## Lives that we didn't write (28 December 2026)
+
+Until now we asked our own questions about our own made-up lives. LoCoMo is ten long conversations by other people, with 1,150 questions in the seven that we left alone. We asked only whether the lines that hold the answer are among those that the lookup shows. **All of them are in 51.5% of the questions,** with the usual 2,500 bytes, and 67.2% with 20,000. The usual search from the textbook is at 47.6% to 61.2%. The weak spot is plain: when an answer is spread over several days, we have all of it in 12 to 27% of the questions. Nothing was tuned on it, and no model answered anything ([all numbers](evidence.md)).
+
+## Looking once more doesn't help (28 December 2026)
+
+It sounds like good advice: when you think that you are done, look at your work once more. With Luna, on 40 tasks, 32 were right with it and 28 without. That may be chance (p = 0.39), and it costs 1.7 times as much. The plain loop got no better from it either. So it isn't built in. What did help in earlier tests was somebody else's test of what the owner wanted.
+
+## Tests that wanted looking at (28 December 2026)
+
+A full run after all this failed at seven tests. None of them had found a fault of the program: most still expected what we had changed on purpose, one typed on before an answer was finished, and one stopped the program before the answer was written down. An eighth had stopped half-way twice on other days, and nobody knew why. This time we looked while it hung. It had started a program that waits for the end of its input, and in the background that end never came.
