@@ -13,7 +13,7 @@ let
   wrong = {
     "a key in the store" = route "${builtins.storeDir}/x"; "a key that Nix would copy there" = route ./refuses.nix; "a key itself" = route "k-123";
     "an agent at a tag" = from { revision = "v1"; }; "all that an agent asks for" = from { give = [ "all" ]; }; "a source without its kind" = from { source = "../agents/news"; };
-    "routes that nothing would read" = { homes.main.routes.main = { upstream = "https://example.com"; key = "/run/x"; }; }; "a name with a slash" = { homes."a/b" = { }; };
+    "routes that nothing would read" = { homes.main.routes.main = { upstream = "https://example.com"; key = "/run/x"; }; }; "a name with a slash" = { homes."a/b" = { }; }; "a name that a service of another home has" = { homes.main-agents = { }; };
   };
   mistakes = nixpkgs.lib.attrNames (nixpkgs.lib.filterAttrs (_: h: !(works (machine h))) right) ++ map (n: "not refused: " + n) (nixpkgs.lib.attrNames (nixpkgs.lib.filterAttrs (_: h: works (machine h)) wrong));
 in assert nixpkgs.lib.assertMsg (mistakes == [ ]) (nixpkgs.lib.concatStringsSep "\n" mistakes); pkgs.runCommand "harness-refuses" { } "echo ${toString (builtins.length (builtins.attrNames wrong))} refused > $out"

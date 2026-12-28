@@ -225,7 +225,7 @@ NixOS has no `/usr/bin/bwrap` and no `/usr/bin/prlimit`. Give the first in `~/.h
                 path /main/v1/messages
                 id NAME-OF-A-MODEL
             '';
-            routes.main = { upstream = "https://api.anthropic.com"; header = "x-api-key:"; key = "/run/secrets/anthropic"; };
+            routes.main = { upstream = "https://api.anthropic.com"; header = "x-api-key"; key = "/run/secrets/anthropic"; };
             agents.news = {
               source = "https://github.com/someone/agents//news";
               revision = "1d9a454f4eb7369c395f7b7f6c60672e63b29c37";
@@ -245,8 +245,9 @@ Then `harness-main` is `harness` for that home, as in `harness-main ask news "wh
 - **Agents come at a whole commit,** and get what `give` names and nothing else. What you take out of `give` is taken away. An agent that you take out altogether stays with all it knows, until `harness-main agent remove`. If its source can't be reached, it stays as it was, the others go on, and `harness-main-agents.service` has failed.
 - **Before other programs start, there is a backup** in `/var/lib/harness/NAME/backups`, made by the programs of last time if they are still there. The last five stay. If it can't be made, nothing starts, and the log says why. `backup.enable = false` goes on without one. It has [what a backup has](moving.md#a-backup): not the files that agents work on, unless you say `backup.withFiles`. Going back to an older generation of the system brings back the programs, and never what your agents knew.
 - **Nothing is deleted.** Take a home or the module out, and `/var/lib/harness` stays.
+- `harness-main ask` and its like only work while the service runs, and say so. Another harness that was started by hand in the same home is stopped when the service starts.
 - **What an agent may run has to be there.** Python, Git and a shell are. For anything else, name its package in `programs`, such as `programs = [ pkgs.nodejs ];`.
-- A setting that you changed by hand in a home with `settings` is replaced at the next start. Yours is beside it as `settings.yours`.
+- A setting that you changed by hand in a home with `settings` is replaced at the next start. Yours is beside it as `settings.yours`, and one from before that as `settings.yours.~1~`.
 
 The service is started, stopped and started again as the one of `harness service` is, and has walls that a service of a user can't have: it sees no home folder, writes only below its own, has no devices, no rights of root, and only the calls to the kernel that it needs. Four that you may miss are left out, because the kernel lets nobody make the sandbox of an agent's program behind them, or because programs of agents need what they forbid: `ProtectKernelTunables`, `ProtectKernelLogs`, `ProtectHostname`, and `MemoryDenyWriteExecute`.
 

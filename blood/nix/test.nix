@@ -88,7 +88,10 @@ in pkgs.testers.runNixOSTest {
 
     with subtest("one that isn't set up doesn't start, and isn't a failure"):
         machine.fail("systemctl is-active harness-other.service"); machine.fail("systemctl is-failed harness-other.service harness-other-webhook.service")
-        machine.succeed("printf key | harness-other init http://127.0.0.1:8123 pretend"); machine.succeed("systemctl start harness-other.service"); assert "> hi" in machine.succeed("harness-other ask ada hi")
+        machine.succeed("printf key | harness-other init http://127.0.0.1:8123 pretend")
+        assert "isn't running" in machine.fail("harness-other ask ada hi 2>&1"); machine.succeed("systemctl start harness-other.service"); assert "> hi" in machine.succeed("harness-other ask ada hi"); machine.succeed("systemctl is-active harness-other.service")
+        # One that was started by hand makes room.
+        machine.succeed("systemctl stop harness-other.service; runuser -u harness -- env HARNESS_HOME=/var/lib/harness/other/home HOME=/var/lib/harness/other ${package}/bin/harness up; systemctl start harness-other.service; sleep 3; systemctl is-active harness-other.service")
 
     with subtest("it comes back by itself"):
         machine.succeed("systemctl kill -s KILL --kill-whom=main harness-main.service"); machine.wait_until_succeeds("test \"$(systemctl show -P NRestarts harness-main.service)\" = 1 && systemctl is-active harness-main.service", 120); assert "> again" in ask("again")

@@ -19,7 +19,7 @@ let
   route = types.submodule {
     options = {
       upstream = mkOption { type = oneLine; example = "https://api.anthropic.com"; description = "Where it leads."; };
-      header = mkOption { type = oneLine; default = "Authorization: Bearer"; example = "x-api-key:"; description = "The header that the key goes into."; };
+      header = mkOption { type = oneLine; default = "Authorization: Bearer"; example = "x-api-key"; description = "The header that the key goes into."; };
       key = mkOption { type = secret; example = "/run/secrets/anthropic"; description = "The file with the key. systemd reads it as root and hands it to the broker. It is never copied."; };
       more = mkOption { type = types.lines; default = ""; example = "header anthropic-version: 2023-06-01"; description = "More lines for this route, as in `broker.settings`."; };
     };
@@ -62,7 +62,7 @@ let
     place() {
       local from=$1 to=$2 was=.placed/''${2//\//_}
       if [ -e "$to" ] && ! cmp -s "$from" "$to" && ! cmp -s "$was" "$to"; then
-        cp -- "$to" "$to.yours"; echo "$PWD/$to was changed by hand. It is $to.yours now, and the one of the configuration is in its place." >&2
+        cp --backup=numbered -- "$to" "$to.yours"; echo "$PWD/$to was changed by hand. It is $to.yours now, and the one of the configuration is in its place." >&2
       fi
       mkdir -p .placed; install -m 600 -- "$from" "$to.new"; mv -T -- "$to.new" "$to"; install -m 600 -- "$from" "$was"
     }
@@ -73,6 +73,8 @@ let
     umask 077
     cd ${root}/${name}
     mkdir -p home/agents backups
+    # One that somebody started by hand makes room, as for `harness service`. A socket that a crash left would look like one that answers.
+    if [ -S home/harness.sock ]; then HARNESS_HOME=$PWD/home ${package}/bin/harness stop > /dev/null 2>&1 || true; rm -f home/harness.sock; fi
     ${lib.optionalString h.backup.enable ''
       # The programs of last time are here as long as nobody cleaned the store. Nobody knows better what they wrote.
       last=$(cat programs 2>/dev/null || true)
@@ -147,7 +149,7 @@ let
     unitConfig = { StartLimitIntervalSec = 300; StartLimitBurst = 5; };
     serviceConfig = {
       ExecCondition = lib.optional (h.settings == null) "${pkgs.runtimeShell} -c 'test -e ${root}/${name}/home/settings'";
-      ExecStartPre = "${prepare name h}";
+      ExecStartPre = "${prepare name h}"; ExecStartPost = "${ready name}";
       ExecStart = "${package}/bin/harness start"; ExecStop = "${package}/bin/harness stop";
       Restart = "on-failure"; RestartSec = 10; OOMPolicy = "continue"; TimeoutStartSec = "30min";
       LoadCredential = lib.mapAttrsToList (n: v: "${n}:${v.key}") h.routes ++ lib.mapAttrsToList (n: v: "${n}:${v}") h.credentials;
@@ -167,11 +169,26 @@ let
     serviceConfig = { ExecStart = "${programs}/${c}"; Restart = "on-failure"; RestartSec = 10; };
   });
 
+  # Whoever asks before this is over would start one of their own, outside of the service.
+  ready = name: pkgs.writeShellScript "harness-${name}-ready" ''
+    for _ in $(seq 600); do [ -S ${root}/${name}/home/harness.sock ] && exit 0; kill -0 "$MAINPID" || exit 1; sleep 0.1; done; exit 1
+  '';
+
+  within = name: h: pkgs.writeShellScript "harness-${name}-within" ''
+    case "''${1:-}" in init | check | doctor | help | health | backup | restore | agent | model | key | set | stop) ;; *)
+      if [ -e "$HARNESS_HOME/settings" ]; then
+        while state=$(${config.systemd.package}/bin/systemctl is-active ${unit name}.service); [ "$state" = activating ]; do sleep 0.2; done
+        [ "$state" = active ] || { echo "${unit name}.service isn't running, and this would start another one outside of it. First: systemctl start ${unit name}" >&2; exit 1; }
+      fi ;;
+    esac
+    exec ${package}/bin/harness "$@"
+  '';
+
   # `harness-NAME status` and everything else, as the user that the home belongs to.
   command = name: h: pkgs.writeShellScriptBin (unit name) ''
     as=(${pkgs.util-linux}/bin/runuser -u ${cfg.user} --); [ "$(id -u)" = 0 ] || as=(/run/wrappers/bin/sudo -u ${cfg.user} --)
     [ "$(id -un)" != ${cfg.user} ] || as=()
-    exec "''${as[@]}" ${pkgs.coreutils}/bin/env HARNESS_HOME=${root}/${name}/home HOME=${root}/${name} PATH=${lib.makeBinPath (tools h)}:/run/current-system/sw/bin ${lib.concatStringsSep " " (lib.mapAttrsToList (k: v: lib.escapeShellArg "${k}=${v}") h.environment)} ${package}/bin/harness "$@"
+    exec "''${as[@]}" ${pkgs.coreutils}/bin/env HARNESS_HOME=${root}/${name}/home HOME=${root}/${name} PATH=${lib.makeBinPath (tools h)}:/run/current-system/sw/bin ${lib.concatStringsSep " " (lib.mapAttrsToList (k: v: lib.escapeShellArg "${k}=${v}") h.environment)} ${within name h} "$@"
   '';
 in {
   options.services.harness = {
@@ -186,6 +203,7 @@ in {
   config = lib.mkIf cfg.enable {
     assertions = lib.concatLists (lib.mapAttrsToList (name: h: [
       { assertion = builtins.match "[a-z0-9][a-z0-9-]{0,30}" name != null; message = "services.harness.homes.${name}: a name has small letters, digits and -."; }
+      { assertion = builtins.match ".*-(agents|telegram|webhook)" name == null; message = "services.harness.homes.${name}: another home's agents or channels would have a service with this name."; }
       { assertion = h.settings != null || h.routes == { }; message = "services.harness.homes.${name}: `routes` only count together with `settings`."; }
       { assertion = lib.all (n: builtins.match "[A-Za-z0-9_-]+" n != null) (lib.attrNames (h.routes // h.credentials // h.agents)); message = "services.harness.homes.${name}: names of routes, credentials and agents have letters, digits, - and _."; }
       { assertion = lib.intersectLists (lib.attrNames h.routes) (lib.attrNames h.credentials) == [ ]; message = "services.harness.homes.${name}: a route and a credential have the same name."; }
