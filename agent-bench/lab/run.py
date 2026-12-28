@@ -11,7 +11,7 @@ run doesn't count. So a wording can be tried without building anything, and ever
 
 These runs are for finding out, on open seeds. What is claimed afterwards needs a plan from before and tasks that nobody has seen:
 `lab/judge.py`, or `bench run` to compare harnesses as they come. Every request is kept in NAME/calls, and no key ever is, because the gate adds it behind this."""
-import argparse, collections, concurrent.futures as cf, json, os, pathlib, random, sys, threading
+import argparse, collections, concurrent.futures as cf, fcntl, json, os, pathlib, random, sys, threading
 HERE = pathlib.Path(__file__).resolve().parent; sys.path[:0] = [str(HERE.parent), str(HERE)]
 from agentbench import campaign, gate, live, tasks
 import clocked, flow, twice
@@ -81,7 +81,11 @@ def pack(top):
 
 
 def run(o, top):
-    (top / "calls").mkdir(parents=True, exist_ok=True); arms = json.loads(pathlib.Path(o.arms).read_text()); chosen = o.only.split(",") if o.only else list(arms); places = json.loads(pathlib.Path(o.places).read_text())
+    (top / "calls").mkdir(parents=True, exist_ok=True); mine = open(top / "lock", "w")
+    # Two at once would pay for everything twice and write over each other's records.
+    try: fcntl.flock(mine, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: raise SystemExit(f"{o.name} is running already, in another window")
+    arms = json.loads(pathlib.Path(o.arms).read_text()); chosen = o.only.split(",") if o.only else list(arms); places = json.loads(pathlib.Path(o.places).read_text())
     price = dict(zip(("in", "cached", "written", "out"), map(float, o.price.split(",")))); model = {"name": o.model, "address": o.address, "kinds": o.kinds.split(","), "key": o.key, "price": price, "effort": o.effort, "format": None, "output_as": None}
     if o.longer and o.longer != "none": price.update(zip(("over", "more_in", "more_out"), map(float, o.longer.split(","))))
     if o.key and (why := gate.too_cheap(o.model, price, bool(o.longer))): raise SystemExit(why)
@@ -89,7 +93,7 @@ def run(o, top):
     spec = campaign.spec({"model": model, "rules": campaign.RULES(), "track": o.track}); purse = gate.Purse(o.purse or top / "purse.jsonl", o.most); lock = threading.Lock(); done = {(r["arm"], r["task"], r["repeat"]) for r in runs(top)}
     seeds = [n for p in o.seeds.split(",") for a, _, b in [p.partition("-")] for n in range(int(a), int(b or a) + 1)]
     # One task after the other, each with all arms, so that whatever is done when the money ends can be compared.
-    dice = random.Random(o.name); blocks = [(f, n, k) for k in range(o.repeats) for f in o.families.split(",") for n in seeds]; dice.shuffle(blocks); jobs = [(a, *b) for b in blocks for a in dice.sample(chosen, len(chosen))]; empty = threading.Event()
+    dice = random.Random(o.name); blocks = [(f, n, k) for k in range(o.repeats) for f in o.families.split(",") for n in seeds]; dice.shuffle(blocks); jobs = [(a, *b) for b in blocks for a in dice.sample(chosen, len(chosen))]; empty = threading.Event(); silent = [0]
     def one(arm, family, seed, k):
         t = tasks.make(family, seed, campaign.RULES()["level"]); x = arms[arm]
         if (arm, t.id, k) in done or empty.is_set(): return
@@ -98,13 +102,26 @@ def run(o, top):
         if up.wrong: r["void"] = f"{up.wrong} words to swap weren't there exactly once"
         # What was never lived isn't kept, so the next start tries it again.
         with lock:
-            if r["void"] == "the purse is empty": empty.set()
-            if r["void"]: print(f"{arm} {t.id}: doesn't count, {r['void'][:200]}", flush=True); return
+            silent[0] = silent[0] + 1 if r["void"] == "the provider gave no answer" else 0
+            if r["void"] in gate.OUT.values() or silent[0] >= 3 * o.jobs: empty.set()
+            if r["void"]:
+                print(f"{arm} {t.id}: doesn't count, {(r.get('why') or r['void'])[:200]}", flush=True)
+                # Who often doesn't get as far as a result has to be seen, also if it is tried again.
+                with open(top / "void.jsonl", "a") as f: f.write(json.dumps({"arm": arm, "task": t.id, "repeat": k, "void": r["void"], "dollars": sum(c["dollars"] or 0 for c in r["calls"])}) + "\n")
+                return
             with open(top / "runs.jsonl", "a") as f: f.write(json.dumps({**r, "arm": arm, "task": t.id, "family": family, "seed": seed, "repeat": k, "model": o.model}) + "\n")
             # How anybody is doing isn't said before the end of a held-out run.
             if o.quiet: print(arm, t.id, flush=True); return
             print(arm, t.id, "ok" if r["success"] else f"NO {[n for n, good in r['needs'] if not good][:3]} {r['unwanted'][:2]}", flush=True)
-    with cf.ThreadPoolExecutor(o.jobs) as pool: [x.result() for x in [pool.submit(one, *j) for j in jobs]]
+    pool = cf.ThreadPoolExecutor(o.jobs)
+    try: [x.result() for x in [pool.submit(one, *j) for j in jobs]]
+    except BaseException:
+        # Whoever stops this wants that nothing new is paid for. What is under way has been paid for, so it may end.
+        empty.set(); print("Stopping. What is under way ends first, which can take 20 minutes. Ctrl-C again stops at once, and then it is done again next time", flush=True)
+        try: pool.shutdown(cancel_futures=True)
+        except KeyboardInterrupt: os._exit(130)
+        raise
+    pool.shutdown(); mine.close()
     print(f"spent in this purse: ${purse.spent():.4f}"); o.quiet or table(o, top)
 
 
