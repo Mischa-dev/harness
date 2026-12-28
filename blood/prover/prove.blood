@@ -152,6 +152,8 @@ fn Look.now(l: Look, to: str, did: str, mut shy: str) -> Now needs { Eyes } fail
     let n = Now { tree: l.hands.digest(l.aside, to, mut t)?, did: if l.sees() { did.clone() } else { "" } }
     for r in l.rules { if r.kind is .Same | .File { for p in r.words { if !n.named.any({ x => x.0 == p }) { n.named.push((p.clone(), digest_at(l, "${l.walls.root}/$p")?)) } } } }
     for r in l.rules { if r.kind is .Run { let (_, grown) = l.lay(r.name, "")?; if grown != "" { n.named.push(("\n${r.name}", grown)) } } }
+    // What nobody may see isn't in a copy, and that it was there is a part of how it was. So an empty one stands there when it is compared later.
+    if to == l.before { for p in t.hidden { std.sys.Fs.write("$to/$p", []) catch { _ => fail harness.hands.Unseen { why: "`$p` can't be noted beside the copy of the work" } } } }
     if !l.hides.is_empty() && !t.hidden.is_empty() {
         let left = l.walls.secret_paths.clone()
         // The owner may have the same line.

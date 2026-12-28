@@ -332,6 +332,15 @@ def test_a_copy_of_the_work_from_before_that_is_another_says_nothing():
             w.h.provider.brain = brain; r = w.ask()
             assert told(r) != meddle and w.verdicts()[-1] == ("unclear" if meddle else "verified"), (meddle, r, w.verdicts())
 
+def test_a_file_that_nobody_may_see_doesnt_keep_a_check_from_the_work_as_it_was():
+    look = "must tests with before run python3 look.py\n"; see = "import os\nassert open('.before/sums.py').read() != open('sums.py').read() and not any('.env' in names for _, _, names in os.walk('.'))\n"
+    with World(good, look, look__py=see) as w:
+        w.path(".env").write_text("for nobody\n"); w.path("deep").mkdir(); w.path("deep/.env").write_text("for nobody\n"); r = w.ask(); assert told(r), r
+        assert "for nobody" not in "".join(p.read_text() for p in pathlib.Path(w.h.path, "proof").rglob("*") if p.is_file())
+    # One that comes or goes changes the work, as before.
+    def brain(a): return say(DONE) if results(a) else call("run", program="python3", args=["-c", "open('sums.py', 'a').write('#')"])
+    with World(brain, look, look__py=see) as w: w.path(".env").write_text("x"); assert told(w.ask()); w.path(".env").unlink(); assert "has changed since" in w.h.run("proof", "ada").stdout
+
 def test_a_check_sees_what_was_done_and_not_what_is_told():
     """It has every call of this turn and none of the one before, and the harness's file is there whatever the agent puts in its place."""
     with World(good, "must see with did run python3 see.py\n", see__py=CHECK) as w:
