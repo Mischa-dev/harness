@@ -86,7 +86,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 63 |  | 15 | 23 | 3 |  | 3 |  |  |
+| **Blood** | 63 |  | 16 | 22 | 3 |  | 3 |  |  |
 | Hermes Agent | 8 | 89 |  | 9 |  |  |  | 1 |  |
 | OpenClaw | 5 | 85 |  | 14 | 2 |  |  | 1 |  |
 | Pi | 1 | 31 |  | 14 | 15 |  | 15 | 26 | 5 |
@@ -103,7 +103,7 @@ Four ways to set it up. *Minimal* is the program and a model. *Developer* adds a
 
 | | ● | ○ | ◐ | ◔ | ◇ | ✕ | – | ? | · |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Blood** | 79 | 1 | 26 | 28 | 5 |  | 6 |  |  |
+| **Blood** | 79 | 1 | 28 | 26 | 5 |  | 6 |  |  |
 | Hermes Agent | 8 | 118 |  | 15 | 1 |  | 1 | 2 |  |
 | OpenClaw | 5 | 113 |  | 22 | 4 |  |  | 1 |  |
 | Pi | 1 | 38 |  | 20 | 25 |  | 21 | 33 | 7 |
@@ -207,7 +207,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It clicks and types on a page for me (web-act) | a week | ◐ | 4 | 3 | 5 | 4 | 8 | Many wishes end here. Whatever is sent under your name has to be seen by you first, so this is slow work. | Ten real sites that somebody uses, with that person beside it. |
 | It follows the rules that lie in my project, such as AGENTS.md (mem-project-rules) | an hour | ◔ | 3 | 2 | 3 | 1 | 7 | Every other tool does it without being asked, so people take it for granted. A line in the prompt that a model may skip isn't the same as having read it. | A test that a rule in AGENTS.md is followed, the names other tools use, and the file of the nearest folder. |
 | It opens a pull request, and takes in what reviewers and CI say (code-pr) | a week | ◐ | 4 | 2 | 3 | 2 | 7 | Work that can't leave the machine isn't finished. | Try it once against a real GitLab and a real Forgejo, with a project made for it. |
-| It sits in a group, knows who is who, and speaks only when it is meant (reach-group) | a week | ◔ | 3 | 3 | 3 | 2 | 7 | The hard half is done, and no group can use it. | Groups in Telegram: by name or by reply only, and everybody but the known people through the reader. |
+| It sits in a group, knows who is who, and speaks only when it is meant (reach-group) | a week | ◐ | 3 | 3 | 3 | 2 | 7 | Five messengers have groups, and nobody has seen one of them work. | The owner puts a real bot into a real group and into one with topics, with a list of ten things to look at. |
 | I look for something ready-made, and take it (ext-catalogue) | an hour | ◔ | 4 | 3 | 3 | 4 | 6 | Hermes lists 3,335 plugins at a fixed commit. A list of ours would be empty, so use theirs for skills. | `harness skill find` over sources that others already read: folders on GitHub and /.well-known/skills. Each at a commit, shown before it is taken. |
 | I send a voice note, and it understands (media-voice-in) | an hour | ◐ | 5 | 2 | 1 | 2 | 6 | On a phone people talk. An answer of "I can't hear that" ends it. | One real bot, one real phone and one real service. Then a larger model, and languages other than English. |
 | It hands work to Claude Code or Codex, and brings back what they did (code-cli-workers) | a week | ◐ | 4 | 3 | 2 | 3 | 6 | It gives the hard work to the best tool there is, paid for by a plan the person has. Only we lost it. | Try each with a cheap real model on a few tasks, and Claude Code at all. |
@@ -223,7 +223,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I run it in a container (ops-docker) | a week | ◔ | 3 | 2 | 2 | 2 | 5 | How many people put things on a server. It is also a way for a Mac. | An image from the release, one test in it, and a clear word where the sandbox can't work. |
 | I say where an answer goes: "send the summary to my phone, not here" (reach-deliver) | a week | ◔ | 2 | 2 | 2 | 1 | 5 | With one channel nobody notices. | Show in the list of routines where each one goes, and let it be changed there. |
 | My family or team uses one agent, and each only gets what is meant for them (team-many-people) | a week | ◔ | 3 | 2 | 4 | 4 | 5 | A present that is given away once can't be taken back. A wall here changes how memory works. | Mark each note and message with who it is from, and let the first view hold only what the one who asks may see. |
-| Each morning I get what matters today (time-briefing) | a week | ◔ | 4 | 2 | 2 | 3 | 5 | It is worth as much as what it can read, so mail and calendar come first. | After reading mail works, play the whole morning as one test with pretend services. |
+| Each morning I get what matters today (time-briefing) | a week | ◐ | 4 | 2 | 2 | 3 | 5 | It is worth as much as what it can read, so mail and calendar come first. | A week of mornings with a real model, with the same pretend mail and calendar, and somebody who reads the overviews. |
 | It switches the lights and tells me when the washing is done (office-home) | a month | ◇ | 2 | 1 | 3 | 1 | 5 | Loved by some. Doors and heating need a yes, and we have that. | A recipe, with which tools may act without asking. |
 | I sign in with the account I already pay for, instead of buying an API key (start-subscription) | an hour | – | 4 | 2 | 2 | 4 | 4 | It decides if trying it costs money. The broker holds a fixed key today, and a sign-in needs one that is renewed. | Read which providers allow it for third parties, then teach the broker a key that renews itself. Begin with one provider that allows it in writing. |
 | It reads a change like a strict colleague and tells me what is wrong (code-review) | a week | ◔ | 2 | 1 | 2 | 1 | 4 | The reviewer exists and can't be asked from outside. | Measure what it finds in changes with known mistakes, and how often it is wrong. |
@@ -329,7 +329,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | I see all that is planned, and change, pause or delete it | **●** | ● | ● | ? | ○ | ○ | ? | ○ | ○ | ○ | ○ | · |
 | A script runs by the clock and costs nothing, unless there is something to say | **●** | ● | ● | ? | ○ | ◔ | ? | ? | ○ | ○ | ○ | ◇ |
 | It tells me when something on a page changes | **◇** | ○ | ◔ | ? | ? | ◔ | ? | ? | ◔ | ? | ? | – |
-| Each morning I get what matters today | **◔** | ○ | ○ | ? | ◔ | ◔ | ? | ◔ | ◔ | ◔ | ◔ | – |
+| Each morning I get what matters today | **◐** | ○ | ○ | ? | ◔ | ◔ | ? | ◔ | ◔ | ◔ | ◔ | – |
 | It leaves me alone at night, and doesn't write too often | **●** | ? | ○ | · | ? | ? | ? | ? | ? | ? | ? | · |
 | What came due while it was off is made up for, once, and it says so | **●** | ○ | ○ | ? | ◔ | ◔ | ? | ? | ? | ? | ○ | · |
 | I give it a goal for weeks, and it keeps going until it is reached | **●** | ○ | ○ | ? | ◔ | ○ | ○ | ◔ | ? | ? | ◔ | – |
@@ -341,7 +341,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `time-manage` verified end-to-end. Use: harness reminders; pause, resume, drop, add; the page; /memory. 5 tests. You see what comes next, when each last came and how it ended, in the terminal and through the socket. The page and the terminal pause and resume. Only the last end of each is shown, and not a list of all. A routine of a part is paused by switching its part off.
 - `time-no-model` verified end-to-end. Use: every() in a part; `every` in a crew. 4 tests. You write a part. A shell script that you already have can't simply be named.
 - `time-watch-page` possible through existing interfaces. Use: every() and fetch() in a part. No test. You write the part. With only a reminder it reads the page each time with a model.
-- `time-briefing` partial. Use: harness new bea packs/assistant. 3 tests. It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.
+- `time-briefing` fixture-only. Use: harness new bea packs/assistant. 6 tests. Mail and the calendar need packs/office beside it. No weather and no news unless you add them. A week with a calendar and mail was played with a pretend model, a pretend mailbox and a pretend calendar, so nobody knows how well a real model picks what matters.
 - `time-quiet` verified end-to-end. Use: quiet 22:00-08:00; unasked_per_day 5; the part urgent. 8 tests. What you ask is answered at night too, and what the agent calls urgent comes, up to three a day, unless you add the part `urgent`. That one goes by words that you name.
 - `time-missed` verified end-to-end. Use: nothing to do, it is always so. 6 tests. You can't say for one routine that a late one should rather be left out. After a backup came back, what came due since is paused or comes next time, and isn't made up for.
 - `time-goal` verified end-to-end. Use: harness part add goals.js; /goals. 4 tests. A plan over days with notes. Whether a real model reaches more with it was not measured.
@@ -360,14 +360,14 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 | It is in Teams, Google Chat, Feishu or the like | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It has a mail address, and I write to it there | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ○ | ○ | – |
 | It reaches me by text message or by phone | **◐** | ○ | ○ | – | ? | ? | ? | ? | ? | ? | ◔ | – |
-| It sits in a group, knows who is who, and speaks only when it is meant | **◔** | ○ | ○ | · | · | ? | · | · | ○ | ○ | ○ | · |
+| It sits in a group, knows who is who, and speaks only when it is meant | **◐** | ○ | ○ | · | · | ? | · | · | ○ | ○ | ○ | · |
 | Only people I let in can use it, and that is easy to do | **●** | ○ | ○ | · | · | ○ | · | ◔ | ○ | ○ | ○ | · |
 | I say where an answer goes: "send the summary to my phone, not here" | **◔** | ○ | ○ | – | ◔ | ◔ | ? | ? | ○ | ○ | ○ | – |
 | It asks before something risky, and I press yes on my phone | **◐** | ○ | ○ | · | ◔ | ○ | ◔ | ? | ○ | ? | ○ | – |
 | Another service wakes it when something happens there | **●** | ○ | ○ | ? | ? | ○ | ? | ? | ○ | ○ | ○ | – |
 | I connect a service of my own, in the language I like | **●** | ○ | ○ | ◇ | ◇ | ○ | ◇ | ◇ | ○ | ○ | ○ | – |
 
-- `reach-telegram` fixture-only. Use: harness phone. 4 tests. Never tried with the real Telegram. One agent for each home, private chats only, no groups. It runs until you close the terminal, so it is gone after a restart.
+- `reach-telegram` fixture-only. Use: harness phone. 4 tests. Never tried with the real Telegram. One agent for each home. It runs until you close the terminal, so it is gone after a restart.
 - `reach-discord` fixture-only. Use: python3 packs/communication/discord.py. 5 tests. Never tried with the real Discord. You start it yourself, from this repository. No formatting of its own, no calls, no reactions.
 - `reach-slack` fixture-only. Use: python3 packs/communication/slack.py. 5 tests. Never tried with the real Slack, and built without its own documentation, which couldn't be reached. She writes Markdown, and Slack shows the stars.
 - `reach-whatsapp` fixture-only. Use: python3 packs/communication/whatsapp.py. 9 tests. Never tried with the real WhatsApp. Meta's own Cloud API only. Its terms forbid general AI assistants, and Meta decides what is one, so it can close the number. It needs an address that Meta can reach. After 24 hours without a word from you she can't write freely. No groups. Each message costs after the first 1,000 a month.
@@ -375,7 +375,7 @@ Everything that isn't done, by impact on people + what else needs it + what happ
 - `reach-work-chat` fixture-only. Use: python3 packs/communication/googlechat.py. 7 tests. Google Chat, never tried with the real one. Not Teams: without an address that others can reach it only has a preview for development. Not Feishu. Agent Workspace is there as an example, tried with a pretend one.
 - `reach-mail` fixture-only. Use: python3 consumers/mail/mail.py. 1 test. An example in Python with a pretend mail server. It looks at who really wrote.
 - `reach-sms-call` fixture-only. Use: python3 packs/communication/sms.py. 8 tests. Text messages through Twilio, never tried with the real one. No calls. Who sent a text can be forged. Each part costs, both ways, and only what she sends has a limit. Pictures in the US and Canada only, and out only with an address that others can reach.
-- `reach-group` partial. Use: wake_for worth; the file people. 6 tests. The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out.
+- `reach-group` fixture-only. Use: harness phone pair --place NAME; pair --place NAME of a messenger; wake_for worth; the file people. 13 tests. Telegram, Discord, Slack, Matrix and Signal have groups, each tried with a stand-in only and never with the real service. On Telegram it hears only what is for it, so it doesn't know what was said before. That it keeps private things from a group is up to the model.
 - `reach-pairing` verified end-to-end. Use: the number that harness phone shows; the file people. 4 tests. The owner pairs with a number. Others and groups do, too, where the messenger is one of the communication pack. Elsewhere they are written into a file by hand.
 - `reach-deliver` partial. Use: the agent's own `message` tool, with an address from people. 3 tests. It can write to any address it knows. A reminder can go to somebody else as it is. No setting for one routine.
 - `reach-approve-phone` fixture-only. Use: two buttons in Telegram. 2 tests. Tested with a pretend Telegram: the wrong person, a changed button and a second press do nothing.

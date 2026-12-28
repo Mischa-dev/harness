@@ -26,8 +26,11 @@ fn ask_with(mut c: harness.net.Client, method: str, kind: str, body: [u8]) -> st
     let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(said.view_of())
     let .Some(v) = parsed else { fail harness.channel.Declined { status: r.status, why: "it answered ${r.status}" } }
     if r.status == 200 && v.get_view("result") is .Some(result) { return result.to_owned() }
-    let wait = if v.get_view("parameters") is .Some(p) { harness.own.number(p, "retry_after") ?? 0 } else { 0 }
-    fail harness.channel.Declined { status: r.status, why: harness.channel.plain(harness.own.text(v, "description")), wait_ms: std.num.clamp<i64>(wait, 0, 3_600).to_u64() * 1_000 }
+    let (wait, moved): (i64, i64) = if v.get_view("parameters") is .Some(p) { (harness.own.number(p, "retry_after") ?? 0, harness.own.number(p, "migrate_to_chat_id") ?? 0) } else { (0, 0) }
+    fail harness.channel.Declined {
+        status: r.status, why: harness.channel.plain(harness.own.text(v, "description")), wait_ms: std.num.clamp<i64>(wait, 0, 3_600).to_u64() * 1_000
+        moved: if moved == 0 { "" } else { "$moved" }
+    }
 }
 
 /// Fetches a file that somebody sent, into `to`. Answers why it can't be had, or nothing.
@@ -56,10 +59,24 @@ fn fetch(mut c: harness.net.Client, id: str, to: str) -> str needs { Air } fails
     } catch { std.sys.IoError { kind, .. } => "the disk failed: ${kind.message()}" }
 }
 
+/// An address as Telegram wants it: the chat, and the topic in it or nothing. `-45/3` is topic 3 there.
+fn chat_of(to: str) -> (str, str) {
+    let end = to.find("/") ?? return (to.clone(), "")
+    (to[..end].clone(), to[end + 1..].clone())
+}
+
+/// The same as the first fields of a request.
+fn in_chat(to: str) -> str {
+    let (chat, topic) = chat_of(to)
+    "\"chat_id\":$chat${if topic == "" { "" } else { ",\"message_thread_id\":$topic" }}"
+}
+
 /// A message with a file in it, as forms on the web send one. Answers its type and its bytes.
-fn form(chat: str, field: str, name: str, media: str, bytes: [u8], mark: str) -> (str, std.bytes.Bytes) {
+fn form(to: str, field: str, name: str, media: str, bytes: [u8], mark: str) -> (str, std.bytes.Bytes) {
     let out = std.bytes.Bytes.with_capacity(bytes.len() + 512)
+    let (chat, topic) = chat_of(to)
     out.push_str("--$mark\r\ncontent-disposition: form-data; name=\"chat_id\"\r\n\r\n$chat\r\n")
+    if topic != "" { out.push_str("--$mark\r\ncontent-disposition: form-data; name=\"message_thread_id\"\r\n\r\n$topic\r\n") }
     out.push_str("--$mark\r\ncontent-disposition: form-data; name=\"$field\"; filename=\"${file_name(name)}\"\r\ncontent-type: ${plain_type(media)}\r\n\r\n")
     out.push_bytes(bytes)
     out.push_str("\r\n--$mark--\r\n")

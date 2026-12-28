@@ -36,7 +36,7 @@ team slack              everyone who writes through this channel is a colleague
 
 She answers whoever wrote. If their account isn't in `people`, each message to it needs your yes, and an answer is one too. The same goes for files.
 
-`telegram pair owner` or `webhook pair Bo` gives a number of 8 digits. Whoever sends it from their account within an hour is that person. Five wrong tries end it.
+`harness phone pair owner` or `webhook pair Bo` gives a number of 8 digits. Whoever sends it from their account within an hour is that person. Five wrong tries end it.
 
 ## Telegram
 
@@ -44,9 +44,34 @@ She answers whoever wrote. If their account isn't in `people`, each message to i
 
 - Pictures, files and recordings come in, up to the 20 MB that Telegram gives to bots. Several sent at once come as a message each.
 - Long answers are split at the end of a paragraph or a line. What needs a yes has two buttons.
-- `/stop` and `/resume` from you do what they say, and you are told that they did. Whoever is in `people` is told that only the owner can, and a stranger hears nothing.
+- `/stop` and `/resume` from you do what they say, and get a 👍. From somebody else in `people` they do nothing and get a 👎. A stranger hears nothing.
 - When Telegram says to slow down, it does.
-- Messages in groups, and changes to a message that was sent already, are ignored.
+- Changes to a message that was sent already are ignored.
+
+### In a group
+
+She is in no group until you turn it on for that one:
+
+1. Add the bot to the group, as you add a person.
+2. `harness phone pair --place Garden` shows a number. *Garden* is what you call the group. She goes by that, and not by the title that anybody there may change.
+3. Within an hour, somebody writes `@your_bot 12345678` in the group. A 👍 says that it is on.
+
+Then, in that group:
+
+- **She hears only what is for her:** a message with her `@name` in it, or an answer to one of hers. The rest never reaches a model and costs nothing. So she doesn't know what was said before, and somebody has to tell her.
+- **She knows who speaks** by the accounts in `people`, whatever they call themselves. Everybody else is a stranger, and a reader goes first. Whoever writes as the group itself, a channel, or another bot isn't heard.
+- **Only your own account gives orders.** `/stop@your_bot` from anybody else does nothing. What needs your yes is asked in private, wherever you wrote, and so is what else is for you alone.
+- **Her answer goes where the question was,** also in a topic. With each message she is told that everybody there reads the answer. **Whether she keeps to herself what you told her in private is up to the model.** It is one memory. If that isn't enough for you, give the group an agent of its own in a home of its own, with a bot of its own.
+- **A group that grows** into a large one gets a new number from Telegram. She writes the new one into `people` herself. If `harness phone` was off for more than a day then, turn it on once more.
+- **If she is taken out,** she hears nothing, and an answer on its way is given up, which the log says. If she is put back, it goes on.
+
+A number for a person doesn't count in a group, where everybody could use it, and is used up if somebody writes it there.
+
+**What to set at @BotFather: nothing.** A new bot is in *privacy mode*, and Telegram gives it only what begins with `/`, what has its name in it, and answers to it. That is all she needs. If your bot misses a message with its name in it, write `/ask@your_bot …`, or turn it off with `/setprivacy`, *Disable*, and take the bot out and put it in again. Then Telegram gives it everything, and the program throws away what isn't for her.
+
+To turn it off, take the group's lines out of `people`, and the bot out of the group.
+
+All of this was tried with a stand-in for Telegram, and never with the real one. What privacy mode lets through is from memory.
 
 ## A service of your own
 

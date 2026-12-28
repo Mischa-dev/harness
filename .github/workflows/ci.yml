@@ -171,6 +171,7 @@ jobs:
       - run: for t in test test_mail test_diary test_clouds test_webmail test_signed test_documents; do python3 packs/office/tests/$t.py || exit 1; done
       # What it learns and forgets, and a week with an assistant, with a clock that is moved on. Then each is broken in one place at a time.
       - run: for p in learning assistant; do python3 packs/$p/tests/test.py && python3 packs/$p/tests/controls.py || exit 1; done
+      - run: python3 packs/assistant/tests/test_week.py
 
   # The second half of the packs, in a job of its own because of the time: what reviewers found in them, and those that run programs.
   packs-reviewed:

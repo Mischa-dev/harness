@@ -5961,7 +5961,7 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "fixture-only",
     "path": [
      "packs/assistant/skills/morning",
      "packs/assistant/parts/calendar.js",
@@ -5971,14 +5971,17 @@
     "test": [
      "full/e2e.py::test_the_assistant_pack_is_complete",
      "packs/assistant/parts/calendar.tests.json::a week with everything in it",
-     "packs/assistant/tests/test.py::test_the_morning_comes_on_weekdays_with_what_was_promised"
+     "packs/assistant/tests/test.py::test_the_morning_comes_on_weekdays_with_what_was_promised",
+     "packs/assistant/tests/test_week.py::test_a_week_of_mornings_with_a_calendar_and_mail",
+     "packs/assistant/tests/test_week.py::test_an_overview_that_was_missed",
+     "packs/assistant/tests/test_week.py::test_an_overview_comes_once_whenever_it_is_killed"
     ],
-    "limits": "It knows your calendar from an address, its notes and its own reminders. No mail, no weather, no news unless you add them. A week of mornings was played with a pretend model, without a calendar. The calendar was only tried with a pretend one.",
+    "limits": "Mail and the calendar need packs/office beside it. No weather and no news unless you add them. A week with a calendar and mail was played with a pretend model, a pretend mailbox and a pretend calendar, so nobody knows how well a real model picks what matters.",
     "setup": [
      "harness new bea packs/assistant",
      "take away the # of the settings you want",
      "agree to each part",
-     "connect the calendar"
+     "connect the calendar and the mail"
     ],
     "needs": []
    },
@@ -6095,7 +6098,7 @@
     "score": 5,
     "why": "It is worth as much as what it can read, so mail and calendar come first."
    },
-   "next": "After reading mail works, play the whole morning as one test with pretend services."
+   "next": "A week of mornings with a real model, with the same pretend mail and calendar, and somebody who reads the overviews."
   },
   {
    "id": "time-quiet",
@@ -6824,7 +6827,7 @@
      "full/channels.py::test_telegram_killed_at_any_moment",
      "full/channels.py::test_telegram_says_slow_down_and_loses_its_voice"
     ],
-    "limits": "Never tried with the real Telegram. One agent for each home, private chats only, no groups. It runs until you close the terminal, so it is gone after a restart.",
+    "limits": "Never tried with the real Telegram. One agent for each home. It runs until you close the terminal, so it is gone after a restart.",
     "setup": [
      "make a bot with @BotFather",
      "harness phone",
@@ -8080,23 +8083,31 @@
     "complete"
    ],
    "ours": {
-    "status": "partial",
+    "status": "fixture-only",
     "path": [
      "host/",
      "core/",
      "exam/scenarios/busy-group-chat.scenario",
+     "channel/telegram/ears.blood",
      "packs/communication/gateway.py"
     ],
-    "interface": "wake_for worth; the file people",
+    "interface": "harness phone pair --place NAME; pair --place NAME of a messenger; wake_for worth; the file people",
     "test": [
      "exam/scenarios/busy-group-chat.scenario",
      "agent/live_tests.blood::talk wakes the agent only if a cheaper model finds it worth that, and is seen later either way",
      "consumers/test.py::test_a_teammate_leaves_what_it_has_nothing_to_say_to",
      "packs/communication/test.py::test_a_group_with_two_who_are_known_and_a_stranger",
      "packs/communication/test.py::test_an_answer_stays_in_its_thread",
-     "packs/communication/test.py::test_words_that_give_orders"
+     "packs/communication/test.py::test_words_that_give_orders",
+     "full/channels.py::test_a_group_on_telegram_is_off_until_the_owner_turns_it_on",
+     "full/channels.py::test_who_says_what_in_a_group_on_telegram",
+     "full/channels.py::test_orders_in_a_group_on_telegram",
+     "full/channels.py::test_what_is_said_in_private_stays_there",
+     "full/channels.py::test_topics_on_telegram",
+     "full/channels.py::test_a_group_that_grows_and_one_that_throws_her_out",
+     "full/channels.py::test_a_group_on_telegram_is_answered_once"
     ],
-    "limits": "The heart of it is there and played. Discord, Slack, Matrix and Signal have groups, tried with stand-ins only. Telegram leaves them out."
+    "limits": "Telegram, Discord, Slack, Matrix and Signal have groups, each tried with a stand-in only and never with the real service. On Telegram it hears only what is for it, so it doesn't know what was said before. That it keeps private things from a group is up to the model."
    },
    "competitors": {
     "hermes": {
@@ -8207,9 +8218,9 @@
     "consequence": 3,
     "cost": 2,
     "score": 7,
-    "why": "The hard half is done, and no group can use it."
+    "why": "Five messengers have groups, and nobody has seen one of them work."
    },
-   "next": "Groups in Telegram: by name or by reply only, and everybody but the known people through the reader."
+   "next": "The owner puts a real bot into a real group and into one with topics, with a list of ten things to look at."
   },
   {
    "id": "reach-pairing",

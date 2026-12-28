@@ -33,6 +33,8 @@ pub struct Declined {
     pub why: str
     /// How long it asked to be left alone.
     pub wait_ms: u64 = 0
+    /// Where it is now, if it has another address.
+    pub moved: str = ""
 }
 
 /// What the person at the terminal can put right.

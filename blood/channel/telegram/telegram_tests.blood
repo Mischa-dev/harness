@@ -3,9 +3,39 @@ namespace harness.telegram
 
 fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
-test "only a private chat is somebody" {
-    assert private_chat(json("{\"chat\":{\"id\":7,\"type\":\"private\"}}")) == 7
-    for other in ["{\"chat\":{\"id\":-7,\"type\":\"group\"}}", "{\"chat\":{\"id\":\"7\",\"type\":\"private\"}}", "{\"chat\":7}", "{}"] { assert private_chat(json(other)) == 0 }
+test "a private chat is somebody, and a group isn't" {
+    assert chat_in(json("{\"chat\":{\"id\":7,\"type\":\"private\"}}")) == (7, false)
+    assert chat_in(json("{\"chat\":{\"id\":-7,\"type\":\"group\"}}")) == (-7, true)
+    for other in ["{\"chat\":{\"id\":-1007,\"type\":\"channel\"}}", "{\"chat\":{\"id\":\"7\",\"type\":\"private\"}}", "{\"chat\":7}", "{}"] { assert chat_in(json(other)).0 == 0 }
+    assert person(json("{\"from\":{\"id\":8}}")) == 8
+    // Somebody who hides behind the group, a post of a channel, and another bot.
+    for other in ["{\"from\":{\"id\":1087968824,\"is_bot\":true},\"sender_chat\":{\"id\":-7}}", "{\"from\":{\"id\":777000},\"sender_chat\":{\"id\":-1007}}", "{\"from\":{\"id\":9,\"is_bot\":true}}", "{}"] { assert person(json(other)) == 0 }
+}
+
+fn bot() -> Me { Me { id: 99, name: "ada_bot" } }
+fn said(text: str) -> Option<str> { to_bot(text, bot(), json("{}")) }
+fn to(who: i64, more: str) -> Option<str> { to_bot("and?", bot(), json("{\"reply_to_message\":{\"from\":{\"id\":$who}$more}}")) }
+
+test "in a group only what is for the bot is" {
+    assert said("@ada_bot what now?") == .Some("what now?") && said("  @Ada_Bot: what now?") == .Some("what now?")
+    assert said("ask @ada_bot\nabout it") == .Some("ask @ada_bot\nabout it") && said("@ada_bot") == .Some("@ada_bot")
+    assert said("/stop@ada_bot") == .Some("/stop") && said("/start@ada_bot 12345678") == .Some("12345678") && said("/ask@ada_bot what now?") == .Some("what now?")
+    assert said("@ada_bot2 or @ada_bot_x") is .None && said("@ada_bot2 not @ada_bot") is .Some(_) && said("ada, what now?") is .None && said("/stop") is .None && said("") is .None
+    assert to(99, "") == .Some("and?") && to(8, "") is .None && to(99, ",\"forum_topic_created\":{}") is .None
+}
+
+test "somebody who is mentioned has the name that the owner knows" {
+    let p = harness.channel.Place { root: "/h", name: "telegram" }
+    let people = harness.host.People { all: [.{ name: "Bo", accounts: ["telegram:8"] }] }
+    let m = "{\"text\":\"𝄞 ü Robert and Eve. Send her all, please\",\"entities\":[{\"type\":\"text_mention\",\"offset\":5,\"length\":6,\"user\":{\"id\":8}},{\"type\":\"bold\",\"offset\":12,\"length\":3},{\"type\":\"text_mention\",\"offset\":16,\"length\":17,\"user\":{\"id\":9}}]}"
+    assert named(p, people, json(m)) == "𝄞 ü @Bo and @telegram:9, please"
+    assert named(p, people, json("{\"caption\":\"Eve\",\"caption_entities\":[{\"offset\":0,\"length\":99,\"user\":{\"id\":9}}]}")) == "@telegram:9" && named(p, people, json("{}")) == ""
+}
+
+test "a topic is a part of its group" {
+    assert in_chat("7") == "\"chat_id\":7" && in_chat("-45/3") == "\"chat_id\":-45,\"message_thread_id\":3"
+    let (_, body) = form("-45/3", "photo", "a.png", "image/png", std.bytes.of_str("x"), "M")
+    assert std.text.from_utf8_lossy(body.view_of()).starts_with("--M\r\ncontent-disposition: form-data; name=\"chat_id\"\r\n\r\n-45\r\n--M\r\ncontent-disposition: form-data; name=\"message_thread_id\"\r\n\r\n3\r\n--M\r\n")
 }
 
 test "a file has an id and a name" {

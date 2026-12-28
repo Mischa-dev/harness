@@ -73,12 +73,7 @@ python3 packs/communication/discord.py pair Bo               Bo sends the number
 python3 packs/communication/discord.py pair --place Garden   you mention the bot in the group and say the number there
 ```
 
-To keep it running with systemd (written, but not tried on a real one):
-
-```text
-python3 packs/communication/discord.py unit > ~/.config/systemd/user/harness-discord.service
-systemctl --user enable --now harness-discord
-```
+`packs/communication/setup.py add discord ada` does the first step and says what comes next. With `--service` systemd keeps it running (tried with a pretend `systemctl` only). [The page of the pack](../packs/communication/README.md) is the short way in and out. A group can't be `owner`, because what is for you alone would go there.
 
 ### Discord
 
@@ -220,11 +215,9 @@ The processor time was at most some 10 ms a minute. The last three were measured
 
 ## Take it away
 
-`python3 packs/communication/discord.py remove` deletes its folder with the keys, after a yes. Then:
+`packs/communication/setup.py remove discord` takes out its folder with the keys, its accounts in `people`, what still waits to go out there, and the unit that `--service` made, after a yes. What you wrote into `people` yourself stays, but for those accounts. `discord.py remove` does the same without the unit. Then:
 
-- With systemd: `systemctl --user disable --now harness-discord`, and delete the file.
 - End the key at the service: reset the token on Discord, uninstall the app on Slack, sign the device out on Matrix, `signal-cli unregister` for Signal, take back the token of the system user and delete the webhook at Meta, delete the API key **and give back the number** at Twilio, which costs money until then, delete the service account's key and the subscription at Google.
-- Take its accounts out of `people`. They do no harm there.
 
 ## Why none of the last three is a package
 
