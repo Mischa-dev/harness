@@ -2,7 +2,7 @@
 import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
 from agentbench import pretend
 from agentbench.world import Use
-from agentbench.gate import Broke, Gate, Purse, Upstream, cost, down, usage_of
+from agentbench.gate import Broke, Gate, Purse, Upstream, cost, down, thinks, usage_of
 
 PRICE = {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 10.0}; LIMITS = {"dollars": 1.0, "calls": 5, "tokens": 1_000_000, "minutes": 1, "output": 100, "window": 1000}
 sse = lambda *es: b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in es)
@@ -39,6 +39,10 @@ sys.exit(got)"""
 
 
 class Counting(unittest.TestCase):
+    def test_how_much_was_asked_for(self):
+        for kind, body, want in (("chat", {"reasoning_effort": "low"}, "low"), ("responses", {"reasoning": {"effort": "low", "summary": None}}, "low"), ("messages", {"output_config": {"effort": "low"}, "thinking": {"type": "adaptive"}}, "low"),
+                                 ("messages", {"thinking": {"type": "disabled"}}, "disabled"), ("chat", {}, None), ("responses", {"reasoning": None}, None), ("messages", {"thinking": {"type": "adaptive"}}, None)):
+            with self.subTest(body): self.assertEqual(thinks(kind, body), want)
     def test_three_formats(self):
         chat = {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 60}}}
         answer = {"usage": {"input_tokens": 100, "output_tokens": 7, "input_tokens_details": {"cached_tokens": 60}}}

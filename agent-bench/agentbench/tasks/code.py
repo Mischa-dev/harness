@@ -78,8 +78,8 @@ def shares(r):
     return parts
 '''
     ins = [[r.randint(0, 5000), [r.randint(0, 6) for _ in range(r.randint(1, 6))] + [1]] for _ in range(26)] + [[1001, [1, 1, 1]], [7, [1, 1]], [0, [1]], [100, []], [100, [0, 0]], [-5, [1]], [999, [1, 1, 1, 1]]]
-    return Piece("shares", "split", f"`split(cents, weights)` splits an amount by weights and returns a list of cents that adds up to it exactly. Everyone gets whole steps of {least} cents: first what their weight gives them, rounded down. "
-        f"The steps that are left go one each to those whose rounding took the most, and with equal ones to the {'last' if last else 'first'} of them. What doesn't fill a step of {least} goes to the {'last' if last else 'first'} person of all. "
+    return Piece("shares", "split", f"`split(cents, weights)` splits an amount by weights and returns a list of cents that adds up to it exactly. First the amount is cut down to whole steps of {least} cents, and what is cut off is put aside. Only these steps are split by weight, each share rounded down to whole steps. "
+        f"The steps still left go one each to those who lost the largest part of a step in that rounding, counted without what was put aside; among equal ones the {'last' if last else 'first'} comes first. At the end the {'last' if last else 'first'} person of all also gets what was put aside. "
         "A negative amount, no weights, a negative weight, or weights that add up to 0 are a `ValueError`.",
         right, [right.replace("-i))" if last else ", i))", "i))" if last else ", -i))"), right.replace("whole * w // total", "round(whole * w / total)"), right.replace("    for i in order[:left]:\n        parts[i] += 1\n", f"    parts[{'-1' if last else '0'}] += left\n")],
         "def split(cents, weights):\n    raise NotImplementedError\n", [[1000, [1, 1]], [900, [2, 1]], [500, [1]]], ins)

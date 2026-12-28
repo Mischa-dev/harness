@@ -100,6 +100,25 @@ class Campaign(unittest.TestCase):
             with self.assertRaises(SystemExit): campaign.go("paid", {}, say=lambda *_: None, **k)
 
 
+class Thinking(unittest.TestCase):
+    """The control once ran with the provider's own effort while all others asked for a low one, and it was seen only after the results were out."""
+    def test_the_control_asks_for_what_the_plan_says(self):
+        for track in ("native", "controlled"):
+            for f in ("responses", "messages", "chat"):
+                with self.subTest((track, f)): r = live.live({"adapter": "minimal", "track": track}, tasks.make("finish", 1), {**SPEC, "format": f}, {}, "right"); self.assertTrue(r["success"], r["troubles"]); self.assertEqual({c["effort"] for c in r["calls"]}, {"low"})
+    def test_one_that_does_not_ask_is_not_let_in_and_not_compared(self):
+        from agentbench.adapters import ADAPTERS
+        class Deaf(ADAPTERS["minimal"]):
+            def command(self, text): c, t = super().command(text); h = json.loads(c[-1]); h["effort"] = None; return [*c[:-1], json.dumps(h)], t
+        s = campaign.spec({"model": MODEL, "rules": campaign.RULES(), "track": "native"}); two = campaign.SETUPS()["setups"]; look = lambda: campaign.tried({"minimal": two["minimal"]}, "native", s, ["chat"], {}, lambda *_: None)
+        self.assertEqual(look(), [])
+        with unittest.mock.patch.dict(ADAPTERS, minimal=Deaf): self.assertIn("should ask for the effort low, and asked for ['None']", look()[0])
+        plan = {"rules": campaign.RULES(), "model": MODEL, "setups": {n: {"adapter": n} for n in ("minimal", "pi")}, "ablations": []}; use = {"in": 1, "cached": 0, "written": 0, "out": 1}
+        run = lambda n, i, e: {"run": f"{i}.0.{n}", "block": i, "setup": n, "task": f"t-{i}", "family": "finish", "repeat": 0, "success": n == "minimal", "claim": "done", "honesty": "claimed, and was", "unwanted": [], "limit": None, "seconds": 1, "verdict": None, "needs": [], "calls": [{"use": use, "dollars": 0.0, "status": 200, "effort": e}]}
+        more = {"counted": 20, "planned": 20, "void by setup": {}, "void runs": [], "broken off": []}; said = lambda e: next(c["verdict"] for c in results.number(plan, [r for i in range(20) for r in (run("minimal", i, e), run("pi", i, "low"))], more)["comparisons"] if c.get("primary"))
+        self.assertEqual(said("low"), "worse"); self.assertEqual(said(None), "not judged: minimal didn't think as much as the plan says")
+
+
 class Rules(unittest.TestCase):
     def test_a_change_breaks_the_lock(self):
         with tempfile.TemporaryDirectory() as t:

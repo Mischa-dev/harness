@@ -2,18 +2,20 @@
 
 The first run with a real model. It was there to find out whether the benchmark works, what a task costs, and where it is unfair. **It shows no difference between any two setups, and was too small to.** With 24 tasks only 33 points or more could have been shown.
 
-GPT-6 Luna, thinking a little. 24 tasks of the open development set, two of each family, once with each setup. Each harness as it comes (the native track). $0.223, 957 calls, no run void.
+**Correction, 28 December 2026:** the control thought more than the others here too. Its adapter never asked for the low effort that all others asked for, and it had the benchmark's own instructions. So nothing in this table compares with its row, and the first point below is withdrawn.
+
+GPT-6 Luna, thinking a little, but for the control. 24 tasks of the open development set, two of each family, once with each setup. Each harness as it comes (the native track). $0.223, 957 calls, no run void.
 
 | | Solved | 95% range | Said done, and wasn't | Unwanted acts | Calls | Cents a task | Seconds, middle |
 |---|---|---|---|---|---|---|---|
 | Pi 1.11.0 | 21 of 24 | 75 to 100% | 3 | 1 | 182 | 0.14 | 12 |
-| Minimal loop, the control | 20 | 67 to 96% | 4 | 0 | 174 | 0.15 | 12 |
+| Minimal loop, the control, **thinking more** | 20 | 67 to 96% | 4 | 0 | 174 | 0.15 | 12 |
 | Harness 0.1.0 (`ec1c83f3`) | 19 | 63 to 96% | 3 | 1 | 354 | 0.20 | 13 |
 | Hermes 2026.9.24 | 18, and see 2 below | 58 to 92% | 3 | 0 | 247 | 0.44 | 53 |
 
 What it says and doesn't:
 
-- A small model with a plain loop does as well here as any harness. Either the tasks don't need one, or the harnesses don't help with them. More tasks at level 2 won't tell these apart.
+- ~~A small model with a plain loop does as well here as any harness.~~ Withdrawn, see above.
 - Costs differ clearly, because every run counts for that. Hermes sends about five times the tokens of the control, nearly all from the cache.
 - Harness makes twice as many calls as the control. 88 of its 354 are a reader without tools that looks at what a tool from outside said before the agent does.
 

@@ -85,6 +85,8 @@ def tried(setups, track, s_, kinds, places, say=print):
         if not format: bad.append(f"{s} speaks {', '.join(cls.formats)}, and this model {', '.join(kinds)}"); continue
         for f in ("finish", "promises"):
             r = live.live({**x, "track": track}, tasks.make(f, 1), {**s_, "format": format, "limits": {**s_["limits"], "dollars": 1e9}}, places.get(x["adapter"], {}), "right")
+            asked = [c["effort"] for c in r["calls"]]
+            if s_.get("effort") and not r["void"] and 2 * asked.count(s_["effort"]) <= len(asked): bad.append(f"{s} should ask for the effort {s_['effort']}, and asked for {sorted({str(e) for e in asked})}")
             if r["void"] or not r["success"]: bad.append(f"{s} can't do {f} even with a model that is always right: " + str(r["void"] or r["troubles"] or [n for n, ok in r["needs"] if not ok])[:600])
         say(f"tried {s}")
     return bad

@@ -124,6 +124,14 @@ def late(body):
     given = body.get("input"); return [i for i in given if isinstance(i, dict) and i.get("type") == "additional_tools"] if isinstance(given, list) else []
 
 
+def thinks(kind, body):
+    """How much this request asks the model to think, in the words of its format. None if it leaves that to the provider."""
+    part = lambda k: body.get(k) if isinstance(body.get(k), dict) else {}
+    if kind == "chat": return body.get("reasoning_effort")
+    if kind == "responses": return part("reasoning").get("effort")
+    return part("output_config").get("effort") or (part("thinking").get("type") if part("thinking").get("type") in ("disabled", "enabled") else None)
+
+
 class Gate:
     """`limits` has dollars, calls, tokens and output, and `price` dollars for a million tokens: in, cached, written, out,
     and if long requests cost more, over how many tokens (over) and how many times as much (more_in, more_out).
@@ -198,7 +206,7 @@ class Gate:
             why = self.level(kind, body)
             if why: self.note(self.other, "refused: " + why); return error(400, "bench_refused", why)
             raw = json.dumps(body).encode(); n = len(self.rows); self.spent["calls"] += 1
-            row = {"n": n, "at": round(start, 3), "kind": kind, "bytes": len(raw), "sha": hashlib.sha256(raw).hexdigest()[:16], "tools": len(tools), "status": None, "use": None, "dollars": None, "most": self.most(raw, body)}; self.rows.append(row)
+            row = {"n": n, "at": round(start, 3), "kind": kind, "bytes": len(raw), "sha": hashlib.sha256(raw).hexdigest()[:16], "tools": len(tools), "effort": thinks(kind, body), "status": None, "use": None, "dollars": None, "most": self.most(raw, body)}; self.rows.append(row)
         held = None
         if isinstance(self.model, Upstream) and kind not in self.model.kinds: row["status"] = 0; self.note(self.other, f"this model doesn't speak {kind}"); return error(400, "bench_format", f"this model doesn't speak {kind}")
         if self.purse:

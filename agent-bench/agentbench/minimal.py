@@ -2,7 +2,7 @@
 """The control: one loop, the whole conversation, three tools and the desk. It has no memory but the conversation, no plans, no
 helpers, and tries nothing twice. What a harness does better than this is what the harness is worth. minimal.py SETTINGS < message
 
-SETTINGS is JSON: state (a file), format, model, address, system, desk (a command or null), context (bytes kept) and without (tools it hasn't)."""
+SETTINGS is JSON: state (a file), format, model, address, effort (how much it thinks, or null), system, desk (a command or null), context (bytes kept) and without (tools it hasn't)."""
 import json, os, subprocess, sys, urllib.error, urllib.request
 
 HERE = json.loads(sys.argv[1]); FORMAT = HERE["format"]
@@ -42,6 +42,7 @@ def ask(items, tools):
     if FORMAT == "messages": path, body = "messages", {"system": HERE["system"], "messages": items, "max_tokens": 8192, "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools], "cache_control": {"type": "ephemeral"}}
     elif FORMAT == "responses": path, body = "responses", {"instructions": HERE["system"], "input": items, "store": False, "include": ["reasoning.encrypted_content"], "tools": [{"type": "function", **t} for t in tools]}
     else: path, body = "chat/completions", {"messages": [{"role": "system", "content": HERE["system"]}, *items], "tools": [{"type": "function", "function": t} for t in tools]}
+    if e := HERE.get("effort"): body.update({"messages": {"output_config": {"effort": e}}, "responses": {"reasoning": {"effort": e}}}.get(FORMAT, {"reasoning_effort": e}))
     r = urllib.request.Request(f"{HERE['address']}/{path}", json.dumps({"model": HERE["model"], **body}).encode(), {"Content-Type": "application/json"}); o = json.load(urllib.request.urlopen(r, timeout=900))
     def args(s):
         try: return s if isinstance(s, dict) else json.loads(s or "{}")

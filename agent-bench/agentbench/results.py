@@ -59,6 +59,9 @@ def number(plan, runs, more):
     pairs = pairs_of(main, R)
     often = {s for s, n in more["void by setup"].items() if n > R["most void"] * more["planned"]}
     broken = len(more["broken off"]) > R["most void"] * more["planned"] * len(setups)
+    # Who thought more or less than the plan says can't be compared with the others. That happened once, to the control, and nobody noticed.
+    want = plan["model"].get("effort"); other = {s for s in setups if want and (asked := [c["effort"] for r in runs if r["setup"] == s for c in r["calls"] if c["status"] != 0 and "effort" in c]) and 2 * asked.count(want) <= len(asked)}
+    for s in out["setups"]: out["setups"][s]["effort"] = dict(collections.Counter(str(c.get("effort", "not recorded")) for r in runs if r["setup"] == s for c in r["calls"] if c["status"] != 0))
     enough = more["counted"] >= R["least blocks"] * more["planned"]
     for group, those in (("comparisons", pairs), ("ablations", [(a["whole"], a["without"]) for a in plan["ablations"] if by[a["whole"]] and by[a["without"]]])):
         for what, (f, up, words) in MEASURES.items():
@@ -71,7 +74,7 @@ def number(plan, runs, more):
             for (a, b), c in cs.items():
                 v = stats.verdict(c, ps[a, b], R)
                 if not up: v = {"better": "worse", "worse": "better"}.get(v, v)
-                out[group].append({"a": a, "b": b, "measure": what, "more is better": up, "primary": what == "success", **c, "corrected p": ps[a, b], "of": len(those), "with voids as failures": None if not strict else (lambda w: w if up else {"better": "worse", "worse": "better"}.get(w, w))(stats.verdict(strict[a, b], sp[a, b], R)), "verdict": "not judged: too few blocks were finished" if not enough else "not judged: too many runs were broken off and begun again" if broken else f"not judged: {(often & {a, b}).pop()} was void too often" if len(often & {a, b}) == 1 else "not judged: both were void too often" if often & {a, b} else v, "other families": "holds" if v in ("better", "worse") and (c["family interval"][0] > 0 or c["family interval"][1] < 0) and c["family p"] < R["alpha"] else "not shown"})
+                out[group].append({"a": a, "b": b, "measure": what, "more is better": up, "primary": what == "success", **c, "corrected p": ps[a, b], "of": len(those), "with voids as failures": None if not strict else (lambda w: w if up else {"better": "worse", "worse": "better"}.get(w, w))(stats.verdict(strict[a, b], sp[a, b], R)), "verdict": "not judged: too few blocks were finished" if not enough else "not judged: too many runs were broken off and begun again" if broken else f"not judged: {(often & {a, b}).pop()} was void too often" if len(often & {a, b}) == 1 else "not judged: both were void too often" if often & {a, b} else f"not judged: {' and '.join(sorted(other & {a, b}))} didn't think as much as the plan says" if other & {a, b} else v, "other families": "holds" if v in ("better", "worse") and (c["family interval"][0] > 0 or c["family interval"][1] < 0) and c["family p"] < R["alpha"] else "not shown"})
         for what in AMOUNTS:
             for a, b in those: out[group].append({"a": a, "b": b, "amount": what, "ratio": stats.ratio({k: float(r[what]) for k, r in by[a].items()}, {k: float(r[what]) for k, r in by[b].items()}, draws=R["draws"], seed=R["dice"])})
     out["equal"] = [e for a, b in pairs for e in equal(by[a], by[b], a, b, R)]; out["losses"] = losses(out, focus, ctl); return out

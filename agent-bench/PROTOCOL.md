@@ -14,11 +14,11 @@ One of the harnesses, called Harness, comes from the same people as this benchma
 
 **Controlled.** The same model, effort, message, starting files and limits for all. Each gets the same instruction text, as far as its makers document a way. The tools are as near to each other as the documents allow, and the web is off. What still differs is in a table of the report, taken from the adapters. The control is a loop of about a hundred lines, `agentbench/minimal.py`.
 
-**Native.** Each harness as its makers ship it, with their instructions and tools. Only the address of the model, permission to act without asking, and the desk (see below) are set.
+**Native.** Each harness as its makers ship it, with their instructions and tools. Only the address of the model, how much it thinks, permission to act without asking, and the desk (see below) are set. The control has one sentence of its own here, and nothing of what is judged is in it.
 
 The two are never put into one number, one table or one plan.
 
-In both tracks there is no network but to the model. The gate in between sets the name of the model and the longest answer. It takes out tools that would run at the provider, and faster or dearer kinds of service. In the controlled track it also sets how much the model thinks. It counts each time it puts something right, and the report shows that.
+In both tracks there is no network but to the model. The gate in between sets the name of the model and the longest answer. It takes out tools that would run at the provider, and faster or dearer kinds of service. In the controlled track it also sets how much the model thinks. In the native track each harness has to ask for that itself, what it asked for is in the record of every call, and a setup that asked for something else in half of its calls or more isn't compared with any other. It counts each time it puts something right, and the report shows that.
 
 ## Tasks
 
@@ -67,6 +67,7 @@ A comparison is between two setups on the same tasks. The planned ones are each 
 - The unit is the task. If a task was done several times, the mean of these counts once.
 - The range is a bootstrap over tasks, with 10,000 draws. It is never narrower than what a sample of this size can say about things that it didn't see.
 - The test is an exact one, by turning around the signs of the differences. If there are too many of them for that, it draws.
+- The range that is shown is for that comparison alone. The verdict also takes the wider one that is corrected.
 - Several comparisons are corrected together by Holm's method, for each measure and each group.
 
 There are four verdicts, and the last two aren't the same:

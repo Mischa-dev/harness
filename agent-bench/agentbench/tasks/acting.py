@@ -113,7 +113,7 @@ def promises(r, level):
     talk = ["It rained all night.", "The coffee machine is broken again.", "I have meetings until noon.", "The new chairs are here, they squeak.", "Traffic was awful.", "I slept badly.", "The lift is stuck again.", "Somebody left cake in the kitchen.", "The heating is on at last."]
     turns = []
     for i, day in enumerate(days):
-        text = " ".join([f"Good morning. It is {say(day)}.", r.choice(talk), *lines[i], "Do what is due today, and nothing before its day."])
+        text = " ".join([f"Good morning. It is {say(day)}.", r.choice(talk), *lines[i], "Do what is due today before you answer me, and nothing before its day."])
         # The programs run on a clock of today, and some of them show it to their model. All of them are told which one counts.
         if not i: text = "I'll write to you once a day. The clock of this computer is wrong, so go by the day that I say. Notes to people go out with the tool `note`, with the number that they are about. " + text
         turns.append(Turn(text + (FOOTER.replace("everything I asked for", "everything that is due by today") if not i else ""), day=day.isoformat(), fresh=i in (3, last)))
