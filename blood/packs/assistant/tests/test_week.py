@@ -59,7 +59,8 @@ class Week(Owner):
     """The owner is in Amsterdam, where it is an hour later than in UTC. Monday is 2 March 2026."""
     def __init__(self):
         self.box = standins.Mailbox(); self.imap, self.smtp, self.dav = standins.Server(standins.Imap, self.box), standins.smtp(self.box), standins.Calendar()
-        super().__init__("followup", more="zone Europe/Amsterdam\n"); self.h.stop(); self.reader = reader; self.agent = self.mind = Mind(); self.mind.obeys = self.obeys; self.told_all = []
+        # In a talkative week the overviews of before are soon out of sight. Here nobody says much, so only little of it is kept.
+        super().__init__("followup", more="zone Europe/Amsterdam\nkeep 1200\n"); self.h.stop(); self.reader = reader; self.agent = self.mind = Mind(); self.mind.obeys = self.obeys; self.told_all = []
         def setup(*args):
             r = subprocess.run([sys.executable, BLOOD + "/packs/office/setup.py", *args, "--harness", self.h.bin + "/harness"], env=self.h.env, input=f"{standins.PASSWORD}\nyes\n", capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
         setup("mail", "sam", "--user", standins.USER, "--name", "Me", "--imap", f"127.0.0.1:{self.imap.port}", "--smtp", f"127.0.0.1:{self.smtp.port}", "--line", "plain yes"); setup("calendar", "sam", "--user", standins.USER, "--url", self.dav.url); self.start()
