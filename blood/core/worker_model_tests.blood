@@ -1,0 +1,255 @@
+/// Two workers of one agent, and every order in which they, the agent, the owner, a crash and a new day can come together,
+/// tried against the real `apply`, `next` and `recover`. Everything here can happen only so often, so the search ends by
+/// itself: what it says holds for every order there is within these numbers.
+namespace harness.core.helped
+
+const T0: i64 = 1_767_225_600_000
+/// Enough for both workers and for two answers of the model before them. After that a day is over.
+const RULES: harness.core.Rules = harness.core.Rules { reserve: 5, daily_limit: 52, steps: 20, turns_per_hour: 0 }
+/// What a worker may cost, and what a call of the model does.
+const MAY_COST: u64 = 20
+const CALL_COSTS: u64 = 3
+
+/// The first uses little of what is set aside for it, and the second all.
+fn used_by(n: u64) -> u64 { if n == 1 { 5 } else { MAY_COST } }
+
+@derive(Eq, Hash, Copy)
+enum Fate { AtWork, Reported, Cancelled }
+
+/// What is true of a worker, whatever its agent thinks.
+@derive(Eq, Hash)
+struct Hand {
+    /// Whoever the turn answered that hired it.
+    whom: str
+    /// The allowance that it was paid from.
+    purse: u64
+    fate: Fate = .AtWork
+    /// The model has its report.
+    heard: bool = false
+}
+
+@derive(Eq, Hash)
+struct Crewed {
+    s: harness.core.State = .{}
+    now: i64 = T0
+    asking: bool = false
+    hands: Vec<Hand> = []
+    /// Each new day and each `resume` is another allowance. What calls of the model did cost of this one, and of all.
+    purse: u64 = 0
+    calls: u64 = 0
+    all_calls: u64 = 0
+    wrong: str = ""
+    /// How often each of these can still happen.
+    owner: u64
+    bo: u64
+    hires: u64
+    cancels: u64
+    stops: u64
+    crashes: u64
+    days: u64
+    resumes: u64
+}
+
+@derive(Eq, Hash, Show)
+enum Move {
+    OwnerWrites
+    /// A colleague asks, and waits for the answer at an address of their own.
+    BoWrites
+    Go
+    ModelEnds
+    ModelHires
+    /// Two in one answer.
+    ModelHiresTwo
+    ModelCancels(u64)
+    Reports(u64)
+    /// It doesn't know whether it was heard, or it was cancelled and says something all the same.
+    ReportsAgain(u64)
+    Stops
+    Dies
+    NextDay
+    Resumes
+}
+
+@derive(Copy)
+struct Times { owner: u64 = 1, bo: u64 = 0, hires: u64 = 2, cancels: u64 = 1, stops: u64 = 1, crashes: u64 = 1, days: u64 = 1, resumes: u64 = 1 }
+
+fn Crewed.log(mut w: Crewed, move event: harness.core.Event) {
+    let day = w.s.budget.day
+    let again = event is .Resumed
+    w.s.apply(.{ at: w.now, event })
+    if again || w.s.budget.day != day { w.purse += 1; w.calls = 0 }
+}
+
+/// A call of the model is over, and did cost this much.
+fn Crewed.paid(mut w: Crewed, cost: u64) { w.asking = false; w.calls += cost; w.all_calls += cost }
+
+/// What of an allowance is gone or set aside, by what is true of each worker and in no order at all. `.None` is all there ever were.
+fn Crewed.gone(w: Crewed, purse: Option<u64>) -> u64 {
+    let n = if purse is .None { w.all_calls } else { w.calls }
+    for i in 0..w.hands.len() {
+        if purse is .Some(p) && w.hands[i].purse != p { continue }
+        n += if w.hands[i].fate is .Reported { used_by(i + 1) } else { MAY_COST }
+    }
+    n
+}
+
+fn Crewed.answers(mut w: Crewed, calls: Vec<(str, str)>) {
+    let parts = [harness.core.Part.Call { id: "c$i", name: calls[i].0.clone(), arguments: calls[i].1.clone() } for i in 0..calls.len()]
+    let stop: harness.core.Stop = if parts.is_empty() { .Done } else { .Calls }
+    if parts.is_empty() { parts.push(.Text("hello")) }
+    w.log(.Replied { reply: .{ parts, usage: .{ input: 1 }, stop }, cost: CALL_COSTS })
+    w.paid(CALL_COSTS)
+}
+
+fn Crewed.go(mut w: Crewed) -> bool {
+    match harness.core.next(w.s, RULES, w.now) {
+        .Rest { .. } => { return false }
+        .Record(event) => w.log(event)
+        .Ask => { w.log(.Asked { reserve: RULES.reserve, offset: 0 }); w.asking = true }
+        .Run { call, .. } => {
+            let failed = false
+            if call.name == "delegate" {
+                // As `delegate` in full/crew.blood does it.
+                if w.s.short_for(RULES, w.now, MAY_COST) is .Some(_) { failed = true } else {
+                    let n = w.s.hired + 1
+                    if n != w.hands.len() + 1 { w.wrong = "a new worker has the number of an old one" }
+                    for e in w.s.hiring(RULES, w.now, .{ n, task: "dig", changes: [], limit: MAY_COST }) { w.log(e.clone()) }
+                    w.hands.push(.{ whom: w.s.answers_to(), purse: w.purse })
+                }
+            } else if call.name == "cancel" {
+                let n: u64 = call.arguments.parse_u64() catch { _ => 0 }
+                if w.hands[n - 1].fate is .AtWork { w.log(.Dismissed { worker: n }); w.hands[n - 1].fate = .Cancelled }
+            }
+            w.log(.Finished { call: call.n, text: "ok", failed })
+        }
+        _ => { w.wrong = "that can't come here" }
+    }
+    true
+}
+
+fn Crewed.report(mut w: Crewed, n: u64) { w.log(.Returned { worker: n, text: "worker $n dug", cost: used_by(n) }) }
+
+/// How often the model has what this worker said. If whoever the work was for got no answer, because somebody else broke in and the turn
+/// ended there, it comes up once more, and says that it isn't new.
+fn Crewed.told(w: Crewed, n: u64) -> u64 {
+    let k: u64 = 0
+    for m in w.s.messages { for p in m.parts { if p is .Text(t) && t.contains("worker $n dug") && !t.contains("worker:$n (still waiting for your answer)") { k += 1 } } }
+    k
+}
+
+fn Crewed.waits_in_line(w: Crewed, n: u64) -> u64 { w.s.inbox.count({ a => a.from == "worker:$n" }) }
+
+/// Each report is in the inbox or was given to the model, once, in a turn that answers whoever the work was for.
+fn Crewed.follow_reports(mut w: Crewed) {
+    for i in 0..w.hands.len() {
+        let n = i + 1
+        let (told, here) = (w.told(n), w.waits_in_line(n))
+        if told + here != (if w.hands[i].fate is .Reported { 1 } else { 0 }) { w.wrong = "a report was lost, came twice, or came from one who was cancelled"; return }
+        if told == 1 && !w.hands[i].heard {
+            w.hands[i].heard = true
+            if w.s.answers_to() != w.hands[i].whom { w.wrong = "a report went to somebody who didn't ask for it" }
+        }
+    }
+}
+
+fn Crewed.is_at_work(w: Crewed, n: u64) -> bool { n <= w.hands.len() && w.hands[n - 1].fate is .AtWork }
+
+impl verify.Model<Crewed, Move> for Times {
+    fn init(m: Self, mut out: Vec<Crewed>) {
+        out.push(Crewed { owner: m.owner, bo: m.bo, hires: m.hires, cancels: m.cancels, stops: m.stops, crashes: m.crashes, days: m.days, resumes: m.resumes })
+    }
+
+    fn actions(_m: Self, _w: Crewed, mut out: Vec<Move>) {
+        for a in [Move.OwnerWrites, .BoWrites, .Go, .ModelEnds, .ModelHires, .ModelHiresTwo, .ModelCancels(1), .ModelCancels(2), .Reports(1), .Reports(2), .ReportsAgain(1), .ReportsAgain(2), .Stops, .Dies, .NextDay, .Resumes] { out.push(a.clone()) }
+    }
+
+    fn step(_m: Self, before: Crewed, a: Move) -> Option<Crewed> {
+        let w = before.clone()
+        let did = match a {
+            .OwnerWrites if w.owner > 0 => { w.owner -= 1; w.log(.Heard { key: "o${w.owner}", from: "Owner", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" }); true }
+            .BoWrites if w.bo > 0 => { w.bo -= 1; w.log(.Heard { key: "b${w.bo}", from: "Bo", text: "hi", trust: .Team, urgent: true, reply_to: "bo" }); true }
+            .Go => !w.asking && w.go()
+            .ModelEnds if w.asking => { w.answers([]); true }
+            .ModelHires if w.asking && w.hires > 0 => { w.hires -= 1; w.answers([("delegate", "{}")]); true }
+            .ModelHiresTwo if w.asking && w.hires > 1 => { w.hires -= 2; w.answers([("delegate", "{}"), ("delegate", "{}")]); true }
+            .ModelCancels(n) if w.asking && w.cancels > 0 && w.is_at_work(n) => { w.cancels -= 1; w.answers([("cancel", "$n")]); true }
+            .Reports(n) if w.is_at_work(n) => { w.hands[n - 1].fate = .Reported; w.report(n); true }
+            .ReportsAgain(n) if n <= w.hands.len() && !w.is_at_work(n) => {
+                w.report(n)
+                w.s.at = before.s.at
+                if w.s != before.s { w.wrong = "a late report changed something" }
+                false
+            }
+            .Stops if w.stops > 0 => {
+                w.stops -= 1
+                w.log(.Halted)
+                // Nobody knows what the call that was going on did cost, so all that was set aside for it is gone.
+                if w.asking { w.paid(RULES.reserve) }
+                if w.s.workers != before.s.workers { w.wrong = "a stop of the agent let go of a worker" }
+                true
+            }
+            .Dies if w.crashes > 0 && w.asking => {
+                w.crashes -= 1
+                for e in w.s.recover() { w.log(e.clone()) }
+                w.paid(RULES.reserve)
+                true
+            }
+            .NextDay if w.days > 0 => { w.days -= 1; w.now += harness.core.DAY; true }
+            .Resumes if w.resumes > 0 && w.s.paused is .Some(_) => { w.resumes -= 1; w.log(.Resumed); true }
+            _ => false
+        }
+        w.follow_reports()
+        if did || w.wrong != "" { .Some(w) } else { .None }
+    }
+
+    fn check(_m: Self, w: Crewed, mut broken: Vec<verify.FailureId>) {
+        if w.wrong != "" { broken.push(broke_with_workers(w.wrong.clone())) }
+        if w.s.budget.spent != w.gone(.Some(w.purse)) { broken.push(broke_with_workers("today's money isn't what everyone took of it")) }
+        if w.s.budget.total != w.gone(.None) { broken.push(broke_with_workers("the money of all days isn't what everyone took of it")) }
+        if w.gone(.Some(w.purse)) + (if w.asking { RULES.reserve } else { 0 }) > RULES.daily_limit { broken.push(broke_with_workers("all together may cost more than a day's money")) }
+        for i in 0..w.hands.len() {
+            if w.s.workers.any({ x => x.n == i + 1 }) != (w.hands[i].fate is .AtWork) { broken.push(broke_with_workers("the agent doesn't know who is at work")) }
+        }
+        if w.is_at_work(1) && w.is_at_work(2) {
+            let (a, b) = (w.clone(), w.clone())
+            a.report(1); a.report(2)
+            b.report(2); b.report(1)
+            let same = a.s.inbox.len() == b.s.inbox.len() && a.s.inbox.all({ x => b.s.inbox.contains(x) })
+            if !same || a.s.budget != b.s.budget || a.s.workers != b.s.workers { broken.push(broke_with_workers("it matters who reports first")) }
+        }
+        if !w.asking && harness.core.next(w.s, RULES, w.now) is .Rest { until: .None } && w.s.paused is .None && (w.s.inbox.len() > 0 || w.s.turn is .Some(_) || w.s.calls.len() > 0) { broken.push(broke_with_workers("it stopped with work left")) }
+    }
+}
+
+impl verify.Named<Move> for Times {
+    fn action_name(_m: Self, a: Move) -> str { "$a" }
+}
+
+fn broke_with_workers(move what: str) -> verify.FailureId { verify.FailureId.invariant("workers", .Custom(what)) }
+
+/// What the search says: `all` with how much there was, or how a promise was broken.
+fn all_of(times: Times, mut states: u64) -> str {
+    let r = verify.spec<Times, Crewed, Move>(times).try_explore(.{ name: "workers" })
+    match r.verdict {
+        .Proved { stats } => { if stats is .Graph { states: n, edges, depth, .. } { states = n; dbg("search: $n states, all there are"); dbg("$edges steps between them, the longest way there has $depth") }; "all" }
+        .Violated { id, witness, .. } => {
+            let out = "${id.text()} after"
+            if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }
+            out
+        }
+        _ => "no answer"
+    }
+}
+
+test "two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends" {
+    let states: u64 = 0
+    assert all_of(.{}, mut states) == "all"
+    // A world in which nothing happens keeps every promise too.
+    assert states > 10_000
+}
+
+test "two workers for two people keep every promise, and each report goes to whoever asked" {
+    let states: u64 = 0
+    assert all_of(.{ bo: 1, days: 0, resumes: 0 }, mut states) == "all"
+    assert states > 10_000
+}

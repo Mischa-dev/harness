@@ -1,0 +1,150 @@
+/// Two reminders, and every order in which they are planned, called off, put away, brought back and fall due, while time
+/// passes, the clocks are changed and the owner says stop. It is tried against the real `apply` and `next`, and ends by itself.
+namespace harness.core.timed
+
+const T0: i64 = 1_767_225_600_000
+const HALF: i64 = 43_200_000
+
+/// What is true of a reminder, whatever the agent has written down.
+@derive(Eq, Hash, Copy)
+enum Truth {
+    /// It was never planned, it was called off, or it was for once and has been.
+    Gone
+    Planned { once: bool }
+    Away { once: bool }
+}
+
+@derive(Eq, Hash)
+struct Desk {
+    s: harness.core.State = .{}
+    now: i64 = T0
+    offset: i32 = 0
+    asking: bool = false
+    one: Truth = .Gone
+    other: Truth = .Gone
+    wrong: str = ""
+    /// How often each of these can still happen.
+    plans: u64
+    offs: u64
+    puts: u64
+    ticks: u64
+    clocks: u64
+    stops: u64
+}
+
+@derive(Eq, Hash, Show)
+enum Deed {
+    PlansOnce
+    PlansDaily
+    PlansOther
+    CallsOff
+    PutsAway
+    BringsBack
+    TimePasses
+    ClocksChange
+    Stops
+    Go
+    Answers
+    /// It was about to come when it was called off.
+    ComesLate
+}
+
+@derive(Copy)
+struct Often { plans: u64 = 2, offs: u64 = 2, puts: u64 = 1, ticks: u64 = 3, clocks: u64 = 1, stops: u64 = 1 }
+
+fn Desk.rules(w: Desk) -> harness.core.Rules { harness.core.Rules { turns_per_hour: 0, offset: w.offset } }
+fn Desk.log(mut w: Desk, move event: harness.core.Event) { w.s.apply(.{ at: w.now, event }) }
+fn Desk.plan(mut w: Desk, key: str, once: bool) { w.log(.Planned { due: .{ key: key.clone(), text: "do $key", at: w.now + HALF, repeat: if once { .Once } else { .Daily } } }) }
+fn Desk.truth(w: Desk, key: str) -> Truth { if key == "one" { w.one } else { w.other } }
+
+fn Desk.go(mut w: Desk) -> bool {
+    match harness.core.next(w.s, w.rules(), w.now) {
+        .Rest { .. } => { return false }
+        .Record(event) => {
+            if event is .Fired { key, .. } {
+                match w.truth(key) {
+                    .Gone => w.wrong = "something came that was called off, or has been"
+                    .Away { .. } => w.wrong = "something came that was put away"
+                    .Planned { once } => if once { if key == "one" { w.one = .Gone } else { w.other = .Gone } }
+                }
+            }
+            w.log(event)
+        }
+        .Ask => { w.log(.Asked { reserve: 0, offset: w.offset }); w.asking = true }
+        _ => { w.wrong = "that can't come here" }
+    }
+    true
+}
+
+impl verify.Model<Desk, Deed> for Often {
+    fn init(m: Self, mut out: Vec<Desk>) { out.push(Desk { plans: m.plans, offs: m.offs, puts: m.puts, ticks: m.ticks, clocks: m.clocks, stops: m.stops }) }
+
+    fn actions(_m: Self, _w: Desk, mut out: Vec<Deed>) {
+        for a in [Deed.PlansOnce, .PlansDaily, .PlansOther, .CallsOff, .PutsAway, .BringsBack, .TimePasses, .ClocksChange, .Stops, .Go, .Answers, .ComesLate] { out.push(a.clone()) }
+    }
+
+    fn step(_m: Self, before: Desk, a: Deed) -> Option<Desk> {
+        let w = before.clone()
+        let did = match a {
+            .PlansOnce if w.plans > 0 => { w.plans -= 1; w.plan("one", true); w.one = .Planned { once: true }; true }
+            .PlansDaily if w.plans > 0 => { w.plans -= 1; w.plan("one", false); w.one = .Planned { once: false }; true }
+            .PlansOther if w.other is .Gone && w.plans > 0 => { w.plans -= 1; w.plan("other", false); w.other = .Planned { once: false }; true }
+            .CallsOff if w.offs > 0 && !(w.one is .Gone) => { w.offs -= 1; w.log(.Unplanned { key: "one" }); w.one = .Gone; true }
+            .PutsAway => if w.puts > 0 && w.one is .Planned { once } { w.puts -= 1; w.log(.Suspended { key: "one", yes: true }); w.one = .Away { once }; true } else { false }
+            .BringsBack => if w.one is .Away { once } { w.log(.Suspended { key: "one", yes: false }); w.one = .Planned { once }; true } else { false }
+            .TimePasses if w.ticks > 0 => { w.ticks -= 1; w.now += HALF; true }
+            .ClocksChange if w.clocks > 0 => { w.clocks -= 1; w.offset = 60; true }
+            .Stops if w.stops > 0 => { w.stops -= 1; w.log(.Halted); w.asking = false; true }
+            .Go => !w.asking && w.go()
+            .Answers if w.asking => { w.asking = false; w.log(.Replied { reply: .{ parts: [.Text("done")], usage: .{}, stop: .Done }, cost: 0 }); true }
+            .ComesLate if !(w.one is .Planned { .. }) => {
+                w.log(.Fired { key: "one", next: .Some(w.now + HALF) })
+                w.s.at = before.s.at
+                if w.s != before.s { w.wrong = "a reminder that isn't there came all the same" }
+                false
+            }
+            _ => false
+        }
+        if did || w.wrong != "" { .Some(w) } else { .None }
+    }
+
+    fn check(_m: Self, w: Desk, mut broken: Vec<verify.FailureId>) {
+        if w.wrong != "" { broken.push(broke_with_timers(w.wrong.clone())) }
+        for key in ["one", "other"] {
+            let (due, away) = (w.s.due.count({ d => d.key == key }), w.s.parts.paused.count({ d => d.key == key }))
+            let right = match w.truth(key) { .Gone => due + away == 0, .Planned { .. } => due == 1 && away == 0, .Away { .. } => due == 0 && away == 1 }
+            if !right { broken.push(broke_with_timers("what is planned isn't what was asked for")) }
+        }
+        // Whatever is planned wakes the agent, and then it comes.
+        if (w.one is .Planned { .. } || w.other is .Planned { .. }) && !w.asking {
+            if harness.core.next(w.s, w.rules(), w.now) is .Rest { until } {
+                if until is .None { broken.push(broke_with_timers("nothing will wake it for what is planned")) }
+                if until is .Some(at) && at <= w.now { broken.push(broke_with_timers("it rests although something is due")) }
+            }
+        }
+    }
+}
+
+impl verify.Named<Deed> for Often {
+    fn action_name(_m: Self, a: Deed) -> str { "$a" }
+}
+
+fn broke_with_timers(move what: str) -> verify.FailureId { verify.FailureId.invariant("timers", .Custom(what)) }
+
+test "what was called off never comes, and what is planned does, in any order with pauses, stops and changed clocks" {
+    let r = verify.spec<Often, Desk, Deed>(.{}).try_explore(.{ name: "timers" })
+    let found = match r.verdict {
+        .Proved { stats: .Graph { states, edges, depth, .. } } => {
+            dbg("search: $states states, all there are")
+            dbg("$edges steps between them, the longest way there has $depth")
+            if states > 10_000 { "all" } else { "too few states to say anything" }
+        }
+        .Violated { id, witness, .. } => {
+            let out = "${id.text()} after"
+            if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }
+            out
+        }
+        _ => "no answer"
+    }
+    assert found == "all"
+}
