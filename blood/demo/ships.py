@@ -24,8 +24,8 @@ def answers(programs, alone):
     model = Provider(lambda a: say("Hello from the model.")); top = pathlib.Path(tempfile.mkdtemp(prefix="ships-")); home, bin = top / "home", top / "bin"; bin.mkdir()
     for p in programs: (shutil.copytree if (BIN / p).is_dir() else shutil.copy2)(BIN / p, bin / p)
     env = {"HARNESS_HOME": str(home), "HOME": str(top), "PATH": str(bin)} if alone else {**os.environ, "HARNESS_HOME": str(home)}
-    room = ["bwrap", "--unshare-pid", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(top), str(top), *[a for l in libraries(BIN / "harness") for a in ("--ro-bind", l, l)]] if alone else []
-    opened = top / "opened"; watch = ["strace", "-f", "-qq", "-e", "trace=execve,openat", "-o", str(opened)]
+    room = [shutil.which("bwrap"), "--unshare-pid", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(top), str(top), *[a for l in libraries(BIN / "harness") for a in ("--ro-bind", l, l)]] if alone else []
+    opened = top / "opened"; watch = [shutil.which("strace"), "-f", "-qq", "-e", "trace=execve,openat", "-o", str(opened)]
     try:
         made = subprocess.run([*room, str(bin / "harness"), "init", f"http://127.0.0.1:{model.port}", "pretend"], env=env, input=KEY, capture_output=True, text=True, timeout=60); assert made.returncode == 0, made.stderr
         host = subprocess.Popen([*watch, *room, str(bin / "harness"), "start"], env=env, stderr=subprocess.DEVNULL); c = None
@@ -52,7 +52,7 @@ def main():
         show(n + ", here", here); show(n + ", in an empty room", there, there == here == "Hello from the model.")
         show(n + ", what else it opened there", ", ".join(sorted(used)) or "nothing", all(u.startswith("/etc/") for u in used))
     print("\nWhat of the proofs is in the programs:")
-    words = [b"lean4", b"Lean.", b"proofs/ledger", b"model_tests", b"cadical", b"bitwuzla", b"z3"]
+    words = [b"lean4", b"Lean.", b"proofs/ledger", b"model_tests", b"cadical", b"bitwuzla", b"libz3", b"(set-logic"]
     found = {f"{p}: {w.decode()}" for p in sets[FULL].programs if (BIN / p).is_file() for w in words if w in (BIN / p).read_bytes()}
     show("words of provers, models or the ledger", ", ".join(sorted(found)) or "none", not found)
     needs = {l for p in sets[FULL].programs if (BIN / p).is_file() for l in map(os.path.basename, libraries(BIN / p))}; show("libraries that they need", ", ".join(sorted(needs)), needs <= {"libc.so.6", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"})

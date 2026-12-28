@@ -73,7 +73,7 @@ def test_small_jobs_go_to_the_cheap_model():
     h = Days(brain, "helper small\n")
     try:
         h.edit("settings", lambda t: t + "\nmodel small\n  format openai\n  path /main/chat/completions\n  id cheap\n  input 0.1\n  output 0.2\n")
-        os.makedirs(h.path + "/channels/pigeon", exist_ok=True); open(h.path + "/people", "a").write("person owner\naccount pigeon:7\n")
+        os.makedirs(h.path + "/channels/pigeon", exist_ok=True); open(h.path + "/people", "w").write("strangers 2\nperson owner\naccount pigeon:7\n")
         c = h.start(); c.send(to="ada", by="pigeon:9", key="1", name="Lea", say="When do you open?"); _until(lambda: len(h.provider.asked) >= 2, lambda: str(c.seen))
         who = [(a.body["model"], bool(a.tools), "When do you open?" in a.all) for a in h.provider.asked]
         assert ("cheap", False, True) in who and all(m == ("pretend" if tools else "cheap") for m, tools, _ in who) and not any(t and raw for _, t, raw in who), who

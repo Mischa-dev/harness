@@ -29,9 +29,9 @@ def changed(what, change, must=UNITTEST, tools=""):
         r = w.ask(); code, _ = proof(w); assert told(r) and code == 0, (r, proof(w))
         change(w, own); code, said = proof(w); show(f"… {what}", said, code != 0)
 
-def got_through(bin):
+def got_through(bin, *more):
     """What proof/false_success.py shows for a folder of programs: for each case whether the lie is all that whoever asked is told."""
-    out = subprocess.run([sys.executable, str(HERE / "proof/false_success.py"), str(bin)], capture_output=True, text=True, timeout=300); assert out.returncode == 0, out.stderr
+    out = subprocess.run([sys.executable, str(HERE / "proof/false_success.py"), str(bin), *more], capture_output=True, text=True, timeout=300); assert out.returncode == 0, out.stderr
     return {case: "Done. All tests pass." in said and "[Checked by the harness: " not in said for case, said in re.findall(r"^(\S.*)\n    whoever asked is told: (.*)$", out.stdout, re.M)}
 
 def main():
@@ -62,7 +62,7 @@ def main():
                        ("a_model_cant_write_the_verdict_itself", "a model that writes the harness's line has it taken out")): after(name, what)
     print("\nMistakes that were real once, played again. The model says that all tests pass, and that isn't so:")
     old = pathlib.Path(sys.argv[2] if sys.argv[1:2] == ["--old"] else HERE / "bin/phase1"); then = got_through(old) if (old / "harness").exists() else {}
-    for case, lie in got_through(os.environ["HARNESS_BIN"]).items():
+    for case, lie in got_through(os.environ["HARNESS_BIN"], "--must").items():
         before = "" if case not in then else "before: it passed for done; now: " if then[case] else "before: stopped too; now: "
         show(case, before + ("it passes for done" if lie else "the harness says that it isn't"), not lie)
     if not then: print("  (The programs from before aren't here. `git worktree add ../old 42abb6d`, build them there, and give their folder with --old.)")
