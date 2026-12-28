@@ -326,6 +326,23 @@ test "an error inside a stream says what kind it is" {
     for status in ["cancelled", "in_progress", "failed"] { assert failure(.Responses, "{\"status\":\"$status\",\"error\":null}") == .Unavailable("") }
 }
 
+/// Some say it with the number for too many requests, some with that for a wrong one, and some begin an answer and say it there.
+test "an account without money is told apart from a busy provider, however it is said" {
+    let gone = r#"{"error":{"message":"Your organization has reached its configured enforced spend limit.","type":"insufficient_quota","param":null,"code":"organization_spend_limit_exceeded"}}"#
+    let want: Failure = .Rejected { status: 402, code: "organization_spend_limit_exceeded", said: "Your organization has reached its configured enforced spend limit." }
+    assert Failure.of(429, .Some(3), gone) == want
+    assert failure(.Responses, sse(["{\"type\":\"error\",${gone[1..]}"])) == want && failure(.OpenAi, gone) == want
+    assert failure(.Responses, sse(["{\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",${gone[1..gone.len() - 1]}}}"])) == want
+    for (status, code, said) in [(429u64, "insufficient_quota", "You exceeded your current quota"), (400, "billing_hard_limit_reached", "Billing hard limit has been reached"),
+        (400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API."), (400, "invalid_request_error", "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.")] {
+        let body = "{\"type\":\"error\",\"error\":{\"type\":\"$code\",\"message\":\"$said\"}}"
+        assert Failure.of(status, .None, body) == .Rejected { status: 402, code: code.clone(), said: said.clone() }
+        assert failure(.Anthropic, sse([body])) == .Rejected { status: 402, code: code.clone(), said: said.clone() }
+    }
+    // What is only too fast is tried again, also by an account that has little.
+    assert Failure.of(429, .Some(3), r#"{"error":{"type":"rate_limit_error","message":"This request would exceed your organization's rate limit of 50,000 input tokens per minute."}}"#) == .RateLimited(.Some(3))
+}
+
 test "an HTTP status becomes the failure the runtime acts on" {
     provide { std.sys.SystemFs } {
         let overloaded = std.sys.Fs.read("$SHARED/anthropic/error_overloaded.json")?

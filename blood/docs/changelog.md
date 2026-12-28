@@ -26,6 +26,7 @@ Only what somebody who uses or builds on Harness would notice, newest first. The
 
 **Mended**
 - **`ask write edit` on one line asked for neither.** It was read as the name of one tool that isn't there. Now it is an error, and the agent doesn't start until each is on a line of its own. Look at your `ask` lines.
+- **When your account with a provider is out of money or at its spend limit, you hear of it.** Harness took that for a busy provider, went on trying, and said nothing. If the agent has a second model, that one answers.
 - `/stop@your_bot please` in a group didn't stop anything: the agent got the word "please". Whatever follows `/stop` now, it stops.
 - A yes in `harness desk` could count for a newer version of a part that said the same about itself. Now it counts only for the files that you were asked about.
 - `harness proof ada restore` wrote over a file that you had named `aside` or `secret` since, and over what somebody changed while it ran.

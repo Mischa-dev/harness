@@ -11,7 +11,7 @@ A harness decides what its model sees. It cuts, sums up, remembers, forgets, ask
 | Begun | 28 December 2026 |
 | Models | GPT-6 Luna, thinking little. Three models of another maker follow, [on a machine outside](next-tests.md) |
 | Spent on this page | see [the account](../evals/account.json), the entries `hold/` and `lab/`. It counts towards the same $50 as everything else |
-| Now | **one real fault found and mended:** from one day to the next Harness forgot too much of what was said. The first changes had shown no gain on unseen tasks. Whether this one does is asked next, with new tasks and four models |
+| Now | **one real fault found and mended:** from one day to the next Harness forgot too much of what was said. The first changes had shown no gain on unseen tasks. Whether this one does is asked with twelve new families of tasks. **That has no answer yet:** on 28 December OpenAI turned away every request, because the account had reached its spend limit |
 
 ## How we look
 

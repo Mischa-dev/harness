@@ -114,7 +114,7 @@ priv fn why_not(f: harness.wire.Failure, model: str, key: str) -> str {
         .Rejected { status: 404, .. } => "The provider has no model called `$model`, or its address is wrong (404). `harness model offers` lists what it has."
         .Rejected { said, .. } if said.contains("max_completion_tokens") => "The provider says: $said\nPut `limit_as max_completion_tokens` in this model's block in `settings`."
         .Rejected { status, code, said } => "The provider refuses the request ($status${if code == "" { "" } else { ", $code" }}).${if said == "" { "" } else { " It says: ${harness.line.plain(said)}" }}\nLook at the model's settings, or whether the account has money left."
-        .RateLimited { .. } => "The provider says there were too many requests, or that the account has no money left (429). Look at your account there, or try again in a minute."
+        .RateLimited { .. } => "The provider says there were too many requests (429). Try again in a minute, or look at your account there."
         .Unavailable { code } => "$NOT_THERE${if code == "" { "" } else { " ($code)" }} Look at the network and at the address in broker.settings, and try again."
         .Garbled => "What answers there doesn't speak the format in the settings. Look at `format` and `path`."
         .TooLarge => "The answer was too long."

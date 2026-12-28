@@ -1384,3 +1384,15 @@ It would have been easy to say that such things happen: which functions are trie
 With that mended, `harness` has 5,209 kinds of blocks in place of 4,840, and all of them do the same as before, as do those of the other programs. Four programs that came later had never been in the list at all. They hold too, and now the check refuses to run when it doesn't know one. So nothing that was built was wrong. But for two days we said "shown for every block" and it was shown for most. The check now works some of them out again and compares, and with the old mistake put back it finds it 506 times.
 
 The other red tests of that day had three more causes. A test that plays on another day had set the clock for all tests beside it. The load test asked 2,000 things at once, where the host takes 256 and refuses the others, which stood in no document. And it took an answer that was told again after a kill for a new one. We killed the host 1,200 times right after an answer, half of them as it was in phase one, and no agent had forgotten anything.
+
+## Nobody answered, and the benchmark called it failing (28 December 2026)
+
+Twelve new families of tasks were waiting, written by somebody who knows none of our experiments. The plan was public, and at ten to nine the number was drawn that decides which tasks there are. Three minutes later not one run of the plain loop had counted, and 26 of Pi and Harness had, all as failed.
+
+No model had said a word. OpenAI turned away every one of the 82 requests, because the account had reached its spend limit. To the plain loop, which waits for the whole answer, it said so with the number 429. The other two have their answers sent in pieces, and there it begins with 200, all is well, and then says no. **The benchmark took that for an answer.** Had we not looked at who was missing, the plain loop would have been compared with 26 failures that weren't any.
+
+- In the benchmark a refusal counts now whichever way it is said, nothing more is asked after it, and nothing of it counts. We went through all calls that were ever published or used here for a comparison: it had never happened before.
+- **Harness did worse than the benchmark.** It took an account without money for a provider that is busy, waited, asked again, and told its owner nothing. Now it tells them what the provider said, and goes to the second model if there is one.
+- While looking for the reason one of us printed a record whole, and with it the files of one held-out task. The program was frozen before that and stays so. The results will be given with that family and without it.
+
+The tasks are still unseen by any model. They wait for an account that takes requests.

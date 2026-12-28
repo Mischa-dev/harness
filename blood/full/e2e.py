@@ -470,9 +470,14 @@ def test_the_second_model_answers_when_the_first_provider_wont_have_us():
         h.edit("settings", lambda t: t.rstrip("\n") + "\n" + block.replace("model " + name, "model spare", 1).replace("id pretend", "id spare", 1))
         h.edit("agents/ada/settings", lambda t: re.sub("(?m)^model .*\n", "", t) + f"model {name} spare\n")
         c = h.start()
-        for code in (401, 402, 403, 404):
+        broke = "Your credit balance is too low to access the Anthropic API."
+        for code in (401, 402, 403, 404, (429, broke), (400, broke)):
+            # Else an answer would have to wait for a provider that says the same for days.
             no[0] = code; del h.provider.asked[:]; assert c.ask(f"hello {code}") == "the spare one here"
             assert [a.body["model"] for a in h.provider.asked] == ["pretend", "spare"], code
+        h.edit("agents/ada/settings", lambda t: t.replace(f"model {name} spare\n", f"model {name}\n")); no[0] = (429, broke); del h.provider.asked[:]; c.send(to="ada", say="and alone?")
+        told = c.until("no_answer"); assert told["no_answer"] == "refused" and broke in json.dumps(told) and len(h.provider.asked) == 1, (told, len(h.provider.asked))
+        h.edit("agents/ada/settings", lambda t: t.replace(f"model {name}\n", f"model {name} spare\n"))
         no[0] = 422; del h.provider.asked[:]; c.send(to="ada", say="hello again"); assert c.until("no_answer")["no_answer"] == "refused"
         assert {a.body["model"] for a in h.provider.asked} == {"pretend"}
     finally: h.close()

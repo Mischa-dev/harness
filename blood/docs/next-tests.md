@@ -4,9 +4,11 @@ Does a harness make its model better or worse, and is the answer the same for mo
 
 **Where it runs:** on a machine outside our cloud environment, which can't reach Anthropic and stays that way. Whoever runs it needs only [HANDOFF.md](../../agent-bench/outside/HANDOFF.md). All stages, setups, seeds and limits are in [stages.json](../../agent-bench/outside/stages.json).
 
-**The money:** up to $100 of credit that is there already at Anthropic. It has a purse of its own and nothing to do with the $50 for OpenAI, of which about $6 are left. Nothing is bought.
+**The money:** up to $100 of credit that is there already at Anthropic. It has a purse of its own and nothing to do with the $50 for OpenAI, of which about $5 are left. Nothing is bought.
 
 **What holds it up, and it isn't the benchmark:** the protected secrets of our cloud environment don't take Anthropic's hosts, so no key is there and no call was ever made from it with one. We don't work around that. Until somebody runs the kit elsewhere, everything about Claude models on these pages is from documents and from a pretended model, and no result.
+
+**And a second thing that holds up the part with GPT-6 Luna:** on 28 December OpenAI turned away every request of the held-out stage, because the account had reached the spend limit that is set for it there. That limit is its owner's to change. No model has seen the tasks yet.
 
 ## The order
 
