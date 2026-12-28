@@ -6,7 +6,7 @@ It stands on its own. It needs Python 3.11 or later (tested with 3.12 and 3.13),
 
 [PROTOCOL.md](PROTOCOL.md) has the rules, written before any result. Read it first if you want to know whether this is fair.
 
-> **[The held-out run](published/held-2/README.md), 28 December 2026:** 192 tasks and six setups with GPT-6 Luna. The plain loop solved 177, Codex 174, Harness with checks 167, Pi 166, Harness and Hermes 157 each. No harness did better than the plain loop, and Harness did worse. Before it came [a pilot](published/pilot/README.md), too small to tell anything apart.
+> **[The held-out run](published/held-2/README.md), 28 December 2026:** 192 tasks and six setups with GPT-6 Luna. Codex solved 174, Harness with checks 167, Pi 166, Harness and Hermes 157 each. Harness did worse than Codex, barely. The plain loop solved 177, but by a mistake in its adapter it thought more than the others, so nothing compares with it. Before it came [a pilot](published/pilot/README.md), too small to tell anything apart.
 
 ## Try it
 
