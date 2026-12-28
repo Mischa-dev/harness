@@ -62,7 +62,7 @@ Times are milliseconds since 1970. Money is in millionths of a dollar. All text 
 | `{"to":"ada","say":"hello","key":"mine 17"}` | The same, with a name for the message. Sent twice with one key it counts once, so send it again if the connection ended before `kept` came |
 | `{"to":"ada","say":"make add work","must":["tests run python3 -m unittest"]}` | The same, and what has to hold before this counts as done, each as in the settings after `must`. [When work counts as done](proof.md) |
 | `{"to":"ada","answer":7,"yes":true}` | Answer the question about call 7. The first answer counts |
-| `{"to":"ada","stop":true}` | End what she is doing. With a `key` it counts once, so what sends it again can't end something that she began since. `resume` too |
+| `{"to":"ada","stop":true}` | End what she is doing. Her workers go on, and what they find still comes to her. To stop one of them, name it: `{"to":"ada/1","stop":true}`. With a `key` it counts once, so what sends it again can't end something that she began since. `resume` too |
 | `{"to":"ada","resume":true}` | Go on after a pause. It allows what ran out once more |
 | `{"to":"ada","say":"What is this?","key":"mine 18","files":[{"path":"/home/sam/cat.png"}]}` | The same with files, up to 10 of 20 MB each. A small one can be in the line instead: `{"name":"b.txt","data":"BASE64"}`. `"spoken":true` beside one is a [voice note](channels.md#voice). If one can't be had, the whole message is refused with a reason |
 | `{"to":"ada","news":"text","from":"github"}` | Something from outside. A reader without tools sees it, never ada herself. `"urgent":true` doesn't wait for more to come, `"reply":true` has the owner told about it |
