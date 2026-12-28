@@ -7,6 +7,7 @@ import Budget
 import Prices
 import Approval
 import Completion
+import Authority
 open Lean
 namespace Harness.Check
 
@@ -46,6 +47,34 @@ def moneyEvent (j : Json) : Got Budget.Event := do
   | "dismissed" => return .dismissed (← (← a 1).getNat?)
   | "other" => return .other
   | x => throw s!"no event {x}"
+
+/-! ### Walls -/
+
+def path (j : Json) : Got Authority.Path := list (·.getStr?) j
+
+def policy (j : Json) : Got Authority.Policy := do
+  let only ← match ← field j 1 with | .null => pure none | x => some <$> list path x
+  let rule := fun (x : Json) => do return (⟨← (← field x 0).getStr?, ← list (·.getStr?) (← field x 1)⟩ : Authority.Rule)
+  return { guarded := ← list path (← field j 0), only, secret := ← list path (← field j 2), forbidden := ← list rule (← field j 3), asks := ← list (·.getStr?) (← field j 4) }
+
+def decision (j : Json) : Got Authority.Decision := do
+  match ← j.getStr? with
+  | "allow" => return .allow
+  | "asks" => return .asks
+  | "deny" => return .deny
+  | x => throw s!"no answer {x}"
+
+def effect (j : Json) : Got Authority.Effect := do
+  let a := field j
+  let place := fun (x : Json) => match x with | .null => (pure none : Got (Option Authority.Path)) | x => some <$> path x
+  match ← (← a 0).getStr? with
+  | "read" => return .read (← place (← a 1))
+  | "write" => return .write (← place (← a 1))
+  | "run" => return .run (← (← a 1).getStr?) (← list (·.getStr?) (← a 2))
+  | "send" => return .send
+  | "ask" => return .ask
+  | "action" => return .action (← (← a 1).getStr?)
+  | x => throw s!"no effect {x}"
 
 /-! ### Calls -/
 
@@ -216,6 +245,17 @@ def judge (j : Json) : Got Verdict := do
     let line := told.map fun _ => line.toList.map fun l => (word l.verdict, l.words.getD 0)
     let what := match told with | some ((w, _) :: _) => s!", and it says `{w}`" | _ => ""
     return same s!"goal {← (← field (← a 2) 0).getStr?}{what}" (s ≠ t) (m, line, m.claims) (t, told, ← flag (← a 5))
+  | "walls" =>
+    let p ← policy (← a 1); let e ← effect (← a 2)
+    return same s!"walls {← (← field (← a 2) 0).getStr?}" (p.check e ≠ .allow) (p.check e) (← decision (← a 3))
+  | "worker" =>
+    -- Whether its agent may give it these places, and what it may do then.
+    let p ← policy (← a 1); let given ← list path (← a 2); let e ← effect (← a 3)
+    return same s!"worker {← (← field (← a 3) 0).getStr?}" (p.gives given) (p.gives given, (p.worker given).check e) (← (← a 4).getBool?, ← decision (← a 5))
+  | "gate" =>
+    let p ← policy (← a 1); let c : Authority.Call := { tool := ← (← a 2).getStr?, effects := ← list effect (← a 3), stands := ← (← a 4).getBool? }
+    let yes ← (← a 5).getBool?
+    return same s!"gate, {if yes then "with a yes" else if c.stands then "with one for good" else "without a yes"}" (p.goes c yes) (p.goes c yes) (← (← a 6).getBool?)
   | x => throw s!"no such line: {x}"
 
 def main (args : List String) : IO UInt32 := do
@@ -239,7 +279,7 @@ def main (args : List String) : IO UInt32 := do
   for (k, n, m) in seen do IO.println s!"  {k}: {n} compared, {m} of them changed something or said yes"
   if wrong > 0 then IO.println s!"{wrong} of {at_} lines differ"; return 1
   -- A comparison in which some kind of step never did anything would say nothing about it.
-  let idle := seen.toList.filter fun (k, _, m) => m == 0 && !["money other", "goal other", "alone, held", "alone, started", "alone, unread"].contains k
+  let idle := seen.toList.filter fun (k, _, m) => m == 0 && !["money other", "goal other", "alone, held", "alone, started", "alone, unread", "walls send"].contains k
   if at_ == 0 || !idle.isEmpty then IO.println s!"nothing happened in: {idle.map (·.1)}"; return 1
   return 0
 

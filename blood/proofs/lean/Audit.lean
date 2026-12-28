@@ -13,6 +13,8 @@ import Asking
 import ApprovalExamples
 import CompletionExamples
 import Compiled
+import AuthorityProof
+import RoomProof
 open Lean
 
 /-- The statement and the definitions below it, each once, in the order they are met. Of theorems only what they say. -/
@@ -30,7 +32,7 @@ partial def reach (env : Environment) (ours : Name → Bool) (e : Expr) (seen : 
 
 run_cmd
   let env ← getEnv
-  let ours := [`Machine, `Sums, `Budget, `BudgetProof, `Days, `TotalProof, `Prices, `BudgetExamples, `Approval, `ApprovalProof, `Asking, `ApprovalExamples, `Completion, `CompletionProof, `CompletionExamples, `Lives, `Core, `Compiled]
+  let ours := [`Machine, `Sums, `Budget, `BudgetProof, `Days, `TotalProof, `Prices, `BudgetExamples, `Approval, `ApprovalProof, `Asking, `ApprovalExamples, `Completion, `CompletionProof, `CompletionExamples, `Lives, `Core, `Compiled, `Authority, `AuthorityProof, `Room, `RoomProof]
   let mut lines : Array String := #[]
   let isOurs := fun n => match env.getModuleIdxFor? n with | some i => ours.contains env.header.moduleNames[i.toNat]! | none => false
   for (name, info) in env.constants.map₁.toList do
