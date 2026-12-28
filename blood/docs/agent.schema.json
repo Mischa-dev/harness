@@ -19,7 +19,7 @@
     "model_likes": {"type": "array", "items": {"type": "string", "pattern": "^[^\\s*]+\\*?$"}, "minItems": 1, "description": "Names as providers write them, the best first. A * at the end is anything"},
     "channel": {"$ref": "#/$defs/lines", "description": "A way to people that it is made for. Only shown"},
     "quiet": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"},
-    "ask": {"$ref": "#/$defs/lines"}, "forbid": {"$ref": "#/$defs/lines"}, "protect": {"$ref": "#/$defs/lines"}, "secret": {"$ref": "#/$defs/lines"},
+    "ask": {"$ref": "#/$defs/lines"}, "never": {"$ref": "#/$defs/lines"}, "forbid": {"$ref": "#/$defs/lines"}, "protect": {"$ref": "#/$defs/lines"}, "secret": {"$ref": "#/$defs/lines"},
     "must": {"$ref": "#/$defs/lines", "description": "What has to hold when its work is done, such as `tests run python3 -m unittest`. docs/proof.md"}, "should": {"$ref": "#/$defs/lines"},
     "aside": {"$ref": "#/$defs/lines", "description": "Asks for a yes, since no check looks at what is named here"},
     "set": {"type": "object", "propertyNames": {"$ref": "#/$defs/own"}, "additionalProperties": {"type": "object"}, "description": "Settings of its parts: {\"goals\": {\"hour\": 9}}"},

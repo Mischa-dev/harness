@@ -428,6 +428,11 @@ priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, 
             if s.name != "aside" { a.rules.proves = true }
         }
         "ask" => add(mut a.policy.approval_required, s)
+        "never" => {
+            // Its answers go out through this one.
+            if s.value == harness.core.SAY { fail s.wrong("it needs `say`: without that it couldn't answer you") }
+            add(mut a.policy.never, s)
+        }
         "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
         "zone" => { a.rules = by_clock(a.rules, zone_of(s)?, now) }
         "server" => add(mut a.servers, s)

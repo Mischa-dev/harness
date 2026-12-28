@@ -205,7 +205,7 @@ From the weakest to the strongest: the program's defaults, the `base` (and its b
 | --- | --- |
 | A name with one value | the nearest wins |
 | Lists | are added up |
-| `forbid`, `protect`, `secret`, `ask` | are added up, and neither `without` nor a nearer layer takes one away. No wins, as everywhere here |
+| `forbid`, `protect`, `secret`, `ask`, `never` | are added up, and neither `without` nor a nearer layer takes one away. No wins, as everywhere here |
 | A part or a skill with the same name | the nearer one as a whole, never a mix of files |
 | Prose | the base's first, then this one's, then your own `agents/NAME/agent.md` |
 | `set` | for each name of a setting |

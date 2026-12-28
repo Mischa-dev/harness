@@ -44,7 +44,7 @@ A line in a definition does one of three things. A line that isn't known is a mi
 
 | | |
 | --- | --- |
-| `forbid`, `protect`, `ask` | as in [the settings](settings.md#agentsnamesettings) |
+| `forbid`, `protect`, `ask`, `never` | as in [the settings](settings.md#agentsnamesettings) |
 | `secret PATH` | the agent can't look at it from the start, whatever you say. It also hides from the checks of its work, and that asks: while such a file is there, no check says yes before you do |
 | `must`, `should` | [what has to hold](proof.md) before its work is done. Files for a check are in `checks/NAME/` beside `agent.md`. They count for this line only, and never for a rule that you wrote yourself |
 | `quiet`, `total_limit`, `gather`, `bring`, `keep`, `notes`, `fold` | as in the settings |

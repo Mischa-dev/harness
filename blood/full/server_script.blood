@@ -280,7 +280,7 @@ function withoutRoute(text, name) {
 	return lines.join("\n").trimEnd() + "\n";
 }
 
-const REPEATS = ["also", "protect", "unprotect", "secret", "run", "reach", "forbid", "ask", "allow", "server"];
+const REPEATS = ["also", "protect", "unprotect", "secret", "run", "reach", "forbid", "ask", "never", "allow", "server"];
 
 function withLine(text, what, value, away, which) {
 	const out = [];

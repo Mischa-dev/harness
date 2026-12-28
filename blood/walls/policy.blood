@@ -22,6 +22,8 @@ pub struct Policy {
     pub forbidden_commands: Vec<CommandRule>
     /// Actions and tools that need the owner's yes before they run.
     pub approval_required: Vec<str>
+    /// Tools that this agent hasn't got.
+    pub never: Vec<str> = []
     /// What the owner has said yes to once and for all.
     pub standing: Vec<Standing> = []
     /// Where everything is that decides about agents. No work area may be around any of it.
