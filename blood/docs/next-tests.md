@@ -62,7 +62,7 @@ For each model on its own: Harness against the plain loop and against Pi, on fin
 
 ## Limits we know
 
-- The tasks are made up and short, minutes and not days. The days in them are said and don't pass.
+- The tasks are made up and short, minutes and not days. The days in them are said and don't pass, for anybody. On open tasks with a clock that follows the owner Harness did better with our newest memory than without. We didn't give that clock to Harness alone in the held-out stages, because the others don't have it.
 - Prices are those of 27 December 2026. The [purse](../../agent-bench/README.md) sets aside the most that each try can cost, but it is one file on one machine, and the bill is the last word. A limit at the provider is the second wall.
 - We make one of the setups, and we set up the others by their documents. Hermes, OpenCode and OpenClaw aren't in the Anthropic stages: the first needs a package that we haven't checked, the second doesn't ask for the effort it is told there, and the third is left out for the money.
 - Whether a crew works better than one ([compare.py](../packs/teams/compare.py)) and what a second reader is worth stay open. They come after this, if something is left.
