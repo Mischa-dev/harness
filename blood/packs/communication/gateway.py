@@ -258,7 +258,7 @@ class Gateway:
             self._tell(to, self.decide(who, code[2], code[1].lower() == "yes")[0], key); self.notes.put("own", own, 1); return
         known = self.people.name(f"{self.name}:{who}") is not None
         if not meant and not (known and self.here.setting("overhear", "no") == "yes"): return
-        if text.lower() in ("!stop", "!resume"): text = "/" + text[1:].lower()     # Some don't let anything through that begins with a slash.
+        if text.lower().split()[:1] == ["!stop"] or text.lower() == "!resume": text = "/" + text[1:].lower()     # Some don't let anything through that begins with a slash.
         if not text and not files: return
         fetched = [self._fetch(*f) for f in list(files)[:10]]
         try:

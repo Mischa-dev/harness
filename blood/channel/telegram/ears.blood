@@ -110,6 +110,8 @@ priv fn hear(p: harness.channel.Place, main: str, me: Me, mut c: harness.net.Cli
         by = p.account("$who")
     }
     if text.starts_with("/start") { return }
+    // Whoever says more than `/stop` wants a stop all the same. Going on needs the exact word.
+    if text.starts_with("/stop ") || text.starts_with("/stop\n") { text = "/stop" }
     if text == "/stop" || text == "/resume" {
         let done = p.bring("{\"to\":${std.json.encode(main)},\"by\":${std.json.encode(by)},\"key\":\"$key\",\"${text[1..]}\":true}")
         // A stranger isn't told anything.
@@ -170,7 +172,7 @@ fn to_bot(text: str, me: Me, m: std.json.Value) -> Option<str> {
         let command = before.starts_with("/") && !before.contains(" ") && !before.contains("\n")
         if before.trim() != "" && !command { return .Some(text.clone()) }
         if !command && (after.starts_with(",") || after.starts_with(":")) { after = after[1..].trim().clone() }
-        return .Some(if after != "" { after } else if command { before } else { text.clone() })
+        return .Some(if before == "/stop" { before } else if after != "" { after } else if command { before } else { text.clone() })
     }
     // Everything in a topic looks like an answer to the message that began it, and the bot may have begun it.
     let .Some(to) = m.get_view("reply_to_message") else { return .None }

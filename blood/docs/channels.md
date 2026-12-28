@@ -44,7 +44,7 @@ She answers whoever wrote. If their account isn't in `people`, each message to i
 
 - Pictures, files and recordings come in, up to the 20 MB that Telegram gives to bots. Several sent at once come as a message each.
 - Long answers are split at the end of a paragraph or a line. What needs a yes has two buttons.
-- `/stop` and `/resume` from you do what they say, and get a 👍. From somebody else in `people` they do nothing and get a 👎. A stranger hears nothing.
+- `/stop` and `/resume` from you do what they say, and get a 👍. `/stop please` stops too, and going on needs the exact word. From somebody else in `people` they do nothing and get a 👎. A stranger hears nothing.
 - When Telegram says to slow down, it does.
 - Changes to a message that was sent already are ignored.
 

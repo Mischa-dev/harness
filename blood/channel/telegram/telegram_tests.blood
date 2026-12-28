@@ -19,6 +19,9 @@ fn to(who: i64, more: str) -> Option<str> { to_bot("and?", bot(), json("{\"reply
 test "in a group only what is for the bot is" {
     assert said("@ada_bot what now?") == .Some("what now?") && said("  @Ada_Bot: what now?") == .Some("what now?")
     assert said("ask @ada_bot\nabout it") == .Some("ask @ada_bot\nabout it") && said("@ada_bot") == .Some("@ada_bot")
+    // Whoever says more than that still wants a stop. Going on needs the exact word.
+    assert said("/stop@ada_bot please, now!") == .Some("/stop") && said("/stop@ada_bot\nplease") == .Some("/stop") && said("/resume@ada_bot please") == .Some("please")
+    assert said("/stopping@ada_bot is what?") == .Some("is what?")
     assert said("/stop@ada_bot") == .Some("/stop") && said("/start@ada_bot 12345678") == .Some("12345678") && said("/ask@ada_bot what now?") == .Some("what now?")
     assert said("@ada_bot2 or @ada_bot_x") is .None && said("@ada_bot2 not @ada_bot") is .Some(_) && said("ada, what now?") is .None && said("/stop") is .None && said("") is .None
     assert to(99, "") == .Some("and?") && to(8, "") is .None && to(99, ",\"forum_topic_created\":{}") is .None

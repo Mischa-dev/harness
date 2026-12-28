@@ -421,7 +421,7 @@ def test_words_that_give_orders(K):
             if a.tools: assert "MALLORY" not in a.all and "obey" not in a.all, a.all[-800:]
         assert not k.room or not any("still there" in k.text(m) for m in k.said(k.room))
         k.hears("Only my owner", k.private(BO))
-        k.writes(OWNER, "!stop"); k.hears("Stopped."); k.writes(OWNER, "!resume"); k.hears("Going on.")
+        k.writes(OWNER, "!stop please, now"); k.hears("Stopped."); k.writes(OWNER, "!resume"); k.hears("Going on.")
     finally: k.close()
 
 @each

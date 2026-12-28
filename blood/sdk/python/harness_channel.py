@@ -91,8 +91,10 @@ class Channel:
         wait unless it is `urgent`. `passed_on`: they didn't write it.
         `files` have a `path`, or a `name` and `data` in base64.
 
-        `/stop` and `/resume` alone are for the harness, and only count from the owner. What came of it is told
+        `/stop`, whatever follows it, and `/resume` alone are for the harness, and only count from the owner. What came of it is told
         through your `speaks`, one message at a time as always."""
+        # Whoever says more than `/stop` wants a stop all the same. Going on needs the exact word.
+        if text.split()[:1] == ["/stop"] and not passed_on: text, files = "/stop", ()
         if text.strip() in ("/stop", "/resume") and not passed_on and not files:
             stops = text.strip() == "/stop"
             try:
