@@ -59,7 +59,7 @@ Everything else in this table is older, or from documents:
 | --- | --- | --- |
 | **Wins** | Cost with one cheap model: 0.4, 0.22 and 0.27 times OpenCode, Hermes and OpenClaw | On two sealed sets, before this phase, against the versions of that week. OpenCode has since become another program |
 | **Ties** | Whole tasks against Pi, OpenCode, Hermes and OpenClaw, and promises over weeks against an agent with one plain list | No difference was shown. That isn't the same as none |
-| **Open** | Whole tasks against a plain loop | 72 against 56% on one sealed set where neither was thinking. In the open tasks 67 and 68%, and in the pilot of the new benchmark the loop solved 20 of 24 and we 19, with half as many calls |
+| **Open** | Whole tasks against a plain loop | 72 against 56% on one sealed set where neither was thinking. In the open tasks 67 and 68%. The pilot and the held-out run of the new benchmark say nothing about it, as the loop was allowed to think more there |
 | **Loses** | Cost with a stronger model: 1.25 times Pi | One sealed set |
 | | How many services it connects to. Talking aloud on a phone. An app for the desktop. Mac and Windows. Signing in with a subscription | By their documents, against Hermes and OpenClaw |
 | **Can't be compared yet** | Real accounts, real phones, a person's real weeks, anybody else's size and memory | Nobody measured |

@@ -1105,6 +1105,30 @@
    "dollars": 2.598864,
    "held": 0,
    "final": true
+  },
+  "agent-bench/open-4": {
+   "model": "gpt-6-luna",
+   "dollars": 0.099045,
+   "held": 0,
+   "final": false
+  },
+  "dev/one": {
+   "model": "gpt-6-luna",
+   "dollars": 0.321313,
+   "held": 0,
+   "final": false
+  },
+  "dev/partial2": {
+   "model": "gpt-6-luna",
+   "dollars": 0.070089,
+   "held": 0,
+   "final": false
+  },
+  "dev/partial3": {
+   "model": "gpt-6-luna",
+   "dollars": 0.069381,
+   "held": 0,
+   "final": false
   }
  }
 }
