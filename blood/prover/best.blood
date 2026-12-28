@@ -154,7 +154,7 @@ priv fn ticked(names: Vec<str>) -> str { std.text.join(["`$n`" for n in names], 
 /// The attempt that can be taken back, once it is seen that nobody changed its copy.
 priv fn Look.kept(l: Look, name: str) -> Attempts needs { Eyes } fails { harness.hands.Unseen, std.sys.IoError, Cannot } {
     let a = l.attempts()
-    if a.turn == "" || a.copy == "" || !std.sys.Fs.exists(l.kept_at())? { fail Cannot { why: "No earlier attempt of $name is kept. One is as long as it held more than what is there now, and until the next work of $name was checked" } }
+    if a.turn == "" || a.copy == "" || !std.sys.Fs.exists(l.kept_at())? { fail Cannot { why: "No earlier attempt of $name is kept. One is as long as it held more than what is there now, and until the next work of $name was checked${if std.sys.Fs.exists("${l.before}.left")? { ". A `restore` was cut off, and what was there before it is in ${l.before}.left" } else { "" }}" } }
     if l.digest_of(l.kept_at())? != a.copy { fail Cannot { why: "Somebody changed the copy that was kept, in ${l.kept_at()}, so it isn't what was checked" } }
     a
 }
@@ -166,6 +166,38 @@ priv fn kind_at(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError }
     let there: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
     let .Some(st) = there else { return "" }
     match st.kind { .Dir => "folder", .Symlink => "link", .File => if st.mode & 0o111 != 0 { "program" } else { "file" }, _ => "" }
+}
+
+/// All that has to be done to the work, of which `now` is a copy. What `aside` or `secret` has named since the attempt is in that one and not
+/// in this, so it would look as if it were gone. It is there, and stays as it is.
+priv fn Look.changes(l: Look, now: str) -> Vec<Change> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<Change> = []
+    differences(now, l.kept_at(), "", mut all)?
+    let out: Vec<Change> = []
+    for c in all { if !is_apart(l.walls.root, now, c.path)? { out.push(c.clone()) } }
+    out
+}
+
+/// Whether this, or a folder that it is in, is in the work and not in the copy of it.
+fn is_apart(work: str, copy: str, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = ""
+    for p in path.split("/") {
+        at.push("/$p")
+        let there = kind_at("$work$at")?
+        if there != "" && kind_at("$copy$at")? == "" { return true }
+        if there != "folder" { break }
+    }
+    false
+}
+
+/// Whether it is in the work as the copy has it. Somebody may have begun to work there meanwhile.
+fn is_still(work: str, copy: str, c: Change) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (here, there) = ("$work/${c.path}", "$copy/${c.path}")
+    kind_at(here)? == c.was && match c.was {
+        "" | "folder" => true
+        "link" => std.sys.Fs.read_link(here)? == std.sys.Fs.read_link(there)?
+        _ => std.sys.Fs.read(here)? == std.sys.Fs.read(there)?
+    }
 }
 
 priv fn is_plain(kind: str) -> bool { kind == "file" || kind == "program" }
@@ -205,8 +237,7 @@ fn Look.show_kept(l: Look, name: str) needs { Eyes, std.sys.Process, std.sys.Std
     let a = l.kept(name)?
     defer { let _ = try std.sys.Fs.remove_tree(l.place) }
     let _ = l.copy_here(l.tree_now()?)?
-    let all: Vec<Change> = []
-    differences(l.place, l.kept_at(), "", mut all)?
+    let all = l.changes(l.place)?
     if all.is_empty() { say("The work is as it was ${a.best.when()}.\n"); return }
     say("What `harness proof $name restore` would do. `-` is how it is now, and `+` how it was ${a.best.when()}.\n")
     for c in all {
@@ -255,6 +286,11 @@ priv fn show_lines(now: Vec<u8>, then: Vec<u8>) needs { std.sys.Stdio } {
 /// the harness has on record is about the work from before, and goes on saying that.
 fn Look.take_back(l: Look, name: str, began: u64) needs { Eyes, std.sys.Process, std.sys.Clock, std.sys.Stdio, harness.agent.Door }
     fails { harness.hands.Unseen, std.sys.IoError, harness.child.Lost, Cannot } {
+    // Two at once would put back half of each.
+    if !std.sys.Fs.exists(l.kept_at())? { let _ = l.kept(name)?; return }
+    let hold = std.sys.Fs.open(l.kept_at(), .Read)?
+    defer std.sys.Fs.close_quiet(move hold)
+    std.sys.Fs.lock(hold, .ExclusiveNonBlocking) catch { _ => fail Cannot { why: "Somebody is putting the work of $name back right now" } }
     let a = l.kept(name)?
     defer { let _ = try std.sys.Fs.remove_tree(l.place) }
     let tree = l.tree_now()?
@@ -262,16 +298,16 @@ fn Look.take_back(l: Look, name: str, began: u64) needs { Eyes, std.sys.Process,
         harness.hands.Unseen { why } => fail Cannot { why: "Nothing was changed, because what is there now couldn't be kept: $why. The earlier attempt is in ${l.kept_at()}" }
         std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
     }
-    let all: Vec<Change> = []
-    differences(l.place, l.kept_at(), "", mut all)?
+    let all = l.changes(l.place)?
     if all.is_empty() { say("The work is as it was ${a.best.when()} already.\n"); return }
+    if l.tree_now()? != tree { fail Cannot { why: "Nothing was put back, because the work changed meanwhile. Try again" } }
     // Where it is found again if this ends in the middle. What a try before this one left there is worth more than what is there now.
     let left = "${l.before}.left"
     let again = std.sys.Fs.exists(left)?
     if !again { std.sys.Fs.rename(l.place, left)? }
     let mine = if again { l.place.clone() } else { left.clone() }
     for c in all {
-        let why = try { put_back(l.walls.root, l.kept_at(), c)?; "" } catch { std.os.Errno { code } => std.os.Errno { code }.message(), std.sys.IoError { kind, .. } => kind.message() }
+        let why = try { if is_still(l.walls.root, mine, c)? { put_back(l.walls.root, l.kept_at(), c)?; "" } else { "somebody changed it meanwhile" } } catch { std.os.Errno { code } => std.os.Errno { code }.message(), std.sys.IoError { kind, .. } => kind.message() }
         if why == "" { continue }
         fail Cannot { why: "${c.path} can't be put back: $why. So it is half done, and the same words again go on from here. What was there before is in $left, and the earlier attempt in ${l.kept_at()}" }
     }

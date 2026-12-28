@@ -63,9 +63,9 @@ priv fn show(name: str, m: Manifest) needs { std.sys.Stdio } {
     }
 }
 
-/// Waits for a yes, and for nothing like it, as with parts.
-priv fn agreed(question: str) needs { std.sys.Stdio, std.sys.Env } fails { Wrong } {
-    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
+/// Waits for a yes, and for nothing like it, as with parts: `mark` is of the files that it is about.
+priv fn agreed(question: str, mark: str) needs { std.sys.Stdio, std.sys.Env } fails { Wrong } {
+    say("\n$question Type yes: ${if std.sys.Env.var("HARNESS_ASKS") is .Some(end) { "$mark $end" } else { "" }}")
     let typed = std.bytes.Bytes.new()
     while !typed.view_of().any({ b => b == '\n' }) && typed.len() < 100 && (std.sys.Stdio.read_in_max(mut typed, 1) catch { _ => 0 }) > 0 {}
     let words = std.text.from_utf8_lossy(typed.view_of()).trim().lower()
@@ -171,10 +171,10 @@ priv fn add(root: str, from: str, agent: str, note: str, how: str) needs { Machi
         for l in new { if !now.lines.contains(l) { ask = true; say("new      ${harness.small.swap(l, "\t", ": ")}\n") } }
         for l in now.lines { if !new.contains(l) { say("no more  ${harness.line.one_line(harness.small.swap(l, "\t", ": "))}\n") } }
         if !ask { say("Its code is another, and what it may do stays the same.\n") }
-        if !before || ask { agreed("Take ${if before { "back" } else { "the new" }} $name?")? }
+        if !before || ask { agreed("Take ${if before { "back" } else { "the new" }} $name?", mark)? }
     } else {
         show(name, m)
-        agreed(if m.kind == "channel" { "Let it run, and believe what it says?" } else { "Let it run, and use what it answers?" })?
+        agreed(if m.kind == "channel" { "Let it run, and believe what it says?" } else { "Let it run, and use what it answers?" }, mark)?
     }
     let came = if note != "" { note.clone() } else if again { now.from.clone() } else { std.sys.Fs.resolve(from)? }
     {

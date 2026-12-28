@@ -207,7 +207,8 @@ fn bring(root: str, shelf: str, p: Package, folder: str, agent: str) -> u8 needs
     if p.kind != "part" {
         tell(folder, p)?
         let now = there(root, p.kind, p.name, agent)
-        if !agreed("Give the ${p.kind} ${p.name} ${p.version.text()} to $agent?") { std.sys.Stdio.eprintln("Nothing was changed."); return 1 }
+        let new = Thing { kind: p.kind.clone(), name: p.name.clone(), path: "$folder/${p.name}" }
+        if !agreed("Give the ${p.kind} ${p.name} ${p.version.text()} to $agent?", new.mark()) { std.sys.Stdio.eprintln("Nothing was changed."); return 1 }
         place(root, now, Thing { kind: p.kind.clone(), name: p.name.clone(), agent: agent.clone(), path: "$root/agents/$agent/${p.kind}s/${p.name}" }, "$folder/${p.name}", shelf, p)?
         say("$agent has the ${p.kind} ${p.name} now.\n")
         if p.kind == "check" { say("Its files are in agents/$agent/checks/${p.name}. Its own words say which line it needs in the settings.\n") }

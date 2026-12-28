@@ -358,9 +358,10 @@ priv fn new_beside(name: str, kind: str) needs { Machine } fails { std.sys.IoErr
 }
 
 /// Waits for a yes, and for nothing like it. Whoever reads this and is no person, such as `harness desk`, says what the question has to end
-/// with, because words of a part can look like the end of one.
-fn agreed(question: str) needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, Oops } {
-    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
+/// with, because words of a part can look like the end of one. It asks again from the start once it has a yes, and by then the same words may
+/// be about other files. So the mark of them is a part of the question.
+fn agreed(question: str, mark: str) needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, Oops } {
+    say("\n$question Type yes: ${if std.sys.Env.var("HARNESS_ASKS") is .Some(end) { "$mark $end" } else { "" }}")
     let typed = std.bytes.Bytes.new()
     loop {
         // What comes after this line may be the answer to the next question, of another program.
@@ -467,7 +468,7 @@ priv fn add_part(root: str, copies: str, from: str, agent: str, note: str) needs
     if !here && was != p.mark && std.sys.Fs.exists(place_of(root, p.name))? { say("\nIt takes the place of the ${p.name} there is. Others who have that one will ask you again.\n") }
     let came = if here { "" } else { came_from(from, note)? }
     let _ = inherits(root, agent, p.name, old, if here { harness.parts.agreed_here(old, was).from.clone() } else { came.clone() })
-    agreed("Give it to $agent?")?
+    agreed("Give it to $agent?", p.agreed)?
     if !here { hold(mut p, from)? }
     land_alone(root, copies, p, came, [agent.clone()], seen)?
     // Whatever is wrong with it in this agent shows now, and not when it wakes.
@@ -532,7 +533,7 @@ priv fn update_part(root: str, copies: str, name: str, from: str, note: str, bac
     for a in who { if inherits(root, a, name, old, if came == "" { now.from.clone() } else { came.clone() }) { ask = true } }
     for a in who { warn_of_jobs(root, a, name, "goes on with the new code, or stops if that asks for other things than before") }
     // Whoever goes back has said so already, and to all that it may do.
-    if ask || !back { agreed("Take ${if back { "back" } else { "the new" }} $name${if who.is_empty() { "" } else { " for ${std.text.join(who, ", ")}" }}?")? }
+    if ask || !back { agreed("Take ${if back { "back" } else { "the new" }} $name${if who.is_empty() { "" } else { " for ${std.text.join(who, ", ")}" }}?", p.agreed)? }
     if from != "" { hold(mut p, from)? }
     land_alone(root, copies, p, came, who, seen)?
     for a in who { ring(root, a) }

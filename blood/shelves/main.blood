@@ -68,9 +68,9 @@ fn hand_over(args: Vec<str>) -> u8 needs { Machine } fails { Wrong, std.sys.IoEr
     loop { if child.wait_within(3_600_000_000_000)? is .Some(how) { return if how is .Code(n) { n } else { 1 } } }
 }
 
-/// Waits for a yes, and for nothing like it.
-fn agreed(question: str) -> bool needs { std.sys.Stdio, std.sys.Env } {
-    say("\n$question Type yes: ${std.sys.Env.var("HARNESS_ASKS") ?? ""}")
+/// Waits for a yes, and for nothing like it. `mark` is of the files that it is about, for whoever asks again before they say yes.
+fn agreed(question: str, mark: str) -> bool needs { std.sys.Stdio, std.sys.Env } {
+    say("\n$question Type yes: ${if std.sys.Env.var("HARNESS_ASKS") is .Some(end) { "$mark $end" } else { "" }}")
     let typed = std.bytes.Bytes.new()
     // One letter at a time, because what comes after the line is the answer to somebody else's question.
     while !typed.view_of().any({ b => b == '\n' }) && typed.len() < 100 && (std.sys.Stdio.read_in_max(mut typed, 1) catch { _ => 0 }) > 0 {}

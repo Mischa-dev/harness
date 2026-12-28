@@ -1,6 +1,20 @@
 /// What `proof/test.py` can't reach: the moment between looking at the work and changing it.
 namespace harness.prover
 
+test "only what is still as it was copied is put back" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("back")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        for d in ["work/in", "copy/in", "work/new"] { std.sys.Fs.make_dir_all("$root/$d")? }
+        for (path, text) in [("work/a", "1"), ("copy/a", "1"), ("work/b", "2"), ("copy/b", "1"), ("work/new/c", "3")] { std.sys.Fs.write("$root/$path", std.bytes.of_str(text))? }
+        for (path, was, still) in [("a", "file", true), ("a", "program", false), ("a", "", false), ("b", "file", false), ("in", "folder", true), ("none", "", true), ("none", "file", false)] {
+            assert is_still("$root/work", "$root/copy", Change { path: path.clone(), was: was.clone(), is: "" })? == still
+        }
+        for (path, apart) in [("a", false), ("new", true), ("new/c", true), ("new/none", true), ("none", false), ("in/none", false), ("a/none", false)] { assert is_apart("$root/work", "$root/copy", path)? == apart }
+    }
+}
+
 test "a link that comes in the place of a folder is never followed" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("back")?

@@ -53,7 +53,7 @@ fn report_command(root: str, given: Vec<str>) needs { Plain, Disks } fails { std
     """)
     for i in 0..names.agents.len() { say("Only you know that agent-${i + 1} is ${plain(names.agents[i])}.\n") }
     say("`harness report --show` shows every line.\n")
-    agreed("Write ${args[0]}, ${size_of(text.len())}?")?
+    agreed("Write ${args[0]}, ${size_of(text.len())}?", "")?
     harness.line.put_secret(args[0], text)?
     say("${args[0]} is written. Nothing was sent to anyone.\n")
 }

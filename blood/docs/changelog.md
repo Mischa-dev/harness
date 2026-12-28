@@ -22,6 +22,10 @@ Only what somebody who uses or builds on Harness would notice, newest first. The
 - A short file that an agent asks about is shown to it as it is. Before, a second model read it and only its answer came back.
 
 **Mended**
+- A yes in `harness desk` could count for a newer version of a part that said the same about itself. Now it counts only for the files that you were asked about.
+- `harness proof ada restore` wrote over a file that you had named `aside` or `secret` since, and over what somebody changed while it ran.
+- `checks/agents` let an agent through that had copied the `id` of a more powerful one. If you copied `check.yml`, copy it again: it looked at the last commit of a push only.
+- On NixOS, a right that you took out of `give` stayed for as long as the agent's source couldn't be reached.
 - Many long results at once could stop an agent for good, because no request with them was ever small enough. Now each is cut to how it begins.
 - A request could be counted too small before it went out, by a quarter for plain prose. Pictures and long plans weren't counted at all when it was decided whether a request costs the higher price.
 - What several people wrote while an agent was busy could be lost if its owner broke in.

@@ -47,7 +47,7 @@ priv fn install_service(root: str) needs { Plain } fails { std.sys.IoError, Oops
     if fresh {
         for u in units { if u.is_new() { say("${if u.now == "" { "New" } else { "Changed" }}: ${u.path}\n\n${indented(u.text)}\n") } }
         for u in old { say("Goes away, as there is no such channel any more: ${u.path}\n") }
-        agreed("Write that, and have systemd run it from now on?")?
+        agreed("Write that, and have systemd run it from now on?", "")?
         for u in old { systemd(["disable", "--now", u.name.clone()])?; std.sys.Fs.remove(u.path)? }
         for u in units { if u.is_new() { std.sys.Fs.make_dir_all(folder_of(u.path))?; harness.line.put(u.path, u.text)? } }
         systemd(["daemon-reload"])?
@@ -90,7 +90,7 @@ priv fn remove_service(root: str) needs { Plain } fails { std.sys.IoError, Oops 
     let there = units_there(root)
     if there.is_empty() { say("There is nothing to take away.\n"); return }
     for u in there { say("Goes away: ${u.path}\n") }
-    agreed("Stop them, and don't start them with the machine any more?")?
+    agreed("Stop them, and don't start them with the machine any more?", "")?
     for u in there { systemd(["disable", "--now", u.name.clone()])?; std.sys.Fs.remove(u.path)? }
     systemd(["daemon-reload"])?
     say("Done. Your agents and all they know are still in $root. `harness up` runs them until the machine is off.\n")

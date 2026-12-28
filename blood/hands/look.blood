@@ -64,7 +64,8 @@ priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str 
 /// The most a reader goes through at once.
 const FOR_READER: u64 = 200_000
 
-/// What is as short as this isn't worth a reader: one more request, and what it leaves out is gone.
+/// What is as short as this isn't worth a reader: one more request, and what it leaves out is gone. If `look` would show only some of its
+/// lines, it is worth one.
 const SHORT: u64 = 4_096
 
 /// For a reader, who sees much more than fits in the conversation. Nothing if whoever asks can as well read it.
@@ -87,7 +88,7 @@ fn Hands.look_through(h: Hands, path: str, from: Option<i64>, lines: Option<i64>
     }
     let whole = !page.full
     let text = page.done(read)
-    if whole && text.len() <= SHORT && !text.split("\n").any({ l => l.len() > LINE }) { return .None }
+    if whole && text.len() <= SHORT && page.number - 1 < page.from + within_reach(lines, 400, 2_000) && !text.split("\n").any({ l => l.len() > LINE }) { return .None }
     .Some(if whole { text } else { "$text\n[This isn't all of the file. End your answer with: `I read up to line ${page.number - 1}`.]" })
 }
 

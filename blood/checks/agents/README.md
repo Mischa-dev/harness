@@ -44,9 +44,15 @@ coder: part shelf 37ea6f40bb25ea2b4ac214374d7fbc8378a08997343184e46afbe3bcdc673b
 - It has to be that line to the letter. A part has its digest in it, so a yes is for that code and no other.
 - **Only lines that are new since the revision count.** A yes of last year isn't one for today. If the same is wanted again, write the line again with other words behind the `#`.
 - A new line that nobody needs is a no as well. It would be a yes to something later.
+- An agent is held against itself, wherever it was before: the same path, or the same `id` if it moved. One with a copy of another's `id`, and one that takes the place of another, are new and need a yes for all that they ask for.
 - Less than before needs no line. Leaving out a `forbid` or a limit counts as more.
 
-**Whoever may change `agents.yes` may say yes.** So let that file be reviewed by somebody else. On GitHub that is a line in `CODEOWNERS`, with "Require review from Code Owners" on.
+**Whoever may change `agents.yes` may say yes, and whoever may change the workflow may leave the check out.** On GitHub a pull request runs with the workflow that it brings along. So let somebody else review both. That is two lines in `.github/CODEOWNERS`, with "Require review from Code Owners" on, and the check required for the branch:
+
+```text
+/agents.yes  @your-reviewers
+/.github/    @your-reviewers
+```
 
 ## On GitHub
 
@@ -76,5 +82,6 @@ Now the yes is in `checks/defs/.agents.yes`, which only you can write. It came w
 - **Whether the words of an agent are good,** or what a model makes of them. No line shows that they have changed, so read them.
 - **Whether its parts work.** `harness agent test` runs their tests, and the recipe does that too.
 - **What a definition does with what it already may.** Only what grew is shown.
+- **What is where nobody looks:** in a folder whose name begins with a dot, in `target`, `node_modules` and `__pycache__`, behind a link, or in a `.tar`. Don't install an agent from there.
 - It compares the work as it lies there now, and not only what is in Git. What a definition takes from another repository is fetched once.
 - It needs Linux and `git`, and a machine that lets a program watch its own children. Where that is forbidden it says that it can't tell.

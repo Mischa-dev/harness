@@ -65,6 +65,8 @@ def test_what_an_agent_may_do_more_needs_a_yes_for_exactly_that():
         # Nearly the same is not the same.
         r.yes("news: daily_limit 400"); no(r.check(ends=1), "    news: daily_limit 40\n")
         r.edit("agents.yes", "400", "40"); assert "2 new things they may do, each with a yes" in r.check()
+        # The harness takes this one too, and nobody could say if it is more.
+        r.edit("news/agent.md", "daily_limit 40", "daily_limit +4"); no(r.check(ends=1), "`daily_limit +4` can't be compared")
 
 def test_a_yes_from_before_doesnt_count_again():
     with Repo() as r:
@@ -76,6 +78,12 @@ def test_a_yes_from_before_doesnt_count_again():
 
 def test_a_yes_to_what_nobody_asks_for_is_none():
     with Repo() as r: r.yes("news: run bash"); no(r.check(ends=1), "agents.yes says yes to what nobody asks for")
+
+def test_a_yes_behind_a_link_is_none_and_isnt_printed():
+    with Repo() as r:
+        (r.top / "letter").write_text("news: run python3\nPRIVATE\n"); os.symlink(r.top / "letter", r.at / "agents.yes"); r.edit("news/agent.md", "daily_limit 2", "daily_limit 2\nrun python3")
+        said = r.check(ends=1); no(said, "    news: run python3\n"); assert "PRIVATE" not in said, said
+        r.edit("news/agent.md", "\nrun python3", ""); assert "PRIVATE" not in r.check()
 
 def test_less_needs_no_yes():
     with Repo() as r: r.edit("news/agent.md", "daily_limit 2", "daily_limit 1"); shutil.rmtree(r.at / "coder"); r.check()
@@ -95,6 +103,36 @@ def test_a_new_agent_has_a_yes_for_all_it_asks_for():
 
 def test_one_that_moved_is_still_the_same():
     with Repo(only=("letters",)) as r: r.git("mv", "news", "letters"); r.check()
+
+RIGHTS = "send_files yes"
+
+def test_the_id_of_another_gives_nobody_what_that_one_may_do():
+    """An id can be copied by whoever can read it. So only one that has really moved is known by it."""
+    line = lambda r, path: next(l for l in (r.at / path / "agent.md").read_text().splitlines() if l.startswith("id "))
+    for who in ("news", "evil"):
+        with Repo(only=("coder",)) as r:
+            r.edit("coder/agent.md", "run python3", "run python3\n" + RIGHTS); r.yes(f"coder: {RIGHTS}"); r.check(); had = r.commit(); at = r.at / who / "agent.md"
+            if who == "news": r.edit("news/agent.md", line(r, "news"), line(r, "coder") + "\n" + RIGHTS)
+            else: at.parent.mkdir(); at.write_text(f"---\nformat 1\n{line(r, 'coder')}\nname evil\n{RIGHTS}\n---\nHi.\n")
+            no(r.check(against=had, only=(who,), ends=1), f"    {who}: {RIGHTS}\n"); r.check(against=had)
+    # Nor if the two change places.
+    with Repo(only=("coder",)) as r:
+        r.edit("coder/agent.md", "run python3", "run python3\n" + RIGHTS); had = r.commit(); one, two = line(r, "news"), line(r, "coder")
+        r.edit("news/agent.md", one, two + "\n" + RIGHTS); r.edit("coder/agent.md", two, one); no(r.check(against=had, only=("news",), ends=1), f"    news: {RIGHTS}\n")
+
+def test_a_head_that_is_written_in_another_way_is_read_as_the_harness_reads_it():
+    """Each of these is a definition for the harness, whatever a simpler look makes of it."""
+    for top in ("---\n# x\nformat 1\n", "---\n\nformat 1\n", "--- \nformat 1\n", "---\n format 1\n", "---\r\nformat 1\r\n"):
+        with Repo(only=()) as r:
+            (r.at / "words.md").write_bytes((top + RIGHTS + "\n---\nHi.\n").encode()); said = r.check(ends=1); no(said, f"    words.md: {RIGHTS}\n")
+    with Repo(only=("evil",)) as r:
+        # An id that only one of the two sees.
+        text = (r.at / "coder/agent.md").read_text(); own = re.search("^id .*$", text, re.M)[0]; r.git("rm", "-qr", "coder"); (r.at / "evil").mkdir()
+        (r.at / "evil/agent.md").write_text(f"---\nformat 1\nname evil\nrun python3\n --- \nHi.\n{own}\n---\n"); no(r.check(ends=1), "    evil: run python3\n")
+
+def test_a_link_in_the_place_of_an_agent_hides_nothing():
+    with Repo(only=()) as r:
+        r.git("mv", "news", ".news"); os.symlink(".news", r.at / "news"); r.edit(".news/agent.md", "daily_limit 2", "daily_limit 2\nrun python3"); no(r.check(ends=1), "news was an agent, and is behind a link now")
 
 def test_a_part_that_asks_for_more_needs_a_yes():
     with Repo(only=("news",)) as r:
@@ -178,7 +216,9 @@ def test_the_recipe_says_yes_and_no():
         # A change that says yes to what it asks for, and one that doesn't.
         r.edit("news/agent.md", "daily_limit 2", "daily_limit 2\nrun python3"); r.yes("news: run python3"); r.commit()
         for s in steps: out = do(s); assert out.returncode == 0, (s, out.stdout, out.stderr)
-        r.edit("coder/agent.md", "run python3", "run python3\nrun make"); r.commit(); out = do(steps[0]); assert out.returncode == 1 and "    coder: run make\n" in out.stdout, (out.stdout, out.stderr)
+        had = r.git("rev-parse", "HEAD"); r.edit("coder/agent.md", "run python3", "run python3\nrun make"); r.commit(); out = do(steps[0]); assert out.returncode == 1 and "    coder: run make\n" in out.stdout, (out.stdout, out.stderr)
+        # A push with one commit more is no way around it.
+        (r.at / "more.txt").write_text("x"); r.commit(); env["BEFORE"] = had; out = do(steps[0]); del env["BEFORE"]; assert out.returncode == 1 and "    coder: run make\n" in out.stdout, (out.stdout, out.stderr)
         p = r.at / "shared/parts/shelf.tests.json"; p.write_text(p.read_text().replace("1 on the list", "7 on the list")); r.commit(); out = do(steps[1]); assert out.returncode, (out.stdout, out.stderr)
 
 # What can't be told

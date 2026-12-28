@@ -7,9 +7,9 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      # The two last commits: for a pull request that is what it would become, and the branch that it goes to.
+      # With what was there before, however many commits are new.
       - uses: actions/checkout@v4
-        with: {fetch-depth: 2, persist-credentials: false}
+        with: {fetch-depth: 0, persist-credentials: false}
       # A sandbox for `--live` and for the tests of the parts. Ubuntu forbids to make one unless this is said.
       - run: sudo apt-get install -y bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # The check comes from here too and never from the repository, or a change could bring its own.
@@ -17,6 +17,10 @@ jobs:
       - run: mkdir "$RUNNER_TEMP/harness" && curl -fsSL "$HARNESS" | tar xz -C "$RUNNER_TEMP/harness" --strip-components=1
         env:
           HARNESS: https://example.com/harness-developer-0.1.0-linux-x86_64.tar.gz
-      - run: python3 "$RUNNER_TEMP/harness/checks/agents/.agents.py" . --against HEAD^1 --live --harness "$RUNNER_TEMP/harness/bin"
+      # A pull request is looked at as what it would become, and the commit before that is the branch that it goes to. A push can bring
+      # many commits at once, and is held against what was there before the first of them.
+      - run: python3 "$RUNNER_TEMP/harness/checks/agents/.agents.py" . --against "${BEFORE:-HEAD^1}" --live --harness "$RUNNER_TEMP/harness/bin"
+        env:
+          BEFORE: ${{ github.event_name == 'push' && !github.event.created && github.event.before || '' }}
       # The tests that the parts bring along, each in its sandbox and without a network.
       - run: git ls-files -z ':(glob)**/agent.md' | xargs -0 dirname -z | xargs -0 -I@ "$RUNNER_TEMP/harness/bin/harness" agent test ./@

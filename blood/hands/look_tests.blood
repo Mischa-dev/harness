@@ -25,9 +25,10 @@ test "somebody who is asked about a file gets more of it than fits in a conversa
         assert page(root, r#"{"path":"long.txt","ask":"how long is it?"}"#).len() == 140_000
         assert page(root, r#"{"path":"long.txt","ask":"how long is it?","from":19999}"#) == "a line\na line\n"
         // What is short is there itself, and not what a reader makes of it.
-        for (name, text, whole) in [("short.txt", "1234567\n".repeat(512), true), ("not short.txt", "1234567\n".repeat(513), false), ("one line.txt", "x".repeat(3_000), false)] {
+        for (name, text, whole) in [("short.txt", "123456789012345\n".repeat(256), true), ("not short.txt", "123456789012345\n".repeat(257), false), ("one line.txt", "x".repeat(3_000), false), ("lines.txt", "x\n".repeat(400), true), ("many lines.txt", "x\n".repeat(401), false)] {
             put(root, name, text)?
-            assert ask(root, "look", "{\"path\":\"$name\",\"ask\":\"how long is it?\"}").starts_with("[$name]\n") == whole
+            let said = ask(root, "look", "{\"path\":\"$name\",\"ask\":\"how long is it?\"}")
+            assert said.starts_with("[$name]\n") == whole && !said.contains("[more")
         }
         put(root, "longer.txt", "a line\n".repeat(40_000))?
         assert page(root, r#"{"path":"longer.txt","ask":"how long is it?"}"#).ends_with("I read up to line 28571`.]")

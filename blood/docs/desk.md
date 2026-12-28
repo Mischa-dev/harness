@@ -50,7 +50,7 @@ Each page has an address that can be kept. After a new start of `harness desk` a
 
 "Put it away" ends all that an agent does and keeps all that it knows. "Bring back" gets it again. Nothing here erases a life.
 
-"Get parts" does the same for [shelves](parts.md#a-shelf). "Look at it" shows what a part would do before anything of it runs. If a part needs another one, each has a question of its own.
+"Get parts" does the same for [shelves](parts.md#a-shelf). "Look at it" shows what a part would do before anything of it runs. If a part needs another one, each has a question of its own. A yes is for the files that were there when you were asked. If there are others by then, nothing is done, and the page says so.
 
 Looking at any of this gives nothing to anybody. "Get parts" asks your shelves each time you open it, and "Look at it" may get files from where they are. The other pages ask nobody.
 
