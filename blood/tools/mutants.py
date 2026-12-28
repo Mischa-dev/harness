@@ -479,6 +479,17 @@ MUTANTS = [
     ("any recording is the owner's word", "parts/host.blood", "voice && got.spoken && !got.outside && if", "voice && if"),
     ("an order goes again when the browser asks again", "packs/research/servers/gate.py", "return bool(o and at == o[\"at\"]", "return bool(False and o and at == o[\"at\"]"),
     ("a page sends what it likes", "packs/research/servers/browser.py", "if what == \"go\": self.asked.add(", "if what in (\"go\", \"hold\"): self.asked.add("),
+    ("two tools on one line ask for neither", "home/home.blood", "if s.value.contains(\" \") { fail s.wrong(\"one at a time, and the next on a line of its own\") }", "if s.name == \"never\" && s.value.contains(\" \") { fail s.wrong(\"one at a time, and the next on a line of its own\") }"),
+    ("a stop with a word more is only words", "channel/telegram/ears.blood", "if before == \"/stop\" { before } else if after", "if after"),
+    ("what was called off is forgotten", "core/apply.blood", ".Unplanned { key } => { s.call_off(key); s.drop_due(key) }", ".Unplanned { key } => s.drop_due(key)"),
+    ("what was called off counts as something done", "core/acts.blood", "a.worked && a.mark != CALLED_OFF })", "a.worked })"),
+    ("what was never planned was called off", "core/acts.blood", "    if what != \"\" { s.keep_act(", "    if true { s.keep_act("),
+    ("the oldest are kept of what was done", "core/acts.blood", "if first { over = false }; !first &&", "if first { over = false };"),
+    ("the days that follow are off by one", "core/words.blood", "clock_text(local + i * DAY)", "clock_text(local + (i - 1) * DAY)"),
+    ("the days that follow are said each time", "core/words.blood", "    if opens || (s.messages", "    if true || (s.messages"),
+    ("a day is as far as the hours say", "agent/own.blood", "match (at + ahead) / day - (me.now + ahead) / day {", "match (at - me.now) / day {"),
+    ("a reader isn't told that nobody talks to it", "agent/live.blood", "gave back when they called it. $NOT_YOU$text\" } }\n    for c in a.state.aside", "gave back when they called it. $text\" } }\n    for c in a.state.aside"),
+    ("a short answer is read for what it answers", "agent/live.blood", "    if text.len() <= WHOLE { return", "    if text.len() <= 0 { return"),
     ("a field that nobody knows breaks an answer", "wire/answer.blood", "        // The rest adds nothing, and new kinds may come.\n        _ => {}", "        _ => fail .Garbled"),
 ]
 
@@ -507,7 +518,7 @@ def bounded(): resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY)
 
 
 def tests_of(what, name):
-    return "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else pathlib.Path(name).parent.name or "core"
+    return "core proofs/traces" if name in ("apply.blood", "next.blood") else "host" if what == "urgent words are left out of the next request" else "store agent" if what == "a write isn't flushed" else "chat" if name.startswith("line/") else "channel/telegram" if name.startswith("channel/telegram/") else pathlib.Path(name).parent.name or "core"
 
 
 def is_real(what, name): return what != "what is put back goes through a link" and (what in ATTACKS or name in PLAYED or name.startswith(("prover/", "checks/", "reach/cli/")) or bool(REAL.get(name)) and not (name == "full/part.blood" and "breaks off" in what))

@@ -473,6 +473,19 @@ test "every second day until a day, and what is due at the same time" {
     }
 }
 
+test "how far off a reminder is goes by the days of the owner, not by hours" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        // 21:00 on 1 January.
+        std.sys.Clock.Test.advance(std.time.seconds(1_767_301_200))
+        Lab.arrive(owner("1", "Three things."))
+        for r in [r#"{"key":"a","text":"water","at":"2026-01-01 23:30"}"#, r#"{"key":"b","text":"plants","at":"2026-01-02 08:00"}"#, r#"{"key":"c","text":"bins","at":"2026-01-03 07:00"}"#] { Lab.script(calls("remind", r)) }
+        let _ = live_with(.{ reserve: 1_000 })?
+        let said: Vec<str> = []
+        for m in last_asked().messages { for p in m.parts { if p is .Result { text, .. } { said.push(text.clone()) } } }
+        assert said[0].contains("That is today.") && said[1].contains("That is tomorrow.") && said[2].contains("That is in 2 days.")
+    }
+}
+
 test "a walled action waits for a yes, across a restart, and runs once" {
     provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
         Lab.arrive(owner("1", "merge it"))
