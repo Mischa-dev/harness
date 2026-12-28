@@ -6,6 +6,8 @@ Does a harness make its model better or worse, and is the answer the same for mo
 
 **The money:** up to $100 of credit that is there already at Anthropic. It has a purse of its own and nothing to do with the $50 for OpenAI, of which about $6 are left. Nothing is bought.
 
+**What holds it up, and it isn't the benchmark:** the protected secrets of our cloud environment don't take Anthropic's hosts, so no key is there and no call was ever made from it with one. We don't work around that. Until somebody runs the kit elsewhere, everything about Claude models on these pages is from documents and from a pretended model, and no result.
+
 ## The order
 
 | Stage | The question | Runs | At most |
