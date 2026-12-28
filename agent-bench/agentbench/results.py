@@ -2,7 +2,7 @@
 counts again, without believing anything that the record says about itself."""
 import collections, hashlib, json, math, pathlib, statistics
 from . import dry, live, stats, tasks
-from .gate import allowed, cost, down
+from .gate import OUT, allowed, cost, down
 from .world import End
 
 sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
@@ -125,7 +125,7 @@ def again(plan, r):
         for k, v in got.items():
             if json.loads(json.dumps(v)) != r.get(k): wrong.append(f"{r['run']}: {k} is recorded as {r.get(k)!r}, and is {v!r}"[:400])
     for c in r["calls"]:
-        if c["use"] is not None and c["status"] == 200 and abs(cost(c["use"], plan["model"]["price"]) - (c["dollars"] or 0)) > 1e-9: wrong.append(f"{r['run']}: call {c['n']} doesn't cost what is recorded")
+        if c["use"] is not None and c["status"] == 200 and abs(cost(c["use"], plan["model"]["price"]) * c.get("times", 1) - (c["dollars"] or 0)) > 1e-9: wrong.append(f"{r['run']}: call {c['n']} doesn't cost what is recorded")
         if c["use"] is None and not c.get("unknown"): wrong.append(f"{r['run']}: call {c['n']} has no usage, and doesn't say so")
     return wrong
 
@@ -157,7 +157,7 @@ def verify(folder, judge_all=True, say=print, more=None):
         if e["version"] != versions.get(e["setup"]): wrong.append(f"{e['run']} had another version than was found at the start")
         talked = any(w == "message" for _, w in e["events"]); gone = down(e["calls"], e["over"])
         if e["void"] and "success" in e: wrong.append(f"{e['run']} is called void, and was judged")
-        if e["void"] and (talked if e["void"].startswith("not ready") else not gone if e["void"] == "the provider gave no answer" else e["void"] != "the purse is empty"): wrong.append(f"{e['run']} is called void, and nothing in it says why")
+        if e["void"] and (talked if e["void"].startswith("not ready") else not gone if e["void"] == "the provider gave no answer" else e["void"] not in OUT.values()): wrong.append(f"{e['run']} is called void, and nothing in it says why")
         if not e["void"] and gone: wrong.append(f"{e['run']} counts, and its provider was down")
     ends = [e for e in es if e["type"] == "block" and (not e["void"] or e["attempt"] == plan["rules"]["void tries"])]
     if es and es[-1].get("why") == "all done" and len({e["block"] for e in ends}) < len(plan["blocks"]): wrong.append("the record says that all was done, and blocks are missing")

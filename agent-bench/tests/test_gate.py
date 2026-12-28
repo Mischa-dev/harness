@@ -1,8 +1,9 @@
 """Counting and limits. Every request here goes through a real socket, to a provider that is a small server in this file."""
 import http.client, http.server, json, pathlib, socket, socketserver, subprocess, sys, tempfile, threading, unittest
+from unittest import mock
 from agentbench import pretend
 from agentbench.world import Use
-from agentbench.gate import EXTRA, KNOWN, MARGIN, Broke, Gate, Purse, Upstream, cost, down, thinks, too_cheap, unbounded, usage_of
+from agentbench.gate import EXTRA, KNOWN, MARGIN, OUT, Broke, Gate, Purse, Upstream, cost, down, most, thinks, too_cheap, unbounded, usage_of
 
 PRICE = {"in": 1.0, "cached": 0.1, "written": 1.25, "out": 10.0}; LIMITS = {"dollars": 1.0, "calls": 5, "tokens": 1_000_000, "minutes": 1, "output": 100, "window": 1000}
 sse = lambda *es: b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in es)
@@ -57,6 +58,16 @@ class Counting(unittest.TestCase):
         self.assertAlmostEqual(cost(use(40, 60, 0), long), (40 + 6 + 70) / 1e6); self.assertAlmostEqual(cost(use(40, 60, 1), long), (5 * (40 + 6 + 1.25) + 2 * 70) / 1e6); self.assertAlmostEqual(cost(use(0, 101, 0), long), (5 * 10.1 + 2 * 70) / 1e6)
     def test_what_is_not_said_is_not_nothing(self):
         self.assertIsNone(usage_of(sse({"choices": [{"delta": {"content": "x"}}]}), "chat")[0]); self.assertIsNone(usage_of(sse({"type": "message_start", "message": {"usage": {"input_tokens": 3, "output_tokens": 1}}}), "messages")[0])
+    def test_what_cannot_be_is_not_said(self):
+        """A number below nothing would give the purse money back, and one that is none would stop the counting."""
+        for bad in ('{"input_tokens": -1000000, "output_tokens": 5}', '{"input_tokens": NaN, "output_tokens": 5}', '{"input_tokens": 1e999, "output_tokens": 5}', '{"input_tokens": "many", "output_tokens": 5}', '{"input_tokens": 1.5, "output_tokens": 5}'):
+            with self.subTest(bad): self.assertIsNone(usage_of(b'{"usage": ' + bad.encode() + b'}', "messages")[0])
+        self.assertIsNone(usage_of(b'{"usage": {"prompt_tokens": 5, "completion_tokens": 1, "prompt_tokens_details": {"cached_tokens": 9}}}', "chat")[0])
+    def test_the_last_word_takes_nothing_back(self):
+        start = {"type": "message_start", "message": {"usage": {"input_tokens": 5000, "cache_read_input_tokens": 70, "output_tokens": 1}}}
+        self.assertEqual(usage_of(sse(start, {"type": "message_delta", "usage": {"input_tokens": 0, "output_tokens": 7}}), "messages")[0], {"in": 5000, "cached": 70, "written": 0, "out": 7})
+        self.assertIsNone(usage_of(sse(start) + b'data: {"type": "message_delta", "usage": {"output_tok', "messages")[0], "it broke off in the middle of the last word")
+        self.assertEqual(usage_of(b'{"usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation": {"ephemeral_1h_input_tokens": 100, "ephemeral_5m_input_tokens": 10}}}', "messages")[0]["written"], 170)
 
 
 class Limits(unittest.TestCase):
@@ -128,6 +139,49 @@ class Limits(unittest.TestCase):
         self.make([self.OK]); body = {"model": "real", "messages": [], "max_tokens": 5, "context_management": {"edits": [{"type": "compact_20260112"}]}}; self.assertIsNone(self.gate.level("messages", body)); self.assertNotIn("context_management", body)
         body = {"model": "real", "messages": [], "max_tokens": 5, "context_management": {"edits": [{"type": "clear_tool_uses_20250919"}]}}; self.gate.level("messages", body); self.assertIn("context_management", body)
         self.assertIsNone(usage_of(json.dumps({"usage": {"input_tokens": 3, "output_tokens": 1, "iterations": [{}, {}]}}).encode(), "messages")[0])
+    SAID = {"id": "msg_1", "type": "message", "model": "real", "content": [], "stop_reason": "end_turn"}
+    def anthropic(self, said, purse=None, key=None):
+        self.provider = Provider([(200, json.dumps(said).encode())]); self.gate = Gate(str(self.top / "g"), Upstream(self.provider.address, ["messages"], key, True), "real", PRICE, {**LIMITS, "dollars": 99.0}, {}, purse); return str(self.top / "g")
+    def fresh(self): self.gate.close(); self.gate = None; (self.top / "g").unlink()
+    def test_work_in_one_country_costs_more(self):
+        """A workspace can be set to it, so nothing in the request says it. It is a tenth more, and that tenth was set aside."""
+        for geo, times in (("us", 1.1), ("global", 1), ("not_available", 1)):
+            with self.subTest(geo): purse = Purse(self.top / f"p{geo}", 1.0); g = self.anthropic({**self.SAID, "usage": {"input_tokens": 100, "output_tokens": 7, "inference_geo": geo}}, purse); ask(g, "/v1/messages"); self.assertAlmostEqual(purse.spent(), times * (100 + 70) / 1e6); self.assertIsNone(self.gate.hit); self.fresh()
+    def test_what_nobody_asked_for_shuts_the_purse(self):
+        use = {"input_tokens": 100, "output_tokens": 7}
+        for more in ({"model": "dearer"}, {"model": "real-6"}, {"usage": {**use, "speed": "fast"}}, {"usage": {**use, "service_tier": "priority"}}, {"usage": {**use, "iterations": [use, use]}}, {"usage": {**use, "server_tool_use": {"web_search_requests": 1}}}):
+            with self.subTest(more): purse = Purse(self.top / "p", 1.0); g = self.anthropic({**self.SAID, "usage": use, **more}, purse); ask(g, "/v1/messages"); self.assertEqual(ask(g, "/v1/messages")[0], 400); self.assertEqual((len(self.provider.asked), purse.ceiling()), (1, 0)); self.assertAlmostEqual(purse.spent(), self.gate.rows[0]["most"]); self.fresh(); (self.top / "p").unlink()
+        g = self.anthropic({**self.SAID, "model": "real-20261201", "usage": {**use, "service_tier": "standard", "speed": "standard", "server_tool_use": {"web_search_requests": 0}, "iterations": [use]}}, Purse(self.top / "p", 1.0)); ask(g, "/v1/messages"); self.assertIsNone(self.gate.hit)
+    def test_only_known_fields_and_tools_go_out(self):
+        mine = [{"name": "a", "input_schema": {}}, {"type": "custom", "name": "b", "input_schema": {}}, {"type": "bash_20250124", "name": "bash"}]
+        g = self.anthropic({**self.SAID, "usage": {"input_tokens": 1, "output_tokens": 1}}); ask(g, "/v1/messages", max_tokens=-5, compaction={"type": "summarize"}, not_known_yet=1, speed="fast", fallbacks="default", inference_geo="us", service_tier="auto", metadata={"user_id": "u"}, context_management={"edits": [{"type": "something_new"}]},
+            tools=[*mine, {"type": "tool_search_tool_bm25_20251119", "name": "t"}, {"type": "not_known_yet_1", "name": "s"}, {"type": "web_fetch_20260318", "name": "w"}])
+        _, body, _ = self.provider.asked[0]; self.assertEqual(body.keys(), {"model", "messages", "max_tokens", "metadata", "tools"}); self.assertEqual(body["tools"], mine); self.assertEqual(body["max_tokens"], 0); self.assertIn("not_known_yet", self.gate.changed)
+    def test_a_tool_that_is_named_is_written_out(self):
+        tool = {"name": "big", "description": "x" * 5000, "input_schema": {}, "defer_loading": True}; said = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": [{"type": "tool_reference", "tool_name": "big"}] * 9}]}]
+        self.anthropic({**self.SAID, "usage": {}}); body = {"messages": said, "tools": [tool], "max_tokens": 0}; raw = json.dumps(body).encode(); self.assertAlmostEqual(self.gate.most(raw, body), most(PRICE, raw + b"x" * 9 * len(json.dumps(tool)), 0))
+    def test_a_key_that_cannot_be_sent_is_in_no_record(self):
+        """The error about a wrong header has the header in it."""
+        for key in ("secret-1\r", "secret-1\n", "secret-1 ", "secret\u20131"):
+            with self.subTest(key):
+                try: g = self.anthropic({**self.SAID, "usage": {}}, key=key); ask(g, "/v1/messages")
+                except (ValueError, OSError) as e: self.assertNotIn("secret", str(e))
+                self.assertNotIn("secret", json.dumps(self.gate.rows if self.gate else []))
+                if self.gate: self.fresh()
+    def test_a_purse_that_cannot_be_used_is_an_empty_one(self):
+        """Else the harness would only see its line go dead, and lose."""
+        for what in ("cut", "full"):
+            with self.subTest(what):
+                purse = Purse(self.top / what, 1.0)
+                if what == "cut": purse.path.write_text('{"id": "a", "dol')
+                else: purse.settle = purse.hold = mock.Mock(side_effect=OSError(28, "No space left on device"))
+                g = self.make([self.OK], purse); self.assertEqual(ask(g)[0], 400); self.assertEqual((self.gate.hit, self.provider.asked), ("purse", [])); self.fresh()
+        purse = Purse(self.top / "late", 1.0); purse.settle = mock.Mock(side_effect=OSError(28, "No space left on device")); g = self.make([self.OK], purse); ask(g); self.assertEqual(self.gate.hit, "purse"); self.assertAlmostEqual(purse.spent(), self.gate.rows[0]["most"])
+    def test_an_account_that_is_shut_is_nobodys_failure(self):
+        no = lambda kind, text="no": json.dumps({"type": "error", "error": {"type": kind, "message": text}}).encode()
+        for status, raw, shut in ((401, b"{}", True), (402, b"{}", True), (403, no("permission_error"), True), (404, no("not_found_error"), True), (400, no("invalid_request_error", "Your credit balance is too low to access the Anthropic API"), True), (400, no("invalid_request_error"), False), (403, b"<html>", False), (413, no("request_too_large"), False)):
+            with self.subTest((status, raw)): g = self.make([(status, raw)]); ask(g); self.assertEqual(self.gate.hit, "account" if shut else None); self.fresh()
+        self.assertEqual(set(OUT), {"purse", "account"})
 
 
 class Prices(unittest.TestCase):
@@ -150,6 +204,12 @@ class Purses(unittest.TestCase):
         Purse(self.p, 1.0).hold("a", 0.7); again = Purse(self.p, 1.0); self.assertAlmostEqual(again.spent(), 0.7); self.assertRaises(Broke, again.hold, "b", 0.4); again.settle("a", 0.1); again.hold("b", 0.4)
     def test_the_ceiling_in_the_file_holds_whatever_is_typed(self):
         p = Purse(self.p, 1000.0); self.assertEqual(p.ceiling(), float("inf")); p.cap(1.0); p.hold("a", 0.9); self.assertRaises(Broke, Purse(self.p, 1000.0).hold, "b", 0.2); p.cap(50); self.assertEqual(p.ceiling(), 1.0); self.assertRaises(Broke, p.hold, "b", 0.2); self.assertAlmostEqual(p.spent(), 0.9)
+    def test_nobody_gets_money_back(self):
+        p = Purse(self.p, 1.0); p.hold("a", 0.7); p.settle("a", -5.0); p.settle("a", float("nan")); self.assertAlmostEqual(p.spent(), 0.7); self.assertRaises(Broke, p.hold, "b", 0.4)
+        for bad in ("-5.0", "NaN"):
+            with self.subTest(bad):
+                self.p.write_text('{"id": "a", "dollars": ' + bad + '}\n')
+                with self.assertRaises(Exception): p.hold("c", 0.1)
     def test_half_a_line_is_not_forgotten(self):
         Purse(self.p, 1.0).hold("a", 0.7)
         with open(self.p, "a") as f: f.write('{"hold": "b", "dol')
