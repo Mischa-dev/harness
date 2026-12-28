@@ -175,6 +175,7 @@ fn tool_names(me: harness.home.Agent) -> Vec<str> {
     for s in harness.hands.specs() { if s.name != "run" || !me.programs.is_empty() { all.push(s.name.clone()) } }
     for s in harness.crew.specs(true, me.learns, me.git) { all.push(s.name.clone()) }
     if me.git { all.push(harness.hands.git_spec().name.clone()) }
+    all.push(harness.code.NAME.clone())
     if me.send_files { all.push(SEND_FILE.clone()) }
     for s in me.servers { all.push("${s}__") }
     all

@@ -24,6 +24,11 @@ test "somebody who is asked about a file gets more of it than fits in a conversa
         put(root, "long.txt", "a line\n".repeat(20_000))?
         assert page(root, r#"{"path":"long.txt","ask":"how long is it?"}"#).len() == 140_000
         assert page(root, r#"{"path":"long.txt","ask":"how long is it?","from":19999}"#) == "a line\na line\n"
+        // What is short is there itself, and not what a reader makes of it.
+        for (name, text, whole) in [("short.txt", "1234567\n".repeat(512), true), ("not short.txt", "1234567\n".repeat(513), false), ("one line.txt", "x".repeat(3_000), false)] {
+            put(root, name, text)?
+            assert ask(root, "look", "{\"path\":\"$name\",\"ask\":\"how long is it?\"}").starts_with("[$name]\n") == whole
+        }
         put(root, "longer.txt", "a line\n".repeat(40_000))?
         assert page(root, r#"{"path":"longer.txt","ask":"how long is it?"}"#).ends_with("I read up to line 28571`.]")
         assert page(root, r#"{"path":".","ask":"how long is it?"}"#).contains("Ask each file in it")

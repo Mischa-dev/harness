@@ -115,7 +115,7 @@ pub fn Hands.run(h: Hands, call: harness.policy.Cleared, number: u64) -> Option<
             "look" => {
                 let (from, lines) = (harness.own.number(args, "from"), harness.own.number(args, "lines"))
                 if kept_id(path) is .Some(id) { h.look_at_kept(id, from, lines, number, mut out)?; return .Some(out) }
-                if harness.own.text(args, "ask") != "" { out.text = h.look_through(path, from, lines)?; out.asked = true; return .Some(out) }
+                if harness.own.text(args, "ask") != "" && h.look_through(path, from, lines)? is .Some(all) { out.text = all; out.asked = true; return .Some(out) }
                 let text = h.look(path, from, lines, args.get_view("bare") is .Some(v) && (v.as_bool() ?? false))?
                 if text.starts_with(NOT_TEXT) { h.look_closer(path, from, lines, number, mut out)? ?? text } else { text }
             }
