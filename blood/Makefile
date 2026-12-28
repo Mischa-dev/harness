@@ -31,7 +31,7 @@ arm64:
 # The programs are built in a new copy, so that the same source gives the same bytes. That takes some ten minutes.
 PROFILES ?=
 archives:
-	@python3 profiles/archive.py $(PROFILES) --build
+	@python3 profiles/archive.py $(PROFILES) --build $(if $(PROFILES),,--json $(OUT)/archives.json)
 archives-arm64:
 	@python3 profiles/archive.py $(PROFILES) --build --platform linux-arm64
 # From one of them to a first answer, updates and out again, on a plain Ubuntu without anything. ARM=1 does it through qemu-user.

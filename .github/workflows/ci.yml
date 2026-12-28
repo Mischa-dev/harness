@@ -120,7 +120,7 @@ jobs:
       # What the table of capabilities says about this program is held up by tests.
       - run: python3 parity/make.py --check && python3 parity/test_make.py
       # What the front page measures is what was recorded.
-      - run: python3 tools/figures.py && python3 tools/figures.py --try
+      - run: python3 tools/figures.py && python3 tools/figures.py --try && python3 profiles/page.py --check
       - run: python3 evals/test_evals.py && python3 evals/test_again.py
       # As root, because the broker hides its memory from everyone else, and that is tested too.
       - run: |

@@ -47,4 +47,4 @@ for n in names():
     if "harness" not in Profile(n).programs: continue
     m = one(n); print(n, m, flush=True)
     out["profiles"][n] = {"rest": f"{m['processes']} processes with {m['kilobytes'] / 1000:.1f} MB together, woken {m['woken']} times in 10 s", "turn": f"{m['request']:,} bytes to the model for `Hello`, {m['tools']:,} of them for {m['count']} tools. Four bytes are about one token"}
-if test.BIN == test.ROOT / "bin/small": json.dump(out, open(pathlib.Path(__file__).parent / "costs.json", "w"), indent=1); print("written to profiles/costs.json")
+if test.BIN == test.ROOT / "bin/small": at = pathlib.Path(__file__).parent / "costs.json"; at.write_text(json.dumps(json.loads(at.read_text()) | out, indent=1) + "\n"); print("written to profiles/costs.json. `python3 profiles/page.py` puts it into docs/install.md")

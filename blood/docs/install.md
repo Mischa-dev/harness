@@ -121,15 +121,15 @@ A profile is a set of programs and packs for one purpose. `harness` alone works 
 
 On x86-64, built with `make archives` on 2026-12-26, and a MB is a million bytes. ARM64 is some 2 to 3 % smaller to fetch.
 
-What an agent with it costs, on 2026-12-26, with a pretend model. The bytes are exact. Four of them are about one token, which is a guess:
+What an agent with it costs, on 2026-12-27, with a pretend model. The bytes are exact. Four of them are about one token, which is a guess:
 
 | Profile | At rest, after a first answer | Sent to the model for `Hello`, the second time |
 | --- | --- | --- |
-| `minimal` | 2 processes with 3.5 MB together, woken 1 time in 10 s | 7,987 bytes, 6,003 of them for 16 tools |
-| `developer` | 3 processes with 19.1 MB together, woken 1 time in 10 s | 15,559 bytes, 12,508 of them for 29 tools |
-| `personal` | 2 processes with 5.3 MB together, woken 1 time in 10 s | 16,352 bytes, 11,793 of them for 26 tools |
-| `server` | 2 processes with 4.0 MB together, woken 1 time in 10 s | 9,760 bytes, 7,776 of them for 20 tools |
-| `complete` | 3 processes with 19.9 MB together, woken 1 time in 10 s | 23,125 bytes, 17,569 of them for 37 tools |
+| `minimal` | 2 processes with 4.0 MB together, woken 1 time in 10 s | 7,929 bytes, 5,945 of them for 16 tools |
+| `developer` | 3 processes with 21.4 MB together, woken 1 time in 10 s | 15,501 bytes, 12,450 of them for 29 tools |
+| `personal` | 2 processes with 4.8 MB together, woken 1 time in 10 s | 14,787 bytes, 10,759 of them for 24 tools |
+| `server` | 2 processes with 4.1 MB together, woken 1 time in 10 s | 9,702 bytes, 7,718 of them for 20 tools |
+| `complete` | 3 processes with 22.0 MB together, woken 1 time in 10 s | 21,560 bytes, 16,535 of them for 35 tools |
 
 `developer` and `complete` keep a server of their packs running, which is Python. `embedded` has no process of its own. [What it costs in your program](embedding.md) is measured there.
 

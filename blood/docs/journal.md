@@ -1276,3 +1276,17 @@ The clock hadn't been run against both references for days, only the counts, and
   looking at its settings. It looks now. Whether that was what GitHub saw we don't know, and the test says more if it comes again.
 - **The first answer took 99 ms instead of 4,** which the harness does on purpose. Settings that somebody wrote within the last 100 ms are left alone for that long, as an editor may have emptied the file and not filled it yet. The benchmark made its home just before the start. Now the home is
   0.15 seconds old before the clock runs, on both sides. Whoever changes a setting and writes in the same tenth of a second still waits for the rest of it.
+
+## Sorting the marks earlier, and why it stays as it is (28 December 2026)
+
+A look at where a turn's time goes had shown two thirds of the instructions in the search of the past. Marks are only sorted by word once 256 KB of them have gathered, so the idea was to sort earlier.
+
+| Sorted from | An ordinary turn, in memory, three runs | One turn after 3,000 others | A search in 10,000 messages |
+| --- | --- | --- | --- |
+| 256 KB, as it is | 291 to 305 µs | 383,310 instructions | 2,649,625 |
+| 64 KB | 342 to 349 µs | 334,141 | 2,649,625 |
+| 32 KB | 350 to 360 µs | 249,428 | 2,451,829 |
+| 16 KB | 383 to 429 µs | 259,172 | 2,451,829 |
+| 8 KB | 377 to 404 µs | 258,157 | 2,451,829 |
+
+**It makes ordinary turns slower,** by 13 to 45%. Fewer instructions in long lives, but reading many small places costs more than going through one that is at hand. So it stays. What is left is the weighing itself: in this benchmark each question shares words with everything that was said before, some 1,450 passages, at about 1,200 instructions each. The goal of 250 µs for a turn is still missed.
