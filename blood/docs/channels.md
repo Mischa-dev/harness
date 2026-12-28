@@ -36,7 +36,7 @@ team slack              everyone who writes through this channel is a colleague
 
 She answers whoever wrote. If their account isn't in `people`, each message to it needs your yes, and an answer is one too. The same goes for files.
 
-`harness phone pair owner` or `webhook pair Bo` gives a number of 8 digits. Whoever sends it from their account within an hour is that person. Five wrong tries end it.
+`harness phone pair owner` or `webhook pair Bo` gives a number of 8 digits. Whoever sends it from their account within an hour is that person. Five wrong tries end it, whoever made them: a stranger who writes to the bot can use them up, and then you make a new one.
 
 ## Telegram
 
