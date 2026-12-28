@@ -16,6 +16,9 @@ Only what somebody who uses or builds on Harness would notice, newest first. The
 - `never TOOL` in the settings takes a tool away from an agent.
 
 **Better**
+- **An agent remembers yesterday.** It kept 1,200 bytes of the last talk overnight and keeps 12,000 now. It is told the dates of the coming seven days, and what was called off. In tasks over several days it finishes 35 of 40, and before 20. `keep 1200` in its settings is as it was.
+- `remind` says how many days off a reminder is.
+- What a tool answers is written down by its reader more exactly, and short answers come whole.
 - Two reminders for two people at the same time are no longer taken for one that was set twice.
 - An agent that sets a message for somebody is shown what they will get, word for word, and told how to set something that it has to do itself.
 - Sums are done by a program and no longer by eye. On tasks with damaged tables that was the difference between right and wrong ([how we know](interference.md)).

@@ -1332,3 +1332,33 @@ When an agent tries four times and the third was the best, the third used to be 
 Two more for people who keep agents in Git: `checks/agents` says in a pull request what an agent would be allowed to do that it wasn't before, and fails until somebody has written the yes into the repository. And there is a module for NixOS. It passed in an emulator, with the walls of systemd around it. Nobody has it on a real machine.
 
 A rule of the form "must … with before" could never be shown to hold in a folder with a `.env` in it, because the copy to compare with leaves such files out. That is mended.
+
+## Two more readers of the same code (28 December 2026)
+
+Two reviewers who hadn't written the newest parts went through them with the real programs. They found sixteen things. Nearly all have a test that failed before, and one was found by reading only. The worst of them:
+
+- **`never bank__pay` could be got around.** When a server has very many tools, an agent gets two that look tools up and call them. It found the forbidden one that way and paid. Now what is behind such a door is held to the same rules as at the front.
+- **`never run` too, through a helper.** A line in the helper's task said what must hold afterwards, and the check itself ran the program.
+- **A question got lost in a group.** Two people ask, then the owner writes in private, and only the later of the two was answered.
+- **The page's yes counted for a newer version** of the same part. It is bound to the exact files now.
+- **`every 1440 minutes` became every 1000,** without a word. What can't be is refused now.
+
+One thing is for an owner to say: a reminder that ends on Thursday and was missed because the machine was off comes on Saturday, once. Should it be dropped?
+
+## One night was enough to forget (28 December 2026)
+
+Somebody asked whether the harness holds its model back. For two rounds we found nothing that lasted. In the third we went to disprove an excuse of our own: that some tasks fail because the test plays in 2031 and our clock doesn't. We gave it a machine with the right clock, and it got **worse**, 8 of 30 in place of 18.
+
+The reason is that with the wrong clock no night had ever passed. When one passes, an agent puts the conversation away and goes on with its last 1,200 bytes. So every morning it had forgotten most of yesterday, with it that something had been called off. With 12,000 bytes, a list of the next seven days, and a line about what was called off, it finishes 35 of 40 such tasks, and before 20 ([all numbers](interference.md)).
+
+**What to take from it:** in December we had asked whether more of the last talk helps to answer questions about the past. It didn't, and we wrote "it buys nothing". That was true for questions and wrong for promises, and nobody had tried those. A number that is right for one kind of work isn't right.
+
+**And what isn't shown:** those are two families of tasks that we know well. Whether it helps with others, and with better models, is what [the next tests](next-tests.md) are for.
+
+## A limit that wasn't one (28 December 2026)
+
+Before the benchmark may spend up to $100 with Anthropic, the part that watches the money was read once more. It called itself a hard limit and had holes. When a request broke off after the provider had begun, the second try used what was set aside for the first, though both may be paid for. Haiku asks five times as much for a request over 100,000 tokens, and nobody was made to say so. A picture from an address costs what nobody can count beforehand. And whoever typed a higher number had a higher limit.
+
+All of that is closed, with a test for each. What is left is written where the limit is explained: it is one file on one machine, and the bill of the provider is the last word.
+
+The pretended model learned to say no as Anthropic's newest models do, from their documents. With that we found that we had set up Pi in a way that every request would have been refused, which would have looked like Pi failing.

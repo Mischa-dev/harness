@@ -37,7 +37,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 | Formal methods | money, approvals and completion proven in Lean for any length; fourteen false properties found and mended; two workers, crashes, stops and new days in the state search; a ledger of 97 claims with a gate, so that no obligation goes away unseen; the rewriting of the compiler's output shown equal for 14 builds | `proofs/`, `make proofs`, `make assure`, `docs/guarantees.md` | two claims that nothing covers, each with its reason in the list |
 | Capability matrix | 145 rows, kept up as packs land | `parity/`, `docs/parity.md` | |
 | Agents in Git | `harness agent` with all its words, from folders, Git and archives, with locks, plans, rollback and doctor; updates killed at every step; 30 hostile repositories; plans in the page; a check for a repository's CI | `defs/`, `agents/test.py` (30), `checks/agents/` (29), `docs/agents.md` | an SDK |
-| Whether the harness holds its model back | the four losses and two wins of the pilot are explained; nine ways to set it up were compared on open tasks; one sentence about sums was worth more than any tool. Ten closed families decide | `docs/interference.md`, `../agent-bench/lab/` | a second maker's model, once its key is there |
+| Whether the harness holds its model back | one real fault: overnight it forgot too much. With that mended it finishes 35 of 40 tasks over days and not 20, on two open families. The changes before that showed nothing on 200 unseen tasks | `docs/interference.md`, `../agent-bench/lab/` | the unseen tasks of the next plan, with four models |
+| The paid part elsewhere | a kit for a machine outside, tried from a clean checkout by an ordinary user with a pretend model | `../agent-bench/outside/HANDOFF.md`, `docs/next-tests.md` | the held-out tasks, and somebody with a key |
 | Two stalls of 660 | cause found and closed | `docs/journal.md`, `make stress` | |
 | Long messages | shown by start and end, and cut when a provider refuses them | `core/words.blood`, `full/e2e.py` | a real model with a book |
 | Benchmark project | frozen protocol, a pilot, and one held-out run of 192 new tasks with six contestants that was said beforehand: a little behind Codex, no difference shown to Pi, level with Hermes. A reviewer found that the plain loop had been allowed to think more, so nothing compares with it. Since then a plan with such a difference is refused | `../agent-bench/`, `../agent-bench/published/` | a second held-out run on new seeds, with everybody at the same effort |
@@ -70,6 +71,8 @@ references ─┬─> verified completion ─┬─> verifier packs ──┐
 ## Failures that nobody has explained yet
 
 - **26 December, 20:26 UTC.** In a full run beside other builds an agent of `full/desk.py` said "the disk failed at " while it did the first thing it was asked, with 9 GB free and nothing in the log. The message had no place and no reason. It didn't come back in 27 runs of that test and 150 more of its beginning. Now the message says what the system said. Whoever sees it again: write it down here.
+
+- **28 December.** The daily limit for text messages in `packs/communication/test.py` failed once in a reviewer's run, and then never again, with old and new programs.
 
 ## Failures worth remembering
 
