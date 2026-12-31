@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# Run the offline example's controls with the normal workspace tests.
+[[example]]
+name = "opportunities"
+test = true
+
 [dependencies]
 async-trait.workspace = true
 harness-core.workspace = true
