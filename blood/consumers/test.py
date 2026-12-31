@@ -230,13 +230,17 @@ def test_a_teammate_answers_where_it_was_asked():
         assert not t.ws.trouble
     finally: t.close()
 
+def offer(text):
+    """Read the destination the harness gave the model, including an older bridge's bare request id."""
+    return re.search(r"workspace:r\.([\w-]+)(?:/\d+)?", text)
+
 def test_a_teammate_leaves_what_it_has_nothing_to_say_to():
     def brain(a):
         r, now = results(a), newest(a)
-        at = re.findall(r"workspace:r\.\w+", now)
+        at = offer(now)
         if r or not at and "secret" not in now: return say("")
-        if "weather" in now: return call("say", to=at[-1], text="Sunny.")
-        if "lunch" in now: return call("say", to=at[-1], text="/pass")
+        if "weather" in now: return call("say", to=at[0], text="Sunny.")
+        if "lunch" in now: return call("say", to=at[0], text="/pass")
         return say("/release I may not say that")
     t = Team(brain, events=False)
     try:
@@ -249,7 +253,8 @@ def test_a_teammate_leaves_what_it_has_nothing_to_say_to():
 def test_a_teammate_reads_an_optional_offer_before_deciding():
     seen = []
     def brain(a):
-        at = re.search(r"workspace:r\.[\w.-]+(?:/\d+)?", newest(a))
+        if not a.tools: return say("WAKE" if "workspace:r." in newest(a) else "WAIT")
+        at = offer(newest(a))
         if not at or results(a): return say("")
         seen.append((a.all, list(t.ws.calls)))
         return call("say", to=at[0], text="/pass")
@@ -259,46 +264,119 @@ def test_a_teammate_reads_an_optional_offer_before_deciding():
                        before=[("u-1", "use the east entrance")], later=[("u-3", "I have the key")])
         t.wait(lambda: t.ws.one(q)["state"] == "pass")
         [(read, calls)] = seen
-        assert any(name == "reply_claim" and args["requestId"] == q for name, args in calls), calls
+        assert any(name == "reply_claim" and args["requestId"] == q for name, args in calls), (calls, read[-400:])
         assert "Mara (workspace:p.u-2)" in read and "loading dock after lunch?" in read, read
         assert "use the east entrance" in read and "I have the key" in read and "workspace:room" in read, read
         assert "needs no answer" in read and not t.ws.said and not t.ws.trouble, t.ws.calls
+        [passed] = t.ws.calls_for(q, "reply_pass")
+        assert passed["generation"] == t.ws.one(q)["generation"] > 0, passed
     finally: t.close()
 
 def test_a_teammate_reconsiders_an_optional_reply_when_someone_else_answers():
+    another_answered(lose=False)
+
+def test_a_teammate_checks_again_if_the_not_sent_response_was_lost():
+    another_answered(lose=True)
+
+def another_answered(lose):
     second = []
     def brain(a):
+        if not a.tools: return say("WAKE")
         now = newest(a)
-        at = re.search(r"workspace:r\.([\w-]+)(?:/\d+)?", now)
+        at = offer(now)
         if not at or results(a): return say("")
         if "dock is open" in now:
             second.append(now)
             return call("say", to=at[0], text="/pass covered")
         # The model already has the offer. Someone answers before its tool call reaches the bridge.
         t.ws.add(at[1], "u-3", "The dock is open. I checked it.")
-        return call("say", to=at[0], text="I will check it.")
+        return call("say", to=at[0], text="I will check it." + "x" * 20_000)  # Even the second piece must stay back.
     t = Team(brain)
     try:
+        if lose: t.ws.lose_reply = "not_sent"
         q = t.ws.write("u-2", "Is the dock open?", required=False)
+        if lose:
+            t.wait(lambda: t.ws.lost.is_set() or t.ws.said)
+            assert t.ws.lost.is_set(), str(t.ws.said)[:200]
+            t.crash(); t.ws.resume.set()
         t.wait(lambda: t.ws.one(q)["state"] != "open")
         request = t.ws.one(q)
-        assert request["state"] == "pass" and not t.ws.said, (request, t.ws.said)
+        assert request["state"] == "pass" and not t.ws.said, (request, str(t.ws.said)[:200])
         [send] = t.ws.calls_for(q, "reply_send")
-        assert send["checkFirst"] is True and send["generation"] == request["generation"], send
-        assert len(t.ws.calls_for(q, "reply_claim")) == 1 and request["reason"] == "covered", t.ws.calls
-        [read] = second
-        assert "workspace:room" in read and "I checked it." in read and "Bo" in read and "not posted" in read, read
+        assert send["checkFirst"] is True and send["generation"] == request["generation"] and not send["final"]
+        assert len(t.ws.calls_for(q, "reply_claim")) == (2 if lose else 1) and request["reason"] == "covered"
+        assert len(t.ws.calls_for(q, "reply_pass")) == 1
+        read = second[-1]  # The provider may retry a turn. Only one pass may reach Workspace.
+        assert "workspace:room" in read and "I checked it." in read and "@bo" in read, read
+        assert ("not confirmed" if lose else "not posted") in read, read
+        assert not t.ws.trouble and not t.h.provider.trouble
+    finally: t.close()
+
+def test_a_teammate_can_revise_an_optional_reply_without_speaking_as_the_owner():
+    def brain(a):
+        if not a.tools: return say("WAKE")
+        now = newest(a)
+        at = offer(now)
+        if not at or results(a): return say("")
+        if "not posted" in now:
+            assert "workspace:room" in now and "Your owner" not in now and "/stop" in now and "yes 37" in now, now
+            return call("say", to=at[0], text="Use the west door instead.")
+        t.ws.add(at[1], "u-1", "/stop")
+        t.ws.add(at[1], "u-1", "yes 37")
+        t.ws.add(at[1], "u-3", "East is closed.")
+        return call("say", to=at[0], text="Use the east door.")
+    t = Team(brain)
+    try:
+        q = t.ws.write("u-2", "Can anyone point me to the exit?", required=False)
+        t.wait(lambda: t.ws.answers(q))
+        assert t.ws.said == [(q, "Use the west door instead.")], t.ws.said
+        first, changed = t.ws.calls_for(q, "reply_send")
+        assert first["clientRequestId"] != changed["clientRequestId"] and first["generation"] == changed["generation"]
+        assert first["checkFirst"] and changed["checkFirst"] and not t.ws.trouble and not t.h.provider.trouble
+        assert "you stopped it" not in t.h.run("log", "ada").stdout
+    finally: t.close()
+
+def test_a_teammate_does_not_move_an_answer_to_a_different_claim():
+    def brain(a):
+        if not a.tools: return say("WAKE")
+        if results(a) or "didn't arrive" in newest(a): return say("")
+        at = offer(newest(a))
+        if not at: return say("")
+        # Another process got a new claim on this request while this answer was on its way.
+        with t.ws.lock:
+            request = t.ws.one(at[1])
+            if request["generation"] > 1: return say("")  # A later inbox poll may offer the new claim too.
+            request["generation"] += 1
+        return call("say", to=at[0], text="An answer to the first claim.")
+    t = Team(brain)
+    try:
+        q = t.ws.write("u-2", "Where are the maps?", required=False)
+        t.wait(lambda: t.ws.said or any("The claim changed." in newest(a) for a in t.h.provider.asked))
+        [sent] = t.ws.calls_for(q, "reply_send")
+        assert not t.ws.said and sent["generation"] + 1 == t.ws.one(q)["generation"], t.ws.calls
         assert not t.ws.trouble and not t.h.provider.trouble
     finally: t.close()
 
 def test_a_teammate_replays_a_directed_reply_after_a_lost_acknowledgement():
+    replay_accepted(optional=False)
+
+def test_a_teammate_replays_an_accepted_optional_reply_after_a_lost_acknowledgement():
+    replay_accepted(optional=True)
+
+def replay_accepted(optional):
     def brain(a):
-        if "Ada" in newest(a): return say("Door seven, as requested.")
+        if not a.tools: return say("WAKE")
+        if results(a): return say("")
+        if optional: return call("say", to=offer(newest(a))[0], text="Door seven, as requested.")
+        if "Ada" in newest(a):
+            t.ws.add(t.ws.requests[0]["id"], "u-3", "I have an answer too.")
+            return say("Door seven, as requested.")
         return say("")
     t = Team(brain)
     try:
-        t.ws.lose_reply = True
-        q = t.ws.write("u-2", "@Ada, which door should I use?", mentioned=True)
+        t.ws.lose_reply = "replied"
+        q = t.ws.write("u-2", "Which door should I use?" if optional else "@Ada, which door should I use?",
+                       required=not optional, mentioned=not optional)
         t.wait(t.ws.lost.is_set)
         assert t.ws.answers(q) == ["Door seven, as requested."]
         t.crash(); t.ws.resume.set()

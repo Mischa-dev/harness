@@ -10,7 +10,7 @@ class Workspace:
     def __init__(self, key="ws-key", events=True):
         self.requests, self.said, self.once, self.calls, self.lose, self.lease = [], [], {}, [], 0.0, 900
         self.lock, self.news, self.key, self.trouble = threading.RLock(), threading.Event(), key, []
-        self.lost, self.resume = threading.Event(), threading.Event()
+        self.lose_reply, self.lost, self.resume = None, threading.Event(), threading.Event()
         self.tools = [t for t in TOOLS if events or t != "event_list"]
         me = self
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -25,9 +25,9 @@ class Workspace:
                 else:
                     try: said = me.do(body["params"]["name"], body["params"].get("arguments") or {})
                     except Exception as e: me.trouble.append(repr(e)); raise
-                    if me.lose_reply and body["params"]["name"] == "reply_send" and said.get("value", {}).get("messageId"):
-                        # The reply is committed. Give the test a chance to kill the bridge before a byte gets back.
-                        me.lose_reply = False; me.lost.set(); me.resume.wait(15)
+                    if me.lose_reply and body["params"]["name"] == "reply_send" and said.get("value", {}).get("status") == me.lose_reply:
+                        # The change is committed. Let the test kill the bridge before a byte gets back.
+                        me.lose_reply = None; me.lost.set(); me.resume.wait(15)
                         self.close_connection = True; return self.connection.close()
                     if random.random() < me.lose: self.close_connection = True; return self.connection.close()
                     result = {"content": [{"type": "text", "text": json.dumps(said)}], "structuredContent": said}
@@ -39,7 +39,6 @@ class Workspace:
         class Server(http.server.ThreadingHTTPServer):
             daemon_threads = True
             def handle_error(self, *_): pass   # Someone was killed while it answered.
-        self.lose_reply = False
         self.server = Server(("127.0.0.1", 0), Handler); self.place = f"http://127.0.0.1:{self.server.server_address[1]}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -97,20 +96,20 @@ class Workspace:
         if not r: return no("not_found", "There is no such request.")
         if r["state"] != "open": return no("conflict", "It was answered already.")
         later = [{"id": f"l{i}", "author": PEOPLE[w], "authorId": w, "text": t} for i, (w, t) in enumerate(r["later"])]
+        teammates = [{"name": "Bo", "handle": "bo", "now": "replied"}] if later else []
         if tool == "reply_claim":
             if not r["until"]: r["generation"] += 1
             r["until"] = time.time() + self.lease
             r["seen"] = len(later)
             earlier = [{"id": f"b{i}", "author": PEOPLE[w], "authorId": w, "text": t} for i, (w, t) in enumerate(r["before"])]
             return ok({"request": self.show(r), "recentMessages": [*earlier, {"id": "m-" + r["id"], "author": PEOPLE[r["who"]], "authorId": r["who"], "text": r["text"]}],
-                       "laterMessages": later})
+                       "laterMessages": later, "teammates": teammates})
         if given.get("generation", r["generation"]) != r["generation"]: return no("conflict", "The claim changed.")
         if tool == "reply_send":
             if not r["until"]: return no("conflict", "You don't have this request.")
             if given.get("checkFirst") and not r["required"] and r["seen"] < len(later):
                 unseen, r["seen"] = later[r["seen"]:], len(later)
-                return ok({"requestId": r["id"], "status": "not_sent", "saidSince": unseen,
-                           "teammates": [{"name": "Bo", "handle": "bo", "now": "replied"}]})
+                return ok({"requestId": r["id"], "status": "not_sent", "saidSince": unseen, "teammates": teammates})
             if given.get("final", True): r["state"] = "answered"
             self.said.append((r["id"], given["text"])); return ok({"messageId": "n", "status": "replied" if given.get("final", True) else "claimed"})
         if tool == "reply_pass" and r["required"]: return no("conflict", "This needs an answer.")
