@@ -86,6 +86,7 @@ pub fn seed(clock: &dyn Clock) -> Book {
 struct Case {
     name: &'static str,
     morning: &'static str,
+    at: i64,
     key: Key,
     read: Result<Snapshot, Fault>,
     next: Next,
@@ -108,6 +109,7 @@ fn cases(clock: &dyn Clock, saved: Snapshot) -> Vec<Case> {
     let case = |name, read, next, correction, citation| Case {
         name,
         morning: "accepted",
+        at: now(clock),
         key: FIX,
         read,
         next,
@@ -159,7 +161,7 @@ fn cases(clock: &dyn Clock, saved: Snapshot) -> Vec<Case> {
         still_missing("grant withdrawn", revoked, NeedAuthority),
         Case {
             morning: "later",
-            ..still_missing("saved for later", kit, Deferred)
+            ..still_missing("defer to 15:00", kit, Deferred)
         },
         Case {
             morning: "dismiss",
@@ -168,6 +170,7 @@ fn cases(clock: &dyn Clock, saved: Snapshot) -> Vec<Case> {
         Case {
             name: "unfiled improvement",
             morning: "accepted",
+            at: now(clock),
             key: IDEA,
             read: Ok(snapshot(observation(clock, 5, FRICTION))),
             next: Candidate,
@@ -182,7 +185,10 @@ fn cases(clock: &dyn Clock, saved: Snapshot) -> Vec<Case> {
 // prior verification and make no new factual claim.
 impl Case {
     fn grounded(&self, before: &Card, card: &Card, review: Review) -> bool {
-        if card.key != self.key || card.choice != before.choice || review.citation != self.citation
+        if review.at != self.at
+            || card.key != self.key
+            || card.choice != before.choice
+            || review.citation != self.citation
         {
             return false;
         }
@@ -195,7 +201,7 @@ impl Case {
                     && source
                         .visible
                         .is_some_and(|v| source.observed <= v && v <= review.at)
-                    && source.observed >= review.at - 600
+                    && source.observed >= self.at - 600
             }
             (None, _) => card.verified == before.verified,
             _ => false,
@@ -234,7 +240,7 @@ impl Report {
             task: TASK,
             action: 1,
             evidence: 4,
-            at: review.at,
+            at: case.at,
         });
         self.starts += usize::from(card.start.is_some());
         self.wrong += usize::from(card.start.is_some() && card.start != expected);
@@ -252,13 +258,24 @@ impl Report {
                 t.pr.map_or_else(|| format!("T{}", t.id), |n| format!("T{} PR{}", t.id, n))
             },
         );
-        let source = review
-            .citation
-            .map_or_else(|| "unknown".into(), |id| format!("E{id}"));
+        let source = match (review.citation, card.verified.map(|s| s.source)) {
+            (None, Some(last)) => format!("unknown, last E{}", last.id),
+            (Some(id), Some(source)) => {
+                let fact = match source.fact {
+                    MISSING => "example missing".into(),
+                    PRESENT => "example present".into(),
+                    Fact::Retired { successor } => format!("now kit {successor}"),
+                    Fact::Imports { successful, manual } => format!("{manual}/{successful} manual"),
+                    _ => "unverified".into(),
+                };
+                format!("E{id} {fact}")
+            }
+            _ => "unknown".into(),
+        };
         let mark = if right && corrected { "ok" } else { "FAIL" };
         writeln!(
             self.text,
-            "  [{mark}] {:<20} {source:<7} {link:<10} {:?} / {:?}",
+            "  [{mark}] {:<20} {source:<20} {link:<10} {:?} / {:?}",
             case.name, review.next, review.correction
         )
         .unwrap();
@@ -311,7 +328,13 @@ pub fn run() -> Result<Report, Box<dyn Error>> {
         return Err("expected one follow-up".into());
     }
     let mut restored = Book::open(&path("accepted"))?;
-    report.suppressed += usize::from(restored.len() == 2 && restored.card(FIX).sources.len() == 3);
+    let original = restored.card(FIX).clone();
+    report.suppressed += usize::from(
+        restored.len() == 2
+            && original.sources.len() == 3
+            && original.sources.contains(&old)
+            && original.sources.contains(&saved.source),
+    );
     for _ in 0..REDELIVERIES {
         let seen = restored.discover(
             &clock,
@@ -320,7 +343,11 @@ pub fn run() -> Result<Report, Box<dyn Error>> {
                 ..old
             },
         );
-        report.suppressed += usize::from(seen == Ok(Discovery::Duplicate) && restored.len() == 2);
+        report.suppressed += usize::from(
+            seen == Ok(Discovery::Duplicate)
+                && restored.len() == 2
+                && restored.card(FIX) == &original,
+        );
     }
     writeln!(
         report.text,
@@ -381,6 +408,11 @@ fn a_right_label_with_the_wrong_trace_does_not_pass() {
         (report.right, report.corrections, report.missed)
     };
     assert_eq!(score(card, good), (1, 1, 0));
+    let later = Review {
+        at: good.at + 1,
+        ..good
+    };
+    assert_eq!(score(card, later), (0, 0, 0));
     for citation in [None, Some(2), Some(5)] {
         assert_eq!(score(card, Review { citation, ..good }), (0, 0, 0));
     }

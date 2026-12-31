@@ -60,13 +60,15 @@ two posts repeating E6 add only one source. T12 and PR31 are synthetic.
   checks the cited receipt, its visibility before the decision and the
   retained facts. Correct words alone cannot pass.
 * **51 duplicate opportunities** comprise the inspection matching the
-  original report and 50 old deliveries after the restart. The manual
-  conversion idea must survive as a separate second record.
+  original report and 50 old deliveries after the restart. Each redelivery
+  must leave the entire saved card unchanged. The manual conversion idea
+  must survive as a separate second record.
 
 These are regression checks on scripted examples. They do not estimate
 whether a model can identify valuable work. The [lifecycle](lifecycle.rs)
 uses a closed vocabulary for the goal, observations, reasons and actions.
-The scout treats repeated conversions as worth exploring for this fixture.
+Here, two or more successful imports requiring a manual conversion are
+enough to suggest a small experiment. That threshold only describes Cedar.
 One complete read represents the source, work, intent and grant together.
 It must be visible by decision time and at most ten minutes old. A real
 adapter would need independent freshness and visibility for each source.
@@ -74,7 +76,7 @@ adapter would need independent freshness and visibility for each source.
 Storage is deliberately small. One writer atomically replaces a JSON
 snapshot capped at 16 KiB, eight cards and four discovery sources per
 card. Each card also keeps one latest verification, one review and at
-most one simulated start. Refuse overflow without evicting a dismissal.
+most one simulated start. Overflow is refused without evicting a dismissal.
 This tests reopening local state. It offers no cross-agent transaction
 or guarantee across a crash during an external action.
 

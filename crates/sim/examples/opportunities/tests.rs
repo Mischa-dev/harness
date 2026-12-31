@@ -332,3 +332,33 @@ fn access_loss_invalidates_even_a_recent_cached_result() {
     assert_eq!(card.review(&clock, Ok(fresh)).next, Next::WouldStart);
     assert_eq!(card.review(&clock, Ok(fresh)).next, Next::AlreadyStarted);
 }
+
+#[test]
+fn the_observation_time_and_the_accepted_task_both_matter() {
+    let clock = FakeClock::at_default_start();
+    let mut book = seed(&clock);
+    let card = book.card(FIX);
+    clock.advance(Duration::minutes(1));
+    let at = now(&clock);
+    let fresh = observation(&clock, 4, MISSING);
+    clock.advance(Duration::minutes(10));
+    // Delivered now, but measured just outside the fixture's freshness bound.
+    let expired = Observation {
+        observed: at - 1,
+        visible: Some(now(&clock)),
+        ..fresh
+    };
+    let mut late = card.clone();
+    late.choice = ACCEPTED;
+    let review = late.review(&clock, Ok(snapshot(expired)));
+    assert_eq!(review.next, Next::Recheck(Fault::Stale));
+    assert_eq!(late.start, None);
+    let current = snapshot(fresh);
+    assert_eq!(card.review(&clock, Ok(current)).next, Next::Candidate);
+    card.choice = Choice::Accepted {
+        task: TASK + 1,
+        why: Reason::RequiredExample,
+    };
+    assert_eq!(card.review(&clock, Ok(current)).next, Next::NeedClaim);
+    assert_eq!(card.start, None);
+}
