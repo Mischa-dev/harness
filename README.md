@@ -76,6 +76,11 @@ cargo run -p sim -- run crates/sim/scenarios/quiet-week.toml --provider fake
 `--model <profile>` is reserved by the CLI but intentionally not implemented
 yet. Do not run real-model scenarios against real projects or conversations.
 
+To see a saved idea revisited five hours later, run
+`cargo run --offline --locked -p sim --example opportunities`. This
+[standalone replay](crates/sim/examples/opportunities/README.md) uses
+synthetic evidence and temporary files. It takes no actions outside the fixture.
+
 ## Development workflow
 
 The same commands run in CI:

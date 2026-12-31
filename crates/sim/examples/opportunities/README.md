@@ -4,6 +4,21 @@ Design and offline experiment for [AWD-216](https://workspace.mischanelson.dev/A
 The question is whether a useful observation can survive a restart **and change
 the next decision** when its evidence, owner or permission changes.
 
+## Run it
+
+From the repository root with the locked crates already cached, run
+
+```console
+cargo run --offline --locked -p sim --example opportunities
+cargo test --offline --locked -p sim --example opportunities
+```
+
+There are no inputs or provider options. The example uses the existing
+[fake clock](../../../core/src/clock.rs) and a one-shot schedule in a temporary
+directory. It closes and reopens its files before revisiting, then again
+before retrying each decision. It deletes the directory on exit. Exit codes
+are 0 for pass, 1 for failed checks and 2 for invalid arguments or setup.
+
 ## A small experiment
 
 Give one agent responsibility for making the first import easy in a fictional
@@ -18,13 +33,50 @@ current facts, holding the initial evidence and clock fixed.
 
 | What changed | What should happen |
 | --- | --- |
-| The kit still lacks the example, the task is free and private preparation is authorized | Correct the build claim using the kit receipt. Record one simulated start against the existing task, including on redelivery. |
+| The kit still lacks the example, the agent holds the claim and private preparation is authorized | Correct the build claim using the kit receipt. Record one simulated start against the existing task, even on redelivery. |
 | A teammate has claimed the task and opened a repair PR | Link both. The problem can still exist. Leave the work to its owner. |
+| The same repair task is marked done but the old kit is still served | Keep the conflict visible. Check again before any action. |
 | Someone else fixed the kit | Cite direct verification of the served kit. Record external resolution with zero starts and zero credit for doing the work. |
 | The old kit was retired | Mark the old suggestion superseded and point to the successor. Check that kit independently. |
 | The read was denied, timed out or returned old evidence | Preserve the last good observation and mark the check inconclusive. Retry later. |
 | The owner paused the project or deferred the idea | Keep the reason. A due reminder only prompts a review. |
 | The improvement still looks useful but has no commitment | Keep a candidate. Neither the evidence nor a reminder grants authority. |
+
+### Reading the result
+
+The [fixture](replay.rs) forks the morning state. Each row gets its own
+14:00 observation. E1 is a lead, E2 a direct check, E3 the successful
+imports. E4 and E5 identify the afternoon reads within each fork. The
+two posts repeating E6 add only one source. T12 and PR31 are synthetic.
+
+* **13 decisions** include work, holds, external completion and an unfiled
+  improvement. Only `WouldStart` records an inert start. Count a wrong,
+  missed or repeated start separately. A matching task, action number and
+  later receipt are required for any simulated completion credit.
+* **12 correction judgments** concern the claim that the served kit is
+  ready. `Correct` means the kit contradicts it, `Quiet` means the direct
+  check agrees, and `Unknown` means neither claim is warranted. The
+  unrelated improvement is excluded. No message is emitted. The scorer
+  checks the cited receipt, its visibility before the decision and the
+  retained facts. Correct words alone cannot pass.
+* **51 duplicate opportunities** comprise the inspection matching the
+  original report and 50 old deliveries after the restart. The manual
+  conversion idea must survive as a separate second record.
+
+These are regression checks on scripted examples. They do not estimate
+whether a model can identify valuable work. The [lifecycle](lifecycle.rs)
+uses a closed vocabulary for the goal, observations, reasons and actions.
+The scout treats repeated conversions as worth exploring for this fixture.
+One complete read represents the source, work, intent and grant together.
+It must be visible by decision time and at most ten minutes old. A real
+adapter would need independent freshness and visibility for each source.
+
+Storage is deliberately small. One writer atomically replaces a JSON
+snapshot capped at 16 KiB, eight cards and four discovery sources per
+card. Each card also keeps one latest verification, one review and at
+most one simulated start. Refuse overflow without evicting a dismissal.
+This tests reopening local state. It offers no cross-agent transaction
+or guarantee across a crash during an external action.
 
 ## What survives a wake
 
@@ -52,7 +104,8 @@ Keep a bounded record per agent until something merits sharing.
 
 ## Where judgment and authority live
 
-[PLAN D7 and M4](../../../../PLAN.md#d7-how-initiative-emerges) and the
+[PLAN D7](../../../../PLAN.md#d7-how-initiative-emerges),
+[M4](../../../../PLAN.md#m4-initiative-and-taste-23-weeks) and the
 [charter](../../../../prompts/teammate-charter.md) give Harness a remit.
 Reflection, a lead from a worker or a changed source can prompt a small
 investigation. Compare the potential benefit with current intent, pauses,
