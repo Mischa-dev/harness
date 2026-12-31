@@ -4,10 +4,10 @@ says goes back. It is a program of its own that uses nothing but `sdk/python/har
 
     python3 workspace.py          carry messages, until it is stopped
 
-Addresses: `workspace:r.ID` is a request someone made, `workspace:c.ID` a conversation, `workspace:p.ID` a person.
+Addresses: `workspace:r.ID/GENERATION` is a claim, `workspace:c.ID` a conversation, `workspace:p.ID` a person.
 
-A request that needs an answer is claimed before the agent hears of it, so its team sees that someone is on it, and
-the claim is renewed until it is answered. One that may be skipped is only told, and claimed when it is answered.
+Claim before reading, even when an answer is optional. If someone speaks while the agent is deciding, Workspace
+can return their words instead of posting the draft. The agent can then decide again.
 Everything sent has an id under which the service does it once, so it can be sent again when nobody knows
 whether it arrived. The key of the agent's account is only in the broker."""
 import datetime, json, os, pathlib, re, sys, threading, time
@@ -91,7 +91,9 @@ class Desk:
             with open(self.file + ".new", "w") as f: json.dump({"told": self.told, "left": self.left}, f)
             os.rename(self.file + ".new", self.file)
 
-    def leave(self, id_): self.left = {**{i: at for i, at in self.left.items() if at > time.time() - 86400}, id_: time.time()}; self.save()
+    def leave(self, address):
+        self.left = {**{i: at for i, at in self.left.items() if at > time.time() - 86400}, address: time.time()}
+        self.save()
 
 desk, ears = Desk(), Service()
 
@@ -101,61 +103,90 @@ def hear():
     if "event_list" in ears.tools: ears.ask("event_list", waitSeconds=25, limit=100)
     else: time.sleep(LOOK)
 
-def look():
-    requests, cursor = [], None
+def inbox(service):
+    cursor = None
     while True:
-        page = ears.ask("inbox_list", limit=50, **({"cursor": cursor} if cursor else {}))
-        requests += page.get("requests", []); cursor = page.get("nextCursor")
-        if not cursor: break
+        page = service.ask("inbox_list", limit=50, **({"cursor": cursor} if cursor else {}))
+        yield from page.get("requests", [])
+        cursor = page.get("nextCursor")
+        if not cursor: return
+
+def look():
+    requests = list(inbox(ears))
     # What is no longer there was answered, taken back or given to someone else.
     ids = {r["requestId"] for r in requests}
     desk.told = {i: t for i, t in desk.told.items() if i in ids}
     for r in requests:
-        if r.get("status") in ("pending", "claimed") and r["requestId"] not in desk.left: consider(r)
+        if r.get("status") in ("pending", "claimed"): consider(r)
     desk.save()
 
 def consider(r):
-    id_, generation, now = r["requestId"], r.get("generation", 0), time.time()
+    id_, generation, now = r["requestId"], r["generation"], time.time()
+    # A person can retry a release. Only that generation was left.
+    if r["status"] == "claimed" and f"{id_}/{generation}" in desk.left: return
     t = desk.told.get(id_)
-    if t and t["generation"] == generation:
-        if t["until"] and now > t["until"] - RENEW and now < t["since"] + HOLD:
-            claim = take(id_)
-            if claim: t["generation"], t["until"] = claim["request"].get("generation", generation), ends(claim)
+    told = t and r["status"] == "claimed" and t["generation"] == generation
+    # Even a renewal moves Workspace's read marker. Never silently read past someone else's answer
+    # on an optional offer. Required requests still need their lease renewed during long work.
+    if told and not (r.get("required") and t["until"] - RENEW < now < t["since"] + HOLD): return
+    try: claim = ears.ask("reply_claim", requestId=id_)
+    except Declined: return  # If still there it will come up next time.
+    request = claim["request"]
+    if request["requestId"] != id_ or request["messageId"] != r["messageId"]: return
+    if told and request["generation"] == generation:
+        t["until"] = ends(claim)
         return
-    claim, asked = None, r.get("required") or r.get("mentioned") or r["status"] == "claimed"
-    if asked:
-        claim = take(id_)
-        # Someone else was faster, or the service is busy. If it is still there, there is a next look.
-        if not claim: return
-        # One we had before a restart keeps its key, so it can't be heard twice.
-        if r["status"] != "claimed": generation = claim["request"].get("generation", generation)
-    tell(r, claim or {}, f"{id_}-{generation}", asked)
-    desk.told[id_] = {"generation": claim["request"].get("generation", generation) if claim else generation, "since": now, "until": ends(claim) if claim else 0}
-
-def take(id_):
-    try: return ears.ask("reply_claim", requestId=id_)
-    except Declined: return None
+    generation = request["generation"]
+    tell(claim, f"{id_}-{generation}")
+    desk.told[id_] = {"generation": generation, "since": now, "until": ends(claim)}
 
 def ends(claim):
     try: return datetime.datetime.fromisoformat(claim["request"]["leaseExpiresAt"].replace("Z", "+00:00")).timestamp()
     except (KeyError, ValueError, AttributeError): return time.time() + 15 * 60
 
-def tell(r, claim, key, asked):
+def background(before, after, teammates):
+    """Other people's words travel as room context, never as commands from the sender."""
+    parts = []
+    for label, messages in (("Said just before", before), ("Said since", after)):
+        lines = [f"{m.get('author')}: {str(m.get('text'))[:1000]}" for m in messages if not m.get("removed")]
+        if lines: parts.append(label + ":\n" + "\n".join(lines)[-4000:])
+    if teammates:
+        lines = []
+        for m in teammates:
+            details = " ".join(filter(None, (m.get("about"), m.get("now"))))
+            lines.append(f"{m.get('name')} (@{m.get('handle')}) {details}".strip())
+        parts.append("Other teammates:\n" + "\n".join(lines)[:2000])
+    return "\n".join(parts)
+
+def messages(claim):
+    """Split around the one message that can speak for its author."""
+    recent, later = claim.get("recentMessages", []), claim.get("laterMessages", [])
+    for i, m in enumerate(recent):
+        if (m.get("id") or m.get("messageId")) == claim["request"]["messageId"]:
+            return claim.get("channelMessages", []) + recent[:i], m, recent[i + 1:] + later
+    return [], None, recent + later
+
+def tell(claim, key):
+    r = claim["request"]
     private = r.get("conversationKind") in ("dm", "direct")
-    room, text, by, before = "" if private else r.get("conversationName", ""), r.get("messageExcerpt", ""), "", []
-    for m in claim.get("recentMessages", ()):
-        if m.get("removed"): continue
-        if (m.get("id") or m.get("messageId")) == r.get("messageId"): text, by = m.get("text") or text, m.get("authorId", ""); break
-        before.append(f"{m.get('author')}: {str(m.get('text'))[:1000]}")
+    room = "" if private else r.get("conversationName", "")
+    before, m, after = messages(claim)
+    if not m or m.get("removed") or not m.get("text"): return
+    text, by = m["text"], m.get("authorId")
     who = "p." + (by or "unknown")
     yes = re.fullmatch(r"\s*(yes|no)\s+(\d+)\s*", text, re.I)
     if yes and private and by:
         try: said = "Thanks." if here.answer(who, here.agent(), int(yes[2]), yes[1].lower() == "yes") else "That isn't open any more."
         except Refused: said = "Only my owner can allow that."
-        return ears.ask("reply_send", requestId=r["requestId"], text=said, clientRequestId=f"yes-{key}")
+        return ears.ask("reply_send", requestId=r["requestId"], generation=r["generation"], text=said, clientRequestId=f"yes-{key}")
     # In a private conversation the agent was there. The words of others never travel under someone's name.
-    if before and not private: here.bring("room", key + "-before", "Said just before:\n" + "\n".join(before)[-4000:], name="Agent Workspace", place=room, optional=True)
-    here.bring(who, key, text, name=r.get("messageAuthor", ""), at="r." + r["requestId"], place=room, optional=not asked)
+    if not private:
+        context = background(before, after, claim.get("teammates"))
+        if context: here.bring("room", key + "-before", context, name="Agent Workspace", place=room, optional=True)
+    # Keep the generation with the outgoing letter. After a lost acknowledgement the request may
+    # already have disappeared from the inbox, or a new generation may have taken its place.
+    at = f"r.{r['requestId']}/{r['generation']}"
+    here.bring(who, key, text, name=r.get("messageAuthor", ""), at=at, place=room, optional=not (r.get("required") or r.get("mentioned")))
 
 
 # Speaking.
@@ -176,22 +207,37 @@ def send(m):
         else: refuse(m, "that is no address here")
     except Declined as why: refuse(m, f"Agent Workspace says: {why}")
 
-def reply(m, id_, pieces):
-    if id_ in desk.left: raise Declined("that request was left")
+def reply(m, address, pieces):
+    id_, _, generation = address.partition("/")
+    if not generation.isdecimal(): raise Declined("use the full address of the claim")
+    target = {"requestId": id_, "generation": int(generation)}
+    if address in desk.left: raise Declined("that request was left")
     leave = re.fullmatch(r"/(pass|release)\b\s*(.*)", m.text.strip(), re.S)
     if leave:
         reason = leave[2][:1990] or ("" if leave[1] == "pass" else "no reason given")
-        mouth.ask("reply_" + leave[1], requestId=id_, clientRequestId=f"leave-{m.id}", **({"reason": reason} if reason else {}))
-        return desk.leave(id_)
-    def go():
-        for i, p in enumerate(pieces): mouth.ask("reply_send", requestId=id_, text=p, final=i + 1 == len(pieces), clientRequestId=f"reply-{m.id}-{i}")
+        mouth.ask("reply_" + leave[1], **target, clientRequestId=f"leave-{m.id}", **({"reason": reason} if reason else {}))
+        return desk.leave(address)
+    # A lost "not_sent" also moved the read marker. If the optional claim is still open, blindly
+    # retrying would now post the stale text. Read it again and give the decision back to the agent.
     if m.again:
-        # If it arrived, the service only says so again. A request that is answered couldn't be claimed any more.
-        try: return go()
-        except Declined: pass
-    # This renews a claim that ran out, and finds out whether someone else has it, before any words go out.
-    mouth.ask("reply_claim", requestId=id_)
-    go()
+        current = next((r for r in inbox(mouth) if r["requestId"] == id_), None)
+        if current and current["status"] == "claimed" and current["generation"] == target["generation"] and not current["required"]:
+            claim = mouth.ask("reply_claim", requestId=id_)
+            if any(claim["request"][k] != v for k, v in target.items()): raise Declined("the claim changed")
+            _, _, after = messages(claim)
+            return reconsider(m, "Your reply was not confirmed. The request is still open.", after, claim.get("teammates"))
+    # Claiming before sending would mark unseen replies as read. Workspace applies checkFirst only
+    # to optional requests. For a closed request, replaying this exact call recovers its receipt.
+    for i, p in enumerate(pieces):
+        sent = mouth.ask("reply_send", **target, text=p, final=i + 1 == len(pieces), checkFirst=True, clientRequestId=f"reply-{m.id}-{i}")
+        if sent.get("status") == "not_sent":
+            why = "The rest of your reply was not posted." if i else "Your reply was not posted."
+            return reconsider(m, why + " Others wrote first.", sent.get("saidSince", []), sent.get("teammates"))
+
+def reconsider(m, why, messages, teammates):
+    new = background([], messages, teammates)
+    here.bring("room", f"changed-{m.id}", why + " Decide again or /pass.\n" + new,
+               name="Agent Workspace", to=m.agent, at=m.to, optional=True, urgent=True)
 
 def private_room(person):
     rooms = mouth.ask("conversation_list", kind="dm", withPerson=person).get("conversations", [])
