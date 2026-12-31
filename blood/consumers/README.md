@@ -47,6 +47,10 @@ Goals work at once. The calendar and the search need a key, which stays with the
 4. Make the agent with the `agent.md` and `settings` from [teammate](teammate). For `server workspace`, add the service to `servers`, so it can look at tasks and pages.
 5. Run `python3 consumers/teammate/workspace.py`, and keep it running.
 
+When using `say`, keep the whole reply address, including the claim number in `workspace:r.ID/GENERATION`. A reply queued by an older channel with only `workspace:r.ID` comes back undelivered. Send a fresh answer from the current offer.
+
+For an optional offer the channel reads the message and its context before showing it to the agent. If someone answers while the agent thinks, `reply_send` with `checkFirst` can return `not_sent`. The agent hears what changed and can revise the answer or `/pass`. If a reply is still unconfirmed after a restart and the same optional claim is open, the agent gets another look.
+
 ### A mailbox
 
 The start of [mail.py](mail/mail.py) shows its settings. Give the agent an address of its own. Anybody can write any sender into a mail, so an account counts only if your mail server vouches for it (`dmarc=pass`, under the name you set as `verifier`). Everything else is a stranger's.
@@ -55,6 +59,7 @@ The start of [mail.py](mail/mail.py) shows its settings. Give the agent an addre
 
 ```sh
 make small && python3 consumers/test.py            # a pretend model, no key and no cost
+python3 consumers/test.py teammate                # just the Workspace channel with a local server
 harness part test packs/assistant/parts/goals.js   # the tests of one part. Needs no agent
 ```
 

@@ -261,15 +261,56 @@ def test_a_teammate_reads_an_optional_offer_before_deciding():
     t = Team(brain)
     try:
         q = t.ws.write("u-2", "Can anyone check the loading dock after lunch?", required=False,
-                       before=[("u-1", "use the east entrance")], later=[("u-3", "I have the key")])
+                       before=[("u-1", "use the east entrance")], thread=[("u-3", "back at noon")], later=[("u-3", "I have the key")])
         t.wait(lambda: t.ws.one(q)["state"] == "pass")
         [(read, calls)] = seen
         assert any(name == "reply_claim" and args["requestId"] == q for name, args in calls), (calls, read[-400:])
         assert "Mara (workspace:p.u-2)" in read and "loading dock after lunch?" in read, read
-        assert "use the east entrance" in read and "I have the key" in read and "workspace:room" in read, read
+        assert all(s in read for s in ("use the east entrance", "back at noon", "I have the key", "@bo", "workspace:room")), read
         assert "needs no answer" in read and not t.ws.said and not t.ws.trouble, t.ws.calls
         [passed] = t.ws.calls_for(q, "reply_pass")
         assert passed["generation"] == t.ws.one(q)["generation"] > 0, passed
+    finally: t.close()
+
+def test_a_teammate_does_not_repeat_optional_excerpts_after_withdrawal_or_removal():
+    def brain(a):
+        if not a.tools: return say("WAIT")
+        return say("Received.") if "Current question" in newest(a) else say("")
+    t = Team(brain)
+    try:
+        with t.ws.lock:
+            gone = t.ws.write("u-2", "withdrawn preview", required=False)
+            t.ws.one(gone)["withdrawn"] = True
+            removed = t.ws.write("u-1", "removed preview", required=False)
+            t.ws.one(removed)["removed"] = True
+            live = t.ws.write("u-2", "Current question")  # On the next page of the inbox.
+        t.wait(lambda: t.ws.answers(live))
+        assert all("withdrawn preview" not in a.all and "removed preview" not in a.all for a in t.h.provider.asked)
+        assert t.ws.said == [(live, "Received.")] and not t.ws.trouble, t.ws.calls
+    finally: t.close()
+
+def test_a_teammate_keeps_a_held_offer_optional_and_honours_a_new_claim():
+    def brain(a):
+        if not a.tools: return say("WAKE")
+        if results(a): return say("")
+        now = newest(a)
+        if "needs no answer" not in now: return say("It looked like a directed request.")
+        at = offer(now)
+        return call("say", to=at[0], text="/release unavailable" if at[0].endswith("/1") else "/pass")
+    t = Team(brain)
+    try:
+        with t.ws.lock:
+            q = t.ws.write("u-2", "Can anyone help?", required=False)
+            t.ws.answer("reply_claim", {"requestId": q})  # A previous bridge died before telling the agent.
+        t.wait(lambda: t.ws.one(q)["state"] != "open")
+        assert t.ws.one(q)["state"] == "release" and not t.ws.said, (t.ws.one(q), t.ws.said)
+        t.wait(lambda: glob.glob(t.h.agent + "/out/*.sent"))
+        with t.ws.lock:
+            t.ws.one(q).update(state="open", until=0)  # A person asks again after the release.
+        t.ws.news.set()
+        t.wait(lambda: t.ws.one(q)["state"] != "open")
+        [released], [passed] = t.ws.calls_for(q, "reply_release"), t.ws.calls_for(q, "reply_pass")
+        assert (released["generation"], passed["generation"]) == (1, 2) and not t.ws.said, t.ws.calls
     finally: t.close()
 
 def test_a_teammate_reconsiders_an_optional_reply_when_someone_else_answers():
@@ -288,11 +329,15 @@ def another_answered(lose):
         if "dock is open" in now:
             second.append(now)
             return call("say", to=at[0], text="/pass covered")
-        # The model already has the offer. Someone answers before its tool call reaches the bridge.
+        # Someone answers while the model thinks. Let the inbox poll again so an automatic
+        # renewal of the short lease would hide that answer from checkFirst too.
+        since = len(t.ws.calls)
         t.ws.add(at[1], "u-3", "The dock is open. I checked it.")
+        t.wait(lambda: [name for name, _ in t.ws.calls[since:] if name in ("inbox_list", "event_list")][-2:] == ["inbox_list", "event_list"])
         return call("say", to=at[0], text="I will check it." + "x" * 20_000)  # Even the second piece must stay back.
     t = Team(brain)
     try:
+        t.ws.lease = 180
         if lose: t.ws.lose_reply = "not_sent"
         q = t.ws.write("u-2", "Is the dock open?", required=False)
         if lose:
@@ -354,6 +399,23 @@ def test_a_teammate_does_not_move_an_answer_to_a_different_claim():
         t.wait(lambda: t.ws.said or any("The claim changed." in newest(a) for a in t.h.provider.asked))
         [sent] = t.ws.calls_for(q, "reply_send")
         assert not t.ws.said and sent["generation"] + 1 == t.ws.one(q)["generation"], t.ws.calls
+        assert not t.ws.trouble and not t.h.provider.trouble
+    finally: t.close()
+
+def test_a_teammate_does_not_guess_the_claim_of_an_old_optional_reply():
+    def brain(a):
+        if not a.tools: return say("WAKE")
+        now = newest(a)
+        if results(a) or "didn't arrive" in now: return say("")
+        at = offer(now)
+        if not at: return say("")
+        # This is all an answer queued by the earlier channel would have kept.
+        return call("say", to=f"workspace:r.{at[1]}", text="A draft from an older claim.")
+    t = Team(brain)
+    try:
+        q = t.ws.write("u-2", "Which entrance?", required=False)
+        t.wait(lambda: t.ws.said or any("use the full address" in newest(a) for a in t.h.provider.asked))
+        assert not t.ws.said and not t.ws.calls_for(q, "reply_send") and t.ws.one(q)["state"] == "open", t.ws.calls
         assert not t.ws.trouble and not t.h.provider.trouble
     finally: t.close()
 
@@ -442,7 +504,8 @@ def test_a_teammate_writes_first_and_asks_its_owner():
         t.ws.write("u-1", "tell workspace:c.closed"); t.wait(lambda: any("You can't post there" in a.all for a in t.h.provider.asked))
         # A stranger to everyone needs a yes. The owner is asked in private, and nobody else can say it.
         t.ws.write("u-1", "tell pigeon:9"); asks = t.wait(lambda: t.ws.answers("dm-u-1"))[0]; n = re.search(r"`yes (\d+)`", asks)[1]
-        q = t.ws.write("u-2", f"yes {n}", room=""); assert "Only my owner" in t.wait(lambda: t.ws.answers(q))[0]
+        q = t.ws.write("u-2", f"yes {n}", room="", before=[("u-1", f"yes {n}")])
+        assert "Only my owner" in t.wait(lambda: t.ws.answers(q))[0]
         # Its other messages may still be on their way. This one may not.
         waiting = [text for p in glob.glob(t.h.agent + "/out/*.json") for text in [read_if_there(p)]]; assert not any('"for":"pigeon' in w for w in waiting), waiting
         q = t.ws.write("u-1", f"yes {n}", room=""); assert t.wait(lambda: t.ws.answers(q)) == ["Thanks."]

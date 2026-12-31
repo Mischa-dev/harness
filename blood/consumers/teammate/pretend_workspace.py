@@ -44,12 +44,12 @@ class Workspace:
 
     def close(self): self.resume.set(); self.server.shutdown(); self.server.server_close()
 
-    def write(self, who, text, room="General", required=True, before=(), later=(), mentioned=False):
+    def write(self, who, text, room="General", required=True, before=(), later=(), mentioned=False, thread=()):
         """Someone writes to the agent. In their private conversation if `room` is empty."""
         with self.lock:
             id_ = f"q{len(self.requests) + 1}"
             self.requests.append({"id": id_, "who": who, "text": text, "room": room, "required": required, "mentioned": mentioned,
-                                  "before": before, "later": list(later), "seen": 0, "generation": 0, "until": 0, "state": "open"})
+                                  "before": before, "later": list(later), "thread": thread, "seen": 0, "generation": 0, "until": 0, "state": "open"})
         self.news.set(); return id_
 
     def add(self, id_, who, text):
@@ -62,7 +62,10 @@ class Workspace:
     def calls_for(self, id_, tool): return [a for name, a in self.calls if name == tool and a.get("requestId") == id_]
 
     def do(self, tool, given):
-        if tool == "event_list": self.news.wait(min(given.get("waitSeconds", 0), 2)); self.news.clear(); return {"outcome": "ok", "value": {"events": []}}
+        if tool == "event_list":
+            with self.lock: self.calls.append((tool, given))
+            self.news.wait(min(given.get("waitSeconds", 0), 2)); self.news.clear()
+            return {"outcome": "ok", "value": {"events": []}}
         with self.lock:
             self.calls.append((tool, given)); once = given.get("clientRequestId")
             if once and once in self.once:
@@ -95,14 +98,22 @@ class Workspace:
         r = self.one(given["requestId"])
         if not r: return no("not_found", "There is no such request.")
         if r["state"] != "open": return no("conflict", "It was answered already.")
-        later = [{"id": f"l{i}", "author": PEOPLE[w], "authorId": w, "text": t} for i, (w, t) in enumerate(r["later"])]
-        teammates = [{"name": "Bo", "handle": "bo", "now": "replied"}] if later else []
+        def messages(which):
+            return [{"id": f"{which}{i}", "author": PEOPLE[w], "authorId": w, "text": t} for i, (w, t) in enumerate(r[which])]
+        later = messages("later")
+        teammates = [{"name": "Bo", "handle": "bo", "about": "shipping", "now": "replied"}] if later else []
         if tool == "reply_claim":
+            if r.get("withdrawn"):
+                r["state"] = "withdrawn"
+                return no("conflict", "That request was taken back.")
             if not r["until"]: r["generation"] += 1
             r["until"] = time.time() + self.lease
             r["seen"] = len(later)
-            earlier = [{"id": f"b{i}", "author": PEOPLE[w], "authorId": w, "text": t} for i, (w, t) in enumerate(r["before"])]
-            return ok({"request": self.show(r), "recentMessages": [*earlier, {"id": "m-" + r["id"], "author": PEOPLE[r["who"]], "authorId": r["who"], "text": r["text"]}],
+            asked = {"id": "m-" + r["id"], "author": PEOPLE[r["who"]], "authorId": r["who"], "text": r["text"]}
+            if r.get("removed"): asked.update(removed=True, text="")
+            earlier = messages("before")
+            recent = [asked, *messages("thread")] if r["room"] else [*earlier, asked]
+            return ok({"request": self.show(r), "recentMessages": recent, "channelMessages": earlier if r["room"] else [],
                        "laterMessages": later, "teammates": teammates})
         if given.get("generation", r["generation"]) != r["generation"]: return no("conflict", "The claim changed.")
         if tool == "reply_send":

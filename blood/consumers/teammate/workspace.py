@@ -91,7 +91,9 @@ class Desk:
             with open(self.file + ".new", "w") as f: json.dump({"told": self.told, "left": self.left}, f)
             os.rename(self.file + ".new", self.file)
 
-    def leave(self, id_): self.left = {**{i: at for i, at in self.left.items() if at > time.time() - 86400}, id_: time.time()}; self.save()
+    def leave(self, address):
+        self.left = {**{i: at for i, at in self.left.items() if at > time.time() - 86400}, address: time.time()}
+        self.save()
 
 desk, ears = Desk(), Service()
 
@@ -115,11 +117,13 @@ def look():
     ids = {r["requestId"] for r in requests}
     desk.told = {i: t for i, t in desk.told.items() if i in ids}
     for r in requests:
-        if r.get("status") in ("pending", "claimed") and r["requestId"] not in desk.left: consider(r)
+        if r.get("status") in ("pending", "claimed"): consider(r)
     desk.save()
 
 def consider(r):
-    id_, generation, now = r["requestId"], r.get("generation", 0), time.time()
+    id_, generation, now = r["requestId"], r["generation"], time.time()
+    # A person can retry a release. Only that generation was left.
+    if r["status"] == "claimed" and f"{id_}/{generation}" in desk.left: return
     t = desk.told.get(id_)
     told = t and r["status"] == "claimed" and t["generation"] == generation
     # Even a renewal moves Workspace's read marker. Never silently read past someone else's answer
@@ -133,7 +137,7 @@ def consider(r):
         t["until"] = ends(claim)
         return
     generation = request["generation"]
-    tell(request, claim, f"{id_}-{generation}")
+    tell(claim, f"{id_}-{generation}")
     desk.told[id_] = {"generation": generation, "since": now, "until": ends(claim)}
 
 def ends(claim):
@@ -147,22 +151,27 @@ def background(before, after, teammates):
         lines = [f"{m.get('author')}: {str(m.get('text'))[:1000]}" for m in messages if not m.get("removed")]
         if lines: parts.append(label + ":\n" + "\n".join(lines)[-4000:])
     if teammates:
-        lines = [f"{m.get('name')} (@{m.get('handle')}): {m.get('now') or m.get('about') or ''}" for m in teammates]
+        lines = []
+        for m in teammates:
+            details = " ".join(filter(None, (m.get("about"), m.get("now"))))
+            lines.append(f"{m.get('name')} (@{m.get('handle')}) {details}".strip())
         parts.append("Other teammates:\n" + "\n".join(lines)[:2000])
     return "\n".join(parts)
 
-def asked_at(claim):
-    asked = claim["request"]["messageId"]
-    return next((i for i, m in enumerate(claim.get("recentMessages", [])) if (m.get("id") or m.get("messageId")) == asked), None)
+def messages(claim):
+    """Split around the one message that can speak for its author."""
+    recent, later = claim.get("recentMessages", []), claim.get("laterMessages", [])
+    for i, m in enumerate(recent):
+        if (m.get("id") or m.get("messageId")) == claim["request"]["messageId"]:
+            return claim.get("channelMessages", []) + recent[:i], m, recent[i + 1:] + later
+    return [], None, recent + later
 
-def tell(r, claim, key):
+def tell(claim, key):
+    r = claim["request"]
     private = r.get("conversationKind") in ("dm", "direct")
     room = "" if private else r.get("conversationName", "")
-    recent = claim.get("recentMessages", [])
-    i = asked_at(claim)
-    if i is None: return
-    m = recent[i]
-    if m.get("removed") or not m.get("text"): return
+    before, m, after = messages(claim)
+    if not m or m.get("removed") or not m.get("text"): return
     text, by = m["text"], m.get("authorId")
     who = "p." + (by or "unknown")
     yes = re.fullmatch(r"\s*(yes|no)\s+(\d+)\s*", text, re.I)
@@ -172,7 +181,7 @@ def tell(r, claim, key):
         return ears.ask("reply_send", requestId=r["requestId"], generation=r["generation"], text=said, clientRequestId=f"yes-{key}")
     # In a private conversation the agent was there. The words of others never travel under someone's name.
     if not private:
-        context = background(claim.get("channelMessages", []) + recent[:i], recent[i+1:] + claim.get("laterMessages", []), claim.get("teammates"))
+        context = background(before, after, claim.get("teammates"))
         if context: here.bring("room", key + "-before", context, name="Agent Workspace", place=room, optional=True)
     # Keep the generation with the outgoing letter. After a lost acknowledgement the request may
     # already have disappeared from the inbox, or a new generation may have taken its place.
@@ -202,21 +211,20 @@ def reply(m, address, pieces):
     id_, _, generation = address.partition("/")
     if not generation.isdecimal(): raise Declined("use the full address of the claim")
     target = {"requestId": id_, "generation": int(generation)}
-    if id_ in desk.left: raise Declined("that request was left")
+    if address in desk.left: raise Declined("that request was left")
     leave = re.fullmatch(r"/(pass|release)\b\s*(.*)", m.text.strip(), re.S)
     if leave:
         reason = leave[2][:1990] or ("" if leave[1] == "pass" else "no reason given")
         mouth.ask("reply_" + leave[1], **target, clientRequestId=f"leave-{m.id}", **({"reason": reason} if reason else {}))
-        return desk.leave(id_)
+        return desk.leave(address)
     # A lost "not_sent" also moved the read marker. If the optional claim is still open, blindly
     # retrying would now post the stale text. Read it again and give the decision back to the agent.
     if m.again:
         current = next((r for r in inbox(mouth) if r["requestId"] == id_), None)
-        if current and current["generation"] == target["generation"] and current["status"] == "claimed" and not current["required"]:
+        if current and current["status"] == "claimed" and current["generation"] == target["generation"] and not current["required"]:
             claim = mouth.ask("reply_claim", requestId=id_)
-            if claim["request"]["generation"] != target["generation"]: raise Declined("the claim changed")
-            i = asked_at(claim)
-            after = claim.get("recentMessages", [])[i+1 if i is not None else 0:] + claim.get("laterMessages", [])
+            if any(claim["request"][k] != v for k, v in target.items()): raise Declined("the claim changed")
+            _, _, after = messages(claim)
             return reconsider(m, "Your reply was not confirmed. The request is still open.", after, claim.get("teammates"))
     # Claiming before sending would mark unseen replies as read. Workspace applies checkFirst only
     # to optional requests. For a closed request, replaying this exact call recovers its receipt.
