@@ -35,9 +35,12 @@ pub struct Rules {
     pub reserve: u64 = 0
     /// The same for a call that a part makes, which may also ask the models of `also`. At least `reserve`.
     pub reserve_any: u64 = 0
-    /// What a million tokens cost at most, in and out.
+    /// What a million tokens cost at most, in and out, with the agent's own models and its helper.
     pub price_in: u64 = 0
     pub price_out: u64 = 0
+    /// The same with the models of `also` too, which only a part asks. At least the two above.
+    pub price_in_any: u64 = 0
+    pub price_out_any: u64 = 0
     /// How many tokens a request may read for `reserve` to be enough. Beyond that a million cost up to `far_in`, and the answer up to
     /// `far_out` millionths of a dollar as a whole. 0 if nobody knows.
     pub room: u64 = 0
@@ -393,7 +396,12 @@ pub fn State.cost_so_far(s: State, rules: Rules, sent: u64, now: i64) -> u64 {
         std.num.max<u64>(s.context + new, sent / 3 + new - new / 3)
     }
     let wrote = (std.num.max<i64>(now - s.budget.asked_at, 0).to_u64() / 1_000 + 1).saturating_mul(FASTEST)
-    std.num.min<u64>(told.saturating_mul(rules.price_in).saturating_add(wrote.saturating_mul(rules.price_out)) / 1_000_000 + 1, s.budget.reserved)
+    // A part may ask a model of `also`. The agent's own question goes only to its own, and pricing it as Opus made a crash in the
+    // middle of a Sonnet answer cost several times what it could have.
+    let (price_in, price_out) = if s.parts.thinks != 0 {
+        (std.num.max<u64>(rules.price_in, rules.price_in_any), std.num.max<u64>(rules.price_out, rules.price_out_any))
+    } else { (rules.price_in, rules.price_out) }
+    std.num.min<u64>(told.saturating_mul(price_in).saturating_add(wrote.saturating_mul(price_out)) / 1_000_000 + 1, s.budget.reserved)
 }
 
 /// Whether this belongs in the turn that is open, or waits for one of its own.

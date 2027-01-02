@@ -291,8 +291,12 @@ pub fn Home.agent_again(h: Home, name: str, now: i64, move was: Apart) -> Agent 
         // what that may cost for each question of its own made one crash cost 40% of a day.
         if a.models.contains(m) || m == a.helper { a.rules.reserve = std.num.max<u64>(a.rules.reserve, most) }
         a.rules.reserve_any = std.num.max<u64>(a.rules.reserve_any, most)
-        a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
-        a.rules.price_out = std.num.max<u64>(a.rules.price_out, price.output)
+        if a.models.contains(m) || m == a.helper {
+            a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
+            a.rules.price_out = std.num.max<u64>(a.rules.price_out, price.output)
+        }
+        a.rules.price_in_any = std.num.max<u64>(a.rules.price_in_any, dearest)
+        a.rules.price_out_any = std.num.max<u64>(a.rules.price_out_any, price.output)
         // A helper of its own is only asked to read short things.
         if !a.models.contains(m) && !a.also.contains(m) { continue }
         // One that reads more than that all the same is paid for as if it were as long as can be.

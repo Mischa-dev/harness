@@ -290,3 +290,16 @@ test "a definition that isn't one stops the agent, and so does one that is gone"
         assert wrong_in("settings", "format 3\n")?.contains("newer harness")
     }
 }
+
+test "what its own questions may cost comes from its own models, and what a part's may from all of them" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/agents/ada")?
+        std.sys.Fs.write("/h/settings", std.bytes.of_str("broker 8787\nmodel main\n  path /v1/messages\n  id one\n  context 100000\n  max_output 10000\n  input 3\n  output 15\nmodel deep\n  path /v1/messages\n  id two\n  context 100000\n  max_output 64000\n  input 5\n  output 25"))?
+        std.sys.Fs.write("/h/agents/ada/settings", std.bytes.of_str("model main\nalso deep"))?
+        let r = Home.read("/h")?.agent("ada", 1_766_000_000_000)?.rules
+        // (100,000 + 10,000) x $3 and 10,000 x $15, and (100,000 + 64,000) x $5 and 64,000 x $25.
+        assert (r.reserve, r.price_in, r.price_out) == (480_000, 3_000_000, 15_000_000)
+        assert (r.reserve_any, r.price_in_any, r.price_out_any) == (2_420_000, 5_000_000, 25_000_000)
+        assert r.most_for_any(1_000) == 2_420_000 && r.most_for(1_000) == 480_000
+    }
+}
