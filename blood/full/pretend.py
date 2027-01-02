@@ -208,7 +208,8 @@ class Home:
         if servers: open(self.path + "/servers", "w").write(json.dumps({"servers": servers}))
         self.host = None
     def edit(self, name, how):
-        path = f"{self.path}/{name}"; text = open(path).read(); open(path, "w").write(how(text))
+        # Whole or not at all, as an owner's editor does it: a harness that reads it halfway would see a shorter file.
+        path = f"{self.path}/{name}"; text = open(path).read(); open(path + ".new", "w").write(how(text)); os.replace(path + ".new", path)
     def run(self, *args, stdin=None):
         return subprocess.run([self.bin + "/harness", *args], env=self.env, input=stdin or "", capture_output=True, text=True, timeout=60)
     def door(self):

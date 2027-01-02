@@ -1,6 +1,6 @@
 # What asks for a higher budget
 
-**Nothing in here is decided.** Nobody who works on this raises a budget. The limits in `tools/gate/budgets.json` are the ones from the end of phase one, or the first and provisional ones of programs that came later. `blood-gate` stays red until each row is answered: raise it, cut something, or live with red.
+**Answered by Mischa on 2 January 2027** (below). The rest of this page is the proposal as it was asked. Nobody who works on this raises a budget. The limits in `tools/gate/budgets.json` are the ones from the end of phase one, or the first and provisional ones of programs that came later. `blood-gate` stays red until each row is answered: raise it, cut something, or live with red.
 
 Measured on 28 December 2026 with `python3 tools/gate.py`, as the programs are shipped, with Blood 0.0.24, against the fixed baseline `fbd3f19` and the end of phase one `42abb6d`. Both of those are built with their own compiler, 0.0.19. 44 of 56 counted limits hold, and 4 of 5 timed ones.
 
@@ -23,6 +23,25 @@ Measured on 28 December 2026 with `python3 tools/gate.py`, as the programs are s
 | **6. A short reply, as its client sees it** | 1.10 to 1.29 times the baseline | 1.02, 1.14, 1.14 and 1.16 times | 1.05 times | 1.20 times |
 
 What isn't on the list, because it is inside its limit: a turn, a late turn, a new agent, opening, searching, what parts add, memory at rest, and what is written. Most of it is below phase one.
+
+## The answers, 2 January 2027
+
+Mischa answered each row from a list of approvals on the night of 2 January. What was a yes is in `tools/gate/budgets.json` now, each with its reason. What was held keeps `blood-gate` red on purpose.
+
+| Row | Answer | What changed |
+| --- | --- | --- |
+| 1. A limit for each profile | **Yes** | `installed_bytes` is gone. `profile_embedded_bytes` 1,240,000, `profile_minimal_bytes` 6,820,000, `profile_personal_bytes` 8,950,000, `profile_server_bytes` 9,280,000, `profile_developer_bytes` 9,680,000, counted by `profile_bytes` in `tools/gate.py`. `complete` has none. |
+| 1. One program of `part`, `keep` and `shelf` | **No** | Nothing. What reads a stranger's index and archives stays out of the program that writes down a yes. |
+| 2. `harness-keep` | **Yes** | 1,500,000 |
+| 3. The newer compiler | **Yes** | `tiny` ratio 1.345 (996,968), `broker` 1.137 (195,318), `web` 378,000, `harness-shelf` 924,000, instructions until `tiny` has started 1.033 (834,714). A ratio can't hit the asked number to the byte, so each is the nearest at three decimals. |
+| 3b. The C library, `harness-part`, `harness` | **Held** | Nothing was asked for yet, and nothing is given. They stay red until the bytes are won back or a number is asked for. |
+| 3c. What an agent is told | **Yes** | first request 1.209 (7,999), the 40th 1.089 (18,354) |
+| 4. `harness-beside` | **Held** | No budget, so it stays red as `These have no budget yet`. Neither 500,000 nor 734,000 is chosen: it missed its plan by 43%. |
+| 4. `harness-prove`, `harness-agent`, `harness-sign`, `harness-reach` | **First limits, provisional** | 717,000, 912,000, 725,000 and 513,000. The answer named only `harness-beside` in this row. A first limit is what was measured and 2%, as for every program before, and only stops growth that nobody sees, so these were set. Taking them out again is one line each. |
+| 5. The most memory at once | **Yes** | `peak_rss_kb` ratio 1.14, and 96 KB as before |
+| 6. A short reply | **Held** | `reply_p50_seconds` stays 1.05 until it is measured on a quiet machine. |
+
+So the gate stays red on purpose for `library_bytes`, `harness_part_bytes`, `harness_bytes`, `harness_beside_bytes` and `reply_p50_seconds`.
 
 ## 1. Everything together
 

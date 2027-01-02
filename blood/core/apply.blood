@@ -412,6 +412,17 @@ fn State.send(mut s: State, to: str, text: str, reply_to: str, line: str = "") {
     })
 }
 
+/// How long after its time something due counts as late, and says so. `std.i64.MAX` is how it was before 2 January 2027: a reminder
+/// that was missed while the machine was off came once, and looked as if it were on time.
+pub const LATE_AFTER: i64 = 10 * 60_000
+
+/// What was due, and when, if that is long enough ago to say. Only for what the model is told: words kept for the morning go out
+/// as they were written.
+priv fn late(text: str, at: i64, now: i64, offset: i32) -> str {
+    if at == NEWS || now - at < LATE_AFTER { return text.clone() }
+    "$text\n(Late: this was due ${clock_text(at + offset.to_i64() * 60_000)}, and couldn't come then. Say that it is late when you pass it on.)"
+}
+
 priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
     let .Some(i) = s.due.find_index { d => d.key == key } else { return }
     let due = s.due[i].clone()
@@ -421,7 +432,7 @@ priv fn State.fire(mut s: State, key: str, next: Option<i64>) {
         s.send(due.tell, due.text, "")
     } else {
         s.inbox.push(Arrival {
-            key: key.clone(), from: SCHEDULE.clone(), text: due.text.clone(), at: s.at,
+            key: key.clone(), from: SCHEDULE.clone(), text: late(due.text, due.at, s.at, s.parts.clock ?? 0), at: s.at,
             trust: .Team, read: true, urgent: true, reply_to: "", asked: due.asked,
         })
     }

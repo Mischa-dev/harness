@@ -12,7 +12,9 @@ harness restore FILE --only NAME [--as NEW]        one agent out of it, into the
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 17] = ["settings", "broker.settings", "web.settings", "research", "profile-settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof"]
+/// `assistant`, `developer` and `execution` are what those packs keep to undo what they did, and `profile` the same for a profile.
+/// Without them a restored home had the packs' changes and no way to take them back (found on T3OS, 2 January 2027).
+const WHOLE_HOME: [str; 21] = ["settings", "broker.settings", "web.settings", "research", "profile-settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof", "assistant", "developer", "execution", "profile"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 

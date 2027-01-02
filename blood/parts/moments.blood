@@ -215,7 +215,7 @@ priv fn read_first(job: harness.core.Job, words: str, failed: bool, move events:
     let ask = harness.core.Request {
         system: harness.agent.READER.clone(), tools: [], stable: 0, max_output: 4_096, messages: [.{ role: .User, parts: [.Text(words)] }],
     }
-    events.push(.Thinks { job: job.n, asked, reserve: me.rules.most_for(ask.weight()), offset: me.rules.offset })
+    events.push(.Thinks { job: job.n, asked, reserve: me.rules.most_for_any(ask.weight()), offset: me.rules.offset })
     .{ events, ask: .Some(move ask) }
 }
 

@@ -888,7 +888,7 @@ priv fn Run.serve_job(r: Run, job: harness.core.Job, what: str, op: std.json.Val
 priv fn Run.think(r: Run, op: std.json.Value, asked: u64, tools: Vec<harness.core.ToolSpec>, mut t: Trace) -> harness.script.ToolProblem {
     let .Some(job) = r.job else { return wrong("only a job can ask a model") }
     let request = r.request_of(op, tools) catch { e => { return e } }
-    let most = r.me.rules.most_for(request.weight())
+    let most = r.me.rules.most_for_any(request.weight())
     if most > r.me.rules.reserve && !r.me.state.can_pay(.{ reserve: most, ..r.me.rules }, r.me.now, 1) { return wrong("that is more than there is money to have read") }
     t.ask = .Some(request)
     wait(job, mut t, .Thinks { job: job.n, asked, reserve: most, offset: r.me.rules.offset })

@@ -171,8 +171,19 @@ test "an address that speaks like Anthropic is a provider too" {
         assert w.path == "/main/v1/messages"
     }
     // A key must not go to a stranger in the clear.
-    for bad in ["anthropic=", "anthropic=example.com", "anthropic=http://example.com", "anthropic=https://a b", "anthropic=https://a\nb"] {
+    for bad in ["anthropic=", "anthropic=example.com", "anthropic=http://example.com", "anthropic=https://a b", "anthropic=https://a\nb", "anthropic=http://127.0.0.1.evil.example", "anthropic=http://localhost.evil.example/v1", "http://127.0.0.1.evil.example/v1", "anthropic=http://127.0.0.1@evil.example"] {
         let w = way_to(bad) catch { _ => Way { format: "refused", upstream: "", header: "", path: "", list: "" } }
         assert w.format == "refused"
     }
+    assert way_to("anthropic=http://127.0.0.1:8080/claude")?.upstream == "http://127.0.0.1:8080/claude"
+    assert at_home("http://localhost") && at_home("http://localhost:9/v1") && !at_home("http://localhost.example") && !at_home("https://127.0.0.1")
+}
+
+test "a model of Anthropic's gets the prices of its cache, and others don't" {
+    assert scaled("3", 1, 10) == "0.3" && scaled("3", 5, 4) == "3.75" && scaled("0.8", 5, 4) == "1" && scaled("15", 1, 10) == "1.5"
+    assert scaled("x", 1, 10) == "" && scaled("1.2345678", 1, 1) == "" && scaled("0.25", 1, 10) == "0.025"
+    assert model_block("main", "anthropic", "https://a/v1/messages", "m", ("3", "15")).ends_with("  output 15\n  cache_read 0.3\n  cache_write 3.75\n")
+    assert !model_block("main", "openai", "https://o/v1/chat/completions", "m", ("3", "15")).contains("cache_")
+    // A new price brings the cache's along.
+    assert with_price("model a\n  format anthropic\n  input 3\n  output 15\n  cache_read 0.3\n  cache_write 3.75", "a", ("1", "5")) == "model a\n  input 1\n  output 5\n  cache_read 0.1\n  cache_write 1.25\n  format anthropic"
 }

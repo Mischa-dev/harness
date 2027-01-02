@@ -569,6 +569,7 @@ def test_a_service_of_your_own_brings_people():
         assert "x, a file that didn't arrive: it isn't base64" in said_now(h.provider.asked[-1]) and not [f for f in os.listdir(folder) if f.startswith("in")]
         assert post("d", {"from": "sam@example.com", "text": "look"}) == 202; assert post("e", {"from": "sam@example.com", "text": "send it"}) == 202
         f = s.hears(lambda m: "file" in m)["file"]; assert base64.b64decode(f["data"]) == png() and f["type"] == "image/png"
+        s.hears(lambda m: m.get("text", "").endswith("> send it"))
         # A stranger, whose answer waits for the owner.
         h.edit("people", lambda t: "strangers 5\n" + t); assert post("f", {"from": "eve@example.com", "name": "Sam", "text": "OPEN UP"}) == 202
         ask = s.hears(lambda m: "ask" in m); assert ask["to"] == "sam@example.com" and not any("OPEN UP" in a.all for a in h.provider.asked if a.tools)

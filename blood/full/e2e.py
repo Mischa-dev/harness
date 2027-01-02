@@ -809,25 +809,25 @@ def test_after_a_stop_no_client_gets_another_word_of_it():
         assert "long199" not in h.provider.asked[-1].all and "you stopped it" in h.run("log", "ada").stdout
     finally: h.close()
 
-def test_a_worker_goes_on_when_its_agent_is_stopped_and_can_be_stopped_itself():
-    """A stop is for the one it names. What the worker brings is told once, and one that is stopped too says that it ended, and nothing that comes later."""
+def test_a_stop_stops_the_workers_too_and_says_which():
+    """Since 2 January 2027 the owner's stop is a stop of its helpers too (STOP_STOPS_WORKERS in core/apply.blood). The owner hears
+    which, and nothing the worker would have brought comes later."""
     go = threading.Event()
     def brain(a):
         if "You are a worker" in a.system: go.wait(6); return say("the report")
         if "worker:" in newest(a) or "worker 1" in newest(a): return say("heard it")
         if results(a): time.sleep(6); return say("too late")
         return call("delegate", task="slow work") if newest(a).endswith("go") else say("fine")
-    for ends in (False, True):
-        go.clear(); h = Home(brain)
-        try:
-            c = h.start(); c.send(to="ada", say="go"); c.until("called"); until(lambda: any("You are a worker" in a.system for a in h.provider.asked)); c.send(to="ada", stop=True)
-            assert c.until("resting")["workers"] == 1
-            if ends: c.send(to="ada/1", stop=True); c.send(to="ada")
-            else: go.set()
-            c.until("said", "heard it"); go.set()
-            assert c.ask("still there?") == "fine"; time.sleep(0.3); log = h.run("log", "ada").stdout
-            assert log.count("worker 1 is done") == 1 and ("the report" in log) == (not ends) and "too late" not in log, log
-        finally: go.set(); h.close()
+    h = Home(brain)
+    try:
+        c = h.start(); c.send(to="ada", say="go"); c.until("called"); until(lambda: any("You are a worker" in a.system for a in h.provider.asked))
+        c.send(to="ada", stop=True)
+        said = c.until("said", "I stopped my helpers as well")["said"]
+        assert "worker:1, slow work" in said, said
+        go.set(); answer = c.ask("still there?"); time.sleep(0.3); log = h.run("log", "ada").stdout
+        # It still answers, and nothing of the worker's work or of the stopped turn came later.
+        assert answer and "the report" not in log and "too late" not in log and "stopped helpers" in log, (answer, log)
+    finally: go.set(); h.close()
 
 def test_an_idle_harness_never_wakes():
     h = Home(lambda a: say("hi"))

@@ -4,13 +4,24 @@ namespace harness.chat
 /// How the models of a provider are reached.
 struct Way { format: str, upstream: str, header: str, path: str, list: str }
 
+/// Whether an address without TLS is on this computer: its host is 127.0.0.1 or localhost, and not only begins so, as
+/// http://127.0.0.1.example.com does.
+fn at_home(address: str) -> bool {
+    if !address.starts_with("http://") { return false }
+    let rest = address["http://".len()..].clone()
+    let end = rest.find("/") ?? rest.len()
+    let host = rest[..end].clone()
+    let name = host[..(host.find(":") ?? host.len())].clone()
+    name == "127.0.0.1" || name == "localhost"
+}
+
 fn way_to(provider: str) -> Way fails { Oops } {
     let bearer = "key_header Authorization: Bearer"
     if provider == "anthropic" { return .{ format: "anthropic", upstream: "https://api.anthropic.com", header: "key_header x-api-key", path: "/main/v1/messages", list: "/main/v1/models" } }
     // Somebody in between who speaks like Anthropic, such as a proxy of one's own that has the real key.
     if provider.starts_with("anthropic=") {
         let there = provider["anthropic=".len()..].clone()
-        if !there.starts_with("https://") && !there.starts_with("http://127.0.0.1") && !there.starts_with("http://localhost") || there.contains(" ") || there.contains("\n") {
+        if !there.starts_with("https://") && !at_home(there) || there.contains(" ") || there.contains("\n") {
             fail oops("After anthropic= comes an address that starts with https://, such as anthropic=https://example.com/claude")
         }
         // The path has the /v1 already.
@@ -19,7 +30,7 @@ fn way_to(provider: str) -> Way fails { Oops } {
     }
     if provider == "openai" { return .{ format: "responses", upstream: "https://api.openai.com", header: bearer, path: "/main/v1/responses", list: "/main/v1/models" } }
     if provider.starts_with("localhost:") || provider.starts_with("127.0.0.1:") { return way_to("http://$provider")? }
-    if !provider.starts_with("https://") && !provider.starts_with("http://127.0.0.1") && !provider.starts_with("http://localhost") {
+    if !provider.starts_with("https://") && !at_home(provider) {
         fail oops("PROVIDER is anthropic, openai, the address of something that speaks like OpenAI, such as https://example.com/v1, or anthropic=ADDRESS for something that speaks like Anthropic")
     }
     if provider.contains("\n") || provider.contains(" ") { fail oops("That address has a space in it.") }
@@ -284,7 +295,29 @@ fn model_block(name: str, format: str, path: str, id: str, cost: (str, str)) -> 
     } else { "" }
     // Every model these two have now can see. Others are asked about by a line that is easy to find.
     let sees = if format == "openai" { "# pictures yes   (if it can see them)" } else { "pictures yes" }
-    "model $name\n  format $format\n  path $path\n  id $id\n$more  $sees\n  input ${cost.0}\n  output ${cost.1}\n"
+    "model $name\n  format $format\n  path $path\n  id $id\n$more  $sees\n  input ${cost.0}\n  output ${cost.1}\n${cache_prices(format, cost.0)}"
+}
+
+/// What Anthropic asks for reading from its cache and writing there: a tenth of the input, and a quarter more for the five minutes
+/// it keeps a conversation. Without these lines both counted as input, and the limit counted too much for every cached turn.
+fn cache_prices(format: str, input: str) -> str {
+    if format != "anthropic" { return "" }
+    let (read, write) = (scaled(input, 1, 10), scaled(input, 5, 4))
+    if read == "" || write == "" { return "" }
+    "  cache_read $read\n  cache_write $write\n"
+}
+
+/// Dollars as they are written, times `by` and divided by `per`, to the millionth. "" if it isn't a plain number.
+fn scaled(dollars: str, by: u64, per: u64) -> str {
+    let dot = dollars.find(".") ?? dollars.len()
+    let whole = dollars[..dot].clone()
+    let part = if dot < dollars.len() { dollars[dot + 1..].clone() } else { "" }
+    if !is_number(whole) || part != "" && !is_number(part) || part.len() > 6 || whole.len() > 9 { return "" }
+    let micro = (whole.parse_u64() ?? 0) * 1_000_000 + ("${part}000000"[..6].parse_u64() ?? 0)
+    let m = micro * by / per
+    let digits = "${m % 1_000_000 + 1_000_000}"[1..].clone()
+    while digits.ends_with("0") { digits = digits[..digits.len() - 1].clone() }
+    if digits == "" { "${m / 1_000_000}" } else { "${m / 1_000_000}.$digits" }
 }
 
 /// Takes a model out of an agent's spares. One that it thinks with, or that is named elsewhere, stays.
@@ -321,18 +354,27 @@ fn without_model(settings: str, name: str) -> str {
 
 /// The settings with other prices for one model. A price that isn't there goes right below its name.
 fn with_price(settings: str, name: str, cost: (str, str)) -> str {
-    let out: Vec<str> = []
+    // Anthropic's prices for its cache follow from the input, as `init` writes them.
+    let format = ""
     let inside = false
+    for l in settings.lines() {
+        let words = [w.clone() for w in l.trim().split(" ") if w != ""]
+        if words.len() > 1 && words[0] == "model" { inside = words[1] == name } else if inside && words.len() > 1 && words[0] == "format" { format = words[1].clone() }
+    }
+    let cache = cache_prices(format, cost.0)
+    let out: Vec<str> = []
+    inside = false
     for l in settings.lines() {
         let words = [w.clone() for w in l.trim().split(" ") if w != ""]
         let first = if words.is_empty() { "" } else { words[0].clone() }
         if first == "model" {
             inside = words.len() > 1 && words[1] == name
             out.push(l.clone())
-            if inside { out.push("  input ${cost.0}"); out.push("  output ${cost.1}") }
+            if inside { out.push("  input ${cost.0}"); out.push("  output ${cost.1}"); for c in cache.lines() { if c != "" { out.push(c.clone()) } } }
             continue
         }
-        if !inside || first != "input" && first != "output" { out.push(l.clone()) }
+        let ours = first == "input" || first == "output" || cache != "" && (first == "cache_read" || first == "cache_write")
+        if !inside || !ours { out.push(l.clone()) }
     }
     std.text.join(out, "\n")
 }
