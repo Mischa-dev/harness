@@ -46,6 +46,8 @@ fn told(name: str, e: harness.core.Event) -> Vec<Said> {
             .Interrupted => "it stopped thinking, because something urgent came"
             .Lost => "it was thinking when the harness stopped"
         })
+        // It went on by itself right after, so it is no trouble for its owner.
+        .Refused { said } if harness.core.is_about_thoughts(said.lower()) => note("its tools or settings have changed, so it thinks anew")
         .Refused { said } => note("the model's provider refuses this request${if said == "" { "" } else { ": $said" }}")
         .Finished { text, failed: true, .. } => note("failed: ${brief(text)}")
         .Held { call, why, .. } => [.{ text: "needs your yes: $why", needs_yes: call }]

@@ -609,8 +609,9 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
 }
 
 /// How a provider says that it doesn't take back what its model thought. The newer ones tie each thought to all that was before it: the
-/// system prompt, the tools and every message. OpenAI's are sealed for one account.
-priv fn is_about_thoughts(said: str) -> bool {
+/// system prompt, the tools and every message. OpenAI's are sealed for one account. It is asked again without them, so nobody has to do
+/// anything about it.
+pub fn is_about_thoughts(said: str) -> bool {
     said.contains("thinking") && (said.contains("signature") || said.contains("different conversation") || said.contains("cannot be modified")) || said.contains("encrypted content") || said.contains("encrypted_content")
 }
 

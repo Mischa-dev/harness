@@ -124,7 +124,7 @@ priv fn units_there(root: str) -> Vec<Unit> needs { std.sys.Env, std.sys.Fs } {
     let root = std.sys.Fs.resolve(root) catch { _ => root.clone() }
     let names: Vec<str> = [MAIN]
     for c in CHANNELS { names.push("harness-$c.service") }
-    names.push(PAGE)
+    names.push(PAGE.clone())
     [u.clone() for u in [unit_at(n, "") for n in names] if u.now.starts_with("$MARK$root\n")]
 }
 

@@ -1,0 +1,14 @@
+[
+  { "name": "answers with its pages", "tool": "web", "input": { "question": "When does the library open?" },
+    "host": [{ "fetch": "https://api.anthropic.com/v1/messages", "gives": { "stop_reason": "end_turn", "content": [
+      { "type": "text", "text": "I'll look." }, { "type": "server_tool_use", "id": "a", "name": "web_search", "input": {} }, { "type": "web_search_tool_result", "tool_use_id": "a", "content": [] },
+      { "type": "text", "text": "At nine", "citations": [{ "type": "web_search_result_location", "url": "https://library.example", "title": "Hours" }] }, { "type": "text", "text": ", but not on Sundays." }],
+      "usage": { "input_tokens": 9000, "output_tokens": 100, "server_tool_use": { "web_search_requests": 1 } } } }],
+    "gives": "At nine, but not on Sundays.\n\nFrom:\nHours: https://library.example" },
+  { "name": "says when there is no page", "tool": "web", "input": { "question": "x" },
+    "host": [{ "fetch": "https://api.anthropic.com/v1/messages", "gives": { "content": [{ "type": "text", "text": "Nothing was found." }], "usage": {} } }],
+    "gives": "Nothing was found.\n\nIt names no page for this." },
+  { "name": "says when it is too much", "tool": "web", "input": { "question": "x" }, "host": [{ "fetch": "https://api.anthropic.com/v1/messages", "status": 429, "gives": {} }], "fails": "Try again in a minute" },
+  { "name": "says what was wrong", "tool": "web", "input": { "question": "x" }, "host": [{ "fetch": "https://api.anthropic.com/v1/messages", "status": 400, "gives": { "error": { "message": "no such tool" } } }], "fails": "no such tool" },
+  { "name": "says when it was refused", "tool": "web", "input": { "question": "x" }, "host": [{ "fetch": "https://api.anthropic.com/v1/messages", "gives": { "stop_reason": "refusal", "content": [], "usage": {} } }], "fails": "doesn't want to" }
+]
