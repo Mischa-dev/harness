@@ -1,0 +1,55 @@
+{
+  "description": "For someone who is not technical. Plain words and short messages, no shell or programming tools, and everything that does something asks first. Reminders and a simple morning message.",
+  "extends": ["careful"],
+  "config": {
+    "initiative": 2,
+    "routines": {
+      "morning": { "cron": "0 8 * * *" },
+      "sweep": { "enabled": false },
+      "improve": { "enabled": false }
+    },
+    "limits": {
+      "notifyPerDay": 5,
+      "urgentPerDay": 2,
+      "unaskedTurnsPerDay": 25
+    },
+    "pitches": { "maxOpen": 2 },
+    "tools": { "disabled": ["delegate", "tasks"] },
+    "settings": {
+      "prepared": { "enabled": false },
+      "style": {
+        "length": "brief",
+        "tone": "warm",
+        "format": "plain",
+        "emoji": "sometimes",
+        "explain": "teach",
+        "extra": "Write for someone who does not work with computers. Use everyday words. Never mention files, folders, commands, settings, tools, models or code. One idea per sentence."
+      }
+    }
+  },
+  "policy": {
+    "promoteAfter": 1000,
+    "deny": ["Bash"],
+    "alwaysAsk": [
+      "mcp__*__create*",
+      "mcp__*__update*",
+      "mcp__*__add*",
+      "mcp__*__set*",
+      "mcp__*__write*",
+      "mcp__*__remove*",
+      "mcp__*__move*",
+      "mcp__*__archive*",
+      "mcp__*__reply*",
+      "mcp__*__forward*",
+      "mcp__*__post*",
+      "mcp__*__upload*",
+      "mcp__*__publish*",
+      "mcp__*__book*",
+      "mcp__*__buy*",
+      "mcp__*__order*",
+      "mcp__*__cancel*",
+      "mcp__*__accept*",
+      "mcp__*__decline*"
+    ]
+  }
+}

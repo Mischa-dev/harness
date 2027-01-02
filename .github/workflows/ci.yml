@@ -33,3 +33,18 @@ jobs:
       - run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  # The assistant in experiments/assistant is TypeScript run by Node directly.
+  assistant:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: experiments/assistant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

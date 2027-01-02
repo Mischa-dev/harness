@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  The dashboard's frame. Everything on it is built by the modules in this folder (start at
+  app.js; docs/dashboard.md has the tour). No inline script or style: the server's
+  Content-Security-Policy allows only this folder's own files.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Assistant</title>
+<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<!-- Installing it as an app (src/parts/pocket.ts serves these). The manifest is fetched with the key's cookie. -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111312" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="/web/style.css">
+<script src="/web/theme.js"></script>
+<script type="module" src="/web/app.js"></script>
+<script type="module" src="/web/pocket.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<div class="app" id="app">
+  <aside class="side">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name" id="brand-name">Assistant</span>
+    </div>
+    <nav class="side-nav" id="side-nav" aria-label="Sections"></nav>
+    <div class="side-foot" id="side-foot"></div>
+  </aside>
+  <div class="stage">
+    <header class="top" id="top">
+      <div class="top-status" id="top-status" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span class="top-text">Connecting</span></div>
+      <div class="top-tools" id="top-tools"></div>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+</div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<noscript><p class="noscript">This page needs JavaScript. The same things can be done from the terminal: node main.ts help</p></noscript>
+</body>
+</html>

@@ -1,0 +1,102 @@
+{
+  "description": "Careful to the extreme. Answers only, no network, no writes to system folders, outside content can never reach its memory, never offers \"always allow\", and approvals expire quickly.",
+  "extends": ["careful"],
+  "config": {
+    "initiative": 1,
+    "routines": {
+      "sweep": {
+        "enabled": false
+      },
+      "improve": {
+        "enabled": false
+      }
+    },
+    "limits": {
+      "unaskedTurnsPerDay": 15,
+      "notifyPerDay": 4,
+      "approvalWaitSeconds": 120,
+      "approvalExpiryHours": 1,
+      "unattendedApprovalMinutes": 10
+    },
+    "pitches": {
+      "maxOpen": 1
+    },
+    "search": {
+      "provider": "none"
+    },
+    "sandbox": {
+      "mode": "require",
+      "network": false
+    },
+    "tools": {
+      "disabled": [
+        "pitch",
+        "web_fetch",
+        "web_search",
+        "second_opinion"
+      ]
+    },
+    "settings": {
+      "web": {
+        "onlyAllowed": true,
+        "allow": []
+      }
+    }
+  },
+  "policy": {
+    "mode": "careful",
+    "promoteAfter": 1000,
+    "taintedMemory": "deny",
+    "deny": [
+      "web_fetch",
+      "web_search",
+      "Bash(curl*)",
+      "Bash(wget*)",
+      "Bash(nc *)",
+      "Bash(ncat*)",
+      "Bash(netcat*)",
+      "Bash(socat*)",
+      "Bash(telnet*)",
+      "Bash(ssh*)",
+      "Bash(scp*)",
+      "Bash(sftp*)",
+      "Bash(ftp*)",
+      "Bash(rsync*)",
+      "Bash(git push*)",
+      "Bash(git pull*)",
+      "Bash(git fetch*)",
+      "Bash(git clone*)",
+      "Bash(git remote*)",
+      "Bash(npm install*)",
+      "Bash(npm i *)",
+      "Bash(npx*)",
+      "Bash(pip install*)",
+      "Bash(pip3 install*)",
+      "Bash(brew*)",
+      "Bash(apt*)",
+      "Bash(sudo*)",
+      "Bash(su *)",
+      "Bash(doas*)",
+      "Bash(open *)",
+      "Bash(xdg-open*)",
+      "Read(/etc/*)",
+      "Read(/proc/*)",
+      "Read(/sys/*)",
+      "Write(/etc/*)",
+      "Write(/usr/*)",
+      "Write(/bin/*)",
+      "Write(/sbin/*)",
+      "Write(/lib/*)",
+      "Write(/boot/*)",
+      "Write(/sys/*)",
+      "Write(/proc/*)",
+      "Write(/System/*)",
+      "Write(/Library/*)",
+      "Write(/Applications/*)"
+    ],
+    "alwaysAsk": [
+      "Bash",
+      "mcp__*"
+    ]
+  }
+}

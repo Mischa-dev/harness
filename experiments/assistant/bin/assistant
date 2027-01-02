@@ -1,0 +1,63 @@
+#!/bin/sh
+# Starts the assistant's command line from anywhere: "assistant <command>".
+# Put a symlink to this file on your PATH. It finds its own checkout through the link,
+# picks a Node that is new enough, and runs main.ts with your arguments.
+#
+# A deployment (Agent OS) runs this file with no arguments, which starts the assistant with
+# its dashboard and control API.
+#
+# ASSISTANT_NODE=/path/to/node  use this Node instead of looking for one.
+
+# Follow symlinks to the real file, so the checkout is found however this was started.
+self=$0
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case $target in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+root=$(cd "$(dirname "$self")/.." && pwd -P) || exit 1
+
+# True when the Node at $1 is at least what package.json's "engines" asks for.
+new_enough() {
+  "$1" -e '
+    const want = (require(process.argv[1]).engines?.node ?? "0").replace(/[^0-9.]/g, "").split(".").map(Number)
+    const have = process.versions.node.split(".").map(Number)
+    for (let i = 0; i < 3; i++) {
+      if ((have[i] || 0) > (want[i] || 0)) process.exit(0)
+      if ((have[i] || 0) < (want[i] || 0)) process.exit(1)
+    }
+  ' "$root/package.json" 2>/dev/null
+}
+
+node=
+found=
+# The Node asked for, then the one on the PATH, then where version managers and installers put theirs.
+for candidate in "$ASSISTANT_NODE" "$(command -v node 2>/dev/null)" \
+  "$HOME"/.volta/bin/node "$HOME"/.local/share/mise/shims/node "$HOME"/.asdf/shims/node \
+  "$HOME"/.local/share/fnm/aliases/default/bin/node "$HOME"/.nvm/versions/node/*/bin/node \
+  /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+  [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+  found="$found $candidate"
+  if new_enough "$candidate"; then
+    node=$candidate
+    break
+  fi
+done
+
+if [ -z "$node" ]; then
+  echo "The assistant needs Node 22.18 or newer, and none was found." >&2
+  [ -n "$found" ] && echo "Too old:$found" >&2
+  echo "Install a current Node, or point ASSISTANT_NODE at one." >&2
+  exit 1
+fi
+
+# Help and hints show the name the owner typed.
+ASSISTANT_PROG=${ASSISTANT_PROG:-assistant}
+export ASSISTANT_PROG
+
+if [ $# -eq 0 ] && [ "$AGENTOS_CONTRACT" = "1" ]; then
+  set -- start
+fi
+exec "$node" --disable-warning=ExperimentalWarning "$root/main.ts" "$@"

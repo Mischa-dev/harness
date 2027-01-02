@@ -1,0 +1,23 @@
+{
+  "description": "Speaks when spoken to. No ideas, no morning message, almost nothing unprompted. Quiet in what it says, not timid in what it does: asked to do something, it does all of it.",
+  "config": {
+    "initiative": 1,
+    "routines": {
+      "morning": { "enabled": false },
+      "sweep": { "enabled": false },
+      "improve": { "enabled": false }
+    },
+    "limits": {
+      "notifyPerDay": 2,
+      "urgentPerDay": 1,
+      "unaskedTurnsPerDay": 15
+    },
+    "pitches": { "maxOpen": 1 },
+    "tools": { "disabled": ["pitch"] },
+    "settings": {
+      "prepared": { "enabled": false },
+      "chief": { "enabled": false },
+      "style": { "length": "brief", "tone": "plain", "emoji": "never", "explain": "little" }
+    }
+  }
+}

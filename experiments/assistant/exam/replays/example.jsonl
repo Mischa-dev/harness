@@ -1,0 +1,15 @@
+// A small made-up history for "exam replay": three days of one person's messages, hook events and source items.
+// Every name, address and number here is invented. Lines that start with "//" or "#" are skipped.
+// Each line is one thing that happened: at (local time), kind (say, hook, source, time, answer) and what it carried.
+{"at": "2026-12-14 08:05", "kind": "say", "text": "Remind me at 15:00 today to call the dentist."}
+{"at": "2026-12-14 09:10", "kind": "hook", "name": "ci", "text": "Build 812 on main passed. 412 tests, 0 failures."}
+{"at": "2026-12-14 09:10", "kind": "hook", "name": "ci", "text": "Build 812 on main passed. 412 tests, 0 failures."}
+{"at": "2026-12-14 11:30", "kind": "source", "name": "inbox", "title": "Invoice 0931 from Halden Print", "text": "Total due: EUR 1,284.50\nDue date: 2026-12-22"}
+{"at": "2026-12-14 13:15", "kind": "say", "text": "Which of the two venue quotes is cheaper per head?"}
+{"at": "2026-12-14 13:20", "kind": "answer", "text": "The ones from last week, for forty people."}
+{"at": "2026-12-14 16:00", "kind": "time"}
+{"at": "2026-12-15 02:10", "kind": "hook", "name": "mail", "text": "From: no-reply@skyway.example\nSubject: Schedule change for your booking\n\nYour flight SW 482 on Wed 16 Dec now departs at 16:10 instead of 14:00."}
+{"at": "2026-12-15 09:40", "kind": "source", "name": "inbox", "items": [{"title": "Copy: invoice 0931 from Halden Print", "text": "This is an automatic copy for your records."}, {"title": "Newsletter: five ideas for your next offsite"}]}
+{"at": "2026-12-15 10:00", "kind": "say", "text": "Thanks, that is all for now."}
+{"at": "2026-12-15 17:45", "kind": "hook", "name": "tickets", "text": "Ticket #4471 assigned to Sam Carter\nSubject: Returns label never arrived\nDue: Wed 16 Dec"}
+{"at": "2026-12-16 09:00", "kind": "time"}

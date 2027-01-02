@@ -1,0 +1,49 @@
+{
+  "description": "Runs your day: a morning brief, an evening wrap-up, a weekly review. Prepares work before you ask, keeps open loops moving, and proposes what it would do on its own before doing it. What you ask for, it carries out.",
+  "config": {
+    "initiative": 2,
+    "routines": {
+      "heartbeat": {
+        "everyMinutes": 20
+      },
+      "morning": {
+        "cron": "30 7 * * *"
+      },
+      "sweep": {
+        "cron": "0 11,15 * * 1-5"
+      },
+      "evening": {
+        "prompt": "evening.md",
+        "cron": "30 17 * * 1-5",
+        "minInitiative": 2
+      },
+      "weekly": {
+        "prompt": "weekly-review.md",
+        "cron": "0 16 * * 5",
+        "minInitiative": 2
+      }
+    },
+    "pitches": {
+      "maxOpen": 8
+    },
+    "settings": {
+      "chief": {
+        "enabled": true,
+        "plan": {
+          "cron": "20 7 * * *"
+        }
+      },
+      "prepared": {
+        "enabled": true,
+        "notify": "digest",
+        "maxOpen": 15
+      },
+      "style": {
+        "length": "normal",
+        "tone": "plain",
+        "format": "markdown",
+        "explain": "little"
+      }
+    }
+  }
+}

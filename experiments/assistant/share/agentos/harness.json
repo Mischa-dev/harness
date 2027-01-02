@@ -1,0 +1,9 @@
+{
+  "contract": 1,
+  "id": "assistant",
+  "version": "0.7.0",
+  "entry": "bin/assistant",
+  "model_protocols": ["openai-chat", "anthropic-messages"],
+  "capabilities": ["turns", "mcp-servers", "activity-report", "handoff"],
+  "summary": "A personal assistant that works on its own: memory, schedules, open loops, ideas and approvals, on the Pi agent loop."
+}
