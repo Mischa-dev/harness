@@ -2,6 +2,27 @@
 
 Only what somebody who uses or builds on Harness would notice, newest first. The whole story, with what went wrong, is in [the journal](journal.md), and where the work stands in [WORK.md](../WORK.md). Nothing here is released yet: it is all on the branch `claude/blood-phase-2`.
 
+## 2 January 2027
+
+The first evening with a real model, on a real server. [docs/t3os.md](t3os.md) is how it was set up.
+
+**New**
+- `harness web tailnet`: the page for its owner on any of their machines, behind `tailscale serve`. It believes only root on a socket of its own, and only one login. `harness service install` starts it.
+- `harness init anthropic=ADDRESS MODEL`: a proxy of your own that speaks like Anthropic.
+- The part `packs/research/parts/web.js` looks things up with Claude's web search, without another account. What it costs counts towards the daily limit.
+- The profile `personal` has `harness-prove`, so a line `must` works there.
+
+**Better**
+- An agent answers the one it talks with. Before, a small model sent its owner a message and then told them that it had.
+- It never guesses from a name whether somebody is a he or a she.
+- `harness check` says when a line `must` can't be looked at, because the program for it isn't there.
+- `harness ask --help` shows the help. Before, it waited for more on its input.
+
+**Mended**
+- In a long turn with Claude, putting older results away made Anthropic refuse the next request, because its thoughts are tied to all that was before them. The agent got over it, and after the second time it kept no more thoughts in that conversation. Now it lets go of only those that no longer fit, before anybody refuses them.
+- A backup left out the library of the pack `research`. Now it comes along. A browser that is signed in somewhere only comes with `--with-keys`.
+- The page: "You haven't talked yet" stayed after the first message, words that were meant for the model stood under a new reminder, and a message sent in the moment of a reconnect was there only after the page was loaded again.
+
 ## 28 December 2026
 
 **New**

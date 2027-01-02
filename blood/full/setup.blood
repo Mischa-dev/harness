@@ -42,6 +42,8 @@ fn check(root: str) -> bool needs { Machine } fails { std.sys.IoError, Oops, har
             for secret in [root.clone(), "$root/keys"] {
                 if std.sys.Fs.exists(secret)? && hands.shows(secret)? { say("$name can read $secret, because every program can see the folder of this machine that it is in. Move this home somewhere else.\n"); wrong += 1 }
             }
+            let prover: Option<str> = try beside("harness-prove")
+            if me.rules.proves && prover is .None { say("$name has a line `must` or `should`, and the program `harness-prove` that looks isn't next to `harness`. So nothing it does is ever called verified. Install the archive of a profile that has it, such as `complete`.\n"); wrong += 1 }
             if !me.reach.is_empty() { let why = wrong_to("harness-reach", me.reach)?; for l in why.lines() { say("$name: $l\n"); wrong += 1 } }
             if !me.reach.is_empty() && me.programs.is_empty() { say("$name has lines `reach`, and runs no programs that could use them. `harness set $name run npm` would let it.\n"); wrong += 1 }
             if !me.programs.is_empty() && !std.sys.Fs.exists(home.bwrap)? { say("$name may run programs, but there is no bubblewrap at ${home.bwrap}, so it can't.\n"); wrong += 1 }

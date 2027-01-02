@@ -12,7 +12,7 @@ harness restore FILE --only NAME [--as NEW]        one agent out of it, into the
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 14] = ["settings", "broker.settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof"]
+const WHOLE_HOME: [str; 17] = ["settings", "broker.settings", "web.settings", "research", "profile-settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 
@@ -60,7 +60,7 @@ fn backup_command(root: str, given: Vec<str>) needs { Plain } fails { std.sys.Io
     } else { for name in WHOLE_HOME { if std.sys.Fs.exists("$root/$name")? { bag.take(name)? } } }
     if only == "" {
         // The store is in it as lives. What starts with `harness.` is there while it runs, and what starts with a dot isn't finished.
-        for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && e.name != "cache" && e.name != "agents.lock" && !e.name.starts_with("broker.sock") && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
+        for e in std.sys.Fs.list(root)? { if e.name != "store" && e.name != "keys" && e.name != "cache" && e.name != "agents.lock" && !e.name.starts_with("broker.sock") && !e.name.starts_with("web.sock") && !e.name.starts_with("harness.") && !e.name.starts_with(".") && !WHOLE_HOME.any({ n => n == e.name }) { bag.left.push("$root/${e.name}, which isn't the harness's") } }
         if std.sys.Fs.exists("$root/keys")? { if keys { bag.take("keys")? } else { bag.no_keys()? } }
         for s in bag.secret { if !s.starts_with("$root/") { bag.left.push("$s, a key outside of $root") } }
     } else { bag.left.push("Models, keys, servers, parts and channels, as they are the home's") }
@@ -133,6 +133,8 @@ priv fn Bag.take(mut b: Bag, path: str) needs { std.sys.Fs } fails { std.sys.IoE
         .Dir => {
             // Copies of work, and pictures of it. What was found is in the lives.
             if path == "proof" && !b.files { b.left.push("Copies and pictures of work that was checked, in $full (--with-files takes them)"); return }
+            // The library of the pack `research` comes along. Its browser may be signed in somewhere, which is as good as a key.
+            if words.len() == 3 && words[0] == "research" && name == "browser" && !b.keys { b.left.push("The browser of ${words[1]} and where you signed in with it, in $full (--with-keys takes it)"); return }
             // Sockets and what is made anew at each start.
             if words.len() == 2 && words[0] == "beside" && name.starts_with(".") { return }
             // Tens of megabytes that npm or PyPI have as well. What the server keeps is in the folder next to it.

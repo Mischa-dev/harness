@@ -241,7 +241,7 @@ pub fn remind(args: std.json.Value, to: str, me: harness.policy.Caller) -> harne
             fail problem("you have that one already, as you promised it to your owner: ${if d.at == harness.core.NEWS { "when it happens" } else { "${harness.core.clock_text(d.at + me.rules.offset.to_i64() * 60_000)}${d.goes_on(me.rules.offset)}" }}: ${harness.core.brief(d.text)}. It stays like that until your owner says otherwise")
         }
     }
-    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${due.goes_on(me.rules.offset)}. ${if repeat is .Once { "That" } else { "The first" }} is ${days_off(at, me)}.${if repeat is .Until { .. } { "" } else { next_two(due, me) }}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${harness.core.brief(due.text)}. If it is something for you to do, set it again without `to`." }}"
+    let text = "Set for ${harness.core.clock_text(at + me.rules.offset.to_i64() * 60_000)}${due.goes_on(me.rules.offset)}. ${if repeat is .Once { "That" } else { "The first" }} is ${days_off(at, me)}.${if repeat is .Until { .. } { "" } else { next_two(due, me) }}${if due.tell == "" { "" } else { " ${due.tell} gets exactly this then, and you don't wake: ${with_end(due.text)} If it is something for you to do, set it again without `to`." }}"
     // Models count the weeks wrong, and set a line of cron for another minute than the one they tell their owner.
     if repeat.step() is .Some(.Cron(_)) && given is .Some(g) && g != at { text.push(" That isn't the `at` you gave, when the line doesn't come.") }
     let day: i64 = 86_400_000
@@ -348,6 +348,9 @@ priv fn each_past(name: str, each: (u32, harness.core.Entry) -> ()) needs { harn
 
 /// What `say` answers when the words are on their way.
 pub const SENT: str = "Sent."
+
+/// Words of somebody else within a sentence, with one full stop after them and not two.
+priv fn with_end(text: str) -> str { let t = harness.core.brief(text); if t.ends_with(".") || t.ends_with("!") || t.ends_with("?") { t } else { "$t." } }
 
 priv fn did(text: str, move events: Vec<harness.core.Event>) -> harness.policy.Output { .{ text: text.clone(), events } }
 

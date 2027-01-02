@@ -17,9 +17,33 @@ pub fn main() -> u8 {
     provide { std.sys.Host, harness.front.Room.Talk } {
         std.sys.Process.ignore_sigpipe()
         let root = std.sys.Env.var("HARNESS_HOME") ?? "${std.sys.Env.var("HOME") ?? "/root"}/.harness"
-        try { harness.front.serve("$root/harness.sock", std.os.args(), .{ name: "harness web", port: 8791 })?; 0 } catch {
+        let args = std.os.args()
+        let page = harness.front.Page { name: "harness web", port: 8791 }
+        try {
+            if args.len() == 1 && args[0] == "tailnet" {
+                let way_in = gate(root)?
+                // Held for as long as this runs, so there is never a second one.
+                let lock = std.sys.Fs.open("${way_in.path}.lock", .ReadWriteCreate)?
+                defer std.sys.Fs.close_quiet(move lock)
+                std.sys.Fs.lock(lock, .ExclusiveNonBlocking) catch { _ => fail harness.front.Oops { what: "The page runs already. With systemd: systemctl --user status harness-web" } }
+                // One that was ended leaves its socket behind.
+                let _ = try std.sys.Fs.remove(way_in.path)
+                harness.front.serve_gate("$root/harness.sock", way_in, page)?
+            }
+            else { harness.front.serve("$root/harness.sock", args, page)? }
+            0
+        } catch {
             harness.front.Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
+            harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
         }
     }
+}
+
+/// Where the page is for other machines, and for whom.
+priv fn gate(root: str) -> harness.front.Gate needs { std.sys.Fs } fails { harness.front.Oops, harness.settings.Problem } {
+    let file = "$root/web.settings"
+    let there: Option<Vec<u8>> = try std.sys.Fs.read(file)
+    let .Some(bytes) = there else { fail harness.front.Oops { what: "There is no $file yet, which says where the page is and for whom. docs/t3os.md has one." } }
+    gate_in(root, file, std.text.from_utf8_lossy(bytes))?
 }

@@ -31,7 +31,8 @@ harness init PROVIDER MODEL [INPUT OUTPUT] < KEY
                                  the same without questions, for a script
 
 PROVIDER is anthropic, openai, or the address of something that speaks like OpenAI, such as
-http://localhost:11434/v1. INPUT and OUTPUT are what a million tokens cost in dollars, so that the daily
+http://localhost:11434/v1. For a proxy of your own that speaks like Anthropic it is
+anthropic=https://example.com/claude. INPUT and OUTPUT are what a million tokens cost in dollars, so that the daily
 limit works.
 
 Everything is in one folder, ~/.harness or HARNESS_HOME. You can move it when nothing runs.
@@ -150,6 +151,19 @@ It is only for this machine: it listens on 127.0.0.1, and the address works for 
 ctrl-c, and the agents go on. From somewhere else, bring the port over with ssh and open the same address:
 
 ssh -L 8791:127.0.0.1:8791 THE_MACHINE
+
+With Tailscale it can always be there, at one address for all of your own machines and your phone. Write into
+~/.harness/web.settings
+
+address https://THE_MACHINE.YOUR-TAILNET.ts.net:8443
+who YOU@EXAMPLE.COM
+
+and then
+
+harness service install     runs it beside the harness, as `harness web tailnet`
+sudo tailscale serve --bg --https=8443 unix:$$HOME/.harness/web.sock
+
+Nobody else gets in, and nothing of it is on the internet.
 """
 
 const SCRIPTS: str = """

@@ -13,11 +13,15 @@ test "a unit has the paths as systemd reads them, and nothing of the owner's sur
 test "a path that systemd would read as something else makes no unit" {
     for bad in ["/a\nExecStart=/bin/sh", "/a$$HOME", "/a\"b", "/a\\b", "/a'b"] {
         assert (try { let _ = main_unit(bad, "/h", "")?; false } catch { Oops { .. } => true })
-        assert (try { let _ = channel_unit("/r", "telegram", bad, "")?; false } catch { Oops { .. } => true })
+        assert (try { let _ = side_unit("/r", "about", bad, "", "")?; false } catch { Oops { .. } => true })
     }
 }
 
 test "a channel comes after the harness and brings it along" {
-    let lines = in_lines(channel_unit("/r", "telegram", "/p/telegram", "/bin")?)
+    let lines = in_lines(side_unit("/r", "about", "/p/telegram", "", "/bin")?)
     for l in ["After=harness.service", "Wants=harness.service", "ExecStart=\"/p/telegram\"", "Restart=on-failure"] { assert lines.contains(l) }
+}
+
+test "the page for other machines is the same program in another way" {
+    assert in_lines(side_unit("/r", "about", "/p/web", " tailnet", "/bin")?).contains("ExecStart=\"/p/web\" tailnet")
 }

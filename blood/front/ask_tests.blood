@@ -47,3 +47,29 @@ test "work of the program's own is asked for in the same way" {
         assert judge(ours, bad) is .Refuse(_, _)
     }
 }
+
+fn known() -> House { House { name: "harness web", host: "box.tail.ts.net:8443", place: "", cookie: "", token: "", who: "sam@example.com", shut: ["100.64.0.1"] } }
+
+fn knows(method: str, path: str) -> Ask { Ask { host: "localhost", named: "box.tail.ts.net:8443", cookie: "", who: "sam@example.com", from: "100.64.0.2", origin: if method == "POST" { "https://box.tail.ts.net:8443" } else { "" }, ..asks(method, path) } }
+
+test "behind somebody who knows who asks, the owner comes in from anywhere but where nobody may" {
+    assert judge(known(), knows("GET", "/")) is .Get("")
+    // By a link on another page, or typed.
+    assert judge(known(), Ask { site: "cross-site", ..knows("GET", "/") }) is .Get("")
+    assert judge(known(), Ask { site: "none", ..knows("GET", "/") }) is .Get("")
+    assert judge(known(), knows("GET", "/script.js")) is .Get("script.js")
+    assert judge(known(), knows("GET", "/watch")) is .Watch
+    assert judge(known(), knows("POST", "/send")) is .Send("w", "{\"to\":\"ada\"}")
+    let good = knows("POST", "/send")
+    for bad in [
+        Ask { who: "", ..good.clone() }, Ask { who: "eve@example.com", ..good.clone() }, Ask { from: "100.64.0.1", ..good.clone() },
+        Ask { named: "evil.example", ..good.clone() }, Ask { named: "localhost:8443", ..good.clone() }, Ask { origin: "", ..good.clone() },
+        Ask { origin: "http://box.tail.ts.net:8443", ..good.clone() }, Ask { origin: "https://evil.example", ..good.clone() },
+        Ask { site: "cross-site", ..good.clone() }, Ask { site: "same-site", ..good.clone() }, Ask { site: "none", ..good.clone() },
+        Ask { site: "cross-site", ..knows("GET", "/watch") }, Ask { who: "", ..knows("GET", "/") },
+    ] { assert judge(known(), bad) is .Refuse(403, _) }
+    assert judge(known(), Ask { kind: "text/plain", ..good.clone() }) is .Refuse(415, _)
+    assert judge(known(), knows("POST", "/do")) is .Refuse(404, _)
+    // Who somebody says they are counts for nothing where nobody in front of it checks that.
+    assert code(Ask { cookie: "", who: "sam@example.com", ..asks("POST", "/place/send") }) == 401
+}

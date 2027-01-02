@@ -18,6 +18,11 @@ pub struct House {
     pub token: str
     /// Its page asks the program itself for things too, and not only the harness.
     pub works: bool = false
+    /// Whom the one in front of it has to name, or empty. Then the page is for this person at any browser, and not for a browser that
+    /// had the address. See `Gate`.
+    pub who: str = ""
+    /// Machines from which nobody may come, whoever they say they are.
+    pub shut: Vec<str> = []
 }
 
 /// A request, as far as it matters.
@@ -31,6 +36,10 @@ pub struct Ask {
     pub cookie: str = ""
     pub kind: str = ""
     pub watch: str = ""
+    /// Who it is, from which machine, and which name the browser used, as the one in front of it says. `host` is only the socket then.
+    pub who: str = ""
+    pub from: str = ""
+    pub named: str = ""
     pub body: str = ""
 }
 
@@ -53,6 +62,7 @@ pub enum What {
 const COOKIE: str = "harness"
 
 pub fn judge(house: House, a: Ask) -> What {
+    if house.who != "" { return judge_known(house, a) }
     // A page from elsewhere can give this machine a name of its own, but the browser says which one it used.
     let port = house.host[house.host.find(":") ?? 0..].clone()
     if a.host != house.host && a.host != "localhost$port" { return .Refuse(403, "This is ${house.host}, and nothing else.") }
@@ -66,7 +76,26 @@ pub fn judge(house: House, a: Ask) -> What {
     // Another port of this machine is the same site for a browser, and gets the cookie sent along.
     if a.site != "" && a.site != "same-origin" && !(a.site == "none" && a.method == "GET") { return .Refuse(403, "Another page can't ask for this.") }
     if a.origin != "" && a.origin != "http://${a.host}" { return .Refuse(403, "Another page can't ask for this.") }
-    let what = a.path[house.place.len() + 2..].clone()
+    asked(house, a, a.path[house.place.len() + 2..].clone())
+}
+
+/// The same behind somebody who knows who asks, such as `tailscale serve`. There is no address that works once and no cookie, so all
+/// that keeps another page from asking in the owner's name is what the browser says about where a request comes from.
+priv fn judge_known(house: House, a: Ask) -> What {
+    if a.named != house.host { return .Refuse(403, "This is ${house.host}, and nothing else.") }
+    if !same(a.who, house.who) || house.shut.any({ m => m == a.from }) { return .Refuse(403, "This page is for its owner.") }
+    if a.method != "GET" && a.method != "POST" { return .Refuse(405, "GET and POST only.") }
+    if a.method == "GET" && a.path == "/favicon.ico" { return .Nothing }
+    if !a.path.starts_with("/") { return .Refuse(404, "There is nothing here.") }
+    // A link from anywhere may lead to the page. It has nothing in it, and nobody can show it in a frame.
+    let page = a.method == "GET" && a.path == "/"
+    if !page && a.site != "" && a.site != "same-origin" && !(a.site == "none" && a.method == "GET") { return .Refuse(403, "Another page can't ask for this.") }
+    if !page && a.origin != "" && a.origin != "https://${house.host}" { return .Refuse(403, "Another page can't ask for this.") }
+    asked(house, a, a.path[1..].clone())
+}
+
+/// What somebody wants who may be here.
+priv fn asked(house: House, a: Ask, move what: str) -> What {
     if a.method == "POST" {
         if a.origin == "" { return .Refuse(403, "This has to say where it comes from.") }
         if what != "send" && !(what == "do" && house.works) { return .Refuse(404, "There is nothing here.") }

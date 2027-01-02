@@ -189,7 +189,7 @@ function title(g) {
   if (bad) s.append(make("span", {className: "failed", textContent: one ? "  failed" : `  ${bad} failed`}));
   else if (open) s.append(" \u2026");
   // What a model says of a time and what it set aren't always the same, so its owner sees what was set.
-  for (const t of g.all) if (t.tool === "remind" && t.gave && !t.failed) s.append(make("span", {className: "set", textContent: brief(clean(t.gave), 200)}));
+  for (const t of g.all) if (t.tool === "remind" && t.gave && !t.failed) s.append(make("span", {className: "set", textContent: brief(clean(t.gave).split(/ \S+ gets exactly this then/)[0], 200)}));
 }
 function step(s) {
   if (past) return;
@@ -221,7 +221,9 @@ function life(v) {
   if (v.id === "earlier") { stuck = false; const from = scroll.scrollHeight - scroll.scrollTop; log.prepend(box); scroll.scrollTop = scroll.scrollHeight - from; }
   else {
     live = null; steps = null; log.replaceChildren(box);
-    if (!v.things.length) log.append(make("p", {className: "note", textContent: `You haven't talked with ${me} yet. Write something below.`}));
+    // What was written while this was on its way isn't in it yet.
+    if (v.id === "newest") for (const m of mine.values()) if (m.e && !m.kept) log.append(m.e);
+    if (!log.childNodes.length) log.append(make("p", {className: "note", textContent: `You haven't talked with ${me} yet. Write something below.`}));
     if (v.id === "place") { const e = log.querySelector(`[data-n="${Number(target)}"]`); stuck = false; (e ?? log).scrollIntoView({block: "center"}); e?.classList.add("here"); $("down").hidden = false; }
     else bottom();
   }
@@ -314,9 +316,11 @@ async function send() {
   // What may have arrived although nobody said so keeps its number, and the harness takes a number once.
   const u = unsure, key = u?.of === me && u.words === words && u.files.length === files.length && u.files.every((f, i) => f === files[i]) ? u.key : `web ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`;
   const along = files; files = []; goes();
+  // That nobody had talked yet isn't so any more.
+  $("log").querySelector(".note:only-child")?.remove();
   if (words) written.push(words); back = written.length; say.value = ""; grow(); suggest();
-  settle(); steps = null; mine.set(key, {words}); trouble("");
-  add(said("you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); bottom(); start();
+  settle(); steps = null; const own = {words}; mine.set(key, own); trouble("");
+  own.e = add(said("you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); bottom(); start();
   if (!await tell({to: me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}}) && came !== key) { unsure = {of: me, words, files: along, key}; mine.delete(key); files = along; goes(); trouble("Nobody said that this arrived. It is still here to send again."); say.value = words; grow(); $("log").lastChild?.remove(); busy = false; standing(); } else unsure = null;
 }
 let unsure = null, came = "";

@@ -44,8 +44,10 @@ fn State.trim(mut s: State) {
     s.context -= std.num.min<u64>(s.context, s.spare() / 8)
     s.gone = true
     let old = s.messages.len() - std.num.min<u64>(s.messages.len(), NEWEST)
+    let changed = s.messages.len()
     // The line about each picture stays, and the start of the conversation changes here anyway.
     for i in 0..old {
+        if s.messages[i].parts.any({ p => p is .Image { .. } || p is .Result { text, .. } && text.len() > LONG_RESULT }) { changed = std.num.min<u64>(changed, i) }
         if s.messages[i].parts.any({ p => p is .Image { .. } }) { s.messages[i].parts = [p.clone() for p in s.messages[i].parts if !(p is .Image { .. })] }
     }
     let i: u64 = 0
@@ -54,6 +56,13 @@ fn State.trim(mut s: State) {
         if i > old { break }
         m.put_away_results()
     }
+    s.forget_thoughts_after(changed)
+}
+
+/// Anthropic ties each thought to every message before it, and refuses the request if one of those was changed. What was thought before
+/// message `changed` still holds, and the other providers' thoughts aren't tied to anything.
+fn State.forget_thoughts_after(mut s: State, changed: u64) {
+    for i in changed..s.messages.len() { s.messages[i].parts.retain { p => !(p is .Opaque(t) && (t.starts_with("{\"type\":\"thinking\"") || t.starts_with("{\"type\":\"redacted_thinking\""))) } }
 }
 
 /// Leaves the start of each long result.

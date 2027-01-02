@@ -16,6 +16,20 @@ pub struct Page {
     pub place: str = ""
 }
 
+/// How a page is reached from other machines: by way of somebody who takes requests over https, knows who sends them, and says so. That
+/// is `tailscale serve`, which takes away what a sender says about that themself. It comes in by a socket that only root may use, so no
+/// other program here can say that it is somebody.
+pub struct Gate {
+    /// The socket.
+    pub path: str
+    /// What a browser calls this place, with its port if it has one.
+    pub host: str
+    /// The one person who may come in, as Tailscale calls them.
+    pub who: str
+    /// Addresses of machines from which nobody may.
+    pub shut: Vec<str>
+}
+
 /// An answer to something the page asked the program for.
 pub struct Done { pub id: u64, pub body: str }
 
@@ -69,6 +83,22 @@ pub fn serve(socket: str, args: Vec<str>, page: Page)
     let house = House { name: page.name.clone(), host: "127.0.0.1:${std.sys.Net.local_port(listener)?}", place: if page.place == "" { secret()? } else { page.place.clone() }, cookie: secret()?, token: secret()?, works: Room.works() }
     let person = std.sys.Stdio.is_tty(0)
     say("Open this in your browser:\n\n  http://${house.host}/${house.token}\n\nIt works once${if person { ". Enter makes another one" } else { "" }}. Ctrl-c ends the page, and the agents go on.\n")
+    go_on(socket, listener, mut house, person)?
+}
+
+/// The same page for one person on any of their machines, always at the same address.
+pub fn serve_gate(socket: str, gate: Gate, page: Page)
+    needs { Room, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Unix } fails { std.sys.IoError, Oops } {
+    let listener = std.sys.Unix.listen_with_mode(gate.path, 64, 384)?
+    defer std.sys.Net.close_quiet(move listener)
+    let house = House { name: page.name.clone(), host: gate.host.clone(), place: "", cookie: "", token: "", works: Room.works(), who: gate.who.clone(), shut: gate.shut.clone() }
+    say("The page is at https://${house.host} for its owner. What has to lead there: ${gate.path}\n")
+    go_on(socket, listener, mut house, false)?
+}
+
+/// Answers browsers for as long as the program runs.
+priv fn go_on(socket: str, listener: std.os.Fd, mut house: House, person: bool)
+    needs { Room, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Unix } fails { std.sys.IoError, Oops } {
     let poller = std.sys.Poll.open()?
     defer { let _ = try std.sys.Poll.close(mut poller) }
     std.sys.Poll.register_fd(mut poller, listener.borrow(), .{ raw: DOOR }, std.sys.Interest.of(.Readable))?
@@ -83,7 +113,7 @@ pub fn serve(socket: str, args: Vec<str>, page: Page)
         if Room.busy() { wait = .Some(std.num.min<u64>(wait ?? GLANCE, GLANCE)) }
         let _ = std.sys.Poll.wait(mut poller, mut events, wait)?
         for e in events {
-            if e.token.raw == DOOR { count += 1; let_in(listener, count, mut poller, mut tabs); continue }
+            if e.token.raw == DOOR { count += 1; let_in(listener, house.who != "", count, mut poller, mut tabs); continue }
             if e.token.raw == KEYBOARD {
                 let typed = std.bytes.Bytes.new()
                 if (std.sys.Stdio.read_in(mut typed) ?? 0) == 0 { let _ = try std.sys.Poll.deregister(mut poller, 0); continue }

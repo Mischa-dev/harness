@@ -161,3 +161,18 @@ test "a note has a name of its own, so the next one that begins alike doesn't ta
     assert harness.line.name_and_text("I love cheese, and I mean all of the kinds that there are")  == ("I love cheese and I mean all of the kinds", "I love cheese, and I mean all of the kinds that there are")
     assert harness.line.name_and_text("Remember this. The code: 4711").0 == "Remember this The code 4711"
 }
+
+test "an address that speaks like Anthropic is a provider too" {
+    for (given, upstream) in [("anthropic", "https://api.anthropic.com"), ("anthropic=https://example.com/claude", "https://example.com/claude"), ("anthropic=https://example.com:7443/claude/v1/", "https://example.com:7443/claude")] {
+        let w = way_to(given) catch { _ => Way { format: given.clone(), upstream: "", header: "", path: "", list: "" } }
+        assert w.upstream == upstream
+        assert w.format == "anthropic"
+        assert w.header == "key_header x-api-key"
+        assert w.path == "/main/v1/messages"
+    }
+    // A key must not go to a stranger in the clear.
+    for bad in ["anthropic=", "anthropic=example.com", "anthropic=http://example.com", "anthropic=https://a b", "anthropic=https://a\nb"] {
+        let w = way_to(bad) catch { _ => Way { format: "refused", upstream: "", header: "", path: "", list: "" } }
+        assert w.format == "refused"
+    }
+}

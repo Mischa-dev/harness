@@ -7,10 +7,20 @@ struct Way { format: str, upstream: str, header: str, path: str, list: str }
 fn way_to(provider: str) -> Way fails { Oops } {
     let bearer = "key_header Authorization: Bearer"
     if provider == "anthropic" { return .{ format: "anthropic", upstream: "https://api.anthropic.com", header: "key_header x-api-key", path: "/main/v1/messages", list: "/main/v1/models" } }
+    // Somebody in between who speaks like Anthropic, such as a proxy of one's own that has the real key.
+    if provider.starts_with("anthropic=") {
+        let there = provider["anthropic=".len()..].clone()
+        if !there.starts_with("https://") && !there.starts_with("http://127.0.0.1") && !there.starts_with("http://localhost") || there.contains(" ") || there.contains("\n") {
+            fail oops("After anthropic= comes an address that starts with https://, such as anthropic=https://example.com/claude")
+        }
+        // The path has the /v1 already.
+        let bare = (there.strip_suffix("/") ?? there).clone()
+        return .{ format: "anthropic", upstream: if bare.ends_with("/v1") { bare[..bare.len() - 3].clone() } else { bare }, header: "key_header x-api-key", path: "/main/v1/messages", list: "/main/v1/models" }
+    }
     if provider == "openai" { return .{ format: "responses", upstream: "https://api.openai.com", header: bearer, path: "/main/v1/responses", list: "/main/v1/models" } }
     if provider.starts_with("localhost:") || provider.starts_with("127.0.0.1:") { return way_to("http://$provider")? }
     if !provider.starts_with("https://") && !provider.starts_with("http://127.0.0.1") && !provider.starts_with("http://localhost") {
-        fail oops("PROVIDER is anthropic, openai, or the address of something that speaks like OpenAI, such as https://example.com/v1")
+        fail oops("PROVIDER is anthropic, openai, the address of something that speaks like OpenAI, such as https://example.com/v1, or anthropic=ADDRESS for something that speaks like Anthropic")
     }
     if provider.contains("\n") || provider.contains(" ") { fail oops("That address has a space in it.") }
     let there = if provider.ends_with("/") { provider[..provider.len() - 1].clone() } else { provider.clone() }

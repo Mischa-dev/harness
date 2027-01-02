@@ -609,8 +609,9 @@ priv fn State.failed(mut s: State, at: i64, why: Failure, retry_after_ms: u64) {
 }
 
 /// How a provider says that it doesn't take back what its model thought. The newer ones tie each thought to all that was before it: the
-/// system prompt, the tools and every message. OpenAI's are sealed for one account.
-priv fn is_about_thoughts(said: str) -> bool {
+/// system prompt, the tools and every message. OpenAI's are sealed for one account. It is asked again without them, so nobody has to do
+/// anything about it.
+pub fn is_about_thoughts(said: str) -> bool {
     said.contains("thinking") && (said.contains("signature") || said.contains("different conversation") || said.contains("cannot be modified")) || said.contains("encrypted content") || said.contains("encrypted_content")
 }
 
@@ -631,7 +632,12 @@ priv fn is_about_length(said: str) -> bool { ["context", "too long", "too large"
 
 /// Leaves the start and the end of every long message that is in sight, and the start of older results. `more` has the rest.
 priv fn State.shorten(mut s: State) {
+    let changed = s.messages.len()
+    for i in 0..s.messages.len() {
+        if s.messages[i].role is .User && s.messages[i].parts.any({ p => p is .Text(t) && in_view(t, 0) != t }) { changed = std.num.min<u64>(changed, i) }
+    }
     for m in mut s.messages { if m.role is .User { for p in mut m.parts { if p is .Text(t) { p = .Text(in_view(t, 0)) } } } }
+    s.forget_thoughts_after(changed)
     s.trim()
 }
 

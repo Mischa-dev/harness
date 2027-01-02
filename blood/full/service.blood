@@ -99,6 +99,8 @@ priv fn remove_service(root: str) needs { Plain } fails { std.sys.IoError, Oops 
 const MAIN: str = "harness.service"
 /// Those that come with it. Their programs have the same names.
 const CHANNELS: [str; 2] = ["telegram", "webhook"]
+/// The page for other machines, in a home that has `web.settings`.
+const PAGE: str = "harness-web.service"
 
 priv fn unit_folder() -> str needs { std.sys.Env } {
     let set = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
@@ -110,7 +112,8 @@ priv fn units_for(root: str) -> Vec<Unit> needs { Plain } fails { std.sys.IoErro
     let path = std.sys.Env.var("PATH") ?? "/usr/local/bin:/usr/bin:/bin"
     let root = std.sys.Fs.resolve(root)?
     let out = [unit_at(MAIN, main_unit(root, beside("harness")?, path)?)]
-    for c in CHANNELS { if std.sys.Fs.exists("$root/channels/$c/settings")? { out.push(unit_at("harness-$c.service", channel_unit(root, c, beside(c)?, path)?)) } }
+    for c in CHANNELS { if std.sys.Fs.exists("$root/channels/$c/settings")? { out.push(unit_at("harness-$c.service", side_unit(root, "Agents reached through $c", beside(c)?, "", path)?)) } }
+    if std.sys.Fs.exists("$root/web.settings")? { out.push(unit_at(PAGE, side_unit(root, "The page to talk with agents, for the owner's other machines", beside("web")?, " tailnet", path)?)) }
     out
 }
 
@@ -121,6 +124,7 @@ priv fn units_there(root: str) -> Vec<Unit> needs { std.sys.Env, std.sys.Fs } {
     let root = std.sys.Fs.resolve(root) catch { _ => root.clone() }
     let names: Vec<str> = [MAIN]
     for c in CHANNELS { names.push("harness-$c.service") }
+    names.push(PAGE.clone())
     [u.clone() for u in [unit_at(n, "") for n in names] if u.now.starts_with("$MARK$root\n")]
 }
 
@@ -143,16 +147,17 @@ WantedBy=default.target
 """
 }
 
-fn channel_unit(root: str, name: str, program: str, path: str) -> str fails { Oops } {
+/// A program that goes with the harness. `words` is what it is started with.
+fn side_unit(root: str, about: str, program: str, words: str, path: str) -> str fails { Oops } {
     """
 $MARK$root
 [Unit]
-Description=Agents reached through $name
+Description=$about
 After=$MAIN
 Wants=$MAIN
 
 [Service]
-ExecStart="${specified(program)?}"
+ExecStart="${specified(program)?}"$words
 ${around(root, path)?}
 
 [Install]
