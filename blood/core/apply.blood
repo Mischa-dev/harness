@@ -65,8 +65,6 @@ pub fn State.apply(mut s: State, entry: Entry) {
             s.take_reply(reply)
         }
         .Parted { from } => {
-            // A copy has none of the helpers, so the stop has none to stop and nothing to say about them.
-            s.workers.clear()
             s.apply(.{ at: s.at, event: .Halted })
             s.aside.clear()
             s.inbox.clear()
@@ -196,7 +194,6 @@ pub fn State.apply(mut s: State, entry: Entry) {
             if s.turn is .Some(t) && t.job != 0 { s.drop_job(t.job) }
             s.turn = .None
             s.drop_claim()
-            if STOP_STOPS_WORKERS && !s.workers.is_empty() { s.stop_workers() }
         }
         .GaveUp => {
             if s.asking || s.calls.len() > 0 { return }
@@ -413,28 +410,6 @@ fn State.send(mut s: State, to: str, text: str, reply_to: str, line: str = "") {
         n: s.numbered, id: "", name: SAY, phase: .Waiting, reply_to: reply_to.clone(),
         arguments: "{\"to\":${std.json.encode(to)},\"text\":${std.json.encode(text)}}",
     })
-}
-
-/// Whether the owner's stop stops the agent's helpers too. False is how it was before 2 January 2027: they went on, and reported.
-pub const STOP_STOPS_WORKERS: bool = true
-
-/// The note that says which helpers a stop stopped.
-pub const STOPPED_WORKERS: str = "stopped helpers"
-
-/// Lets every helper go, says which to the owner, and leaves a note with what it takes to start them again.
-priv fn State.stop_workers(mut s: State) {
-    let lines: Vec<str> = []
-    for w in std.mem.take(mut s.workers) {
-        let _ = s.report_to_job(w, "It was stopped by the owner before it was done.")
-        lines.push("worker:${w.n}, ${brief(w.task)}${if w.changes.is_empty() { "" } else { " (in ${std.text.join(w.changes, ", ")})" }}")
-    }
-    let list = std.text.join(lines, "; ")
-    s.notes.retain { n => n.key != STOPPED_WORKERS }
-    s.notes.push(Note {
-        key: STOPPED_WORKERS.clone(), at: s.at,
-        text: "The owner's stop on ${day_text(s.at)} also stopped these helpers before they were done: $list. If the owner asks you to go on with them, hire each again with the same task and the same paths, and forget this note once you have.",
-    })
-    s.send(OWNER, "I stopped my helpers as well: $list. Say so and I'll start them again.", "")
 }
 
 /// How long after its time something due counts as late, and says so. `std.i64.MAX` is how it was before 2 January 2027: a reminder

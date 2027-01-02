@@ -789,21 +789,6 @@ test "a clock that was put back doesn't make the wait for a busy provider longer
     assert next(s, .{}, now + 2_000) is .Ask
 }
 
-test "the owner's stop stops the helpers too, says which, and leaves what it takes to start them again" {
-    let s = after([heard("1", "tidy the docs and the tests", .Owner), ask(), acts(),
-        .Hired { worker: .{ n: 3, task: "tidy the docs", changes: ["docs"], limit: 5 } },
-        .Hired { worker: .{ n: 4, task: "tidy the tests", changes: [], limit: 5 } }, .Halted])
-    assert s.workers.is_empty()
-    let said = s.aside.filter({ c => c.name == SAY && c.phase is .Waiting })
-    assert said.len() == 1 && said[0].arguments.contains("worker:3, tidy the docs (in docs); worker:4, tidy the tests")
-    assert said[0].arguments.contains("\"to\":\"owner\"")
-    let note = s.notes.filter({ n => n.key == STOPPED_WORKERS })
-    assert note.len() == 1 && note[0].text.contains("hire each again with the same task")
-    // Without helpers a stop says nothing more.
-    let calm = after([heard("1", "one", .Owner), ask(), .Halted])
-    assert !calm.aside.any({ c => c.name == SAY }) && calm.notes.is_empty()
-}
-
 test "a reminder that was missed comes once, and says that it is late" {
     let s = State {}
     s.apply(.{ at: at(0), event: .Planned { due: .{ key: "k", text: "call Bo", at: at(8) } } })

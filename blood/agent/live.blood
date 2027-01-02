@@ -289,10 +289,9 @@ priv fn Agent.hear(mut a: Agent, setup: Setup, move e: harness.core.Event) needs
     if e is .Answered { call, yes } && a.state.aside.any({ c => c.n == call && c.phase is .Held { .. } }) { Door.show(.Answered { call, yes }) }
     if a.state.asking && e is .Halted | .Failed { why: .Interrupted | .Lost, .. } { let sent = a.sent(setup); a.note(.Cut { cost: a.state.cost_so_far(setup.rules, sent, now()) }) }
     let failed: Option<(harness.core.Failure, str)> = match e { .Failed { why, .. } => .Some((why, "")), .Refused { said } => .Some((.Rejected, said.clone())), _ => .None }
-    let working = if e is .Halted { [w.n for w in a.state.workers] } else { [] }
+    let working = if e is .Halted && STOP_STOPS_WORKERS { a.state.workers.clone() } else { [] }
     a.note(e)
-    // A stop lets its helpers go as well, and they have to hear of it.
-    for n in working { if !a.state.workers.any({ w => w.n == n }) { Door.show(.Dismissed(n)) } }
+    if !working.is_empty() { a.stop_workers(working) }
     // One that was only about old thoughts is over already.
     if failed is .Some(f) && !(f.0 is .Rejected && f.1 != "" && a.state.refusal == "") { Door.show(.Failed { why: f.0, again: if a.state.retry_at > now() { a.state.retry_at } else { 0 }, said: f.1.clone() }) }
 }
@@ -723,4 +722,24 @@ priv fn Setup.along(setup: Setup, s: harness.core.State, call: harness.core.Call
 priv fn is_digits(word: str) -> bool {
     for i in 0..word.len() { if word.byte(i) < 48 || word.byte(i) > 57 { return false } }
     true
+}
+
+/// Whether the owner's stop stops the agent's helpers too. False is how it was before 2 January 2027: they went on, and reported.
+pub const STOP_STOPS_WORKERS: bool = true
+
+/// The note, and the message to the owner, that say which helpers a stop stopped.
+pub const STOPPED_WORKERS: str = "stopped helpers"
+
+/// Lets these helpers go, says which to the owner, and leaves a note with what it takes to start them again. It is done with events
+/// whose rules are proven already: each is dismissed as `cancel` does, and the message goes out as something due now.
+priv fn Agent.stop_workers(mut a: Agent, workers: Vec<harness.core.Worker>) needs { Door, std.sys.Clock } {
+    let lines: Vec<str> = []
+    for w in workers {
+        a.note(.Dismissed { worker: w.n })
+        Door.show(.Dismissed(w.n))
+        lines.push("worker:${w.n}, ${harness.core.brief(w.task)}${if w.changes.is_empty() { "" } else { " (in ${std.text.join(w.changes, ", ")})" }}")
+    }
+    let list = std.text.join(lines, "; ")
+    a.note(.Noted { key: STOPPED_WORKERS, text: "The owner's stop also stopped these helpers before they were done: $list. If the owner asks you to go on with them, hire each again with the same task and the same paths, and forget this note once you have." })
+    a.note(.Planned { due: .{ key: STOPPED_WORKERS, text: "I stopped my helpers as well: $list. Say so and I'll start them again.", at: now(), tell: harness.core.OWNER } })
 }

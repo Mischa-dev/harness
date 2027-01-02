@@ -1047,3 +1047,26 @@ test "a model call cut off by a crash costs what it can have cost by then, and n
         assert after.budget.total <= 2_060_000 + 100
     }
 }
+
+/// An agent with one helper at work, as the turn that hired it left it.
+fn with_a_helper() needs { std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let a = harness.agent.Agent.open("a")?
+        a.note(.Hired { worker: .{ n: 1, task: "tidy the docs", changes: ["docs"], limit: 5 } })
+        a.save()?
+    }
+}
+
+test "the owner's stop stops the helpers too, says which, and leaves what it takes to start them again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        with_a_helper()?
+        Lab.arrive(.Halted)
+        let after = live()?.1
+        assert after.workers.is_empty()
+        assert Lab.sent() == ["owner: I stopped my helpers as well: worker:1, tidy the docs (in docs). Say so and I'll start them again."]
+        assert after.notes.any({ n => n.key == harness.agent.STOPPED_WORKERS && n.text.contains("hire each again") })
+    }
+}
