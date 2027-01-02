@@ -6,16 +6,19 @@
 //! holds while the program runs, whatever it turns out to do:
 //! - the work area is the only place it can write, mounted at `/work`;
 //! - protected paths in it are read-only, and every path the walls say holds
-//!   credentials is hidden, at any depth;
+//!   credentials is hidden, at any depth, and the folders their names depend on
+//!   can't be renamed;
 //! - the system's programs and libraries are read-only, and nothing else of
 //!   the host is there: no home folders, no runtime state, no sockets;
+//! - it has no rights of an administrator, even if the runtime runs as one, so
+//!   it can't undo a mount or change the kernel's settings;
 //! - no network, its own process, IPC and host namespaces, a fresh `/tmp`,
 //!   and an environment with only `PATH`, `HOME` and `LANG`;
 //! - it's stopped after its time runs out, along with everything it started.
 //!
 //! Limits on memory and process counts are still to come.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
@@ -106,6 +109,10 @@ impl ShellTool {
             "--die-with-parent",
             "--new-session",
             "--unshare-all",
+            // As root, bubblewrap keeps them all unless told, and with them a
+            // command could unmount what hides a credential.
+            "--cap-drop",
+            "ALL",
             "--clearenv",
             "--setenv",
             "PATH",
@@ -132,6 +139,16 @@ impl ShellTool {
                 work.as_os_str(),
             ],
         );
+
+        let secrets = self.secrets()?;
+        // Before everything below, or they would cover it up again.
+        for rel in self.ways(&secrets)? {
+            let (real, inside) = (self.real_root.join(&rel), work.join(&rel));
+            push(
+                &mut argv,
+                ["--bind".as_ref(), real.as_os_str(), inside.as_os_str()],
+            );
+        }
 
         for rel in self.policy.protected_paths.iter().chain(&self.read_only) {
             let real = self.real_root.join(rel);
@@ -164,7 +181,7 @@ impl ShellTool {
             }
         }
 
-        for (rel, is_dir) in self.secrets()? {
+        for (rel, is_dir) in secrets {
             let inside = work.join(&rel);
             if is_dir {
                 push(&mut argv, ["--tmpfs".as_ref(), inside.as_os_str()]);
@@ -183,11 +200,72 @@ impl ShellTool {
 
         push(&mut argv, ["--dev", "/dev"]);
         push(&mut argv, ["--proc", "/proc"]);
+        // `/proc/sys` has settings of the whole machine, and root may write
+        // them without any special right.
+        push(&mut argv, ["--remount-ro", "/proc"]);
         push(&mut argv, ["--tmpfs", "/tmp"]);
         // Nothing outside the work area and `/tmp` takes writes.
         push(&mut argv, ["--remount-ro", "/"]);
         push(&mut argv, ["--chdir".as_ref(), work.join(dir).as_os_str()]);
         Ok(argv)
+    }
+
+    /// The folders a wall's name depends on, outermost first. A mount can't be
+    /// renamed, so each becomes one of its own: with `.config` moved aside,
+    /// `.config/gcloud` would be an ordinary folder to the next command.
+    fn ways(&self, secrets: &[(PathBuf, bool)]) -> Result<BTreeSet<PathBuf>, ToolError> {
+        let mut ways = BTreeSet::new();
+        for rel in self.policy.protected_paths.iter().chain(&self.read_only) {
+            // From the outside in, so nothing is looked at or made through a link.
+            let above: Vec<_> = rel
+                .ancestors()
+                .skip(1)
+                .filter(|way| !way.as_os_str().is_empty())
+                .collect();
+            for way in above.into_iter().rev() {
+                let failed = |why: String| {
+                    ToolError::Failed(format!("{} {why}; nothing ran", way.display()))
+                };
+                match std::fs::symlink_metadata(self.real_root.join(way)) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        return Err(failed(
+                            "is a link, so commands can't be kept from changing what's behind it"
+                                .into(),
+                        ));
+                    }
+                    Ok(_) => {}
+                    // Bubblewrap would make it anyway, for what goes in it.
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        std::fs::create_dir_all(self.real_root.join(way))
+                            .map_err(|e| failed(format!("couldn't be made: {}", e.kind())))?;
+                    }
+                    Err(e) => return Err(failed(format!("couldn't be checked: {}", e.kind()))),
+                }
+                ways.insert(way.to_path_buf());
+            }
+        }
+        for (rel, _) in secrets {
+            // How far up its name matters: `.env` is one under any folder.
+            for way in rel.ancestors().skip(1) {
+                let Ok(rest) = rel.strip_prefix(way) else {
+                    break;
+                };
+                if self.policy.is_secret(rest) {
+                    break;
+                }
+                // `rest` alone wouldn't be recognized, so what's above it counts.
+                if !way.as_os_str().is_empty() {
+                    ways.insert(way.to_path_buf());
+                }
+            }
+        }
+        if ways.len() > MAX_HIDDEN {
+            return Err(ToolError::Failed(format!(
+                "the work area has more than {MAX_HIDDEN} folders with credentials to keep in \
+                 place; nothing ran"
+            )));
+        }
+        Ok(ways)
     }
 
     /// Every path in the work area the walls say holds credentials, with
@@ -642,6 +720,116 @@ mod tests {
             "keep"
         );
         assert!(!dir.path().join("memory/MEMORY.md").exists());
+    }
+
+    /// A path of several parts is only recognized under its own name, so a
+    /// command mustn't rename a folder on the way to it.
+    #[tokio::test]
+    async fn a_command_cant_rename_the_way_to_a_hidden_or_protected_path() {
+        let Some(bwrap) = bwrap() else { return };
+        let dir = area();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("home/.config/gcloud")).unwrap();
+        std::fs::write(root.join("home/.config/gcloud/token"), "TOKEN").unwrap();
+        std::fs::create_dir_all(root.join("ci/checks")).unwrap();
+        std::fs::write(root.join("ci/checks/run"), "keep").unwrap();
+        let mut policy = Policy::conservative(root);
+        policy.protected_paths.push("ci/checks".into());
+        policy.protected_paths.push("later/checks".into());
+        let shell = ShellTool::new(policy, root.canonicalize().unwrap(), bwrap);
+
+        for from in ["home/.config", "ci", "later"] {
+            let out = run(&shell, json!({"program": "mv", "args": [from, "aside"]})).await;
+            assert!(!out.starts_with("exit code 0"), "{from}: {out}");
+            assert!(!root.join("aside").exists(), "{from}");
+        }
+        // With the whole folder above it moved, it's still found.
+        let out = run(&shell, json!({"program": "mv", "args": ["home", "old"]})).await;
+        assert_eq!(out, "exit code 0");
+        let token = "old/.config/gcloud/token";
+        let out = run(&shell, json!({"program": "cat", "args": [token]})).await;
+        assert!(!out.contains("TOKEN"), "{out}");
+        assert_eq!(
+            std::fs::read_to_string(root.join("ci/checks/run")).unwrap(),
+            "keep"
+        );
+        // Beside them, a command can still work.
+        for path in ["old/.config/other", "ci/new", "later/new"] {
+            let out = run(&shell, json!({"program": "touch", "args": [path]})).await;
+            assert_eq!(out, "exit code 0", "{path}");
+        }
+    }
+
+    /// The runtime may run as root, and then this is what stands between a
+    /// command and the host.
+    #[tokio::test]
+    async fn a_command_has_no_rights_of_an_administrator() {
+        let Some(bwrap) = bwrap() else { return };
+        let dir = area();
+        let root = dir.path();
+        std::fs::write(root.join(".env"), "TOKEN=top").unwrap();
+        std::fs::create_dir(root.join("tests")).unwrap();
+        std::fs::write(root.join("tests/check"), "keep").unwrap();
+        let shell = tool(root, bwrap);
+
+        let out = run(
+            &shell,
+            json!({"program": "grep", "args": ["CapEff", "/proc/self/status"]}),
+        )
+        .await;
+        assert!(out.contains("0000000000000000"), "{out}");
+        for script in [
+            "umount /work/.env; cat /work/.env",
+            "unshare -Urm sh -c 'umount /work/.env; cat /work/.env'",
+            "umount /work/tests; echo changed > /work/tests/check",
+        ] {
+            let out = run(&shell, json!({"program": "sh", "args": ["-c", script]})).await;
+            assert!(!out.contains("TOKEN"), "{script}: {out}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.join("tests/check")).unwrap(),
+            "keep"
+        );
+        let out = run(
+            &shell,
+            json!({"program": "test", "args": ["-w", "/proc/sys/kernel/core_pattern"]}),
+        )
+        .await;
+        assert_eq!(out, "exit code 1");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_on_the_way_to_a_protected_path_stops_the_command() {
+        let Some(bwrap) = bwrap() else { return };
+        let dir = area();
+        std::fs::create_dir_all(dir.path().join("real/checks")).unwrap();
+        std::os::unix::fs::symlink("real", dir.path().join("ci")).unwrap();
+        let mut policy = Policy::conservative(dir.path());
+        policy.protected_paths.push("ci/checks".into());
+        let shell = ShellTool::new(policy, dir.path().canonicalize().unwrap(), bwrap);
+        let clock = FakeClock::at_default_start();
+        let err = shell
+            .run(&json!({"program": "true"}), &ToolContext { clock: &clock })
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("ci is a link"), "{err}");
+
+        // Nor is anything made on the other side of it.
+        std::fs::remove_dir(dir.path().join("real/checks")).unwrap();
+        let mut policy = Policy::conservative(dir.path());
+        policy.protected_paths.push("ci/deep/checks".into());
+        let shell = ShellTool::new(
+            policy,
+            dir.path().canonicalize().unwrap(),
+            shell.bwrap.clone(),
+        );
+        let err = shell
+            .run(&json!({"program": "true"}), &ToolContext { clock: &clock })
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("ci is a link"), "{err}");
+        assert!(!dir.path().join("real/deep").exists());
     }
 
     #[cfg(unix)]
