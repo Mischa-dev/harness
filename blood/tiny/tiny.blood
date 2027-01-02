@@ -93,7 +93,7 @@ fn live(root: str, name: str) needs { Machine, harness.policy.Toolbox, std.sys.R
         harness.agent.Mind.Http(broker, models, models[0]), harness.store.Shelf.Alone(store),
     } { provide { harness.policy.Toolbox.OwnAnd } {
         let _ = harness.agent.bring_in(name, "$root/agents/$name")?
-        let a = harness.agent.Agent.open(name)?
+        let a = harness.agent.Agent.open_to_live(name)?
         let setup = harness.agent.Setup { system: me.system.clone(), gate: harness.policy.Gate.new(me.policy), rules: me.rules, home: "$root/agents/$name" }
         loop {
             let until = a.live(setup)?

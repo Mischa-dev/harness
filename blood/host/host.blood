@@ -59,7 +59,7 @@ fn wake(desk: u64) needs { Office, Staff, harness.store.Shelf, std.sys.Clock } {
         // One that was only somebody's old name, or whose folder is gone, would begin as nobody in particular.
         if !Office.has_folder(name) { fail Unfit { why: "there is no folder agents/${harness.core.kind_of(name)}" } }
         let waiting = Office.is_away(name)
-        let a = Office.still_warm(name) ?? { if waiting { harness.agent.Agent.open_waiting(name)? } else { harness.agent.Agent.open(name)? } }
+        let a = Office.still_warm(name) ?? { if waiting { harness.agent.Agent.open_waiting(name)? } else { harness.agent.Agent.open_to_live(name)? } }
         // Work that was going on when this program last stopped goes on.
         for w in a.state().workers { hire(name, w)? }
         let worker = name.contains("/")

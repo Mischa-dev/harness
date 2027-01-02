@@ -41,6 +41,9 @@ pub struct Agent {
     priv marked: u32
     /// How many bytes were written since then.
     priv unmarked: u64
+    /// Whether what was running when the runtime last stopped is still to be recorded. It is, once the agent lives and
+    /// knows its prices: see [[Agent.open_to_live]].
+    priv lost: bool
 }
 
 pub fn Agent.state(a: Agent) -> view harness.core.State { a.state }
@@ -54,19 +57,38 @@ pub fn Agent.count(a: Agent) -> u32 { a.count }
 /// The agent called `name`, or a new one. Whatever was running when the runtime last stopped is
 /// recorded as having no known end.
 pub fn Agent.open(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
+    let a = Agent.open_to_live(name)?
+    a.recover()
+    a
+}
+
+/// The same, for one that lives next. A model call that was running when the runtime stopped is then booked for what it can
+/// have cost by the time it lives, as after /stop, and not for the most any call may cost. One crash in the middle of a
+/// two-cent answer was booked as $2.06 before. Until it lives, its state still says that it asks.
+pub fn Agent.open_to_live(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
     let a = blank(name)
     if !a.fill(false)? {
         let _ = harness.store.Shelf.born(name, 0, [], [])?
         if !a.fill(false)? { fail std.sys.IoError { kind: .NotFound, path: name.clone() } }
     }
-    for e in a.state.recover() { a.note(e.clone()) }
+    a.lost = true
     a
 }
+
+/// Records whatever was running when the runtime last stopped as having no known end, if that isn't recorded yet.
+pub fn Agent.recover(mut a: Agent) needs { std.sys.Clock } {
+    if !a.lost { return }
+    a.lost = false
+    for e in a.state.recover() { a.note(e.clone()) }
+}
+
+/// Whether [[Agent.recover]] has something left to do.
+pub fn Agent.is_lost(a: Agent) -> bool { a.lost }
 
 /// The same for one that rests while its model thinks. The answer is on its way or in the mail.
 pub fn Agent.open_waiting(name: str) -> Agent needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, Unreadable } {
     if read(name, false)? is .Some(a) { if a.state.asking { return a } }
-    Agent.open(name)?
+    Agent.open_to_live(name)?
 }
 
 /// An agent's state, for someone who only wants to look. It may be running.
@@ -95,7 +117,7 @@ priv fn read(name: str, whole: bool) -> Option<Agent> needs { harness.store.Shel
 /// Nothing is known of it yet.
 priv fn blank(name: str) -> Agent {
     let last = harness.store.Last { at: 0, head: .{ kind: .Born, key: 0, prev: 0, jump: 0, due: 0, took: 0, first: 0, nth: 0 } }
-    Agent { name: name.clone(), state: .{}, last, count: 0, took: 0, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0, unmarked: 0 }
+    Agent { name: name.clone(), state: .{}, last, count: 0, took: 0, unsaved: std.bytes.Bytes.new(), waiting: 0, tail: 0, kept: 0, marked: 0, unmarked: 0, lost: false }
 }
 
 /// Reads what is on disk into a blank one, right where it is, because a state is large to move. False if there is no such agent.

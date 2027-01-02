@@ -31,8 +31,10 @@ pub enum Step {
 pub struct Rules {
     /// Millionths of a dollar a day.
     pub daily_limit: u64 = 15_000_000
-    /// The most one model call can cost.
+    /// The most one model call of its own can cost: to its models, the backup among them, and its helper.
     pub reserve: u64 = 0
+    /// The same for a call that a part makes, which may also ask the models of `also`. At least `reserve`.
+    pub reserve_any: u64 = 0
     /// What a million tokens cost at most, in and out.
     pub price_in: u64 = 0
     pub price_out: u64 = 0
@@ -254,6 +256,9 @@ pub fn Rules.most_for(r: Rules, tokens: u64) -> u64 {
     if r.room == 0 || tokens <= r.room { return r.reserve }
     std.num.max<u64>(r.reserve, (tokens.saturating_mul(r.far_in) / 1_000_000 + 1).saturating_add(r.far_out))
 }
+
+/// The same for a call that a part makes, which may ask any of the agent's models.
+pub fn Rules.most_for_any(r: Rules, tokens: u64) -> u64 { std.num.max<u64>(r.most_for(tokens), r.reserve_any) }
 
 /// The most the next question to the model can cost. Its answer to the last one said how much it had read by then. What came since,
 /// such as many files at once, can be more than a whole conversation.

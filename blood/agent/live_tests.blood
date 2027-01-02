@@ -112,12 +112,31 @@ fn live_with(rules: harness.core.Rules) -> (Option<i64>, harness.core.State)
             system: "You are a test.", rules,
             gate: harness.policy.Gate.new(harness.policy.Policy.conservative("/work")),
         }
-        let a = harness.agent.Agent.open("a")?
+        let a = harness.agent.Agent.open_to_live("a")?
         let until = a.live(setup)?
         let again = harness.agent.relive("a")?
         if again != .Some(a.state().to_owned()) { fail harness.agent.Unreadable {} }
         (until, a.state().to_owned())
     } }
+}
+
+/// The runtime killed while the model thinks about `text`, after booking that the call may cost `reserve`.
+fn killed_while_asking(text: str, reserve: u64, blind: bool) -> harness.core.State
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out("/s")?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } {
+        let a = harness.agent.Agent.open("a")?
+        a.note(owner("1", text))
+        a.note(.Asked { reserve, offset: 0 })
+        a.save()?
+        if !blind { return a.state().to_owned() }
+        // What a program that opens it without living does, such as a benchmark.
+        let b = harness.agent.Agent.open("a")?
+        b.save()?
+        b.state().to_owned()
+    }
 }
 
 fn last_asked() -> harness.core.Request needs { Lab } { let all = Lab.asked(); all[all.len() - 1].clone() }
@@ -1000,5 +1019,31 @@ test "what the owner paused, only they bring back" {
         Lab.script(calls("remind", r#"{"key":"plants","text":"water the plants","in_minutes":1440,"repeat":"daily"}"#))
         s = live()?.1
         assert s.due.len() == 1 && s.parts.paused.is_empty()
+    }
+}
+
+test "a model call cut off by a crash costs what it can have cost by then, and not the most any call may" {
+    // Sonnet's prices, and what Opus of `also` would have held back: one such crash was booked as $2.06 for a 2-cent answer.
+    let rules = harness.core.Rules { reserve: 2_060_000, price_in: 3_000_000, price_out: 15_000_000, daily_limit: 5_000_000 }
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        assert killed_while_asking("Write a file and count its lines", 2_060_000, false)?.asking
+        std.sys.Clock.Test.advance(std.time.seconds(3))
+        let after = live_with(rules)?.1
+        // Four seconds of the fastest writing there is, what it was told, and the answer of the new call. About 6 cents at most.
+        assert after.budget.spent > 0 && after.budget.spent < 100_000
+        assert after.budget.reserved == 0 && !after.asking
+        assert Lab.sent() == ["owner: ok"]
+    }
+    // Opened by a program that doesn't live it, nobody knows the prices, and it counts as the most it can have been.
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        let s = killed_while_asking("Write a file and count its lines", 2_060_000, true)?
+        assert !s.asking && s.budget.spent == 2_060_000
+    }
+    // A long time later it is never more than was held back.
+    provide { std.sys.MemFs, std.sys.Clock.Test, Lab.Memory, std.sys.Random.Live } {
+        let _ = killed_while_asking("Write a file and count its lines", 2_060_000, false)?
+        std.sys.Clock.Test.advance(std.time.seconds(86_400 * 3))
+        let after = live_with(rules)?.1
+        assert after.budget.total <= 2_060_000 + 100
     }
 }

@@ -132,6 +132,9 @@ pub fn Agent.live_with_parts(mut a: Agent, setup: Setup) -> Option<i64>
     needs { Moments, Judge, Album, Mind, Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Fs, std.sys.Clock }
     fails { std.sys.IoError, Unreadable } {
     let rules = harness.core.Rules { base: setup.system.len() + weigh(setup.gate.specs(), []), ..setup.rules }
+    // A call that was running when it was killed can't have gone on past now, so it costs at most what one cut off now would.
+    if a.lost && a.state.asking { let sent = a.sent(setup); a.note(.Cut { cost: a.state.cost_so_far(setup.rules, sent, now()) }) }
+    a.recover()
     for e in Moments.woke(a.state, now(), setup.rules) { a.note(e.clone()) }
     // Chance is worked out from this and not drawn, so that a job which starts again gets the same. One that runs already goes on with what it had.
     if setup.salt != "" && a.state.parts.jobs.is_empty() && a.state.kept_by("").is_empty() && Moments.any() { a.note(.Put { part: "", key: harness.core.CHANCE, text: setup.salt.clone(), outside: false }) }
