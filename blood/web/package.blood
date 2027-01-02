@@ -4,7 +4,7 @@ Package {
     name: "web"
     version: "0.1.0"
     entry: "harness.web.main"
-    deps: [Dep { name: "front", caps: [.Clock, .Net, .Random, .Stdio, .Tty] }]
-    caps: [.Clock, .Env, .Net, .Process, .Random, .Stdio, .Tty]
+    deps: [Dep { name: "front", caps: [.Clock, .Net, .Random, .Stdio, .Tty] }, Dep { name: "settings" }]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio, .Tty]
     test_caps: []
 }

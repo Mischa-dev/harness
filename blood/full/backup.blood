@@ -12,7 +12,7 @@ harness restore FILE --only NAME [--as NEW]        one agent out of it, into the
 """
 
 /// What of a home is taken. Anything else in there is somebody else's, or made again.
-const WHOLE_HOME: [str; 14] = ["settings", "broker.settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof"]
+const WHOLE_HOME: [str; 15] = ["settings", "broker.settings", "web.settings", "servers", "services", "people", "agents", "away", "definitions", "parts", "beside", "served", "channels", "shelf", "proof"]
 /// So many bytes of a life are one thing in the backup.
 const CHUNK: u64 = 4_194_304
 

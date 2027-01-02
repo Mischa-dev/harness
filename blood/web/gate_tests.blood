@@ -1,0 +1,10 @@
+namespace harness.web
+
+fn read(text: str) -> Option<harness.front.Gate> { try gate_in("/h", "f", text) }
+
+test "the file says where and for whom, and nothing is guessed" {
+    let .Some(g) = read("# mine\naddress https://Box.tail.ts.net:8443/\nwho sam@example.com\nnot 100.64.0.1\nnot fd7a::1\n") else { assert false; return }
+    assert g.host == "box.tail.ts.net:8443" && g.who == "sam@example.com" && g.shut == ["100.64.0.1", "fd7a::1"] && g.path == "/h/web.sock"
+    assert read("address https://box.ts.net:443\nwho sam") is .Some(g) && g.host == "box.ts.net"
+    for bad in ["", "who sam", "address https://box.ts.net", "address http://box.ts.net\nwho sam", "address https://box.ts.net/a\nwho sam", "address https://\nwho sam", "address https://b\nwho sam eve", "address https://b\nwho sam\nport 1"] { assert read(bad) is .None }
+}

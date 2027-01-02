@@ -1,0 +1,26 @@
+/// The file `web.settings`, for `harness web tailnet`:
+///
+///     address https://box.tail1234.ts.net:8443     what a browser is given, which `tailscale serve` answers
+///     who sam@example.com                          the one person who may come in, as Tailscale calls them
+///     not 100.64.0.1                               a machine from which nobody may; may be repeated
+namespace harness.web
+
+fn gate_in(root: str, file: str, text: str) -> harness.front.Gate fails { harness.settings.Problem } {
+    let gate = harness.front.Gate { path: "$root/web.sock", host: "", who: "", shut: [] }
+    for s in harness.settings.read(file, text) {
+        match s.name {
+            "address" => {
+                let host = if s.value.starts_with("https://") { s.value[8..].clone() } else { "" }
+                if host.ends_with("/") { host = host[..host.len() - 1].clone() }
+                if host == "" || host.contains("/") || host.contains(" ") { fail s.wrong("`address` is https:// and a name, such as https://box.tail1234.ts.net:8443") }
+                // Browsers say a name in small letters, and leave out the port that https has anyway.
+                gate.host = std.text.ascii_lower_str(if host.ends_with(":443") { host[..host.len() - 4].clone() } else { host })
+            }
+            "who" => { if s.value == "" || s.value.contains(" ") { fail s.wrong("`who` is one person, as Tailscale calls them") }; gate.who = s.value.clone() }
+            "not" => gate.shut.push(s.value.clone())
+            _ => fail s.wrong("`${s.name}` doesn't belong here")
+        }
+    }
+    if gate.host == "" || gate.who == "" { fail harness.settings.Problem { file: file.clone(), line: 0, what: "it needs a line `address` and a line `who`" } }
+    gate
+}

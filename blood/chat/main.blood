@@ -27,6 +27,8 @@ pub fn main() -> u8 {
 priv fn run(root: str, command: str, args: Vec<str>) -> u8
     needs { Machine } fails { Oops, harness.settings.Problem, std.sys.IoError } {
     let given = args.len()
+    // Or `ask` takes it for the question, and waits for the rest of it on its input.
+    if given == 1 && command != "help" && (args[0] == "--help" || args[0] == "-h") { return run(root, "help", [command.clone()])? }
     match command {
         "init" if given == 1 => {
             if std.sys.Fs.exists("$root/settings")? { fail oops("There is already a home at $root. Talk with: harness chat") }

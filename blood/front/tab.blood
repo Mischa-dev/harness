@@ -41,16 +41,23 @@ fn line_of(id: u64) -> u64 { id * 2 + 1 }
 /// It is no fault of its own that nothing happens here: it watches, or waits for work to be done.
 fn Tab.waits(t: Tab) -> bool { t.works || t.line is .Some(_) }
 
-fn let_in(listener: std.os.Fd, id: u64, mut poller: std.sys.Poller, mut tabs: Vec<Tab>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+/// With `gate` only root may come in, which is who says who is there.
+fn let_in(listener: std.os.Fd, gate: bool, id: u64, mut poller: std.sys.Poller, mut tabs: Vec<Tab>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } {
     // It fails if they hung up while waiting.
     try {
-        let fd = std.sys.Net.accept(listener)?
+        let fd = if gate { std.sys.Unix.accept(listener)? } else { std.sys.Net.accept(listener)? }
+        if gate && !is_root(fd) { std.sys.Net.close_quiet(move fd); return }
         if tabs.len() >= TABS { std.sys.Net.close_quiet(move fd); return }
         errdefer std.sys.Net.close_quiet(move fd)
         std.sys.Net.set_nonblocking(fd, true)?
         std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: browser_of(id) }, std.sys.Interest.of(.Readable))?
         tabs.push_linear(Tab { id, fd, since: std.sys.Clock.now(), input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(), asked: false, waiting: false, line: .None, watch: "", works: false, gone: false })
     } catch { std.sys.IoError { .. } => {} }
+}
+
+priv fn is_root(fd: std.os.Fd) -> bool needs { std.sys.Unix } {
+    let peer: Option<std.os.UnixPeer> = try std.sys.Unix.peer(fd)
+    if peer is .Some(p) { p.uid() == 0 } else { false }
 }
 
 fn Tab.close(move t: Tab) needs { std.sys.Net } {
@@ -78,6 +85,7 @@ fn Tab.hear(mut t: Tab, cookie: str) -> Option<Ask> needs { Room, std.sys.Net } 
     let ask = Ask {
         method: std.text.from_utf8_lossy(r.method), path: std.text.from_utf8_lossy(r.path), host: header(r, "host"), origin: header(r, "origin"),
         site: header(r, "sec-fetch-site"), cookie: header(r, "cookie"), kind: header(r, "content-type"), watch: header(r, "x-watch"),
+        who: header(r, "tailscale-user-login"), from: header(r, "x-forwarded-for"), named: header(r, "x-forwarded-host"),
         body: std.text.from_utf8_lossy(t.input.view_range(r.size, r.size + size)),
     }
     t.input = std.bytes.Bytes.new()
