@@ -632,7 +632,12 @@ priv fn is_about_length(said: str) -> bool { ["context", "too long", "too large"
 
 /// Leaves the start and the end of every long message that is in sight, and the start of older results. `more` has the rest.
 priv fn State.shorten(mut s: State) {
+    let changed = s.messages.len()
+    for i in 0..s.messages.len() {
+        if s.messages[i].role is .User && s.messages[i].parts.any({ p => p is .Text(t) && in_view(t, 0) != t }) { changed = std.num.min<u64>(changed, i) }
+    }
     for m in mut s.messages { if m.role is .User { for p in mut m.parts { if p is .Text(t) { p = .Text(in_view(t, 0)) } } } }
+    s.forget_thoughts_after(changed)
     s.trim()
 }
 

@@ -19,6 +19,7 @@ The first evening with a real model, on a real server. [docs/t3os.md](t3os.md) i
 - `harness ask --help` shows the help. Before, it waited for more on its input.
 
 **Mended**
+- In a long turn with Claude, putting older results away made Anthropic refuse the next request, because its thoughts are tied to all that was before them. The agent got over it, and after the second time it kept no more thoughts in that conversation. Now it lets go of only those that no longer fit, before anybody refuses them.
 - A backup left out the library of the pack `research`. Now it comes along. A browser that is signed in somewhere only comes with `--with-keys`.
 - The page: "You haven't talked yet" stayed after the first message, words that were meant for the model stood under a new reminder, and a message sent in the moment of a reconnect was there only after the page was loaded again.
 

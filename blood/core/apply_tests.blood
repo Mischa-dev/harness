@@ -574,6 +574,35 @@ test "older results in a long turn are put away, and the newest stay whole" {
     assert next(s, rules, s.at) is .Ask
 }
 
+/// Five steps with a long result each, and a thought in front of each.
+fn works_and_thinks(thought: str) -> State {
+    let s = after([heard("k", "go", .Team), ask()])
+    for i in 1..6u64 {
+        s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [.Opaque(thought.clone()), .Call { id: "c$i", name: "look", arguments: "{}" }], usage: .{ input: i * 1_000 }, stop: .Calls }, cost: 0 } })
+        s.apply(.{ at: s.at, event: .Finished { call: i, text: "x".repeat(2_000), failed: false } })
+        s.apply(.{ at: s.at, event: ask() })
+    }
+    s
+}
+
+test "what was thought after an older result goes with it, since the provider refuses it on a changed conversation" {
+    let s = works_and_thinks(r#"{"type":"thinking","thinking":"hm","signature":"c2ln"}"#)
+    assert thoughts(s) == 5
+    s.apply(.{ at: s.at, event: .Trimmed })
+    // The first one was before anything that changed. Later ones are kept again.
+    assert thoughts(s) == 1 && s.messages[1].parts[0] is .Opaque(_) && s.parts.misfits == 0
+    s.apply(.{ at: s.at, event: thinks_and_says("DONE") })
+    assert thoughts(s) == 2
+    // OpenAI's isn't tied to what was before it.
+    let s = works_and_thinks(r#"{"type":"reasoning","encrypted_content":"gAAA"}"#)
+    s.apply(.{ at: s.at, event: .Trimmed })
+    assert thoughts(s) == 5
+    // With nothing to put away nothing is forgotten.
+    let s = after([asks("one", .Owner, ""), ask(), thinks_and_says("ONE"), asks("two", .Owner, ""), ask(), thinks_and_says("TWO"), asks("three", .Owner, ""), ask(), thinks_and_says("THREE")])
+    s.apply(.{ at: s.at, event: .Trimmed })
+    assert thoughts(s) == 3
+}
+
 test "a turn looks things up once, and only when there is more than what is in sight" {
     let rules = Rules { found: 1_000, keep: 1_200 }
     let s = after([heard("k", "hi", .Team)])
