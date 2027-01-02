@@ -1,0 +1,204 @@
+/// How an agent of this program comes to life: its folder says who it is, and here it gets its model,
+/// its tools and its ways to speak. A change to its folder counts from the next time it wakes.
+namespace harness.full
+
+/// What one agent, or one worker, can do.
+pub struct Kit {
+    pub root: str
+    pub walls: harness.policy.Policy
+    pub hands: harness.hands.Hands
+    /// Programs it may start. `*` is any.
+    pub programs: Vec<str>
+    pub servers: Vec<str>
+    pub skills: bool
+    /// It may write skills.
+    pub learns: bool
+    /// It can hand over files.
+    pub gives: bool
+    pub worker_limit: u64
+    /// Workers can't speak, remember or hire.
+    pub worker: bool
+    /// It has a copy of the work area.
+    pub apart: bool
+}
+
+/// Every kit, one after the other. The names in `specs` decide what the model can call at all, so a
+/// tool that isn't listed for a worker doesn't exist for it.
+layer harness.policy.Toolbox.All(kit: Kit, seen: Shared<Mutex<Vec<Sight>>>): harness.policy.Toolbox
+    needs { harness.host.Office, harness.own.Outlet, harness.mcp.Servers, harness.agent.Door, harness.store.Shelf, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock } {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        let all = [s.clone() for s in harness.own.specs() if !kit.worker || s.name == "more"]
+        for s in harness.hands.specs() {
+            if s.name != "run" { all.push(s.clone()) }
+            else if !kit.programs.is_empty() {
+                let which = if kit.programs.contains("*") { "" } else { ": ${std.text.join(kit.programs, ", ")}" }
+                all.push(harness.core.ToolSpec { description: harness.small.swap(s.description, "work area.", "work area$which."), ..s.clone() })
+            }
+        }
+        if kit.hands.git_as != "" { all.push(harness.hands.git_spec()) }
+        if kit.worker { return all }
+        all.append_move(harness.crew.specs(kit.skills, kit.learns, kit.hands.git_as != ""))
+        if kit.gives { all.push(send_file_spec()) }
+        all.append_move(harness.mcp.specs())
+        all
+    }
+    fn effects(name: str, arguments: std.json.Value) -> Vec<harness.policy.Effect> fails { harness.policy.ToolFailed } {
+        if harness.own.effects(name, arguments) is .Some(e) { return kit.with_reach(e) }
+        if name == SEND_FILE {
+            let all = harness.hands.hand_out_effects(harness.own.text(arguments, "path"))
+            all.push(.SendMessage { conversation: harness.own.text(arguments, "to") })
+            return kit.with_reach(all)
+        }
+        if harness.crew.effects(name) is .Some(e) { return e }
+        if name == "run" {
+            let program = harness.own.text(arguments, "program")
+            if !kit.programs.contains("*") && !kit.programs.contains(program) {
+                fail harness.policy.ToolFailed { why: "you may only run ${std.text.join(kit.programs, ", ")}. `program` is just its name, and all else goes into `args`" }
+            }
+        }
+        if harness.hands.effects(name, arguments) is .Some(e) { return e }
+        if harness.mcp.effects(name, arguments)? is .Some(e) { return e }
+        fail harness.policy.ToolFailed { why: "there is no tool named `$name`" }
+    }
+    fn run(call: harness.policy.Cleared, me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } {
+        if harness.own.run(call, me)? is .Some(out) { return out }
+        if harness.crew.run(call, me, kit.walls, kit.worker_limit, if kit.programs.is_empty() { "" } else { harness.hands.SKILLS })? is .Some(out) {
+            for e in out.events { if e is .Hired { worker } && harness.hands.copy_of(worker.changes) is .Some(b) { kit.hands.copy_for(b)? } }
+            return out
+        }
+        if call.name() == "git" { harness.crew.is_done(harness.own.text(call.arguments(), "of"), me)? }
+        if call.name() == SEND_FILE { return kit.give(call.arguments(), me)? }
+        let changes = match call.name() { "write" | "edit" | "move" => true, _ => false }
+        let places = [harness.own.text(call.arguments(), k) for k in ["path", "to"]]
+        let path = places[0]
+        if changes { for p in places { harness.crew.is_free(p, me, kit.walls.root)? } }
+        let late = changes && has_changed(seen, me.name, kit.hands, path)
+        if late && call.name() != "edit" && places[1] == "" {
+            fail harness.policy.ToolFailed { why: "nothing was changed: `$path` isn't what you saw any more, because somebody or a program changed it since. Look at it again, and keep what is new" }
+        }
+        let before = if changes { as_they_are(places, kit.hands) } else { [] }
+        if kit.hands.run(call, me.call)? is .Some(out) {
+            // What is done in a copy can be left there. It isn't the owner's work area yet.
+            if !before.is_empty() && !kit.apart { note_change("${harness.host.home_of(kit.root, me.name)}/back", me, before, kit.hands) }
+            // An edit doesn't show what else is new in the file.
+            if match call.name() { "look" => !out.asked, "write" => true, "edit" => !late, _ => false } { note_sight(seen, me.name, kit.hands, path) }
+            return out
+        }
+        if harness.mcp.run(call, me)? is .Some(out) { return out }
+        fail harness.policy.ToolFailed { why: "that tool isn't here" }
+    }
+}
+
+/// Only the servers the owner gave to this agent.
+layer harness.mcp.Servers.Only(names: Vec<str>): harness.mcp.Servers needs { harness.mcp.Servers } {
+    fn all() -> Vec<harness.mcp.Server> { [s.clone() for s in harness.mcp.Servers.all() if names.contains(s.name)] }
+    fn find(shown: str) -> Option<harness.mcp.Found> {
+        let found = harness.mcp.Servers.find(shown)
+        if found is .Some(f) && names.contains(f.server) { found } else { .None }
+    }
+    fn call(asks: Vec<harness.mcp.Ask>) -> Vec<Result<std.json.Value, harness.mcp.Trouble>> { harness.mcp.Servers.call(asks) }
+    fn review(server: str) -> Vec<harness.mcp.Tool> fails { harness.mcp.Trouble } { harness.mcp.Servers.review(server)? }
+    fn tidy() { harness.mcp.Servers.tidy() }
+    fn hide(server: str, text: str) -> str { harness.mcp.Servers.hide(server, text) }
+}
+
+pub fn address_of(home: harness.home.Home) -> harness.net.Address {
+    let port: Option<u64> = try home.broker.parse_u64()
+    if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(home.broker.clone()) }
+}
+
+layer harness.host.Staff.Everyone(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>): harness.host.Staff
+    needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    fn live(name: str, mut a: harness.agent.Agent) -> Option<i64> fails { harness.host.Unfit, std.sys.IoError } {
+        try { live(root, known, seen, name, mut a)? } catch {
+            harness.settings.Problem { file, line, what } => fail harness.host.Unfit { why: "$file:$line: $what" }
+            Oops { what } => fail harness.host.Unfit { why: what }
+            _ => ?
+        }
+    }
+    fn chores() -> i64 { chores() }
+    fn quiet() { harness.parts.Programs.tidy(true) }
+    fn answer(ask: std.json.Value) -> str { if harness.own.text(ask, "change") != "" { change(root, ask) } else { answer(root, known, ask) } }
+}
+
+fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+priv fn live(root: str, known: Shared<Mutex<Vec<harness.parts.Part>>>, seen: Shared<Mutex<Vec<Sight>>>, name: str, mut a: harness.agent.Agent) -> Option<i64>
+    needs { Broker, harness.host.Office, harness.store.Shelf, harness.mcp.Servers, harness.parts.Web, harness.parts.Programs, harness.net.Host, std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.tasks.Tasks }
+    fails { harness.host.Unfit, harness.settings.Problem, std.sys.IoError, Oops } {
+    Broker.up()?
+    let home = harness.home.Home.read(root)?
+    let job = harness.host.job_of(name) catch {
+        harness.agent.Unreadable {} => .None
+        e => fail e
+    }
+    let me = home.agent(harness.core.boss_of(name), now())?
+    std.sys.Fs.make_dir_all(me.policy.root)?
+    let system = me.system.clone()
+    let rules = me.rules
+    let walls = me.policy
+    let apart = false
+    if job is .Some(w) {
+        system = harness.home.for_worker(me.name, w.changes)
+        rules.daily_limit = std.u64.MAX
+        rules.total_limit = w.limit
+        if harness.hands.copy_of(w.changes) is .Some(b) { walls.root = "${harness.host.home_of(root, name)}/copies/$b"; apart = true } else { walls.only_change = .Some(w.changes.clone()) }
+        // What the owner allowed it for good, they allowed the agent they know.
+        walls.standing = []
+    }
+    // Only that it is there. What is in it comes the way of every file.
+    if std.sys.Fs.exists("${walls.root}/AGENTS.md")? { system.push("\n\nYour work area has an AGENTS.md, which says how work is done there. Read it before you change anything.") }
+    let parts = parts_of(home, me, known)?
+    for p in parts { for s in p.shape.sections { system.push("\n\n$s") } }
+    if job is .None { rules.driven = parts.any({ p => p.shape.loop_ }) }
+    let kept = harness.kept.folder_of(harness.host.home_of(root, name), name)
+    let hands = harness.hands.Hands.new(walls, home.bwrap)?
+    let skills = if job is .None { harness.skills.all_in("${harness.host.home_of(root, name)}/skills") } else { [] }
+    if !skills.is_empty() {
+        hands.skills = "${harness.host.home_of(root, name)}/skills"
+        system.push("\n\nYour skills. Read one with `skill` before you do what it is about:")
+        for s in skills { system.push(if s.about == "" { "\n- ${s.name}" } else { "\n- ${s.name}: ${s.about}" }) }
+    }
+    // Workers share the work area, so one agent decides what goes into its history.
+    if me.git && job is .None { hands.git_as = me.name.clone(); hands.copies = "${harness.host.home_of(root, name)}/copies" }
+    hands.kept = kept.clone()
+    let kit = Kit {
+        root: root.clone(), gives: me.send_files || std.sys.Fs.exists("${harness.host.home_of(root, name)}/out")?, walls: walls.clone(), hands, programs: me.programs.clone(),
+        servers: me.servers.clone(), skills: !skills.is_empty(), learns: me.learns,
+        worker_limit: me.worker_limit, worker: job is .Some(_), apart,
+    }
+    let models: Vec<harness.wire.Profile> = []
+    for m in me.models { if home.model(m) is .Some(found) { models.push(found.profile.clone()) } }
+    for m in me.all_models() { if !me.models.contains(m) { if home.model(m) is .Some(found) { models.push(harness.wire.Profile { spare: true, ..found.profile.clone() }) } } }
+    let helper = models[0].clone()
+    if home.model(me.helper) is .Some(found) { helper = found.profile.clone() }
+    let away = models.clone()
+    provide {
+        harness.agent.Door.Desk(root.clone(), name.clone()), harness.own.Outlet.Desk(root.clone(), name.clone()),
+        harness.mind.Interrupt.Desk(name.clone()), harness.mcp.Servers.Only(me.servers.clone()),
+        harness.agent.Mind.Http(address_of(home), models, helper.clone()),
+    } {
+        provide { harness.agent.Mind.Away(name.clone(), address_of(home), away, helper) } {
+            provide { harness.policy.Toolbox.All(kit, seen) } {
+                // A worker gets what parts forbid, and not what they add. One way through all of this is also one
+                // copy of the agent in the program, and both layers look at the same parts, because a copy of one costs a
+                // third of a turn.
+                provide { harness.policy.Toolbox.Parts(parts, walls, job is .Some(_)) } {
+                    provide { harness.policy.Toolbox.Code(walls), harness.agent.Moments.Parts(parts, walls, job is .Some(_)), harness.agent.Album.Kept(kept.clone()) } {
+                        a.live_with_parts(.{
+                            // Nobody is there to say yes to a worker.
+                            system, gate: harness.policy.Gate.new(walls.clone()), rules, yes_within: if job is .Some(_) { 0 } else { harness.core.DAY },
+                            home: harness.host.home_of(root, name), stays_due: job is .Some(_),
+                        })?
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Ends servers nobody uses. Without any there is nothing to do, and it isn't called again.
+priv fn chores() -> i64 needs { harness.mcp.Servers, std.sys.Clock } {
+    harness.mcp.Servers.tidy()
+    if harness.mcp.Servers.all().is_empty() { 0 } else { now() + 300_000 }
+}

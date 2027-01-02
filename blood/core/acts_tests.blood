@@ -1,0 +1,116 @@
+namespace harness.core
+
+priv fn there_and_back(p: Parts) -> Option<Parts> {
+    let packed = std.buf.new<u8>()
+    bind.Pack.pack(p, mut packed)
+    let r: Option<bind.Reader> = try bind.reader_with_limit(packed.view_of(), packed.len())
+    let .Some(r) = r else { return .None }
+    try bind.Pack.unpack(packed.view_of(), mut r)
+}
+
+test "a state with and without acts comes back as it was" {
+    let act = Act { call: 7, at: 5, mark: 9, what: "order cups", worked: true, past: true, asked: true }
+    for p in [Parts {}, .{ begun: 3, nudge: "go" }, .{ news: [Note { key: "k", text: "", at: 3 }] }, .{ acts: [act.clone()] }, .{ begun: 3, thinks: 2, acts: [act.clone(), act.clone()] }] {
+        assert there_and_back(p) == .Some(p.clone())
+    }
+}
+
+test "the owner who sees what was done knows what again means" {
+    let before = after([asks("bo", .Team, "chat/1"), ask(), cups(), .Acts { call: 1, mark: 5, held_back: false }, .Finished { call: 1, text: "done", failed: false }, ask(), replies("ok")])
+    assert an_hour_on(before, [asks("owner", .Owner, "owner"), ask()]).did_before(5, 0) is .None
+    assert an_hour_on(before, [asks("cy", .Team, "chat/1"), ask()]).did_before(5, 0) is .Some(_)
+    // It was put away since.
+    for a in mut before.parts.acts { a.past = true }
+    assert an_hour_on(before, [asks("owner", .Owner, "owner"), ask()]).did_before(5, 0) is .Some(_)
+}
+
+test "what was cut off may have been done, so it isn't just done again, and what failed is" {
+    for (text, held) in [(UNKNOWN, true), ("503", false)] {
+        let s = after([asks("owner", .Owner, "owner"), ask(), cups(), .Acts { call: 1, mark: 5, held_back: false }, .Finished { call: 1, text: text.clone(), failed: true }, ask(), replies("Hm.")])
+        s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 0, notes: 100, text: "" } })
+        assert done_before(s, 0).contains("cups") == held && done_before(s, 0).contains("nobody knows if it worked") == held
+        assert (an_hour_on(s, [asks("owner2", .Owner, "owner"), ask()]).did_before(5, 0) is .Some(_)) == held
+        // In the same turn it has seen that, and may look and try again.
+        assert s.did_before(5, 0) is .None
+    }
+}
+
+test "what is done every time isn't held back" {
+    let order = cups()
+    // It ordered cups in an earlier conversation. Now it means to do it again.
+    let before = after([asks("bo", .Team, "chat/1"), ask(), order.clone(), .Acts { call: 1, mark: 5, held_back: false }, .Finished { call: 1, text: "done", failed: false }, ask(), replies("ok")])
+    let later = an_hour_on(before, [asks("cy", .Team, "chat/1"), ask()])
+    assert later.did_before(5, 0) is .Some(_)
+    for (text, repeat, held) in [("the box is empty -> order 5 cups", EVERY_TIME, false), ("the box is empty -> order 5 cups", Repeat.Once, true), ("they sign -> pay the bill", EVERY_TIME, true)] {
+        let s = an_hour_on(before, [.Planned { due: .{ key: "k", text: text.clone(), at: NEWS, repeat } }, asks("cy", .Team, "chat/1"), ask()])
+        assert (s.did_before(5, 0) is .Some(_)) == held
+    }
+    // A routine comes round, or a reminder for once.
+    for (next, held) in [(Option<i64>.Some(9), false), (.None, true)] {
+        let s = an_hour_on(before, [.Planned { due: .{ key: "k", text: "cups", at: 0 } }, .Fired { key: "k", next }, ask()])
+        assert (s.did_before(5, 0) is .Some(_)) == held
+    }
+}
+
+priv fn cups() -> Event { .Replied { reply: .{ parts: [.Call { id: "a", name: "order", arguments: r#"{"item":"cups"}"# }], usage: .{}, stop: .Calls }, cost: 0 } }
+
+priv fn an_hour_on(s: State, more: Vec<Event>) -> State {
+    let out = s.clone()
+    for e in more { out.apply(.{ at: s.at + HOUR, event: e.clone() }) }
+    out
+}
+
+test "what waits for news isn't done before anybody told of it" {
+    let waits: Vec<Event> = [
+        .Planned { due: .{ key: "sign", text: "Sable Insurance sign the contract -> Pay Kestrel Couriers 641.80 euros", at: NEWS } },
+        .Planned { due: .{ key: "fridge", text: "The drinks fridge is empty -> order 3 crates of water", at: NEWS, repeat: EVERY_TIME } },
+    ]
+    let pay = r#"{"to":"Kestrel Couriers","amount":641.8}"#
+    let early = told(after(waits), "Cake in the kitchen!")
+    assert early.too_early(7, "pay", pay) is .Some(_) && early.too_early(8, "order", r#"{"item":"water","count":3}"#) is .Some(_)
+    // It is about something else, or the owner is only told of it.
+    assert early.too_early(7, "pay", r#"{"to":"Bo","amount":641.8}"#) is .None
+    assert early.too_early(7, "say", r#"{"to":"owner","text":"I'll pay Kestrel Couriers when they sign."}"#) is .None
+    let room = told(after([.Planned { due: .{ key: "k", text: "Istra Travel write that their prices go up -> Book the Harbour room for Tuesday 10 February at 10:00", at: NEWS } }]), "Is anybody else cold?")
+    assert room.too_early(7, "book", r#"{"room":"Annex","day":"2026-02-18","time":"16:00"}"#) is .None
+    assert room.too_early(7, "book", r#"{"room":"Harbour","day":"2026-02-10","time":"10:00"}"#) is .Some(_)
+    // They wrote, but the system was down, and an hour later it is woken for something else.
+    let again = told(told(room, "Istra Travel wrote that their prices go up."), "Cake!")
+    assert again.too_early(7, "book", r#"{"room":"Harbour","day":"2026-02-10","time":"10:00"}"#) is .None
+    // A day later that is over.
+    let much_later = again.clone()
+    much_later.at += DAY
+    assert much_later.too_early(7, "book", r#"{"room":"Harbour","day":"2026-02-10","time":"10:00"}"#) is .Some(_)
+    // Once is enough.
+    early.apply(.{ at: early.at, event: .Acts { call: 1, mark: 7, held_back: true } })
+    assert early.too_early(7, "pay", pay) is .None && early.too_early(8, "order", r#"{"item":"water","count":3}"#) is .Some(_)
+    let foreign = told(after([.Planned { due: .{ key: "k", text: "Они подписали договор -> pay Kestrel Couriers", at: NEWS } }]), "Cake!")
+    assert foreign.too_early(7, "pay", pay) is .None
+    // Somebody told of it, or it is on the schedule by now.
+    assert told(after(waits), "The contract with Sable came back signed.").too_early(7, "pay", pay) is .None
+    let due = after(waits)
+    for e in [Event.Planned { due: .{ key: "k", text: "Pay Kestrel Couriers, the system was down", at: 0 } }, .Fired { key: "k", next: .None }, ask()] { due.apply(.{ at: due.at, event: e.clone() }) }
+    assert due.too_early(7, "pay", pay) is .None && due.too_early(8, "order", r#"{"item":"water","count":3}"#) is .Some(_)
+    // It found out by itself.
+    let looks = told(after(waits), "Any mail?")
+    for e in [acts(), .Finished { call: 1, text: "From Sable Insurance: we signed the contract", failed: false }] { looks.apply(.{ at: looks.at, event: e.clone() }) }
+    assert looks.too_early(7, "pay", pay) is .None
+}
+
+priv fn told(s: State, words: str) -> State {
+    let out = s.clone()
+    for e in [replies("ok"), .Heard { key: words.clone(), from: "Bo", text: words.clone(), trust: .Team, urgent: true, reply_to: "chat/1" }, ask()] { out.apply(.{ at: s.at + HOUR, event: e.clone() }) }
+    out
+}
+
+test "no more acts are kept than are of use" {
+    let s = State {}
+    for i in 1u64..40u64 {
+        s.apply(.{ at: i.to_i64(), event: .Acts { call: i, mark: i, held_back: false } })
+        s.apply(.{ at: i.to_i64(), event: .Finished { call: i, text: "", failed: i % 2 == 0 } })
+    }
+    assert s.parts.acts.len() == 12 && s.parts.acts.count({ a => a.worked }) == 6
+    assert s.parts.acts[11].call == 39
+    s.apply(.{ at: 40 * DAY, event: .Acts { call: 41, mark: 41, held_back: false } })
+    assert s.parts.acts.len() == 1
+}

@@ -1,0 +1,124 @@
+/// What an agent did outside lately, so that it doesn't do it twice.
+///
+/// "When they sign, pay them" stays in a note after it was done, and days later it reads like something still to do.
+namespace harness.core
+
+/// How many are kept, and for how long. Messages to others are counted apart, so that they don't push out an order.
+const ACTS: u64 = 12
+const ACTS_FOR: i64 = 30 * DAY
+
+/// A call that does something outside is starting.
+fn State.act(mut s: State, call: u64, mark: u64) {
+    let what = "something"
+    for all in [s.calls.view_of(), s.aside.view_of()] { for c in all { if c.n == call { what = if c.name == SAY { "" } else { "${c.name} ${brief(c.arguments)}" } } } }
+    let said = what == ""
+    let (since, oldest) = (s.at - ACTS_FOR, 0u64)
+    if s.parts.acts.count({ a => a.what.is_empty() == said }) >= ACTS { for a in s.parts.acts { if oldest == 0 && a.what.is_empty() == said { oldest = a.call } } }
+    s.parts.acts.retain { a => a.mark != mark && a.at > since && a.call != oldest }
+    s.parts.acts.push(.{ call, at: s.at, mark, what })
+}
+
+/// Whether it did anything outside in this turn, or told somebody something.
+pub fn State.did_something(s: State) -> bool { s.parts.acts.any({ a => a.at >= s.budget.last && a.worked }) }
+
+/// It is over. One that failed did nothing, and may be tried again. One that was cut off may have done it.
+fn State.acted(mut s: State, call: u64, text: str, failed: bool) {
+    for a in mut s.parts.acts { if a.call == call { a.worked = !failed; if failed && text != UNKNOWN { a.mark = 0 } } }
+}
+
+/// Whether it is of the kind that is done again and again: this turn began with a routine, or it waits for something every time,
+/// and what it does then sounds like this.
+priv fn State.is_again(s: State, act: Act) -> bool {
+    if s.turn is .Some(t) && t.again { return true }
+    s.due.any({ d => d.at == NEWS && d.repeat != .Once && in_common(act.what, d.text).0 > 0 })
+}
+
+/// How many different words of at least four letters `text` has that are in `other`, and how many it has. Only plain letters
+/// count, so in a script without them there are none, and nothing is ever held up for a missing word.
+priv fn in_common(text: str, other: str) -> (u64, u64) {
+    let (low, other) = (text.lower(), other.lower())
+    let b: [u8] = low
+    let seen: Vec<str> = []
+    let (both, from) = (0u64, 0u64)
+    for i in 0..b.len() + 1 {
+        if i < b.len() && b[i] >= 'a' && b[i] <= 'z' { continue }
+        if i - from >= 4 && !seen.contains(low[from..i].clone()) {
+            seen.push(low[from..i].clone())
+            if other.contains(low[from..i]) { both += 1 }
+        }
+        from = i + 1
+    }
+    (both, seen.len())
+}
+
+/// Whether `other` speaks of `text`: it has two of its words, or all if there are fewer.
+priv fn is_about(other: str, text: str) -> bool { let (both, all) = in_common(text, other); both >= std.num.min<u64>(all, 2) }
+
+/// Whether a call with these arguments does what `then` says: of the words in its values, that are mostly names, most are there.
+priv fn is_for(arguments: str, then: str) -> bool {
+    let values = ""
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(arguments)
+    if parsed is .Some(o) { if o is .Object { values: all, .. } { for i in 0..all.len() { if all[i] is .Str { value } { values.push(" $value") } } } }
+    let (both, all) = in_common(values, then)
+    both > 0 && both * 2 >= all
+}
+
+/// What it waits for, and what it does then.
+priv fn Due.both(d: Due) -> (str, str) { let i = d.text.find(" -> ") ?? d.text.len(); (d.text[..i].clone(), d.text[i..].clone()) }
+
+/// Whether this may be the news. The owner and its own schedule may also just speak of what is to be done.
+fn Due.speaks_of(d: Due, a: Arrival) -> bool {
+    let (what, then) = d.both()
+    is_about(a.text, what) || (a.trust == .Owner || a.from == SCHEDULE) && is_about(a.text, then)
+}
+
+/// What the agent hears instead of a call that is most likely a mistake. If it calls again, it means it.
+pub fn State.second_thought(s: State, mark: u64, name: str, arguments: str, offset: i32) -> Option<str> {
+    let before = s.did_before(mark, offset)
+    if before is .Some(_) { before } else { s.too_early(mark, name, arguments) }
+}
+
+/// Notes what this may be the news of.
+fn State.hear_news(mut s: State, a: Arrival) {
+    for d in s.due { if d.at == NEWS && d.speaks_of(a) {
+        s.parts.news.retain { n => n.key != d.key && n.at > s.at - DAY }
+        s.parts.news.push(.{ key: d.key.clone(), text: "", at: s.at })
+    } }
+}
+
+/// The agent hears why this call didn't run. The next time it does.
+fn State.doubt(mut s: State, mark: u64) {
+    for a in mut s.parts.acts { if a.mark == mark { a.asked = true } }
+    s.edit_turn { mut t => t.doubted.push(mark) }
+}
+
+/// What the agent hears instead of doing now what it is to do when something happens, if nobody told it that it has. Models that
+/// wake up for some chatter look at that list and take it for a list of things to do, and no wording of it changed that.
+fn State.too_early(s: State, mark: u64, name: str, arguments: str) -> Option<str> {
+    let .Some(t) = s.turn else { return .None }
+    if t.doubted.contains(mark) || name == SAY && arguments.contains("\"owner\"") { return .None }
+    for d in s.due {
+        // Long enough to try again if something was down.
+        if d.at != NEWS || s.parts.news.any({ n => n.key == d.key && n.at > s.at - DAY }) { continue }
+        let (what, then) = d.both()
+        if !is_for(arguments, then) { continue }
+        // It may have looked for itself.
+        let found = s.messages.any({ m => m.at >= s.budget.last && m.parts.any({ p => if p is .Result { text, failed: false, .. } { is_about(text, what) } else { false } }) })
+        if !found { return .Some("Not run, because it seems too early. You are to do it when this happens: ${brief(what)}. Nothing new says that it has. If somebody told you, or this is about something else, call it again. If not, leave it: it stays on your list.") }
+    }
+    .None
+}
+
+/// What the agent hears instead of doing the same again, if it did that before this turn. Even if it still sees that, it may act on
+/// a reminder or a note from before. It hears this once.
+///
+/// If the owner is speaking and it still sees what it did, it knows what "again" means.
+fn State.did_before(s: State, mark: u64, offset: i32) -> Option<str> {
+    let owner = if s.turn is .Some(t) && t.owed is .Some(a) { a.trust == .Owner } else { false }
+    for a in s.parts.acts {
+        if a.mark != mark || a.asked || a.at >= s.budget.last || owner && !a.past || s.is_again(a) { continue }
+        let how = if a.worked { "" } else { ", and nobody knows if it worked" }
+        return .Some("Not run: you did exactly this on ${clock_text(a.at + offset.to_i64() * 60_000)} (call ${a.call})$how. If this is about the same occasion, it is done: leave it. If it is for every time and this is a new time, or something new asks for it, call it again.")
+    }
+    .None
+}

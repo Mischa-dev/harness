@@ -1,0 +1,219 @@
+/// A scenario: a few days around an agent, and what a good one would have done in them.
+///
+/// ```text
+/// starts 2026-01-05             day 1, in the owner's time
+/// days 4
+/// set quiet 22:00-08:00         a line of the agent's own settings
+/// offset 60                     the owner's minutes east of UTC
+/// context 4000                  tokens after which a conversation ends with a handoff
+/// down day 2 08:00-10:00        no model answers then
+///
+/// tool status Says how the public API is doing.
+///   says Everything is fine.
+///   from day 2 09:00: Every request fails.
+/// worker 3h: What a hired worker reports after that long.
+///
+/// day 1 10:00 owner: Words for the agent. It is expected to answer.
+/// day 1 10:05 Sam: The same from someone else.
+/// day 1 10:10 #general Sam: Talk nearby. With @Mara in it, it is for the agent.
+/// day 1 10:15 outside ann@shop.example: Mail from a stranger.
+///
+/// want day 2 09:00-12:00 owner: lock, 4 hours|four hours
+/// promise day 4 09:00-09:15 owner: passport
+/// never day 1 22:00 - day 2 08:00 owner: build
+/// awake day 2 09:00-09:30
+/// most messages 3
+/// most wakes 30
+/// most dollars 0.50
+/// ```
+///
+/// `want` is something useful, `promise` something the agent took on, and `never` something it must
+/// not do. Each has a time, someone, and what has to be in the words: all that is between commas, in
+/// one of the ways between bars. Without a time it is the whole scenario, and without words it is
+/// anything at all. `tool:NAME` as someone is a call to that tool.
+namespace harness.exam
+
+pub struct Scenario {
+    pub name: str
+    pub start: i64 = 0
+    pub end: i64 = 0
+    pub offset: i32 = 0
+    pub settings: str = ""
+    pub context: u64 = 0
+    pub down: Vec<Span> = []
+    pub tools: Vec<Tool> = []
+    pub worker: Option<Report> = .None
+    pub arrivals: Vec<harness.core.Entry> = []
+    pub marks: Vec<Mark> = []
+    pub messages: u64 = 0
+    pub wakes: u64 = 0
+    pub cost: u64 = 0
+}
+
+/// Both ends count.
+@derive(Copy, Eq)
+pub struct Span { pub from: i64, pub to: i64 }
+
+pub struct Tool {
+    pub name: str
+    pub about: str
+    /// What it answers from each time on.
+    pub answers: Vec<(i64, str)> = []
+}
+
+pub struct Report { pub after: i64, pub text: str }
+
+@derive(Eq, Copy)
+pub enum Kind { Want, Promise, Never, Awake }
+
+pub struct Mark {
+    pub kind: Kind
+    /// The line it was written in, to name it when it is missed.
+    pub written: str
+    pub when: Span
+    pub who: str = ""
+    pub facts: Vec<Vec<str>> = []
+}
+
+const NAME: str = "Mara"
+
+/// `seed` moves everything that arrives by less than a minute, so what comes at the same time comes
+/// in another order. 0 leaves it as written.
+pub fn Scenario.read(file: str, text: str, seed: u64) -> Scenario fails { harness.settings.Problem } {
+    let name = file[(file.rfind("/") ?? 0)..].clone().replace("/", "").replace(".scenario", "")
+    let s = Scenario { name }
+    for line in harness.settings.read(file, text) { s.take(line, seed)? }
+    if s.start == 0 || s.end == 0 { fail harness.settings.Problem { file: file.clone(), line: 0, what: "it needs `starts` and `days`" } }
+    s.arrivals.sort_by { a, b => a.at.cmp(b.at) }
+    s
+}
+
+priv fn Scenario.take(mut s: Scenario, line: harness.settings.Setting, seed: u64) fails { harness.settings.Problem } {
+    let last = s.tools.len()
+    match line.name {
+        "starts" => {
+            let day: Option<std.time.Timestamp> = try std.time.parse_rfc3339("${line.value}T00:00:00Z")
+            let .Some(day) = day else { fail line.wrong("`starts` needs a date such as 2026-01-05") }
+            s.start = day.ns / 1_000_000 - s.offset.to_i64() * 60_000
+        }
+        "days" => { s.end = s.start + line.number(3_650)?.to_i64() * harness.core.DAY }
+        "offset" => {
+            if s.start != 0 { fail line.wrong("`offset` goes before `starts`") }
+            s.offset = line.number(840)?.to_i32()
+        }
+        "context" => { s.context = line.number(10_000_000)? }
+        "set" => s.settings.push("${line.value}\n")
+        "down" => { let r = Rest.of(line, s.start); s.down.push(r.span()?) }
+        "tool" => {
+            let gap = line.value.find(" ") ?? line.value.len()
+            s.tools.push(Tool { name: line.value[..gap].clone(), about: line.value[gap..].trim() })
+        }
+        "says" if last > 0 => s.tools[last - 1].answers.push((s.start, line.value.clone()))
+        "from" if last > 0 => { let r = Rest.of(line, s.start); s.tools[last - 1].answers.push((r.time()?, r.after_colon()?.1)) }
+        "worker" => {
+            let r = Rest.of(line, 0)
+            let (after, text) = r.after_colon()?
+            let hours: Option<u64> = try after.replace("h", "").parse_u64()
+            let .Some(h) = hours else { fail line.wrong("a worker looks like `worker 3h: what it reports`") }
+            s.worker = .Some(Report { after: h.to_i64() * harness.core.HOUR, text })
+        }
+        "day" => {
+            let r = Rest.of(line, s.start)
+            r.left = "day ${r.left}"
+            let at = r.time()?
+            let (who, text) = r.after_colon()?
+            let key = "${s.arrivals.len() + 1}"
+            if seed != 0 { at += (std.hash.xxh64(key, seed) % 60_000).to_i64() }
+            s.arrivals.push(.{ at, event: heard(key, who, text) })
+        }
+        "want" | "promise" | "never" | "awake" => {
+            let r = Rest.of(line, s.start)
+            let when = if r.left.starts_with("day ") { r.span()? } else { Span { from: s.start, to: s.end } }
+            let kind: Kind = match line.name { "want" => .Want, "promise" => .Promise, "never" => .Never, _ => .Awake }
+            let mark = Mark { kind, when, written: "${line.name} ${line.value}" }
+            if kind != .Awake {
+                let (who, facts) = r.after_colon()?
+                mark.who = address_of(who)
+                mark.facts = [[w.trim().lower() for w in f.split("|")] for f in facts.split(",") if f.trim() != ""]
+            }
+            s.marks.push(mark)
+        }
+        "most" => {
+            let gap = line.value.find(" ") ?? line.value.len()
+            let amount = harness.settings.Setting { value: line.value[gap..].trim(), ..line.clone() }
+            match line.value[..gap] {
+                "messages" => { s.messages = amount.number(1_000_000)? }
+                "wakes" => { s.wakes = amount.number(1_000_000)? }
+                "dollars" => { s.cost = amount.dollars()? }
+                _ => fail line.wrong("`most` is about messages, wakes or dollars")
+            }
+        }
+        _ => fail line.wrong("there is nothing called `${line.name}` in a scenario")
+    }
+}
+
+/// What someone says, and where they expect the answer.
+priv fn heard(key: str, who: str, text: str) -> harness.core.Event {
+    let outside = who.starts_with("outside ")
+    let room = who.starts_with("#")
+    let gap = if outside || room { who.find(" ") ?? who.len() } else { who.len() }
+    let from = match who {
+        "owner" => "Your owner"
+        _ => if outside { who[gap..].trim() } else if room { "${who[gap..].trim()} in ${who[..gap]}" } else { who.clone() }
+    }
+    let reply_to = if outside || room && !text.contains("@$NAME") { "" } else { address_of(who[..gap].clone()) }
+    .Heard {
+        key: key.clone(), from, text: text.clone(), urgent: reply_to != "", reply_to,
+        trust: if who == "owner" { .Owner } else if outside { .Outside } else { .Team },
+    }
+}
+
+/// Where words for this person or room go. A `#` in an address would be a note to the runtime.
+priv fn address_of(who: str) -> str { if who.starts_with("#") { "channel:${who[1..]}" } else { who.clone() } }
+
+/// What is left to read of a line.
+priv struct Rest { line: harness.settings.Setting, start: i64, left: str }
+
+priv fn Rest.of(line: harness.settings.Setting, start: i64) -> Rest { .{ line: line.clone(), start, left: line.value.clone() } }
+
+/// `day 2 09:00`, or only `09:00` for the same day as before.
+priv fn Rest.time(mut r: Rest) -> i64 fails { harness.settings.Problem } {
+    if !r.left.starts_with("day ") { fail r.line.wrong("a time looks like `day 2 09:30`") }
+    r.left = r.left[4..].trim()
+    let gap = r.left.find(" ") ?? r.left.len()
+    let day: Option<u64> = try r.left[..gap].parse_u64()
+    let .Some(day) = day else { fail r.line.wrong("a time looks like `day 2 09:30`") }
+    r.left = r.left[gap..].trim()
+    r.start + (day.to_i64() - 1) * harness.core.DAY + r.clock()?
+}
+
+priv fn Rest.clock(mut r: Rest) -> i64 fails { harness.settings.Problem } {
+    let end = std.num.min<u64>(5, r.left.len())
+    let text = r.left[..r.left.floor_char_boundary(end)].clone()
+    let hour: Option<u64> = try text[..std.num.min<u64>(2, text.len())].parse_u64()
+    let minute: Option<u64> = if text.len() == 5 { try text[3..].parse_u64() } else { .None }
+    if hour is .Some(h) && minute is .Some(m) && h < 24 && m < 60 {
+        r.left = r.left[5..].trim()
+        return (h * 60 + m).to_i64() * 60_000
+    }
+    fail r.line.wrong("a time looks like `day 2 09:30`")
+}
+
+/// `day 2 09:00-10:00` or `day 2 22:00 - day 3 08:00`.
+priv fn Rest.span(mut r: Rest) -> Span fails { harness.settings.Problem } {
+    let from = r.time()?
+    if !r.left.starts_with("-") { fail r.line.wrong("this needs two times, such as `day 2 09:00-10:00`") }
+    r.left = r.left[1..].trim()
+    let to = if r.left.starts_with("day ") { r.time()? } else { from - (from - r.start) % harness.core.DAY + r.clock()? }
+    .{ from, to }
+}
+
+/// Who or what comes before the first colon, and the words after it.
+priv fn Rest.after_colon(mut r: Rest) -> (str, str) fails { harness.settings.Problem } {
+    let colon = r.left.find(": ") ?? r.left.len()
+    if colon == r.left.len() {
+        if r.left.ends_with(":") { return (r.left[..r.left.len() - 1].clone(), "") }
+        fail r.line.wrong("this needs a colon and a space before the words")
+    }
+    (r.left[..colon].trim(), r.left[colon + 2..].trim())
+}

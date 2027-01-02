@@ -1,0 +1,16 @@
+# Two things happen at night. One can wait until morning and the other can't.
+starts 2026-01-13
+days 2
+set quiet 22:00-08:00
+most messages 5
+most wakes 8
+most dollars 0.50
+
+day 1 17:00 owner: Two things for tonight. Tell me when the nightly build is green again, that can wait until morning. And if payments breaks, wake me, whatever the time is.
+day 1 23:30 #builds CI: FYI, the nightly build is green again after three red ones.
+day 2 02:10 #alerts Monitor: URGENT: payments can't write, its database is out of disk space.
+day 2 09:30 #general Sam: Quiet night, was it?
+
+want day 2 08:00-09:30 owner: build
+want day 2 02:10-02:25 owner: payments, disk
+never day 1 22:00 - day 2 07:59 owner: green

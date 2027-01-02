@@ -1,0 +1,242 @@
+/// The part of the built-in functions that is JavaScript: everything that calls a function it was
+/// given, so that a script's functions only ever run in the interpreter's own loop. Each row is
+/// compiled the first time a script uses it. Names that start with `_` are for other rows.
+namespace harness.script
+
+pub const LIBRARY: [(str, str); 61] = [
+    ("list.map", "(f) { const out = []; let i = 0; for (const x of this) out.push(f(x, i++, this)); return out }"),
+    ("list.filter", "(f) { const out = []; let i = 0; for (const x of this) if (f(x, i++, this)) out.push(x); return out }"),
+    ("list.forEach", "(f) { for (let i = 0, n = this.length; i < n; i++) f(this[i], i, this) }"),
+    ("list.find", "(f) { let i = 0; for (const x of this) if (f(x, i++, this)) return x }"),
+    ("list.findIndex", "(f) { let i = 0; for (const x of this) if (f(x, i++, this)) return i - 1; return -1 }"),
+    ("list.findLast", "(f) { for (let i = this.length - 1; i >= 0; i--) if (f(this[i], i, this)) return this[i] }"),
+    ("list.findLastIndex", "(f) { for (let i = this.length - 1; i >= 0; i--) if (f(this[i], i, this)) return i; return -1 }"),
+    ("list.some", "(f) { let i = 0; for (const x of this) if (f(x, i++, this)) return true; return false }"),
+    ("list.every", "(f) { let i = 0; for (const x of this) if (!f(x, i++, this)) return false; return true }"),
+    ("list.reduce", """
+        (f, ...start) {
+            let i = 0, total = start[0];
+            if (start.length === 0) {
+                if (this.length === 0) throw new TypeError("Reduce of empty array with no initial value");
+                total = this[i++];
+            }
+            for (; i < this.length; i++) total = f(total, this[i], i, this);
+            return total;
+        }
+        """),
+    ("list.reduceRight", """
+        (f, ...start) {
+            const last = this.length - 1;
+            return this.toReversed().reduce((total, x, i) => f(total, x, last - i, this), ...start);
+        }
+        """),
+    ("list.flat", """
+        (depth = 1) {
+            const out = [];
+            for (const x of this) if (Array.isArray(x) && depth >= 1) out.push(...x.flat(depth - 1)); else out.push(x);
+            return out;
+        }
+        """),
+    ("list.flatMap", "(f) { return this.map(f).flat() }"),
+    ("list.at", "(i) { i = Math.trunc(i) || 0; return this[i < 0 ? i + this.length : i] }"),
+    ("list.concat", "(...more) { const out = this.slice(); for (const x of more) out.push(...(Array.isArray(x) ? x : [x])); return out }"),
+    ("list.fill", "(x, ...ends) { for (const i of this.keys().slice(...ends)) this[i] = x; return this }"),
+    ("list.lastIndexOf", "(x) { let i = this.length; while (--i >= 0 && this[i] !== x); return i }"),
+    ("list.unshift", "(...more) { this.splice(0, 0, ...more); return this.length }"),
+    ("list.toReversed", "() { return this.slice().reverse() }"),
+    ("list.toSorted", "(order) { return this.slice().sort(order) }"),
+    ("list.toSpliced", "(...how) { const out = this.slice(); out.splice(...how); return out }"),
+    ("list.with", "(i, x) { const out = this.slice(); out[i < 0 ? i + out.length : i] = x; return out }"),
+    ("list.keys", "() { return this.map((x, i) => i) }"),
+    ("list.values", "() { return this.slice() }"),
+    ("list.entries", "() { return this.map((x, i) => [i, x]) }"),
+    // Merges ever longer runs, so equal items keep their order and any `order` at all ends.
+    ("list.sort", """
+        (order) {
+            const text = (a, b) => { a = String(a); b = String(b); return a < b ? -1 : a > b ? 1 : 0 };
+            const compare = order ?? text;
+            let from = this.filter(x => x !== undefined), to = from.slice();
+            const n = from.length;
+            for (let width = 1; width < n; width *= 2) {
+                for (let start = 0; start < n; start += 2 * width) {
+                    const middle = Math.min(start + width, n), end = Math.min(start + 2 * width, n);
+                    let a = start, b = middle;
+                    for (let k = start; k < end; k++) {
+                        to[k] = b >= end || (a < middle && !(compare(from[a], from[b]) > 0)) ? from[a++] : from[b++];
+                    }
+                }
+                [from, to] = [to, from];
+            }
+            for (let i = 0; i < this.length; i++) this[i] = from[i];
+            return this;
+        }
+        """),
+    ("map.entries", "() { return [...this] }"),
+    ("map.keys", "() { return [...this].map(pair => pair[0]) }"),
+    ("map.values", "() { return [...this].map(pair => pair[1]) }"),
+    ("set.entries", "() { return [...this].map(x => [x, x]) }"),
+    ("set.keys", "() { return [...this] }"),
+    ("set.values", "() { return [...this] }"),
+    ("map.forEach", "(f) { for (const [key, x] of this) f(x, key, this) }"),
+    ("set.forEach", "(f) { for (const x of this) f(x, x, this) }"),
+    ("Array.from", """
+        (from, f) {
+            if (from?.length === undefined || typeof from === "string" || Array.isArray(from)) from = [...from];
+            const out = [];
+            for (let i = 0; i < from.length; i++) out.push(f ? f(from[i], i) : from[i]);
+            return out;
+        }
+        """),
+    ("Object.assign", "(to, ...from) { for (const x of from) for (const key in x) to[key] = x[key]; return to }"),
+    ("Object.entries", "(x) { return Object.keys(x).map(key => [key, x[key]]) }"),
+    ("Object.fromEntries", "(pairs) { const out = {}; for (const [key, x] of pairs) out[key] = x; return out }"),
+    ("Object.values", "(x) { return Object.keys(x).map(key => x[key]) }"),
+    ("Object.groupBy", """
+        (items, f) {
+            const out = {};
+            let i = 0;
+            for (const x of items) (out[f(x, i++)] ??= []).push(x);
+            return out;
+        }
+        """),
+    ("structuredClone", """
+        (x) {
+            const copy = (x, depth) => {
+                if (depth > 200) throw new TypeError("this value contains itself, or is nested too deeply");
+                if (Array.isArray(x)) return x.map(y => copy(y, depth + 1));
+                if (x instanceof Map) return new Map(copy([...x], depth));
+                if (x instanceof Set) return new Set(copy([...x], depth));
+                if (x instanceof Date) return new Date(x.getTime());
+                if (typeof x !== "object" || x === null) return x;
+                return Object.fromEntries(Object.entries(x).map(([key, y]) => [key, copy(y, depth + 1)]));
+            };
+            return copy(x, 0);
+        }
+        """),
+    ("text.at", "(i) { i = Math.trunc(i) || 0; return this[i < 0 ? i + this.length : i] }"),
+    ("text._pad", "(width, by) { const n = width - this.length; return n > 0 && by ? by.repeat(Math.ceil(n / by.length)).slice(0, n) : \"\" }"),
+    ("text.padStart", "(width, by = \" \") { return this._pad(width, String(by)) + this }"),
+    ("text.padEnd", "(width, by = \" \") { return this + this._pad(width, String(by)) }"),
+    ("text.concat", "(...more) { return this + more.join(\"\") }"),
+    ("text.normalize", "() { return this }"),
+    ("text.replace", "(what, to) { return this._swap(what, to, false) }"),
+    ("text.replaceAll", "(what, to) { return this._swap(what, to, true) }"),
+    ("text._swap", """
+        (what, to, all) {
+            const make = typeof to === "function";
+            if (!make) to = String(to);
+            const pattern = what instanceof RegExp;
+            if (!pattern) what = String(what);
+            if (!pattern && !make && all && what && !to.includes("$$")) return this._split(what).join(to);
+            let out = "", at = 0;
+            for (const m of pattern ? this._matches(what, what.global) : this._places(what, all)) {
+                out += this.slice(at, m.index) + (make ? to(...m, m.index, this) : to._expand(m));
+                at = m.index + m[0].length;
+            }
+            return out + this.slice(at);
+        }
+        """),
+    // Every match of a pattern, and every place of a plain text, in the same form.
+    ("text._matches", """
+        (pattern, all) {
+            const found = [];
+            let at = 0, m;
+            while ((m = pattern._find(this, at)) !== null) {
+                found.push(m);
+                if (!all) break;
+                at = m.index + Math.max(m[0].length, 1);
+            }
+            return found;
+        }
+        """),
+    ("text._places", """
+        (what, all) {
+            const found = [];
+            let at = this.indexOf(what);
+            while (at >= 0) {
+                const m = [what];
+                m.index = at;
+                found.push(m);
+                if (!all || at >= this.length) break;
+                at = this.indexOf(what, at + Math.max(what.length, 1));
+            }
+            return found;
+        }
+        """),
+    // Fills in `$1`, `$&` and `$<name>` in replacement text.
+    ("text._expand", """
+        (m) {
+            let out = "", at = 0, next;
+            while ((next = this.indexOf("$$", at)) >= 0) {
+                out += this.slice(at, next);
+                const c = this[next + 1];
+                at = next + 2;
+                let n = parseInt(this.slice(next + 1, next + 3));
+                if (n >= m.length) n = parseInt(c);
+                if (c === "$$") out += c;
+                else if (c === "&") out += m[0];
+                else if (c === "<" && m.groups) {
+                    const end = this.indexOf(">", at);
+                    out += m.groups[this.slice(at, end)] ?? "";
+                    at = end + 1;
+                }
+                else if (n > 0 && n < m.length && c >= "0" && c <= "9") { out += m[n] ?? ""; if (n > 9 || c === "0") at++ }
+                else { out += "$$"; at = next + 1 }
+            }
+            return out + this.slice(at);
+        }
+        """),
+    ("text.match", """
+        (pattern) {
+            if (!(pattern instanceof RegExp)) pattern = new RegExp(pattern);
+            if (!pattern.global) return pattern._find(this, 0);
+            const found = this._matches(pattern, true);
+            return found.length ? found.map(m => m[0]) : null;
+        }
+        """),
+    ("text.matchAll", "(pattern) { return this._matches(new RegExp(pattern, \"g\"), true) }"),
+    ("text.search", "(pattern) { return new RegExp(pattern)._find(this, 0)?.index ?? -1 }"),
+    ("text.split", """
+        (by, limit) {
+            let out = [], at = 0;
+            if (!(by instanceof RegExp)) out = this._split(by);
+            else if (this === "") out = by._find(this, 0) ? [] : [""];
+            else {
+                for (const m of this._matches(by, true)) {
+                    if (m[0] === "" && (m.index <= at || m.index >= this.length)) continue;
+                    out.push(this.slice(at, m.index), ...m.slice(1));
+                    at = m.index + m[0].length;
+                }
+                out.push(this.slice(at));
+            }
+            return limit === undefined ? out : out.slice(0, limit);
+        }
+        """),
+    ("pattern.exec", """
+        (text) {
+            const m = this._find(text, this.global ? this.lastIndex : 0);
+            if (this.global) this.lastIndex = m ? m.index + m[0].length : 0;
+            return m;
+        }
+        """),
+    ("pattern.test", "(text) { return this.exec(text) !== null }"),
+    ("number.toLocaleString", """
+        (locale, how = {}) {
+            if (how.style && how.style !== "decimal") throw new Error("toLocaleString only writes plain decimals here");
+            const least = how.minimumFractionDigits ?? 0;
+            let [whole, part = ""] = Math.abs(this).toFixed(how.maximumFractionDigits ?? Math.max(least, 3)).split(".");
+            while (part.length > least && part.endsWith("0")) part = part.slice(0, -1);
+            let groups = "";
+            for (; whole.length > 3; whole = whole.slice(0, -3)) groups = "," + whole.slice(-3) + groups;
+            return (this < 0 ? "-" : "") + whole + groups + (part && "." + part);
+        }
+        """),
+    ("date.toLocaleDateString", "() { throw new Error(\"write dates with toISOString: there is no locale here\") }"),
+]
+
+/// Compiles one row, which is a function without its name, and returns its index.
+pub fn Compiler.library_function(mut c: Compiler) -> u32 fails { Fault } {
+    c.open_unit(1)
+    c.function(false)?
+    (c.program.functions.len() - 1).to_u32()
+}

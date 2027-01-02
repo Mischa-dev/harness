@@ -1,0 +1,55 @@
+/// What is said about a file: a line for whoever may know its name, and one for whoever may not.
+namespace harness.kept
+
+pub struct Attachment {
+    /// What its bytes are kept under. Empty if it didn't arrive.
+    pub id: str
+    /// What it is, as its own first bytes tell, such as `image/png`. If it didn't arrive, why.
+    pub media: str
+    /// What whoever sent it calls it.
+    pub name: str = ""
+    pub size: u64 = 0
+}
+
+/// The largest picture that providers take. They count it as base64, which is a third longer.
+pub const LARGEST_PICTURE: u64 = 3_750_000
+
+/// Whether a model can be shown this. These four are what providers take.
+pub fn Attachment.shows(a: Attachment) -> bool {
+    a.id != "" && a.size <= LARGEST_PICTURE && (a.media == "image/png" || a.media == "image/jpeg" || a.media == "image/webp" || a.media == "image/gif")
+}
+
+/// What the model reads about it. The name that a stranger gave is a stranger's words, so it isn't in there.
+pub fn Attachment.line(a: Attachment, trust: harness.core.Trust) -> str {
+    let name = if trust == .Outside || a.name == "" { "" } else { "${a.name}, " }
+    if a.id == "" { return "[${name}a file that didn't arrive: ${a.media}]" }
+    let what = if a.shows() { "a picture" } else if a.media.starts_with("audio/") { "a recording" } else { "a file" }
+    let again = if a.shows() && trust != .Outside { "To see it again" } else { "To read it" }
+    "[$name$what (${a.media}, ${size_text(a.size)}). $again: look(path: \"${harness.core.ATTACHED}${a.id[..std.num.min<u64>(harness.core.ID_SHOWN, a.id.len())]}\")]"
+}
+
+priv const HOW: str = ". To read it: look(path: \"${harness.core.ATTACHED}"
+priv const AGAIN: str = ". To see it again: look(path: \"${harness.core.ATTACHED}"
+
+/// The same words for a person, who has no use for how the model gets at a file.
+pub fn for_people(text: str) -> str {
+    if !text.contains(harness.core.ATTACHED) { return text.clone() }
+    let lines: Vec<str> = []
+    for l in text.split("\n") {
+        let at = l.find(HOW) ?? (l.find(AGAIN) ?? l.len())
+        lines.push(if l.starts_with("[") && l.ends_with("\")]") && at < l.len() { "${l[..at]}]" } else { l.clone() })
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn size_text(n: u64) -> str { if n < 1_000 { "$n bytes" } else if n < 1_000_000 { "${n / 1_000} KB" } else { "${n / 1_000_000} MB" } }
+
+/// A line about each, for whoever may read what the message or the result says.
+pub fn lines(files: Vec<Attachment>) -> str { std.text.join([f.line(.Team) for f in files], "\n") }
+
+/// What goes into the log right before the message `key`, or before the result of `call`.
+pub fn attached(key: str, call: u64, trust: harness.core.Trust, files: Vec<Attachment>) -> harness.core.Event {
+    let about = ["${f.media} ${f.id}" for f in files if f.shows()]
+    for f in files { about.push(f.line(.Outside)) }
+    .Attached { key: key.clone(), call, trust, about: std.text.join(about, "\n") }
+}

@@ -1,0 +1,78 @@
+/// A work area of its own for a worker: a clone of the repository, on a branch of its own.
+///
+/// So several can change the same files at once, and nothing of it is in the owner's work area until the agent
+/// has looked at the branch and merged it. A clone and not a worktree, because a worktree writes into the
+/// repository it belongs to.
+namespace harness.hands
+
+/// The branch, if one of the `changes` of a worker asks for a copy: `@topic`.
+pub fn copy_of(changes: Vec<str>) -> Option<str> {
+    for c in changes { if c.starts_with("@") { return .Some(c[1..].clone()) } }
+    .None
+}
+
+pub fn Hands.copy_for(h: Hands, name: str)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door } fails { harness.policy.ToolFailed } {
+    try { h.make_copy(name)? } catch { harness.policy.ToolFailed { why } => fail problem(why), _ => fail problem("there can't be a copy of the work area") }
+}
+
+/// Makes the copy for whoever works on the branch `name`. One that is there stays, so that somebody else can go on in it.
+priv fn Hands.make_copy(h: Hands, name: str)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    let _ = commit_named(name)?
+    if name.contains("/") || name.starts_with(".") { fail problem("a branch for a worker is one word, such as `@topic`") }
+    let to = "${h.copies}/$name"
+    if h.has(to) { return }
+    if h.git_as == "" || !h.has(h.walls.root) { fail problem("`@$name` needs a work area that is a git repository, and that your owner lets you use git (`git yes`)") }
+    let half = "$to.new"
+    let _: Option<()> = try std.sys.Fs.make_dir_all(h.copies)
+    h.drop(half)?
+    let made = h.git_near("clone --quiet --template=", [h.walls.root.clone(), half.clone()], true)?
+    // There may be such a branch already. Git finds it then.
+    if !h.git_near("-C", [half.clone(), "switch", "--quiet", name.clone()], true)?.starts_with("[exit 0]") {
+        made.push(h.git_near("-C", [half.clone(), "switch", "--quiet", "--create", name.clone()], true)?)
+    }
+    let moved: Option<()> = try std.sys.Fs.rename(half, to)
+    if !made.starts_with("[exit 0]") || moved is .None { fail problem("there is no copy for it: $made") }
+}
+
+/// Git in the work area, with the folder of all copies beside it.
+priv fn Hands.git_near(h: Hands, command: str, names: Vec<str>, writes: bool) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    h.git_with(h.but(command.split(" "), names), [if writes { "--bind" } else { "--ro-bind" }, h.copies.clone(), h.copies.clone()])?
+}
+
+/// Deletes a copy. In the sandbox, because a program may have made links in there.
+priv fn Hands.drop(h: Hands, path: str)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    let _ = h.boxed(["rm", "-rf", path.clone()], ["--bind", h.copies.clone(), h.copies.clone()], h.walls.root, 120)?
+}
+
+priv fn Hands.has(h: Hands, repository: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("$repository/.git") ?? false }
+
+/// Brings what was done in the copy for `name` into the repository, as a commit of that branch.
+fn Hands.bring(h: Hands, name: str)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    let from = "${h.copies}/$name"
+    if name == "" || h.copies == "" || !h.has(from) { return }
+    let there = Hands { walls: harness.policy.Policy { root: from.clone(), ..h.walls.clone() }, ..h.clone() }
+    let _ = there.git_with(h.but("add --all -- :(top)".split(" "), h.unseen()), [])?
+    let message = "Work on $name"
+    // With nothing new in it, this says so and does nothing.
+    let _ = there.git_with(["commit", "--quiet", "--message", message], [])?
+    let done = h.git_near("fetch --quiet --no-tags", [from, "HEAD:refs/heads/$name"], false)?
+    if !done.starts_with("[exit 0]") { fail problem("what was done on `$name` can't be brought here: $done") }
+}
+
+/// Once it is merged, neither the copy nor the branch is of use.
+fn Hands.let_go(h: Hands, name: str)
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door }
+    fails { std.os.Errno, harness.policy.ToolFailed } {
+    if h.copies == "" || !h.has("${h.copies}/$name") { return }
+    let _ = h.git_near("branch --quiet --delete", [name.clone()], false)?
+    h.drop("${h.copies}/$name")?
+}

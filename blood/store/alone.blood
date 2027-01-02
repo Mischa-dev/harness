@@ -1,0 +1,56 @@
+/// The store in a program with one thread. It never waits for a lock, and so leaves out std's
+/// thread pool, which is 110 KB.
+namespace harness.store
+
+/// Like [[Shelf.Open]], but only for one thread. Everything a second one asks for fails.
+pub layer Shelf.Alone(store: Shared<Mutex<Store>>): Shelf needs { std.sys.Fs } {
+    fn has(name: str) -> bool fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.head_place(s.key_of(name))? }))? != 0 }
+    fn find(name: str, whole: bool) -> Option<Kept> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.found(s.key_of(name), whole)? }))? }
+    fn born(name: str, due: u64, life: Vec<Past>, letters: Vec<std.bytes.Bytes>) -> bool fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s => let at = s.born_with(name, due, life, letters)?; s.save()?; at != 0 }))?
+    }
+    fn born_all(names: [str]) -> u64 fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s =>
+            let (count, from) = (0u64, 0u64)
+            while from < names.len { let (new, next, _) = s.all_born(names[from..])?; s.save()?; count += new; from += next }
+            count
+        }))?
+    }
+    fn leave_all(names: [str], now: u64, body: [u8]) -> u64 fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s =>
+            let (count, from) = (0u64, 0u64)
+            while from < names.len { let (new, next, _) = s.left_with_all(names[from..], now, body)?; s.save()?; count += new; from += next }
+            count
+        }))?
+    }
+    fn note(last: Last, before: u32, due: u64, took: u64, body: [u8]) -> Last fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s => let new = s.note(last, before, due, took, body)?; s.save()?; new }))?
+    }
+    fn keep_state(last: Last, body: [u8]) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.keep_state(last.head.key, last.at, body)? }))? }
+    fn leave(name: str, now: u64, body: [u8]) -> bool fails { std.sys.IoError } {
+        mine(store.try_with_mutex({ mut s => let there = s.leave(s.key_of(name), now, body)?; s.save()?; there }))?
+    }
+    fn letters(key: u64, took: u64) -> Vec<(u64, std.bytes.Bytes)> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.letters(key, took)? }))? }
+    fn expect(name: str, took: u64, due: u64) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.expect(s.key_of(name), took, due)? }))? }
+    fn park(name: str, took: u64) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.park(s.key_of(name), took)? }))? }
+    fn wish_again(name: str) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.wish_again(s.key_of(name))? }))? }
+    fn places(last: Last, from: u32) -> Vec<u64> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.places(last.at, from)? }))? }
+    fn read(places: [u64]) -> Vec<Past> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.read(places)? }))? }
+    fn read_own(last: Last, place: u64) -> Option<Past> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.read_own(last.head.key, place)? }))? }
+    fn marks(last: Last, spots: Vec<(u64, u64)>, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        read_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, spots, mut into)?
+    }
+    fn end_of_marks(last: Last, room: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        end_of_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, room, mut into)?
+    }
+    fn add_marks(last: Last, at: u64, bytes: [u8]) fails { std.sys.IoError } {
+        write_marks(mine(store.try_with_mutex({ mut s => s.folder.clone() }))?, last.head.key, at, bytes)?
+    }
+    fn remove(name: str) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.remove(s.key_of(name))? }))? }
+    fn tidy(resting: bool) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => if s.is_untidy(resting) { s.save()?; s.tidy()? }; while s.squeeze(64)? {} }))? }
+    fn due(now: u64, room: u64) -> (Vec<str>, u64) fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.mended()?; s.due_names(now, room)? }))? }
+    fn agents() -> u64 { store.try_with_mutex({ mut s => s.agents() }) ?? 0 }
+    fn names(most: u64) -> Vec<str> fails { std.sys.IoError } { mine(store.try_with_mutex({ mut s => s.names(most)? }))? }
+}
+
+priv fn mine<T>(move got: Option<T>) -> T fails { std.sys.IoError } { move got ?? fail std.sys.IoError { kind: .WouldBlock, path: "the store" } }

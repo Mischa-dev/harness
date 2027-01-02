@@ -1,0 +1,35 @@
+#!/bin/sh
+# The C compiler that `make small` gives to Blood. Blood hands it LLVM code to compile, and objects to
+# link. Even with `--opt z` it asks for speed in places, and here that can be changed from outside.
+# docs/size.md has the measurements. Blood only uses LLVM's own linker if the compiler has `clang` in
+# its name.
+cc=${SMALL_CC:-$(command -v clang-18 || command -v clang)}
+
+if [ "$1" = -c ]; then
+    # Blood starts every function with a loop on a 64-byte line, and copies what drops a value to
+    # every place that may drop it. The linker still copies where that makes the program smaller.
+    # Without `optsize`, `minsize` leaves room before every function so that it starts at 16 bytes.
+    # The names that a crash is reported with end in hashes, which say nothing to whoever reads them.
+    for last; do :; done
+    case $last in *.ll)
+        awk '
+            /^define / { sub(/ align 64 /, " "); sub(/ alwaysinline /, " ") }
+            /^attributes / { sub(/ minsize /, " minsize optsize ") }
+            /section "\.blood_blame"/ && match($0, /(#[0-9a-f]+)+\\00"/) {
+                $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH - 4)
+                less = RLENGTH - 4
+                match($0, /\[[0-9]+ x i8\]/)
+                $0 = substr($0, 1, RSTART) (substr($0, RSTART + 1) - less) substr($0, RSTART + RLENGTH - 6)
+            }
+            { print }' "$last" > "$last.small" && mv "$last.small" "$last" || exit 1 ;;
+    esac
+    exec "$cc" "$@"
+fi
+
+# Turns code that occurs more than once into functions, and looks for more once that is done. LLVM
+# only does so by itself on ARM. Pieces that save less than 8 bytes aren't worth the calls: opening an
+# agent with a long past took 3.6 ms with them, 2.7 without.
+case " $* " in *" -Wl,"*)
+    set -- "$@" -Wl,-mllvm,-enable-machine-outliner=always,-mllvm,-machine-outliner-reruns=1,-mllvm,-outliner-benefit-threshold=8 ;;
+esac
+exec "$cc" "$@"

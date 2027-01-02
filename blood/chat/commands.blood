@@ -1,0 +1,209 @@
+/// Commands to look at a life without sitting down for a conversation: log, usage, memory, export, ask.
+/// All of them ask the harness, as any other program could.
+namespace harness.chat
+
+/// Takes `--name` out of the arguments, and answers if it was there.
+priv fn flag(mut args: Vec<str>, name: str) -> bool {
+    let .Some(i) = args.find_index({ a => a == name }) else { return false }
+    let _ = args.try_remove(i)
+    true
+}
+
+/// The agent these arguments begin with, or the first one there is. Takes it out.
+priv fn agent_in(root: str, mut args: Vec<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError, Oops } {
+    if args.is_empty() || !harness.core.is_name(harness.core.boss_of(args[0])) || !std.sys.Fs.exists("$root/agents/${harness.core.boss_of(args[0])}")? { return first_agent(root)? }
+    let name = args[0].clone()
+    let _ = args.try_remove(0)
+    name
+}
+
+priv fn no_more(args: Vec<str>, how: str) fails { Oops } {
+    if args.is_empty() { return }
+    fail Oops { what: if args[0].starts_with("-") { "There is no `${args[0]}` here. It goes like this: $how" } else { "There is no agent called ${harness.line.plain(args[0])}. It goes like this: $how" }, code: 2 }
+}
+
+priv fn of(name: str) -> str { "\"of\":${std.json.encode(name)}" }
+
+/// `harness log [NAME] [LINES] [--follow] [--search WORDS]`
+fn log(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let how = "harness log [NAME] [LINES] [--follow] [--search WORDS]"
+    let args = given.clone()
+    let follow = flag(mut args, "--follow") || flag(mut args, "-f")
+    if args.find_index({ a => a == "--search" }) is .Some(i) {
+        let words = std.text.join(args[i + 1..].to_vec(), " ")
+        let rest = args[..i].to_vec()
+        let name = agent_in(root, mut rest)?
+        no_more(rest, how)?
+        if words.trim() == "" { fail Oops { what: "Say what to look for: harness log --search WORDS", code: 2 } }
+        let v = ask(root, "{\"show\":\"found\",${of(name)},\"last\":200,\"words\":${std.json.encode(words)}}")?
+        let things = items(v, "things")
+        things.reverse()
+        for l in log_lines(things, number(v, "offset"), "", std.sys.Stdio.is_tty(1)) { say("$l\n") }
+        if things.is_empty() { std.sys.Stdio.eprintln("Nothing has all of these words in it.") }
+        return
+    }
+    let name = agent_in(root, mut args)?
+    let lines: u64 = 100
+    let count: Option<u64> = if args.is_empty() { .None } else { try args[0].parse_u64() }
+    if count is .Some(n) { lines = n; let _ = args.try_remove(0) }
+    no_more(args, how)?
+    let v = ask(root, "{\"show\":\"life\",${of(name)},\"last\":$lines}")?
+    let out = log_lines(items(v, "things"), number(v, "offset"), "", std.sys.Stdio.is_tty(1))
+    for l in out { say("$l\n") }
+    if follow { go_on(root, name, number(v, "next"), if out.is_empty() { "" } else { day_of(items(v, "things"), number(v, "offset")) })? }
+}
+
+priv fn day_of(things: Vec<std.json.Value>, offset: i64) -> str { if things.is_empty() { "" } else { harness.core.day_text(number(things[things.len() - 1], "at") + offset * 60_000) } }
+
+/// Prints what happens from here on, until someone presses ctrl-c. The harness says that something did,
+/// and the life says what, so nothing is missed and nothing is asked for in vain.
+priv fn go_on(root: str, name: str, from: i64, last_day: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    let next = from
+    let day = last_day.clone()
+    while std.sys.Fs.exists(root)? {
+        let open: Option<harness.line.Line> = try harness.line.Line.open("$root/harness.sock")
+        let .Some(line) = move open else { std.sys.Clock.sleep(std.time.seconds(1)); continue }
+        defer line.close()
+        line.send("{\"to\":${std.json.encode(name)}}")?
+        let asked = false
+        let more = true
+        loop {
+            if more && !asked { line.send("{\"show\":\"life\",${of(name)},\"from\":$next}")?; asked = true; more = false }
+            let .Some(heard) = line.next(.None)? else { break }
+            let .Told(v) = heard else { continue }
+            if text(v, "trouble") != "" && !has(v, "from") { fail oops(harness.line.plain(text(v, "trouble"))) }
+            if text(v, "shown") != "life" { more = more || !has(v, "words"); continue }
+            asked = false
+            let things = items(v, "things")
+            for l in log_lines(things, number(v, "offset"), day, std.sys.Stdio.is_tty(1)) { say("$l\n") }
+            if !things.is_empty() { day = day_of(things, number(v, "offset")) }
+            if number(v, "next") > next && number(v, "next") < number(v, "count") { more = true }
+            next = number(v, "next")
+        }
+    }
+}
+
+/// `harness usage [NAME] [--json]`
+fn usage(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let json = flag(mut args, "--json")
+    let line = "{\"show\":\"usage\"}"
+    if !args.is_empty() { let name = agent_in(root, mut args)?; no_more(args, "harness usage [NAME] [--json]")?; line = "{\"show\":\"usage\",${of(name)}}" }
+    let v = ask(root, line)?
+    if json { for r in items(v, "rows") { say("${std.json.encode(r)}\n") } } else { for l in usage_lines(v) { say("$l\n") } }
+}
+
+/// `harness memory [NAME] [note KEY TEXT | forget KEY]`
+fn memory(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let doing = !args.is_empty() && (args[0] == "note" || args[0] == "forget")
+    let name = if doing { first_agent(root)? } else { agent_in(root, mut args)? }
+    if args.is_empty() {
+        for l in memory_lines(ask(root, "{\"show\":\"agent\",${of(name)}}")?) { say("$l\n") }
+        return
+    }
+    if args[0] == "note" && args.len() >= 3 {
+        let _ = ask(root, "{\"change\":\"note\",${of(name)},\"key\":${std.json.encode(args[1])},\"text\":${std.json.encode(std.text.join(args[2..].to_vec(), " "))}}")?
+        say("Noted. $name finds it when it fits what you talk about.\n")
+    } else if args[0] == "forget" && args.len() == 2 {
+        let _ = ask(root, "{\"change\":\"forget\",${of(name)},\"key\":${std.json.encode(args[1])}}")?
+        say("Forgotten. What was said stays in the log.\n")
+    } else { fail Oops { what: "harness memory [NAME]                 what it noted, and what it wants to be reminded of\nharness memory [NAME] note KEY TEXT   something it should know. The same KEY replaces what was there\nharness memory [NAME] forget KEY      take a note or a reminder away", code: 2 } }
+}
+
+/// `harness export [NAME] [--json]`: all of a life, a piece at a time, so that a long one doesn't have to fit.
+fn export(root: str, given: Vec<str>) needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let json = flag(mut args, "--json")
+    let name = agent_in(root, mut args)?
+    no_more(args, "harness export [NAME] [--json]")?
+    let next: i64 = 0
+    let day = ""
+    if !json { say("# $name\n") }
+    loop {
+        let v = ask(root, "{\"show\":\"life\",${of(name)},\"from\":$next,\"last\":1000}")?
+        let things: Vec<std.json.Value> = []
+        let whole: i64 = -1
+        for t in items(v, "things") {
+            if !is_true(t, "cut") { if number(t, "n") != whole { things.push(t.clone()) }; continue }
+            // All of the entry, instead of the pieces of it that are here.
+            whole = number(t, "n")
+            things.retain { x => number(x, "n") != whole }
+            things.append_move(items(ask(root, "{\"show\":\"entry\",${of(name)},\"n\":$whole}")?, "things"))
+        }
+        if json { for t in things { say("${std.json.encode(t)}\n") } } else { for l in markdown(things, name, number(v, "offset"), day) { say("$l\n") } }
+        if !things.is_empty() { day = day_of(things, number(v, "offset")) }
+        if number(v, "next") <= next || number(v, "next") >= number(v, "count") { return }
+        next = number(v, "next")
+    }
+}
+
+/// Code 0 says that there is an answer, 1 that something is wrong, and this that it needs a yes first.
+const NEEDS_YES: u8 = 3
+
+/// `harness ask [NAME] [WORDS] [--file PATH] [--json]`, with standard input after the words if there is any.
+fn ask_once(root: str, given: Vec<str>) -> u8 needs { Machine } fails { std.sys.IoError, Oops } {
+    let args = given.clone()
+    let json = flag(mut args, "--json")
+    let files: Vec<str> = []
+    let (here, home) = here_and_home()
+    while args.find_index({ a => a == "--file" }) is .Some(i) {
+        let _ = args.try_remove(i)
+        if i >= args.len() { fail Oops { what: "Say which file: harness ask [NAME] --file PATH WORDS", code: 2 } }
+        if args.try_remove(i) is .Some(path) { files.push(full_path(path, here, home)) }
+    }
+    // One word and then a text in quotes is somebody's name and a question.
+    if args.len() == 2 && harness.core.is_name(args[0]) && args[1].contains(" ") && !std.sys.Fs.exists("$root/agents/${args[0]}")? { fail Oops { what: "There is no agent called ${args[0]}. For ${first_agent(root)?} leave the name out: harness ask WORDS", code: 2 } }
+    let name = agent_in(root, mut args)?
+    let words = std.text.join(args, " ")
+    if !std.sys.Stdio.is_tty(0) {
+        let input = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut input)? > 0 {}
+        let more = std.text.from_utf8_lossy(input.view_of()).trim()
+        if more != "" { words = if words == "" { more } else { "$words\n\n$more" } }
+    }
+    if words.trim() == "" { fail Oops { what: "Ask it something: harness ask [NAME] WORDS, or: echo WORDS | harness ask", code: 2 } }
+    let line = harness.line.Line.open("$root/harness.sock")?
+    defer line.close()
+    let key = "ask ${std.sys.Clock.wall().ns}"
+    line.send("{\"new\":${std.json.encode(name)}}")?
+    line.send("{\"show\":\"agents\",\"id\":\"before\"}")?
+    line.send("{\"to\":${std.json.encode(name)},\"say\":${std.json.encode(words)},\"key\":${std.json.encode(key)}${with_files(files)}}")?
+    let heard = false
+    let answers: Vec<str> = []
+    let used: Vec<str> = []
+    let before: i64 = 0
+    let person = std.sys.Stdio.is_tty(1) && !json
+    let start = "{\"agent\":${std.json.encode(name)},\"answer\":"
+    loop {
+        let .Some(.Told(v)) = line.next(.None)? else { fail oops("The harness stopped before there was an answer. It goes on with it when it runs again.") }
+        let from = text(v, "from")
+        if text(v, "shown") == "agents" { for a in items(v, "agents") { if text(a, "name") == name { before = number(a, "total") } } }
+        if text(v, "key") == key && has(v, "heard") { heard = true; continue }
+        if from != "" && from != name { continue }
+        if has(v, "trouble") { fail oops(harness.line.plain(text(v, "trouble"))) }
+        if has(v, "paused") { fail oops("$name is paused, because ${harness.line.plain(text(v, "paused"))}. `harness chat $name` and /resume go on.") }
+        // What it was doing before is none of this.
+        if !heard { continue }
+        if has(v, "said") {
+            answers.push(text(v, "said"))
+            if !json { say("${if person { harness.line.plain(text(v, "said")) } else { text(v, "said") }}\n") }
+            if person { for f in files_of(v) { say("  $f\n") } }
+        } else if has(v, "calling") {
+            if text(v, "calling") != "say" { used.push("{\"tool\":${std.json.encode(text(v, "calling"))},\"with\":${std.json.encode(text(v, "with"))}}") }
+            if person { say(dim("- ${gist(text(v, "calling"), text(v, "with"))}\n", wants_color())) }
+        } else if has(v, "needs_yes") {
+            let what = "$name wants to use ${gist(text(v, "tool"), text(v, "with"))}. Answer in: harness chat $name"
+            if json {
+                say("$start${std.json.encode(std.text.join(answers, "\n\n"))},\"tools\":[${std.text.join(used, ",")}],\"needs_yes\":{\"call\":${number(v, "needs_yes")},\"tool\":${std.json.encode(text(v, "tool"))},\"with\":${std.json.encode(text(v, "with"))}}}\n")
+                return NEEDS_YES
+            }
+            fail Oops { what, code: NEEDS_YES }
+        } else if text(v, "no_answer") == "refused" { fail oops(why_no_answer(v, std.i64.MAX)) } else if has(v, "no_answer") {
+            if text(v, "no_answer") != "interrupted" { std.sys.Stdio.eprintln(why_no_answer(v, now())) }
+        } else if has(v, "resting") && number(v, "workers") == 0 && !answers.is_empty() {
+            if json { say("$start${std.json.encode(std.text.join(answers, "\n\n"))},\"tools\":[${std.text.join(used, ",")}],\"cost\":${number(v, "total") - before}}\n") }
+            return 0
+        }
+    }
+}

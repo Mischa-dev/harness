@@ -1,0 +1,180 @@
+/// Code Mode: a model writes a small JavaScript program that calls tools and combines what they
+/// return, so only its answer goes into the model's context.
+///
+/// A program is compiled in one pass to instructions for a stack machine. This package has no caps and
+/// calls nothing: a script stops at every tool it wants, and whoever runs it does that and goes on.
+namespace harness.script
+
+/// A tool that a script wants to have run.
+pub struct Asked { pub name: str, pub arguments: std.json.Value }
+
+/// A script that is under way:
+///
+///     let s = harness.script.start(source, ["look"], .{})
+///     while s.next() is .Some(asked) { s.give(try answer(asked)) }
+///     let outcome = s.end()
+pub struct Script {
+    priv m: Machine
+    priv value: str = "null"
+    priv error: Option<Problem> = .None
+    priv over: bool = false
+}
+
+/// A tool call that didn't work. The script can catch it, and the host still counts it.
+pub struct ToolProblem {
+    pub message: str
+    /// The script ends here and can't catch it.
+    pub stop: bool = false
+}
+
+/// What one script may use. A script that needs more stops with an error.
+@derive(Copy)
+pub struct Limits {
+    pub steps: u64 = 50_000_000
+    /// Everything allocated counts, because nothing is freed until the script ends.
+    pub bytes: u64 = 67_108_864
+    pub depth: u64 = 1_000
+    pub calls: u64 = 1_000
+    pub source: u64 = 65_536
+    pub result: u64 = 262_144
+    /// How many lines at the start aren't the author's own. Mistakes in what those lines define are told
+    /// at the line that used it, and the author's lines count from 1.
+    pub before: u32 = 0
+}
+
+priv fn Limits.own(l: Limits, line: u32) -> u32 { if line > l.before { line - l.before } else { 0 } }
+
+pub struct Outcome {
+    /// What the script returned, as JSON text. `null` when it returned nothing or failed.
+    pub value: str
+    pub logs: Vec<str>
+    pub calls: u64
+    /// Every call that failed, even if the script hid it.
+    pub failures: Vec<str>
+    pub error: Option<Problem>
+    pub steps: u64
+    pub bytes: u64
+}
+
+@derive(Eq)
+pub struct Problem {
+    pub message: str
+    /// The source line, from 1.
+    pub line: u32
+}
+
+/// Makes a script ready to run. Each name in `tools` is a function that takes one object of arguments.
+pub fn start(source: str, tools: Vec<str>, limits: Limits) -> Script {
+    let s = Script { m: Machine { heap: Heap { bytes: limits.bytes, steps: limits.steps }, program: Program {}, tools: tools.clone(), limits } }
+    let ready = try { s.m.begin(source)? }
+    if ready is .Err(fault) { s.failed(fault) }
+    s
+}
+
+/// A script that ran once and gave back a function. Each `call` starts from there and leaves it as it was,
+/// so nothing one call does is seen by the next, and the source isn't read again.
+pub struct Loaded { priv m: Machine, priv does: u32 }
+
+/// `early` is what a script is told that asks for a tool already now.
+pub fn load(source: str, tools: Vec<str>, limits: Limits, early: str) -> Loaded fails { Problem } {
+    let s = start(source, tools, limits)
+    if !s.over {
+        let ran = try { s.m.run()? }
+        match move ran {
+            .Ok(v) => {
+                let id: u32 = if v is .Object(at) { at } else { 0 }
+                if v is .Object(_) && s.m.heap.kind(v) is .Some(.Function) {
+                    s.m.logs = []
+                    return Loaded { m: move s.m, does: id }
+                }
+                s.failed(.Stop("the script gave back no function"))
+            }
+            .Err(.Asks(_)) => s.failed(.Stop(early.clone()))
+            .Err(fault) => s.failed(fault)
+        }
+    }
+    fail s.error.clone() ?? Problem { message: "the script didn't run", line: 0 }
+}
+
+/// Runs its function. Each of the arguments is JSON.
+pub fn Loaded.call(l: Loaded, arguments: [str], limits: Limits) -> Script {
+    let s = Script { m: l.m.clone() }
+    s.m.limits = Limits { before: l.m.limits.before, ..limits }
+    s.m.heap.steps = limits.steps
+    s.m.heap.bytes = limits.bytes
+    let ready = try { s.m.begin_with(l.does, arguments)? }
+    if ready is .Err(fault) { s.failed(fault) }
+    s
+}
+
+/// Runs until it wants a tool, or `.None` once it has ended. `give` has to come before the next `next`.
+pub fn Script.next(mut s: Script) -> Option<Asked> {
+    if s.over { return .None }
+    let ended = try { s.m.answer()? }
+    match move ended {
+        .Ok(value) => { s.value = value; s.over = true }
+        .Err(.Asks(asked)) => return .Some(asked.clone())
+        .Err(fault) => s.failed(fault)
+    }
+    .None
+}
+
+/// What the tool came to. A problem is thrown where the script called it.
+pub fn Script.give(mut s: Script, answer: Result<std.json.Value, ToolProblem>) {
+    let given = try { s.m.receive(answer)? }
+    if given is .Err(fault) { s.failed(fault) }
+}
+
+priv fn Script.failed(mut s: Script, fault: Fault) {
+    let l = s.m.limits
+    s.over = true
+    s.error = .Some(match fault {
+        .Mistake { message, line } => Problem { message: message.clone(), line: l.own(line) }
+        .Stop(message) => Problem { message: message.clone(), line: l.own(s.m.line()) }
+        .Error { name, message } => Problem { message: "$name: $message", line: l.own(s.m.line()) }
+        .Throw(v) => Problem { message: s.m.shown(v), line: l.own(s.m.line()) }
+        .Asks(_) => Problem { message: "a tool was asked for out of turn", line: 0 }
+    })
+}
+
+pub fn Script.end(move s: Script) -> Outcome {
+    let limits = s.m.limits
+    Outcome {
+        value: s.value.clone(), logs: s.m.logs.clone(), calls: s.m.calls, failures: s.m.failures.clone(), error: s.error.clone()
+        steps: limits.steps - s.m.heap.steps, bytes: limits.bytes - s.m.heap.bytes
+    }
+}
+
+priv fn Machine.begin(mut m: Machine, source: str) fails { Fault } {
+    if source.len() > m.limits.source { fail .Mistake { message: "the script is longer than ${m.limits.source} bytes", line: 1 } }
+    let _ = m.heap.name("this")?
+    m.open(m.compile(source, false)?)?
+}
+
+priv fn Machine.begin_with(mut m: Machine, does: u32, arguments: [str]) fails { Fault } {
+    let given: Vec<Val> = []
+    for a in arguments {
+        let v = std.json.Value.parse(a) catch { std.json.Bad { .. } => fail type_error("what the script was given isn't JSON") }
+        given.push(m.heap.from_json(v, 0)?)
+    }
+    m.call_with(does, given)?
+}
+
+priv fn Machine.answer(mut m: Machine) -> str fails { Fault } {
+    let v = m.run()?
+    let out: str = ""
+    if !m.heap.write_json(mut out, v, "", 0)? { return "null" }
+    if out.len() > m.limits.result {
+        fail .Stop("the result is ${out.len()} bytes, and may be at most ${m.limits.result}: return less")
+    }
+    out
+}
+
+/// What was thrown, as text.
+priv fn Machine.shown(mut m: Machine, v: Val) -> str {
+    let out: str = ""
+    let written = try {
+        if m.heap.kind(v) is .Some(.Plain) { let _ = m.heap.write_json(mut out, v, "", 0)? } else { m.heap.write_text(mut out, v, 0)? }
+    }
+    if written is .Err(_) { "the script threw something too large to show" } else { out }
+}

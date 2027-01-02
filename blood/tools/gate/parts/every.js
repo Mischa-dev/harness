@@ -1,0 +1,8 @@
+part({ about: "Stands at every moment", needs: { model: true, tools: ["*"] } })
+tool("greet@", "Greets", { who: "string who" }, ({ who }) => "Hello " + who)
+command("say@", "Says x", () => "x")
+every("08:00", "routine", () => null)
+on("arrive", m => null)
+on("turn", t => "It is a day.")
+on("ask", q => null)
+on("settle", s => null)

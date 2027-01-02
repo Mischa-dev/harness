@@ -1,0 +1,161 @@
+namespace harness.wire
+
+fn profile(format: Format) -> Profile {
+    Profile { format, path: "/anthropic/v1/messages", model: "fixture-model", max_output: 8_000, cache_ttl: .Some("1h") }
+}
+
+fn request(move messages: Vec<harness.core.Message>, stable: u64) -> harness.core.Request {
+    let sleep = harness.core.ToolSpec { name: "sleep", description: "End the wake.", parameters: r#"{"type":"object"}"# }
+    harness.core.Request { system: "You are Mara.", tools: [sleep], messages, stable, max_output: 4_096 }
+}
+
+fn message(role: harness.core.Role, move parts: Vec<harness.core.Part>) -> harness.core.Message { harness.core.Message { role, parts } }
+
+fn says(text: str) -> harness.core.Message { message(.User, [.Text(text.clone())]) }
+
+fn body_text(p: Profile, r: harness.core.Request) -> str { provide { Responses.Known } { body(p, r).to_str() ?? "" } }
+
+/// The body as text. Every body has to be valid JSON.
+fn written(format: Format, r: harness.core.Request) -> str needs { std.test.Asserts } {
+    let text = body_text(profile(format), r)
+    assert is_object(text)
+    text
+}
+
+/// What comes after `"messages":`.
+fn messages(format: Format, r: harness.core.Request) -> str needs { std.test.Asserts } {
+    let text = written(format, r)
+    let start = r#""messages":"#
+    text[(text.find(start) ?? 0) + start.len()..text.len() - 1].clone()
+}
+
+const THINKING: str = r#"{"type":"thinking","thinking":"","signature":"c2ln"}"#
+const MARK: str = r#","cache_control":{"type":"ephemeral","ttl":"1h"}"#
+
+/// The model thinks, speaks and makes two calls, one of them malformed. Then both get answers.
+fn round_trip() -> Vec<harness.core.Message> {
+    [
+        says("wake"),
+        message(.Agent, [
+            .Opaque(THINKING), .Text("Replying,"), .Text("then \"sleeping\"."),
+            .Call { id: "c1", name: "send", arguments: r#"{"to":"dm"}"# },
+            .Call { id: "c2", name: "sleep", arguments: r#"{"minutes": 60"# },
+        ]),
+        message(.User, [
+            .Text("(runtime) note"), .Result { id: "c1", text: "sent", failed: false },
+            .Result { id: "c2", text: "malformed\ncall", failed: true },
+        ]),
+    ]
+}
+
+test "an Anthropic body streams, marks the system prompt and names no credentials" {
+    assert written(.Anthropic, request([says("hi")], 0)) == "{\"model\":\"fixture-model\",\"stream\":true,\"max_tokens\":4096,\"system\":[{\"type\":\"text\",\"text\":\"You are Mara.\"$MARK}],\"tools\":[{\"name\":\"sleep\",\"description\":\"End the wake.\",\"input_schema\":{\"type\":\"object\"}}],\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"$MARK}]}]}"
+}
+
+test "an Anthropic round trip replays thinking as it was and marks the last block" {
+    assert messages(.Anthropic, request(round_trip(), 1)) == "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"wake\"$MARK}]},{\"role\":\"assistant\",\"content\":[$THINKING,{\"type\":\"text\",\"text\":\"Replying,\"},{\"type\":\"text\",\"text\":\"then \\\"sleeping\\\".\"},{\"type\":\"tool_use\",\"id\":\"c1\",\"name\":\"send\",\"input\":{\"to\":\"dm\"}},{\"type\":\"tool_use\",\"id\":\"c2\",\"name\":\"sleep\",\"input\":{\"INVALID_JSON\":\"{\\\"minutes\\\": 60\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"(runtime) note\"},{\"type\":\"tool_result\",\"tool_use_id\":\"c1\",\"content\":\"sent\"},{\"type\":\"tool_result\",\"tool_use_id\":\"c2\",\"is_error\":true,\"content\":\"malformed\\ncall\"$MARK}]}]"
+}
+
+test "marks go on the system prompt, the stable message and the last one, never on thinking" {
+    let list = [says("m$i") for i in 0..6u64]
+    list[2] = message(.Agent, [.Text("a"), .Opaque(THINKING)])
+    let text = written(.Anthropic, request(list, 3))
+    assert text.count("cache_control") == 3
+    assert text.contains("{\"type\":\"text\",\"text\":\"a\"$MARK}]") && text.contains("{\"type\":\"text\",\"text\":\"m5\"$MARK}]")
+    let plain = Profile { cache_ttl: .None, ..profile(.Anthropic) }
+    assert body_text(plain, request([says("hi")], 1)).count(r#""cache_control":{"type":"ephemeral"}"#) == 2
+}
+
+test "empty text and messages that would be empty are left out" {
+    let list: Vec<harness.core.Message> = [says("hi"), message(.Agent, [.Text(""), .Opaque(THINKING)]), message(.User, []), message(.User, [.Text(""), .Text("yo")])]
+    assert messages(.Anthropic, request(list.clone(), 0)) == "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"yo\"$MARK}]}]"
+    assert messages(.OpenAi, request(list, 0)) == r#"[{"role":"system","content":"You are Mara."},{"role":"user","content":"hi"},{"role":"user","content":"yo"}]"#
+    let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }
+    assert written(.Anthropic, bare) == r#"{"model":"fixture-model","stream":true,"max_tokens":8000,"messages":[]}"#
+    assert written(.OpenAi, bare) == r#"{"model":"fixture-model","stream":true,"max_tokens":8000,"stream_options":{"include_usage":true},"messages":[]}"#
+}
+
+test "a model's settings can name the output limit and add fields" {
+    let p = Profile { limit_as: "max_completion_tokens", extra: r#","reasoning_effort":"low""#, ..profile(.OpenAi) }
+    let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }
+    assert body_text(p, bare) == (r#"{"model":"fixture-model","stream":true,"max_completion_tokens":8000,"reasoning_effort":"low","stream_options":{"include_usage":true},"messages":[]}"#)
+}
+
+test "an OpenAI round trip puts results before text and sends a malformed call back as it was" {
+    let text = written(.OpenAi, request(round_trip(), 1))
+    assert text.contains(r#""stream":true,"max_tokens":4096,"stream_options":{"include_usage":true},"tools":[{"type":"function","function":{"name":"sleep","description":"End the wake.","parameters":{"type":"object"}}}]"#)
+    assert !text.contains("cache_control") && !text.contains("thinking")
+    assert messages(.OpenAi, request(round_trip(), 1)) == r#"[{"role":"system","content":"You are Mara."},{"role":"user","content":"wake"},{"role":"assistant","content":"Replying,\n\nthen \"sleeping\".","tool_calls":[{"type":"function","id":"c1","function":{"name":"send","arguments":"{\"to\":\"dm\"}"}},{"type":"function","id":"c2","function":{"name":"sleep","arguments":"{\"minutes\": 60"}}]},{"role":"tool","tool_call_id":"c1","content":"sent"},{"role":"tool","tool_call_id":"c2","content":"error: malformed\ncall"},{"role":"user","content":"(runtime) note"}]"#
+}
+
+/// What comes after `"input":`.
+fn input(r: harness.core.Request) -> str needs { std.test.Asserts } {
+    let text = written(.Responses, r)
+    let start = r#""input":"#
+    text[(text.find(start) ?? 0) + start.len()..text.len() - 1].clone()
+}
+
+test "a Responses body keeps nothing at the provider and asks for the reasoning" {
+    let key = std.text.fmt_hex_u64(std.hash.xxh64("You are Mara.", 0), 16)
+    assert written(.Responses, request([says("hi")], 0)) == "{\"model\":\"fixture-model\",\"stream\":true,\"max_output_tokens\":8000,\"store\":false,\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"$key\",\"instructions\":\"You are Mara.\",\"tools\":[{\"type\":\"function\",\"strict\":false,\"name\":\"sleep\",\"description\":\"End the wake.\",\"parameters\":{\"type\":\"object\"}}],\"input\":[{\"role\":\"user\",\"content\":\"hi\"}]}"
+    let bare = harness.core.Request { system: "", tools: [], messages: [], stable: 0, max_output: 9_000 }
+    assert written(.Responses, bare) == r#"{"model":"fixture-model","stream":true,"max_output_tokens":8000,"store":false,"include":["reasoning.encrypted_content"],"input":[]}"#
+    let p = Profile { limit_as: "max_completion_tokens", extra: r#","reasoning":{"effort":"high"},"include":[],"prompt_cache_key":"k""#, ..profile(.Responses) }
+    let text = body_text(p, request([], 0))
+    assert text.starts_with(r#"{"model":"fixture-model","stream":true,"max_output_tokens":8000,"reasoning":{"effort":"high"},"include":[],"prompt_cache_key":"k","store":false,"instructions":"#)
+    assert text.count("\"include\"") == 1 && text.count("prompt_cache_key") == 1
+}
+
+test "a Responses round trip sends reasoning back as it was, in front of what it led to" {
+    let list: Vec<harness.core.Message> = [says("wake"), message(.Agent, [
+        .Opaque(REASONING), .Opaque(r#"{"type":"message","phase":"commentary"}"#), .Text("On \"it\"."), .Text("Now."),
+        .Call { id: "c1", name: "send", arguments: r#"{"to":"dm"}"# }, .Opaque(REASONING), .Call { id: "c2", name: "sleep", arguments: r#"{"minutes": 60"# },
+        // Nothing followed this one.
+        .Opaque(REASONING),
+    ]), message(.User, [.Text("(runtime) note"), .Result { id: "c1", text: "sent", failed: false }, .Result { id: "c2", text: "malformed\ncall", failed: true }]),
+        message(.Agent, [.Opaque(REASONING), .Text("")]), message(.User, [])]
+    assert input(request(list, 1)) == "[{\"role\":\"user\",\"content\":\"wake\"},$REASONING,{\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":\"On \\\"it\\\".\"},{\"role\":\"assistant\",\"content\":\"Now.\"},{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"send\",\"arguments\":\"{\\\"to\\\":\\\"dm\\\"}\"},$REASONING,{\"type\":\"function_call\",\"call_id\":\"c2\",\"name\":\"sleep\",\"arguments\":\"{\\\"minutes\\\": 60\"},{\"type\":\"function_call_output\",\"call_id\":\"c1\",\"output\":\"sent\"},{\"type\":\"function_call_output\",\"call_id\":\"c2\",\"output\":\"error: malformed\\ncall\"},{\"role\":\"user\",\"content\":\"(runtime) note\"}]"
+}
+
+test "what one provider keeps to itself never goes to another" {
+    let list: Vec<harness.core.Message> = [says("hi"), message(.Agent, [.Opaque(THINKING), .Opaque(REASONING), .Opaque(r#"{"type":"message","phase":"commentary"}"#), .Text("a")])]
+    assert messages(.Anthropic, request(list.clone(), 0)).contains("[$THINKING,{\"type\":\"text\",\"text\":\"a\"$MARK}]")
+    assert input(request(list, 0)) == "[{\"role\":\"user\",\"content\":\"hi\"},$REASONING,{\"role\":\"assistant\",\"phase\":\"commentary\",\"content\":\"a\"}]"
+}
+
+test "a picture goes along in each format, and one that is gone leaves a word" {
+    let r = request([message(.User, [.Text("Look:"), .Image { media: "image/png", name: "a.png" }, .Image { media: "image/png", name: "gone" }])], 0)
+    let gone = "(There was a picture here, and it can't be read any more.)"
+    r.pictures = [harness.core.Picture { name: "a.png", data: "AQIDBA==" }]
+    let shown = [body_text(.{ sees: true, ..profile(f) }, r) for f in [Format.Anthropic, .OpenAi, .Responses]]
+    for text in shown { assert is_object(text) }
+    assert shown[0].ends_with("[{\"type\":\"text\",\"text\":\"Look:\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"AQIDBA==\"}},{\"type\":\"text\",\"text\":\"$gone\"$MARK}]}]}")
+    assert shown[1].ends_with("{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Look:\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,AQIDBA==\"}},{\"type\":\"text\",\"text\":\"$gone\"}]}]}")
+    assert shown[2].ends_with("{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Look:\"},{\"type\":\"input_image\",\"detail\":\"auto\",\"image_url\":\"data:image/png;base64,AQIDBA==\"},{\"type\":\"input_text\",\"text\":\"$gone\"}]}]}")
+    // A model that can't see is told so, and gets none.
+    for f in [Format.Anthropic, .OpenAi, .Responses] {
+        let blind = written(f, r)
+        assert !blind.contains("AQIDBA") && blind.count("can't see pictures") == 2
+    }
+}
+
+test "a reply can be sent back in the format it came in" {
+    provide { std.sys.SystemFs } {
+        for (format, path) in fixtures() {
+            if answer(format, std.sys.Fs.read(path)?, []).reply is .Ok(r) {
+                let again = written(format, request([message(.Agent, r.parts.clone())], 0))
+                for part in r.parts { if part is .Text(text) { assert again.contains(std.json.encode(text)[1..5]) } }
+            }
+        }
+    }
+}
+
+test "cost counts every kind of token and rounds up" {
+    let p = Profile { price: Price { input: 3_000_000, output: 15_000_000, cache_read: 300_000, cache_write: 6_000_000 }, ..profile(.Anthropic) }
+    let u = harness.core.Usage { input: 1_000_000, output: 100_000, cache_read: 2_000_000, cache_write: 500_000 }
+    assert p.cost(u) == 3_000_000 + 1_500_000 + 600_000 + 3_000_000
+    assert p.cost(harness.core.Usage { cache_read: 1 }) == 1
+    assert p.cost(harness.core.Usage {}) == 0
+    // A total that doesn't fit is the largest one, not a crash.
+    assert p.cost(harness.core.Usage { input: std.u64.MAX, output: std.u64.MAX }) > 18_000_000_000_000
+}

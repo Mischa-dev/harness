@@ -1,0 +1,113 @@
+/// What a tool is, and what it must say about a call before the call runs.
+namespace harness.policy
+
+/// What a tool call would do to the world. Every tool declares the effects of a call before it
+/// runs, and the gate judges those effects. A tool that does something it didn't declare is a bug
+/// in that tool.
+@derive(Eq)
+pub enum Effect {
+    ReadPath(str)
+    WritePath(str)
+    /// A process run with an argument array, never a shell string.
+    RunCommand { program: str, args: Vec<str> }
+    /// A message posted somewhere a person or agent will read it.
+    SendMessage { conversation: str }
+    /// An action behind a wall, such as `merge`, `publish` or `spend`.
+    Action { name: str }
+    /// Something that this very call needs a yes for, whatever the policy says. Why, for the owner.
+    Ask(str)
+}
+
+pub struct Output {
+    pub text: str
+    /// What the call changed about the agent itself, such as a new reminder. Recorded together with
+    /// its result, so a crash keeps both or neither.
+    pub events: Vec<harness.core.Event> = []
+    /// `text` has words from outside the team, so a reader must see it first.
+    pub outside: bool = false
+    /// The agent wants a reader to go through `text` and only the answer to a question.
+    pub asked: bool = false
+    /// What came of the calls in [[Caller.along]] that were done together with this one.
+    pub along: Vec<Came> = []
+}
+
+pub struct Came {
+    pub call: u64
+    pub out: Result<Output, ToolFailed>
+}
+
+/// The call didn't work. The model sees why.
+pub struct ToolFailed {
+    pub why: str
+    pub along: Vec<Came> = []
+}
+
+/// A call that passed every wall. Its fields are private and only [[Gate.clear]] makes one, so code
+/// outside this namespace that tries to run a tool directly doesn't compile.
+pub struct Cleared {
+    priv name: str
+    priv arguments: std.json.Value
+    priv messages: u64
+    priv repeatable: bool
+    priv acts: bool
+}
+
+pub fn Cleared.name(c: Cleared) -> view str { c.name }
+
+pub fn Cleared.arguments(c: Cleared) -> view std.json.Value { c.arguments }
+
+/// How many messages it sends.
+pub fn Cleared.messages(c: Cleared) -> u64 { c.messages }
+
+/// It only reads, or only changes the agent itself, so running it again after a crash is harmless.
+pub fn Cleared.repeatable(c: Cleared) -> bool { c.repeatable }
+
+/// It does something outside: orders, pays, posts or books. Those are the ones that nobody wants twice.
+pub fn Cleared.acts(c: Cleared) -> bool { c.acts }
+
+/// The same for calls that would do the same, in whichever order the model wrote the arguments.
+pub fn Cleared.mark(c: Cleared) -> u64 { std.hash.xxh64(c.name, mark_of(c.arguments)) }
+
+priv fn mark_of(v: std.json.Value) -> u64 {
+    match v {
+        .Object { keys, values } => { let sum = 0u64; for i in 0..keys.len() { sum = sum.wrapping_add(std.hash.xxh64(keys[i], mark_of(values[i]))) }; sum }
+        .Str { value } => std.hash.xxh64(value.trim().lower(), 0)
+        _ => std.hash.xxh64(std.json.encode(v), 0)
+    }
+}
+
+pub struct Along {
+    pub call: u64
+    pub what: Cleared
+}
+
+/// The agent a call is for, as its tools see it.
+pub struct Caller {
+    /// What it is called, and where its own files are.
+    pub name: str
+    pub home: str
+    pub state: harness.core.State
+    pub now: i64
+    pub rules: harness.core.Rules
+    /// A name for this very call, the same if it runs again after a crash.
+    pub key: str = ""
+    /// The number of this call, for what comes with its result.
+    pub call: u64 = 0
+    /// The runtime makes this call itself, to send a reply or a reminder.
+    pub by_runtime: bool = false
+    /// The calls that come right after this one, if they only read and wait as this one does. They have
+    /// passed the walls too. A tool may do them together with this one, or leave them.
+    pub along: Vec<Along> = []
+    /// Who it is and how it works, for a job that asks a model.
+    pub system: str = ""
+}
+
+/// The tools an agent has.
+pub shareable service Toolbox {
+    /// Describes every tool to the model. Read once, when the gate is made.
+    fn specs() -> Vec<harness.core.ToolSpec>
+    /// The effects this call would have. It must not touch the world.
+    fn effects(name: str, arguments: std.json.Value) -> Vec<Effect> fails { ToolFailed }
+    /// Performs a call that was cleared.
+    fn run(call: Cleared, me: Caller) -> Output fails { ToolFailed }
+}

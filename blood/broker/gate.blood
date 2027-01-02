@@ -1,0 +1,177 @@
+/// Decides whether a caller's request may go out, from its head alone, so a refused request never
+/// has its body read.
+namespace harness.broker
+
+const MAX_REQUEST: u64 = 33_554_432
+const TOKEN_HEADER: str = "x-harness-proxy-token"
+/// Names the host the caller means. Its path is then the whole path there, and a key that belongs to
+/// another host isn't used.
+const FOR_HEADER: str = "x-harness-for"
+
+/// Credentials a caller may not send on: the route's key is the only one that goes upstream.
+const CREDENTIALS: [str; 9] = [
+    "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key",
+    "x-harness-proxy-token", "x-harness-for", "host",
+]
+
+/// The answer to a request that goes nowhere.
+@derive(Eq, Show)
+pub struct Refusal {
+    pub status: u64
+    pub why: str
+}
+
+/// A request that may go out.
+@derive(Copy)
+pub struct Request {
+    /// Which route, by its place in the settings.
+    pub route: u64
+    /// Where the path below the route and the query are in the head.
+    pub target_at: u64
+    pub target_end: u64
+    /// The method is the head up to here.
+    pub method_end: u64
+    pub body: Body
+    /// The caller is waiting to be told to send its body.
+    pub waits: bool
+    /// Where the head's header lines start.
+    pub fields_at: u64
+    /// The caller named the host, so it is one that may never see the key, not even in the answer.
+    pub hides: bool = false
+}
+
+/// Reads one request head. Callers over TCP must send the token.
+pub fn admit(head: [u8], s: Settings, over_tcp: bool) -> Request fails { Refusal, BadHttp } {
+    // POST /route/path?query HTTP/1.1
+    let at: u64 = 0
+    let line = take_line(head, mut at)?
+    let fields_at = at
+    let method_end = line.find_byte(0, line.len(), ' ')
+    if method_end == line.len() { fail BadHttp {} }
+    let method = line[..method_end]
+    let path_at = method_end + 1
+    let target_end = line.find_byte(path_at, line.len(), ' ')
+    if !line[target_end..].eq(b" HTTP/1.1") { fail Refusal { status: 505, why: "only HTTP/1.1" } }
+
+    let host: Option<[u8]> = .None
+    let meant: Option<[u8]> = .None
+    let token_ok = !over_tcp
+    let waits = false
+    while take_field(head, mut at)? is .Some(field) {
+        // Browsers mark their requests with these, so a web page can't spend the keys.
+        if same_word(field.name, "origin") || starts_with_word(field.name, "sec-fetch-") { fail from_elsewhere() }
+        if same_word(field.name, "host") {
+            if host.is_some() { fail BadHttp {} }
+            host = .Some(field.value)
+        } else if same_word(field.name, FOR_HEADER) {
+            if meant.is_some() { fail BadHttp {} }
+            meant = .Some(field.value)
+        } else if same_word(field.name, TOKEN_HEADER) {
+            if s.token is .Some(token) { token_ok = token_ok || token.matches(field.value) }
+        } else if same_word(field.name, "expect") {
+            if !same_word(field.value, "100-continue") { fail Refusal { status: 417, why: "unknown expectation" } }
+            waits = true
+        }
+    }
+    // A page that points its own name at this machine still sends that name.
+    if !names_this_machine(host ?? b"") { fail from_elsewhere() }
+    if !token_ok { fail Refusal { status: 401, why: "missing or wrong caller token" } }
+
+    // Read before the route, so a badly framed request is never half understood.
+    let body = Body.read(head, fields_at)?
+    let target = line[path_at..target_end]
+    if target.is_empty() || target[0] != '/' { fail BadHttp {} }
+    let slash = target.find_byte(1, target.len(), '/')
+    // Not echoed: a wrongly set base URL could hold a key.
+    let .Some(route) = s.route_named(target[1..slash]) else { fail Refusal { status: 404, why: "no such route" } }
+    // TRACE above all would send the request back, key included.
+    let get = method.eq(b"GET")
+    if !get && !(method.eq(b"POST") || method.eq(b"PUT") || method.eq(b"PATCH") || method.eq(b"DELETE")) {
+        fail Refusal { status: 405, why: "only GET, POST, PUT, PATCH and DELETE" }
+    }
+    let query = target.find_byte(slash, target.len(), '?')
+    if !is_safe_path(target[slash..query]) || !is_safe_query(target[query..]) {
+        fail Refusal { status: 400, why: "that path leaves the route" }
+    }
+    let below = slash
+    if meant is .Some(meant) {
+        let upstream = s.routes[route].upstream
+        if !same_word(meant, upstream.authority) { fail Refusal { status: 403, why: "that key is for another host" } }
+        let base = upstream.path
+        let after = slash + base.len()
+        if !target[slash..].starts_with(base) || (after < target.len() && target[after] != '/' && target[after] != '?') {
+            fail Refusal { status: 403, why: "that key is for another path" }
+        }
+        below = after
+    }
+    if body.framing == .Length && body.left > MAX_REQUEST { fail Refusal { status: 413, why: "the request is too large" } }
+    body.room = MAX_REQUEST
+    if body.framing == .None && !get { body = Body { framing: .Length } }
+    Request { route, method_end, body, waits, fields_at, target_at: path_at + below, target_end, hides: meant.is_some() }
+}
+
+priv fn from_elsewhere() -> Refusal { Refusal { status: 403, why: "only local programs may call" } }
+
+priv fn starts_with_word(text: [u8], word: str) -> bool {
+    text.len() >= word.len() && same_word(text[..word.len()], word)
+}
+
+/// Whether a path stays below where it starts. Model APIs need no escapes, so `%`, `\` and `;` are
+/// refused, and a server that decodes them before routing can't be led outside.
+pub fn is_safe_path(path: [u8]) -> bool {
+    let at: u64 = 0
+    while at < path.len() {
+        let end = path.find_byte(at, path.len(), '/')
+        let part = path[at..end]
+        if part.starts_with(b"..") || part.eq(b".") { return false }
+        for c in part {
+            if !is_alphanumeric(c) && !is_path_mark(c) { return false }
+        }
+        at = end + 1
+    }
+    true
+}
+
+priv fn is_path_mark(c: u8) -> bool {
+    match c {
+        '-' | '.' | '_' | '~' | ':' | '@' | '!' | '$' | '&' | '\'' | '(' | ')' | '*' | '+' | ',' | '=' => true
+        _ => false
+    }
+}
+
+priv fn is_safe_query(query: [u8]) -> bool {
+    for c in query {
+        if c <= ' ' || c > '~' || c == '#' { return false }
+    }
+    true
+}
+
+/// Writes the request that goes to the provider: the caller's, without its credentials and
+/// anything about its connection, and with the route's own headers and key.
+pub fn Request.push_to(r: Request, head: [u8], route: Route, mut out: std.bytes.Bytes) fails { BadHttp } {
+    out.push_bytes(head[..r.method_end])
+    out.push_str(" ")
+    let target = head[r.target_at..r.target_end]
+    out.push_str(route.upstream.path)
+    if route.in_path { route.credential.push_to(mut out) } else if route.upstream.path.is_empty() && target.is_empty() { out.push_str("/") }
+    out.push_bytes(target)
+    out.push_str(" HTTP/1.1\r\nhost: ")
+    out.push_str(route.upstream.authority)
+    out.push_str("\r\n")
+    let at = r.fields_at
+    while take_field(head, mut at)? is .Some(field) {
+        let dropped = is_one_of(field.name, CREDENTIALS) || same_word(field.name, "expect")
+            || same_word(field.name, route.key_header) || is_one_of(field.name, route.extra_names)
+            || is_hop_by_hop(head, r.fields_at, field.name)?
+        if !dropped { push_field(mut out, field.name, field.value) }
+    }
+    out.push_str(route.extra)
+    r.body.push_header(mut out)
+    if !route.in_path { route.credential.push_to(mut out) }
+    out.push_str("\r\n")
+}
+
+/// How many bytes [[Request.push_to]] can add to what the caller sent, at most.
+pub fn Route.added_len(r: Route) -> u64 {
+    256 + r.upstream.path.len() + r.upstream.authority.len() + r.extra.len() + r.credential.len()
+}

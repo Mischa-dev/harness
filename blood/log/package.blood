@@ -1,0 +1,8 @@
+/// The append-only log every agent's state is rebuilt from.
+Package {
+    name: "log"
+    version: "0.1.0"
+    deps: [Dep { name: "small" }]
+    caps: [.Fs]
+    test_caps: [.Env, .Fs, .Stdio]
+}

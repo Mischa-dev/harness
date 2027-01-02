@@ -1,0 +1,292 @@
+/// An agent's state: what its events add up to.
+namespace harness.core
+
+@derive(Eq, Hash, Default, bind.Pack)
+pub struct State {
+    /// The time of the newest event.
+    pub at: i64 = 0
+    /// The conversation so far, exactly as the model has seen it.
+    pub messages: Vec<Message> = []
+    /// What the last conversation handed to this one.
+    pub handoff: str = ""
+    /// Tokens the last model call read.
+    pub context: u64 = 0
+    pub inbox: Vec<Arrival> = []
+    /// Calls from the last reply. The model gets all their results at once.
+    pub calls: Vec<Call> = []
+    /// Calls the conversation isn't waiting for: held ones, and messages on their way out.
+    pub aside: Vec<Call> = []
+    pub turn: Option<Turn> = .None
+    pub asking: bool = false
+    pub due: Vec<Due> = []
+    pub notes: Vec<Note> = []
+    /// When to look around with nothing new. 0 is never.
+    pub look: i64 = 0
+    pub paused: Option<str> = .None
+    pub budget: Budget = Budget {}
+    /// Model calls that failed in a row, and when to try again.
+    pub failures: u64 = 0
+    pub retry_at: i64 = 0
+    /// How many of them were refused, and why the last one was.
+    pub refused: u64 = 0
+    pub refusal: str = ""
+    pub refused_at: i64 = 0
+    /// How many calls there have been. Each call's number is its name in the log.
+    pub numbered: u64 = 0
+    pub workers: Vec<Worker> = []
+    /// How many workers there have been.
+    pub hired: u64 = 0
+    /// Keys heard lately, newest last.
+    pub heard: Vec<Key> = []
+    /// Something was put away, so there is more to know than what the conversation shows.
+    pub gone: bool = false
+    /// The conversation was put away just now, so the next turn shows the notes again.
+    pub fresh: bool = false
+    pub notes_room: u64 = VIEW
+    /// What was looked up for the turn that is about to start. `.None` if nobody looked.
+    pub gathered: Option<str> = .None
+    /// What must never come up again, by its number in the log.
+    pub struck: Vec<u32> = []
+    /// What nobody brings up unasked, as the note that was made of it was dropped.
+    pub faded: Vec<u32> = []
+    /// Some of that may still be in the conversation, so none of it goes into the next turn.
+    pub tainted: bool = false
+    /// When the last reply came. Providers keep a conversation ready for a few minutes after that.
+    pub replied: i64 = 0
+    /// Which model that reply came from, by the provider's name for it. Empty if nobody said.
+    pub model: str = ""
+    pub parts: Parts = Parts {}
+}
+
+/// What parts keep in an agent. An agent without any pays one byte for all of this.
+@derive(Eq, Hash, Default)
+pub struct Parts {
+    /// Also the files that are on their way.
+    pub things: Vec<Thing> = []
+    /// For the turn that starts next.
+    pub added: str = ""
+    pub nudge: str = ""
+    pub jobs: Vec<Job> = []
+    /// How many jobs there have been.
+    pub begun: u64 = 0
+    /// The job that the running model call is for, or 0.
+    pub thinks: u64 = 0
+    /// What the agent did outside lately, oldest first.
+    pub acts: Vec<Act> = []
+    /// What it waits for that somebody spoke of lately, by key and with the time. The text stays empty.
+    pub news: Vec<Note> = []
+}
+
+/// Something done outside, such as an order. A note may still ask for it when it is long done.
+@derive(Eq, Hash, bind.Pack)
+pub struct Act {
+    pub call: u64
+    pub at: i64
+    pub mark: u64
+    /// The call, in short, or nothing if it was a message to somebody.
+    pub what: str
+    /// Its result came, and it wasn't a failure.
+    pub worked: bool = false
+    /// The conversation it was done in is put away, so the agent doesn't see it any more.
+    pub past: bool = false
+    /// It wanted to do the same again, and heard that it had.
+    pub asked: bool = false
+}
+
+/// Acts came later, and states from before have no place for them. This bit of `begun` says that they follow.
+const HAS_ACTS: u64 = 1 << 63
+
+priv fn Parts.has_later(p: Parts) -> bool { !p.acts.is_empty() || !p.news.is_empty() }
+
+impl bind.Pack for Parts {
+    fn pack(x: Self, mut out: buf<u8>) {
+        if x.things.is_empty() && x.jobs.is_empty() && x.begun == 0 && x.added == "" && x.nudge == "" && x.acts.is_empty() && x.news.is_empty() { out.push(0); return }
+        out.push(1)
+        bind.Pack.pack(x.things, mut out)
+        bind.Pack.pack(x.added, mut out)
+        bind.Pack.pack(x.nudge, mut out)
+        bind.Pack.pack(x.jobs, mut out)
+        bind.Pack.pack(if x.has_later() { x.begun | HAS_ACTS } else { x.begun }, mut out)
+        bind.Pack.pack(x.thinks, mut out)
+        if x.has_later() { bind.Pack.pack(x.acts, mut out); bind.Pack.pack(x.news, mut out) }
+    }
+    fn unpack(bytes: [u8], mut r: bind.Reader) -> Parts fails { std.Malformed } {
+        let tag: u8 = bind.open_tagged(bytes, mut r)?
+        defer bind.leave(mut r)
+        if tag == 0 { return Parts {} }
+        let p = Parts {
+            things: bind.Pack.unpack(bytes, mut r)?, added: bind.Pack.unpack(bytes, mut r)?, nudge: bind.Pack.unpack(bytes, mut r)?,
+            jobs: bind.Pack.unpack(bytes, mut r)?, begun: bind.Pack.unpack(bytes, mut r)?, thinks: bind.Pack.unpack(bytes, mut r)?,
+        }
+        if p.begun & HAS_ACTS != 0 { p.begun = p.begun ^ HAS_ACTS; p.acts = bind.Pack.unpack(bytes, mut r)?; p.news = bind.Pack.unpack(bytes, mut r)? }
+        p
+    }
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Thing { pub part: str, pub key: str, pub text: str, pub outside: bool = false }
+
+/// Work that the code of a part does step by step. The code itself is never kept: it runs from its
+/// start each time, and is given what it asked for before from `did`.
+@derive(Eq, Hash, bind.Pack)
+pub struct Job {
+    pub n: u64
+    /// Whose code it is. Empty for whichever part runs turns.
+    pub part: str = ""
+    pub entry: str = ""
+    /// What it is about: the words that opened the turn, or JSON.
+    pub input: str
+    /// Who gets what it says in the end, if it isn't a turn's.
+    pub to: str = ""
+    pub did: Vec<Did> = []
+    pub wait: Wait = .Nothing
+    /// Its turn, while it waits. The agent may have others then.
+    pub turn: Option<Turn> = .None
+    /// What it asked for last, which is what it gets next.
+    pub asked: u64 = 0
+}
+
+/// Something a job asked for and what came of it.
+@derive(Eq, Hash, bind.Pack)
+pub struct Did {
+    /// Tells the same request from another one.
+    pub asked: u64
+    pub what: Came
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub enum Came {
+    Reply(Reply)
+    /// `outside` words are for the code only. What comes of them has to go past a reader.
+    Text { text: str, failed: bool, outside: bool }
+    /// What a worker brought back. It may come before the job asks for it.
+    Report { worker: u64, text: str }
+    /// What arrived meanwhile, for a loop that asks for it. JSON.
+    News(str)
+}
+
+/// Something heard before. The hash only makes looking quicker: the text decides.
+@derive(Eq, Hash, bind.Pack)
+pub struct Key { pub hash: u64, pub text: str }
+
+/// Words waiting for the model.
+@derive(Eq, Hash, bind.Pack)
+pub struct Arrival {
+    pub key: str
+    pub from: str
+    pub text: str
+    pub at: i64
+    /// Outside words come with `read` false, and stay here until a reader has replaced them.
+    pub trust: Trust
+    pub read: bool
+    pub urgent: bool
+    pub reply_to: str
+    pub worth: Worth = .Unknown
+    pub asked: bool = false
+}
+
+/// Whether news is a reason to wake by itself.
+@derive(Eq, Hash, Copy, bind.Pack)
+pub enum Worth {
+    Unknown
+    Yes
+    /// It waits, and is shown when something else wakes the agent.
+    No
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Call {
+    pub n: u64
+    /// The provider's name for it. Empty for a message the runtime sends.
+    pub id: str
+    pub name: str
+    pub arguments: str
+    pub phase: Phase
+    /// Whoever its turn answered, who is also told about a result that comes later.
+    pub reply_to: str = ""
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub enum Phase {
+    Waiting
+    /// It may have happened. Only the call's own result says so.
+    Started
+    /// Back with outside words nobody has read yet.
+    Unread(str)
+    Held { until: i64 }
+    /// The owner said yes to this call, and it lapses at `until`.
+    Allowed { until: i64 }
+    Done { text: str, failed: bool }
+}
+
+/// One run of work, from waking to resting.
+@derive(Eq, Hash, bind.Pack)
+pub struct Turn {
+    /// Model calls so far.
+    pub steps: u64 = 0
+    pub reply_to: str = ""
+    /// What the reply is for. If the owner breaks in, it goes back to the inbox to be answered next.
+    pub owed: Option<Arrival> = .None
+    /// Steps in a row where every call failed or the answer was cut off.
+    pub stuck: u64 = 0
+    /// This turn's last words become the handoff.
+    pub closing: bool = false
+    /// The conversation got too long in the middle of this turn, so its work goes on in the next one.
+    pub unfinished: bool = false
+    /// It began with something the owner asked for.
+    pub asked: bool = false
+    /// The job that runs it, or 0.
+    pub job: u64 = 0
+    /// How often a part sent it back to work.
+    pub nudged: u64 = 0
+    /// It was told already that nothing came of what was due.
+    pub told: bool = false
+    /// It began with something of its schedule that comes again.
+    pub again: bool = false
+    /// What it was asked about once, because it seemed too early.
+    pub doubted: Vec<u64> = []
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Note {
+    pub key: str
+    pub text: str
+    pub at: i64
+}
+
+/// What has been used. Money is in millionths of a dollar.
+@derive(Eq, Hash, bind.Pack)
+pub struct Budget {
+    /// The owner's day that `spent` is for, in days since 1970.
+    pub day: i64 = 0
+    pub spent: u64 = 0
+    pub total: u64 = 0
+    /// Held back for the model call that is running, and when that began.
+    pub reserved: u64 = 0
+    pub asked_at: i64 = 0
+    /// When the last turn began.
+    pub last: i64 = 0
+    /// The last hour's turns that the owner didn't start, and messages that weren't a reply to them.
+    /// These two stop an agent that has got into a loop, which someone who types a lot isn't.
+    pub turns: Vec<i64> = []
+    pub messages: Vec<i64> = []
+    /// Messages to the owner today that nobody asked for.
+    pub unasked: u64 = 0
+}
+
+/// Where the owner is, for `say` and `tell`.
+pub const OWNER: str = "owner"
+
+/// Whether words sent there reach the owner. `owner#telegram:7` is the owner too, at the account they wrote from.
+pub fn is_owner(address: str) -> bool { address == OWNER || address.starts_with("owner#") }
+
+pub const HOUR: i64 = 3_600_000
+pub const DAY: i64 = 86_400_000
+/// The tool that carries the agent's words to somewhere else.
+pub const SAY: str = "say"
+/// The most of one result the model sees. The rest stays in the log.
+pub const VIEW: u64 = 16_384
+
+/// The tool that says when the agent looks around next.
+pub const REST: str = "rest"
+const REMEMBERED_KEYS: u64 = 1_024

@@ -1,0 +1,206 @@
+/// Where parts stand in the life of an agent, and how their jobs are run.
+namespace harness.parts
+
+/// `none` is for a worker: parts guard what it does, and that is the other layer, but they have no moment in its life.
+pub layer harness.agent.Moments.Parts(parts: Vec<Part>, walls: harness.policy.Policy, none: bool): harness.agent.Moments
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
+    /// Routines are reminders that nobody sees: `part:NAME` with what to run. Only what changed is written.
+    fn woke(state: harness.core.State, now: i64, rules: harness.core.Rules) -> Vec<harness.core.Event> {
+        let out: Vec<harness.core.Event> = []
+        let wanted: Vec<str> = []
+        for p in those(parts, none) { for r in p.shape.routines {
+            let key = "${p.name}: ${r.0} (${r.1})"
+            wanted.push(key.clone())
+            if state.due.any({ d => d.key == key }) { continue }
+            let c = Clockwork.read(r.1) ?? { continue }
+            out.push(.Planned { due: .{ key, text: "every:${r.0}", at: c.first(now, rules.offset), repeat: c.repeat, tell: "${harness.core.PART}${p.name}" } })
+        } }
+        for d in state.due { if d.tell.starts_with(harness.core.PART) && !wanted.contains(d.key) { out.push(.Unplanned { key: d.key.clone() }) } }
+        out
+    }
+
+    fn arrive(move event: harness.core.Event, me: harness.policy.Caller) -> Vec<harness.core.Event> {
+        let .Heard { key, from, text, trust, urgent, reply_to } = event else { return [event] }
+        if text.starts_with("/") && trust == .Owner {
+            let gap = text.find(" ") ?? text.len()
+            for p in those(parts, none) { for c in p.shape.commands { if c.0 == text[1..gap] {
+                // It is heard without a word, so that the same message coming again is known.
+                return [
+                    .Heard { key: key.clone(), from: "", text: "", trust: .Team, urgent: false, reply_to: "" },
+                    .Began { part: p.name.clone(), entry: "command:${c.0}", input: std.json.encode(text[gap..].trim()), to: if reply_to == "" { harness.core.OWNER } else { reply_to.clone() } },
+                ]
+            } } }
+        }
+        let out: Vec<harness.core.Event> = []
+        let (now_text, now_urgent, now_trust) = (text.clone(), urgent, trust)
+        for p in those(parts, none) {
+            if !p.stands_at("arrive") { continue }
+            let input = "{\"from\":${std.json.encode(from)},\"text\":${std.json.encode(now_text)},\"trust\":\"${trust_name(now_trust)}\",\"urgent\":$now_urgent,\"to\":${std.json.encode(reply_to)}}"
+            let done: Result<Quick, Broken> = try quick(p, walls, "on", "arrive", input, me, now_trust == .Outside)
+            match done {
+                .Ok(q) => {
+                    out.append_cloned(q.events)
+                    let v = json(q.value)
+                    if truth(v, "drop") { out.push(.Heard { key: key.clone(), from: "", text: "", trust: .Team, urgent: false, reply_to: "" }); return out }
+                    // Whoever sent the message, words that a part got from outside are not theirs. A reader goes first.
+                    if v.get_view("text") is .Some(t) { now_text = t.as_str() ?? now_text; if q.outside { now_trust = .Outside } }
+                    if v.get_view("urgent") is .Some(u) { now_urgent = u.as_bool() ?? now_urgent }
+                }
+                .Err(b) => out.push(trouble(p, b))
+            }
+        }
+        out.push(.Heard { key: key.clone(), from: from.clone(), text: now_text, trust: now_trust, urgent: now_urgent, reply_to: reply_to.clone() })
+        out
+    }
+
+    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event> { words_at(those(parts, none), walls, "turn", "{\"text\":${std.json.encode(waiting(me.state))}}", me) { text => .Added { text: text.clone() } } }
+
+    fn recall(me: harness.policy.Caller, mut out: Vec<harness.core.Event>) -> Option<str> {
+        for p in those(parts, none) {
+            if !p.shape.recall { continue }
+            let done: Result<Quick, Broken> = try quick(p, walls, "recall", "", "{\"text\":${std.json.encode(waiting(me.state))}}", me, false)
+            match done {
+                .Ok(q) => {
+                    out.append_cloned(q.events)
+                    if q.outside { out.push(raw_words(p)); continue }
+                    return .Some(if q.value == "null" { "" } else { words_of(json(q.value)) })
+                }
+                .Err(b) => out.push(trouble(p, b))
+            }
+        }
+        .None
+    }
+
+    fn ask(mut request: harness.core.Request, me: harness.policy.Caller) -> Vec<harness.core.Event> {
+        let out: Vec<harness.core.Event> = []
+        for p in those(parts, none) {
+            if !p.stands_at("ask") { continue }
+            let input = "{\"system\":${std.json.encode(request.system)},\"tools\":${std.json.encode([t.name.clone() for t in request.tools])},\"messages\":[${std.text.join([message_json(m) for m in request.messages], ",")}]}"
+            let done = try {
+                let q = quick(p, walls, "on", "ask", input, me, false)?
+                if q.value != "null" { change(mut request, json(q.value), p.models) catch { harness.script.ToolProblem { message, .. } => fail Broken { why: message } } }
+                q.events.clone()
+            } 
+            match done { .Ok(events) => out.append_cloned(events), .Err(b) => out.push(trouble(p, b)) }
+        }
+        out
+    }
+
+    fn settle(words: str, me: harness.policy.Caller) -> Vec<harness.core.Event> {
+        let step = if me.state.turn is .Some(t) { t.steps } else { 0 }
+        words_at(those(parts, none), walls, "settle", "{\"text\":${std.json.encode(words)},\"step\":$step}", me) { text => .Nudged { text: text.clone() } }
+    }
+
+    fn drive(job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven { drive(those(parts, none), walls, job, me) }
+
+    fn any() -> bool { !none && !parts.is_empty() }
+}
+
+priv fn those(parts: Vec<Part>, none: bool) -> [Part] from { parts } { if none { parts[..0] } else { parts[..] } }
+
+priv fn trust_name(t: harness.core.Trust) -> str { match t { .Owner => "owner", .Team => "team", .Outside => "outside" } }
+
+fn trouble(p: Part, b: Broken) -> harness.core.Event {
+    .Trouble { part: p.name.clone(), what: b.told() }
+}
+
+priv fn raw_words(p: Part) -> harness.core.Event {
+    .Trouble { part: p.name.clone(), what: "what it wanted to say here has words from outside in it, and only a tool or a job can have those read first" }
+}
+
+/// What the turn that is about to start is about.
+priv fn waiting(s: harness.core.State) -> str { std.text.join([a.text.clone() for a in s.inbox if a.read], "\n") }
+
+/// The texts of all parts that stand at a moment, as one event.
+priv fn words_at(parts: [Part], walls: harness.policy.Policy, moment: str, input: str, me: harness.policy.Caller, event: str -> harness.core.Event) -> Vec<harness.core.Event>
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
+    let out: Vec<harness.core.Event> = []
+    let said: Vec<str> = []
+    for p in parts {
+        if !p.stands_at(moment) { continue }
+        let done: Result<Quick, Broken> = try quick(p, walls, "on", moment, input, me, false)
+        match done {
+            .Ok(q) => {
+                out.append_cloned(q.events)
+                if json(q.value) is .Str { value } { if q.outside { out.push(raw_words(p)) } else { said.push(value.clone()) } }
+            }
+            .Err(b) => out.push(trouble(p, b))
+        }
+    }
+    if !said.is_empty() { out.push(event(std.text.join(said, "\n\n"))) }
+    out
+}
+
+/// What a part changed about a request.
+priv fn change(mut request: harness.core.Request, v: std.json.Value, models: Vec<str>) fails { harness.script.ToolProblem } {
+    let messages = messages_of(v)?
+    if messages.is_empty() || messages[messages.len() - 1].role != .User { fail wrong("a request needs messages, and the last one has to be from the user") }
+    let tools = tools_of(v, request.tools.view_of())?
+    let model = harness.own.text(v, "model")
+    if model != "" && !models.contains(model) { fail harness.script.ToolProblem { message: "this agent has no model called `$model`" } }
+    request.model = model
+    request.system = harness.own.text(v, "system")
+    request.tools = tools
+    request.messages = messages
+    request.stable = request.messages.len() - 1
+}
+
+/// Runs a job from its start until it wants something new, or is done.
+fn drive(parts: [Part], walls: harness.policy.Policy, job: harness.core.Job, me: harness.policy.Caller) -> harness.agent.Driven
+    needs { harness.policy.Toolbox, harness.agent.Door, Web, Programs, std.sys.Fs } {
+    let found = parts.find_index { p => if job.part == "" { p.shape.loop_ } else { p.name == job.part } }
+    let .Some(i) = found else { return .{ events: [ended_with(job, "the part it belongs to isn't on any more", true)] } }
+    let p = parts[i]
+    let colon = job.entry.find(":") ?? job.entry.len()
+    let what = if job.part == "" { "loop" } else { job.entry[..colon].clone() }
+    let name = if colon < job.entry.len() { job.entry[colon + 1..].clone() } else { "" }
+    let input = if job.part == "" { "{\"text\":${std.json.encode(job.input)},\"to\":${std.json.encode(me.state.answers_to())}}" } else { job.input.clone() }
+    let t = Trace {}
+    let done: Result<str, Broken> = try Run { part: p, me, key: me.key, walls, job: .Some(job), reads: false }.play(what, name, input, mut t)
+    let events = t.events.clone()
+    if t.waits { return .{ events, ask: t.ask.clone() } }
+    match done {
+        .Err(b) => {
+            if t.outside && !b.has_only_own_words(p, job.input) { return read_first(job, failed_words(p, b), true, events, me) }
+            events.push(ended_with(job, failed_words(p, b), true))
+        }
+        .Ok(value) => {
+            let v = json(value)
+            let words = if value == "null" { "" } else { words_of(v) }
+            // It ended before it asked for all that it had asked for the last time.
+            let end = the_end(words)
+            if t.given < job.did.count({ d => d.asked != end && !(d.what is .Report { .. }) }) {
+                events.push(ended_with(job, failed_words(p, Broken { why: TOO_LATE }), true))
+                return .{ events }
+            }
+            if t.outside && !is_plain(v, p.source, job.input) { return read_first(job, words, false, events, me) }
+            events.push(.Settled { job: job.n, words, failed: false })
+        }
+    }
+    .{ events }
+}
+
+fn failed_words(p: Part, b: Broken) -> str { if b.line > 0 { "`${p.name}` failed on line ${b.line}: ${b.why}" } else { "`${p.name}` failed: ${b.why}" } }
+
+priv fn the_end(words: str) -> u64 { std.hash.xxh64("the end: $words", 0) }
+
+/// The end of a job that has seen outside words. A model with no tools says what they come down to, and
+/// only that goes on.
+priv fn read_first(job: harness.core.Job, words: str, failed: bool, move events: Vec<harness.core.Event>, me: harness.policy.Caller) -> harness.agent.Driven {
+    let asked = the_end(words)
+    for d in job.did { if d.asked == asked {
+        let said = if d.what is .Reply(r) { r.words() } else { "" }
+        events.push(ended_with(job, if said.trim() == "" { "The reader had nothing to say about it." } else { said }, failed))
+        return .{ events }
+    } }
+    events.push(.Thinks { job: job.n, asked, reserve: me.rules.reserve, offset: me.rules.offset })
+    .{ events, ask: .Some(harness.core.Request {
+        system: harness.agent.READER.clone(), tools: [], stable: 0, max_output: 4_096, messages: [.{ role: .User, parts: [.Text(words.clone())] }],
+    }) }
+}
+
+/// Whoever gave a command hears how it went, also if it went wrong. For anything else that is up to the agent.
+priv fn ended_with(job: harness.core.Job, words: str, failed: bool) -> harness.core.Event {
+    let theirs = job.part != "" && job.to != ""
+    .Settled { job: job.n, words: if failed && theirs { "/${job.entry[(job.entry.find(":") ?? 0) + 1..]} didn't work: $words" } else { words.clone() }, failed: failed && !theirs }
+}

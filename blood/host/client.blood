@@ -1,0 +1,198 @@
+/// Someone connected to the socket. They send and get one JSON object per line.
+///
+/// `{"to":"ada","say":"hello"}` talks to an agent, and from then on its lines come here.
+/// `{"to":"ada"}` only watches. `"answer":7,"yes":true` settles a call that needs a yes,
+/// `"stop":true` ends what it is doing, and `"resume":true` ends a pause.
+/// `"news":"text","from":"github"` is something from outside, which a reader sees first. With
+/// `"urgent":true` it doesn't wait for more to come with it. `{"agents":true}` lists the agents, `{"new":"ada"}` tells the host about a new
+/// folder, `{"wake":"ada"}` has one look at what its settings say by now, `{"remove":"ada"}` erases a
+/// life, and `{"quit":true}` ends the host. `docs/clients.md` has all of it.
+///
+/// `{"show":"agents"}` asks to see something, and `{"change":"model"}` to change it. The program answers
+/// these. With `"id"` in it, the answer has the same.
+///
+/// `"files":[{"path":"/home/me/cat.jpg"},{"data":"BASE64","name":"a.png"}]` go along with `say` or `news`.
+/// Only a client of the same user may give paths, and bytes have to fit in a line.
+///
+/// `"by":"telegram:123"` says that someone wrote from elsewhere, and `carry.blood` what that changes.
+///
+/// `new` and `to` may be lists of names, and then the answer is only a count. `{"watch":"clerk:"}`
+/// gets the lines of everyone whose name begins like that.
+namespace harness.host
+
+/// A client that is this far behind and has taken nothing for `STUCK` milliseconds is cut off, so a stuck one can't fill the
+/// memory. One that reads may be behind by a long line more, since one line alone can be longer than this.
+const BEHIND: u64 = 4_194_304
+const STUCK: i64 = 1_000
+/// And when all of them together are this far behind, whoever has taken nothing for longest.
+const ALL_BEHIND: u64 = 67_108_864
+/// More than this many wait outside.
+const CLIENTS: u64 = 1024
+/// The longest line a client may send. Files can go in it.
+const LINE: u64 = 16_777_216
+
+linear struct Client {
+    fd: std.os.Fd
+    token: u64
+    /// The agent whose lines it gets.
+    watching: str
+    /// And of all whose names begin with this, unless it is empty.
+    kin: str
+    /// The start of a line whose end hasn't come yet.
+    input: std.bytes.Bytes
+    output: std.bytes.Bytes
+    /// The poller tells when there is room to write.
+    waiting: bool
+    gone: bool
+    /// When it last took something, or had nothing to take.
+    moved: i64
+    /// How many messages it has sent, to give each a name of its own.
+    sent: u64
+    /// It runs as the same user, so it may name files.
+    same_user: bool
+}
+
+/// Lets in everyone who is waiting. Answers how many clients there have been so far.
+fn let_in(listener: std.os.Fd, before: u64, mut poller: std.sys.Poller, mut clients: Vec<Client>) -> u64
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.os.Libc } {
+    let count = before
+    // It fails when nobody is left. Someone who hung up while waiting is no reason to stop.
+    try {
+        while clients.len() < CLIENTS {
+            let fd = std.sys.Unix.accept(listener)?
+            errdefer std.sys.Fs.close_quiet(move fd)
+            count += 1
+            std.sys.Net.set_nonblocking(fd, true)?
+            std.sys.Poll.register_fd(mut poller, fd.borrow(), .{ raw: count }, std.sys.Interest.of(.Readable))?
+            let same_user = is_same_user(fd, listener)
+            clients.push_linear(Client {
+                fd, token: count, watching: "", kin: "", input: std.bytes.Bytes.new(), output: std.bytes.Bytes.new(),
+                waiting: false, gone: false, moved: 0, sent: 0, same_user,
+            })
+        }
+    } catch { std.sys.IoError { .. } => {} }
+    count
+}
+
+fn Client.say(mut c: Client, name: str, line: str) {
+    if c.output.len() > BEHIND + LINE { c.gone = true }
+    if c.gone { return }
+    // {"words":"hi"} becomes {"from":"ada","words":"hi"}.
+    c.output.push_str("{\"from\":${std.json.encode(name)}")
+    if line.len() > 2 { c.output.push_str(",") }
+    c.output.push_str(line[1..line.len()])
+    c.output.push_str("\n")
+}
+
+/// Whether lines about `name` are for it. Those of a worker go to whoever watches its boss.
+fn Client.hears(c: Client, name: str) -> bool {
+    c.watching == name || c.kin != "" && name.starts_with(c.kin) || c.watching != "" && name.starts_with("${c.watching}/")
+}
+
+/// Sends what it can without waiting for the client.
+fn Client.flush(mut c: Client, now: i64, mut poller: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    if c.output.len() == 0 { c.moved = now }
+    if c.gone || c.output.len() == 0 { return }
+    let sent: u64 = 0
+    let full = try {
+        while sent < c.output.len() { sent += std.sys.Net.send_from(c.fd, c.output, sent)? }
+        false
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if !(kind is .WouldBlock) { c.gone = true; return }
+            true
+        }
+    }
+    c.output.consume(sent)
+    if sent > 0 { c.moved = now }
+    if c.output.len() > BEHIND && now - c.moved >= STUCK { c.gone = true; return }
+    if full == c.waiting { return }
+    c.waiting = full
+    let wanted = std.sys.Interest.of(.Readable)
+    if full { wanted = wanted.with(.Writable) }
+    let changed: Option<()> = try std.sys.Poll.modify_fd(mut poller, c.fd.borrow(), .{ raw: c.token }, wanted)
+    if changed is .None { c.gone = true }
+}
+
+/// Reads what arrived, by way of `piece`, and does it. Answers false if the host should end.
+fn Client.hear(mut c: Client, mut piece: std.bytes.Bytes) -> bool needs { Office, std.sys.Clock, std.sys.Net } {
+    piece.clear()
+    let got: Option<u64> = try std.sys.Net.recv_upto(c.fd, mut piece, 65_536)
+    if (got ?? 0) == 0 || c.input.len() + piece.len() > LINE { c.gone = true; return true }
+    let going = true
+    let at: u64 = 0
+    loop {
+        let end = std.bytes.find_byte(piece, at, piece.len(), 10)
+        if end >= piece.len() { break }
+        c.input.push_bytes(piece.view_of()[at..end])
+        at = end + 1
+        let line = std.text.from_utf8_lossy(std.mem.replace(mut c.input, std.bytes.Bytes.new()).view_of())
+        if !c.obey(line) { going = false }
+    }
+    c.input.push_bytes(piece.view_of()[at..piece.len()])
+    going
+}
+
+fn Client.obey(mut c: Client, line: str) -> bool needs { Office, std.sys.Clock } {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(line)
+    let .Some(ask) = parsed else { c.say("", "{\"trouble\":\"that isn't JSON\"}"); return true }
+    if harness.agent.is_true(ask, "quit") { return false }
+    if harness.agent.is_true(ask, "agents") { c.say("", "{\"agents\":${std.json.encode(Office.known())}}"); return true }
+    if harness.own.text(ask, "show") != "" || harness.own.text(ask, "change") != "" {
+        if !Office.wonder(c.token, ask) { c.say("", "{\"trouble\":\"too many questions are waiting\"}") }
+        return true
+    }
+    let kin = harness.own.text(ask, "watch")
+    if kin != "" { c.kin = kin; c.say("", "{\"kept\":\"watch\"}"); return true }
+    if names_in(ask, "new") is .Some(names) { c.say("", "{\"new\":${Office.add_all(names)}}"); return true }
+    c.sent += 1
+    let key = "${std.sys.Clock.wall().ns}-${c.token}-${c.sent}"
+    if names_in(ask, "to") is .Some(names) {
+        if ask.get_view("files") is .Some(_) { c.say("", "{\"trouble\":\"files go to one agent at a time\"}"); return true }
+        let count: u64 = 0
+        for e in harness.agent.events_in(ask, key) { count = Office.post(names, e) }
+        c.say("", "{\"sent\":$count}")
+        return true
+    }
+    let gone = harness.own.text(ask, "remove")
+    if gone != "" {
+        let why = Office.remove(gone)
+        c.say(gone, if why == "" { "{\"removed\":true}" } else { "{\"trouble\":${std.json.encode(why)}}" })
+        return true
+    }
+    let sleeper = harness.own.text(ask, "wake")
+    if sleeper != "" && Office.missing(sleeper) == "" { Office.ring(sleeper, false); return true }
+    let new = harness.own.text(ask, "new")
+    if new != "" { Office.add(new) }
+    let name = if new != "" { new } else { harness.own.text(ask, "to") }
+    let missing = Office.missing(name)
+    if missing != "" { c.say(name, "{\"trouble\":${std.json.encode(missing)}}"); return true }
+    c.watching = name.clone()
+    let by = harness.own.text(ask, "by")
+    if by != "" { c.carry(ask, name, by); return true }
+    let (files, tells): (Vec<harness.kept.Attachment>, bool) = ([], ask.get_view("news") is .Some(_))
+    if ask.get_view("files") is .Some(list) {
+        let (all, trouble) = Office.keep(name, list, c.same_user, tells)
+        // Without its files the message may mean something else, so it doesn't go either.
+        if trouble != "" { c.say(name, "{\"trouble\":${std.json.encode(trouble)},\"key\":${std.json.encode(harness.own.text(ask, "key"))}}"); return true }
+        files = all
+    }
+    for e in harness.agent.events_in(ask, key, harness.kept.lines(files)) {
+        if !files.is_empty() && e is .Heard { key: k, trust, .. } && (trust == .Outside) == tells { let _ = Office.leave(name, harness.kept.attached(k, 0, trust, files)) }
+        let _ = Office.leave(name, e)
+    }
+    true
+}
+
+priv fn names_in(ask: std.json.Value, what: str) -> Option<Vec<str>> {
+    let .Some(list) = ask.get_view(what) else { return .None }
+    if !list.is_array() { return .None }
+    let out: Vec<str> = []
+    for i in 0..list.len() { if list.at_view(i) is .Some(n) { if n.as_str() is .Some(name) { out.push(name.clone()) } } }
+    .Some(out)
+}
+
+fn Client.close(move c: Client) needs { std.sys.Net } {
+    let Client { fd, .. } = move c
+    let _ = try std.sys.Net.close(move fd)
+}

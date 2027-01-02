@@ -1,0 +1,41 @@
+/// What finding the odd lines of a result promises.
+namespace harness.core
+
+fn table(rows: u64, odd: u64, line: str) -> str {
+    let out = "name rows dropped seconds"
+    for i in 0..rows { out.push("\n"); out.push(if i == odd { line } else { "table_$i rows=${1_000 + i * 37 % 900} dropped=0 ${3 + i % 5}s" }) }
+    out.push("\ntotal $rows tables")
+    out
+}
+
+test "one line that isn't like the others is found, with the names of the columns" {
+    assert odd_lines(table(400, 211, "table_211 rows=1204 dropped=1500 4s"), 400) == "name rows dropped seconds\ntable_211 rows=1204 dropped=1500 4s"
+    assert odd_lines(table(400, 399, "table_399 rows=1204 permission denied"), 400).ends_with("\ntable_399 rows=1204 permission denied")
+    assert odd_lines(table(400, 0, "table_0 rows=9000000 dropped=0 4s"), 400).ends_with("\ntable_0 rows=9000000 dropped=0 4s")
+}
+
+test "where nothing is odd nothing is said" {
+    assert odd_lines(table(400, 999, ""), 400) == ""
+    assert odd_lines("", 400) == "" && odd_lines("one\ntwo 7\nthree", 400) == ""
+    // Prose has no usual line.
+    let prose = ""
+    for i in 0..40u64 { for k in 0..i % 7 + 2 { prose.push("w${"o".repeat(k + i % 3)}rd ") }; prose.push("\n") }
+    assert odd_lines(prose, 400) == ""
+}
+
+test "odd lines never take more than their room, and a long one doesn't hide the next" {
+    let text = table(400, 100, "table_100 stopped ${"x".repeat(900)}").replace("table_300 rows=", "table_300 lost=")
+    let found = odd_lines(text, 400)
+    assert found.len() <= 400 && found.contains("table_300 lost=") && !found.contains("xxx")
+}
+
+test "a cut result still shows its odd line, and says how to read the rest" {
+    let text = table(900, 450, "table_450 rows=1204 dropped=1500 4s")
+    let seen = view(text, 7)
+    assert text.len() > VIEW && seen.len() < VIEW + SHORT + 300
+    assert seen.contains("table_450 rows=1204 dropped=1500 4s") && seen.contains("more(call: 7, from: ") && seen.contains(ODD)
+}
+
+test "any bytes at all are read without failing" {
+    for t in ["\n\n\n\n\n\n\n\n\n\n", "é\nü\n1,\n,1\n1.\n.1\n1.2.3\n__\n9999999999999999999999999\n0", " \n".repeat(5_000)] { assert odd_lines(t, 100).len() <= 100 }
+}

@@ -1,0 +1,111 @@
+/// A full-text index over an agent's past.
+///
+/// Messages go into a `Builder`, which gives one immutable **segment** as bytes. A search looks in
+/// several segments at once and in a few messages that aren't in one yet. When there are many
+/// segments, `merge` makes one of them. A segment is used where it lies: opening it reads its first
+/// bytes and no more, so it can be a mapped file.
+///
+/// Bytes that are damaged give an error, or fewer results and `damaged: true`. They never trap.
+namespace harness.index
+
+/// A query has at most this many words. More are left out.
+pub const MOST_WORDS: u64 = 16
+
+@derive(Copy)
+pub enum Problem {
+    /// Messages, or segments, that aren't in ascending order of their ids.
+    Order,
+    /// More than fits in one segment. Seal this one and start another.
+    Full,
+    /// Bytes that aren't a segment, or not a whole one.
+    Damaged,
+}
+
+/// A message that isn't in a segment yet.
+pub struct Doc { pub id: u64, pub time: i64, pub text: str }
+
+/// What comes first. With both, a message that has all the words of another and more comes before it,
+/// and of two that have the same words the newer one does.
+@derive(Copy, Eq)
+pub enum Rank {
+    /// Each word counts by how rare it is, so one rare word outweighs a few common ones. For a
+    /// question, with its "what" and "the", this finds a message again far more often.
+    Rare,
+    /// The number of words decides, and how rare they are only between equals. This is what `recall`
+    /// did before.
+    Most,
+}
+
+/// Which messages count. The rarity of a word is taken over these alone, so the answer is what it
+/// would be if there were no others.
+@derive(Copy)
+pub struct Want {
+    pub limit: u64 = 8,
+    pub rank: Rank = .Rare,
+    /// Only messages from this time on, in milliseconds.
+    pub from: i64 = std.i64.MIN,
+    /// Only messages before this time.
+    pub until: i64 = std.i64.MAX,
+    /// Only messages with a lower id.
+    pub below: u64 = std.u64.MAX,
+}
+
+@derive(Copy)
+pub struct Hit {
+    pub id: u64,
+    pub time: i64,
+    pub score: f64,
+    /// Bit `i` is set when word `i` of the answer is in it.
+    pub has: u64,
+}
+
+/// How a word of the query was found. Each way is only tried when the ones before it gave nothing.
+@derive(Copy, Eq)
+pub enum How {
+    /// As it is. Only words of two letters are looked for in this way.
+    Word,
+    /// At the start of a word: "book" finds "booking".
+    Start,
+    /// As its shorter form: "bookings" finds "booking". `taken` has the forms that were tried.
+    Form,
+    /// Inside a word: "ketel" finds "cvketel".
+    Inside,
+    /// With one character different: "boilr" finds "boiler".
+    Near,
+    /// By its first part: "reimbursement" finds "reimburse".
+    Part,
+    Nowhere,
+}
+
+pub struct Word {
+    pub text: str,
+    pub how: How,
+    /// How many messages have it.
+    pub docs: u64,
+    /// The words it was taken for, when that isn't the word itself. At most eight.
+    pub taken: Vec<str>,
+}
+
+pub struct Answer {
+    /// Best first, and among equals newest first.
+    pub hits: Vec<Hit>,
+    pub words: Vec<Word>,
+    /// Some of the bytes couldn't be used, so there may be more than was found.
+    pub damaged: bool,
+}
+
+/// How many of the newest segments to merge into one now, given how many messages each has, oldest
+/// first. 0 means none. Done after every new segment, each segment stays at least twice as large as
+/// all newer ones together, so a million messages never take more than about a dozen.
+pub fn due(docs: [u64]) -> u64 {
+    if docs.len() == 0 { return 0 }
+    let at = docs.len() - 1
+    let sum = docs[at]
+    let take: u64 = 1
+    while at > 0 && docs[at - 1] / 2 < sum {
+        at -= 1
+        sum += docs[at]
+        take += 1
+    }
+    if take == 1 { 0 } else { take }
+}

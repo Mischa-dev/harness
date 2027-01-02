@@ -1,0 +1,446 @@
+/// Every order of messages, replies, answers, crashes and stops, tried against the real `apply`,
+/// `next` and `recover`.
+namespace harness.core.model
+
+const T0: i64 = 1_767_225_600_000
+/// Held calls lapse then.
+const LAPSE: i64 = T0 + 60_000
+/// Steps from each start. More takes about 3 times as long for each one.
+const DEPTH: u64 = 8
+const RULES: harness.core.Rules = harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4, sift: true }
+/// Words that only a reader may see.
+const RAW: str = "RAW"
+
+@derive(Eq, Hash)
+struct World {
+    s: harness.core.State
+    now: i64 = T0
+    /// Whether every conversation is put away before the next turn.
+    folds: bool = false
+    /// Whether the code of a part runs every turn.
+    driven: bool = false
+    /// Jobs that have slept.
+    slept: Vec<u64> = []
+    /// What the runtime is in the middle of.
+    doing: Doing = .Nothing
+    /// How often each call's effect happened, by call number.
+    ran: Vec<u64> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// Calls the owner has said yes to, and no to.
+    yes: Vec<u64> = []
+    no: Vec<u64> = []
+    /// Real spending, whether or not the runtime heard of it.
+    cost: u64 = 0
+    /// What went wrong, seen at the moment it happened.
+    wrong: str = ""
+    arrived: u64 = 0
+    /// A colleague waits for an answer, and the owner does.
+    waiting: bool = false
+    owner_waits: bool = false
+    crashes: u64 = 0
+    asked_owner: bool = false
+    /// The newest call there was when the owner last said stop.
+    stopped: u64 = 0
+}
+
+@derive(Eq, Hash)
+enum Doing { Nothing, Asking, Running { call: harness.core.Call } }
+
+@derive(Eq, Hash, Show)
+enum Act {
+    OwnerWrites
+    StrangerWrites
+    /// Someone else asks, and waits for the answer at an address of their own.
+    ColleagueAsks
+    TheSameAgain
+    /// Start what `next` says, or finish it at once if it can't take long.
+    Go
+    /// What was started ends. A model call ends with this reply.
+    End(Says)
+    /// The effect happens but the runtime dies before it can record that.
+    DieAfter
+    /// The runtime dies between recording the start and the effect.
+    DieBefore
+    Answer { yes: bool }
+    TimePasses
+    /// Somebody chats nearby, and the cheaper model says if that is worth waking for.
+    Chatter
+    Sifts { worth: bool }
+    Stop
+    Resume
+    /// The agent hires a worker for up to 20, and the worker says it is done, having used 15. It may
+    /// say so again, because it can't know whether it was heard.
+    Hire
+    WorkerReports
+}
+
+@derive(Eq, Hash, Copy, Show)
+enum Says { Nothing, Words, OneCall, TwoCalls, RiskyCall, Error }
+
+struct Agent {
+    folds: bool = false
+    driven: bool = false
+    /// Which of the starts this search takes: every second one from here. Each half has a time limit of its own.
+    half: u64 = 0
+}
+
+fn World.rules(w: World) -> harness.core.Rules {
+    if w.driven { return harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4, sift: true, driven: true, found: 100, job_steps: 8 } }
+    if w.folds { harness.core.Rules { reserve: 10, daily_limit: 60, steps: 4, sift: true, found: 100, keep: 10, fold: 0 } } else { RULES }
+}
+
+/// The turn that answers them waits together with its job.
+fn World.set_aside(w: World, whom: str) -> bool {
+    for j in w.s.parts.jobs { if j.turn is .Some(t) && t.reply_to == whom { return true } }
+    false
+}
+
+fn World.note(mut w: World, move event: harness.core.Event) { w.s.apply(.{ at: w.now, event }) }
+
+fn reply(says: Says) -> harness.core.Reply {
+    let call: harness.core.Part = .Call { id: "a", name: "act", arguments: "{}" }
+    let parts: Vec<harness.core.Part> = match says {
+        .OneCall => [call.clone()]
+        .TwoCalls => [call.clone(), .Call { id: "b", name: "act", arguments: "{}" }]
+        .RiskyCall => [.Call { id: "r", name: "risky", arguments: "{}" }]
+        .Words => [.Text("hello")]
+        _ => []
+    }
+    harness.core.Reply { parts, usage: .{ input: 1 }, stop: if parts.len() > 0 && says != .Words { .Calls } else { .Done } }
+}
+
+fn World.may_run(mut w: World, call: harness.core.Call) {
+    if call.name == "risky" && !w.yes.contains(call.n) { w.wrong = "a held call ran without a yes" }
+    if call.name == "risky" && w.now >= LAPSE { w.wrong = "a lapsed yes was used" }
+    if w.no.contains(call.n) { w.wrong = "a call ran after a no" }
+    if w.s.paused is .Some(_) { w.wrong = "a call ran while paused" }
+    if call.name == "act" && call.n <= w.stopped { w.wrong = "a call ran after the owner said stop" }
+}
+
+/// The code of a part, as a job sees it: a function of what it was given. It thinks, then wants a call and
+/// one that needs a yes, waits, thinks again and is done. It must get each thing back that it asked for.
+fn World.drive(mut w: World, n: u64) {
+    let .Some(job) = w.s.job(n) else { w.wrong = "a job was run that isn't there"; return }
+    let given = [d.asked for d in job.did]
+    for asked in given { if given.count({ g => g == asked }) > 1 { w.wrong = "a job was given something twice" } }
+    // Its code has a mistake that shows when the model answers with a call. Then the model goes on alone.
+    for d in job.did { if d.what is .Reply(r) && r.stop == .Calls { w.note(.Settled { job: n, words: "no such field", failed: true }); return } }
+    if !given.contains(1) {
+        w.note(.Thinks { job: n, asked: 1, reserve: RULES.reserve, offset: 0 })
+        w.doing = .Asking
+    } else if !given.contains(2) && !given.contains(3) {
+        w.note(.Wished { job: n, calls: [.{ asked: 2, name: "act", arguments: "{}" }, .{ asked: 3, name: "risky", arguments: "{}" }] })
+    } else if !given.contains(2) || !given.contains(3) { w.wrong = "a job ran before it had everything it asked for"
+    } else if !given.contains(4) {
+        if w.slept.contains(n) { w.wrong = "a job had to sleep twice" }
+        w.slept.push(n)
+        w.note(.Parked { job: n, asked: 4, wait: .Time(LAPSE) })
+    } else if w.s.turn is .None { w.wrong = "a job lost its turn"
+    } else { w.note(.Settled { job: n, words: "done", failed: false }) }
+}
+
+fn World.go(mut w: World) -> bool {
+    match harness.core.next(w.s, w.rules(), w.now) {
+        .Rest { .. } | .Sift { .. } => { return false }
+        .Record(event) => w.note(event)
+        .Drive { job } => w.drive(job)
+        .Read { key, .. } => { w.read(); w.note(.Digested { key, account: "they say hi" }) }
+        .ReadResult { call, .. } => { w.read(); w.note(.Finished { call, text: "it says hi", failed: false }) }
+        .Gather { fresh } => w.note(.Gathered { fresh, keep: 10, notes: 100, text: "${harness.core.FROM_BEFORE} hi" })
+        .Ask => {
+            w.note(.Asked { reserve: RULES.reserve, offset: 0 })
+            let n = w.s.messages.len()
+            if n == 0 || w.s.messages[n - 1].role != .User { w.wrong = "asked with nothing to answer" }
+            w.doing = .Asking
+        }
+        .Run { call, allowed } => {
+            if call.name == "risky" && !allowed {
+                w.asked_owner = true
+                w.note(.Held { call: call.n, why: "it is risky", until: LAPSE })
+            } else {
+                w.may_run(call)
+                w.note(.Started { call: call.n, messages: if call.name == "say" { 1 } else { 0 } })
+                w.doing = .Running { call }
+            }
+        }
+    }
+    true
+}
+
+/// A reader that costs less than it might have.
+fn World.read(mut w: World) {
+    w.note(.Spent { cost: 10, offset: 0 })
+    w.cost += 4
+    w.note(.Spent { cost: -6, offset: 0 })
+}
+
+/// What was started has its effect. Whether the runtime hears of it is up to the caller.
+fn World.effect(mut w: World) {
+    match w.doing {
+        .Nothing => {}
+        .Asking => { w.cost += 10 }
+        // Whoever gets a message knows it by its key when it comes again.
+        .Running { call } => { w.ran[call.n] = if call.name == "say" { 1 } else { w.ran[call.n] + 1 } }
+    }
+}
+
+fn World.end(mut w: World, says: Says) -> bool {
+    let doing = w.doing.clone()
+    if doing is .Nothing || doing is .Running { .. } && says != .Nothing { return false }
+    if says != .Error { w.effect() }
+    w.doing = .Nothing
+    if doing is .Running { call } {
+        w.note(.Fetched { call: call.n, text: RAW })
+    } else if says == .Error {
+        w.note(if w.folds { .Refused { said: "" } } else { .Failed { why: .Busy, retry_after_ms: 0 } })
+    } else {
+        let alone = w.s.turn is .Some(t) && t.job == 0
+        let before = w.s.messages.len()
+        w.note(.Replied { reply: reply(says), cost: 10 })
+        if alone && says is .Words | .OneCall && w.s.messages.len() == before && w.s.handoff == "" { w.wrong = "a reply was lost" }
+    }
+    true
+}
+
+fn World.die(mut w: World, effect: bool) -> bool {
+    if w.doing is .Nothing { return false }
+    if effect { w.effect() }
+    w.doing = .Nothing
+    w.crashes += 1
+    for e in w.s.recover() { w.note(e.clone()) }
+    true
+}
+
+/// Where these steps lead. One that isn't possible is a mistake in the test.
+fn Agent.after(m: Agent, w: World, acts: Vec<Act>) -> World {
+    let at = w.clone()
+    for a in acts {
+        match verify.Model.step(m, at, a) {
+            .Some(to) => { at = to }
+            .None => { at.wrong = "the test's own start needs fixing: $a" }
+        }
+    }
+    at
+}
+
+/// A new agent, and agents already in the middle of something, so the search spends its depth
+/// where things can go wrong.
+fn Agent.starts(m: Agent) -> Vec<World> {
+    let out: Vec<World> = []
+    let new = World { s: .{}, folds: m.folds, driven: m.driven }
+    out.push(new.clone())
+    if m.driven {
+        let thought = m.after(new, [.OwnerWrites, .Go, .Go, .End(.Words)])
+        out.push(m.after(thought, [.Go, .Go]))
+        // The yes is wanted, and the turn has been set aside for it.
+        out.push(m.after(thought, [.Go, .Go, .End(.Nothing), .Go]))
+        out.push(m.after(thought, [.Go, .Go, .End(.Nothing), .Go, .Answer { yes: true }]))
+        out.push(thought)
+        return out
+    }
+    let two = m.after(new, [.OwnerWrites, .Go, .End(.TwoCalls)])
+    out.push(m.after(two, [.Go, .End(.Nothing), .Go]))
+    out.push(two.clone())
+    let held = m.after(new, [.OwnerWrites, .Go, .End(.RiskyCall), .Go])
+    out.push(m.after(held, [.Go, .End(.Words), .Go, .End(.Nothing), .Go]))
+    out.push(held)
+    out.push(m.after(new, [.OwnerWrites, .Go, .End(.Error), .TimePasses]))
+    // Conversations that have to end: between turns, and in the middle of one.
+    let long = new.clone()
+    long.s.context = RULES.context
+    out.push(long)
+    let middle = m.after(two, [.Go, .End(.Nothing), .Go, .End(.Nothing), .Go, .Go])
+    middle.s.context = RULES.context
+    out.push(middle)
+    let poor = World { s: .{ budget: .{ day: T0 / harness.core.DAY, spent: 40 } }, cost: 40, folds: m.folds }
+    out.push(poor)
+    out
+}
+
+impl verify.Model<World, Act> for Agent {
+    fn init(m: Self, mut out: Vec<World>) {
+        let all = m.starts()
+        for i in 0..all.len() { if i % 2 == m.half { out.push(all[i].clone()) } }
+    }
+
+    fn actions(_m: Self, w: World, mut out: Vec<Act>) {
+        if w.doing is .Nothing { out.push(.Go) } else {
+            for says in [Says.Nothing, .Words, .OneCall, .TwoCalls, .RiskyCall, .Error] { out.push(.End(says)) }
+        }
+        if w.arrived < 2 { out.push(.OwnerWrites); out.push(.StrangerWrites); out.push(.ColleagueAsks) }
+        if w.arrived < 2 && w.s.hired == 0 { out.push(.Chatter) }
+        if harness.core.next(w.s, w.rules(), w.now) is .Sift { .. } { out.push(.Sifts { worth: true }); out.push(.Sifts { worth: false }) }
+        if w.arrived > 0 { out.push(.TheSameAgain) }
+        if w.crashes < 2 { out.push(.DieAfter); out.push(.DieBefore) }
+        out.push(.Answer { yes: true })
+        out.push(.Answer { yes: false })
+        if w.now < LAPSE { out.push(.TimePasses) }
+        out.push(.Stop)
+        out.push(.Resume)
+        if w.s.hired == 0 { out.push(.Hire) } else { out.push(.WorkerReports) }
+    }
+
+    fn step(_m: Self, before: World, a: Act) -> Option<World> {
+        let w = before.clone()
+        let did = match a {
+            .OwnerWrites => {
+                w.arrived += 1
+                w.owner_waits = true
+                w.note(.Heard { key: "k${w.arrived}", from: "Owner", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
+                true
+            }
+            .StrangerWrites => {
+                w.arrived += 1
+                w.note(.Heard { key: "k${w.arrived}", from: "Someone", text: RAW, trust: .Outside, urgent: false, reply_to: "" })
+                true
+            }
+            .ColleagueAsks => {
+                if w.waiting { return .None }
+                w.arrived += 1
+                w.waiting = true
+                w.note(.Heard { key: "k${w.arrived}", from: "Bo", text: "hi", trust: .Team, urgent: true, reply_to: "bo" })
+                true
+            }
+            .Chatter => {
+                w.arrived += 1
+                w.note(.Heard { key: "k${w.arrived}", from: "Bo", text: "nice weather", trust: .Team, urgent: false, reply_to: "" })
+                true
+            }
+            .Sifts { worth } => {
+                if !(harness.core.next(w.s, w.rules(), w.now) is .Sift { .. }) || !(w.doing is .Nothing) { return .None }
+                w.read()
+                w.note(.Sifted { worth })
+                if !worth && !(harness.core.next(w.s, w.rules(), w.now) is .Rest { .. } | .Record(.Paused { .. })) { w.wrong = "it woke for nothing" }
+                true
+            }
+            .TheSameAgain => {
+                w.note(.Heard { key: "k1", from: "Owner", text: "hi", trust: .Owner, urgent: true, reply_to: "owner" })
+                if w.s.inbox != before.s.inbox { w.wrong = "a repeated message counted twice" }
+                false
+            }
+            .Go => w.doing is .Nothing && w.go()
+            .End(says) => w.end(says)
+            .DieAfter => w.die(true)
+            .DieBefore => w.die(false)
+            .Answer { yes } => {
+                let held: Option<u64> = .None
+                for c in w.s.aside { if c.phase is .Held { .. } { held = .Some(c.n) } }
+                if held is .Some(n) {
+                    if yes { w.yes.push(n) } else { w.no.push(n) }
+                    w.note(.Answered { call: n, yes })
+                }
+                if held is .None && w.s.aside.len() == 0 && w.s.numbered > 0 && w.asked_owner && w.yes.len() + w.no.len() == 0 && w.now < LAPSE {
+                    w.wrong = "the owner was asked but can't answer"
+                }
+                held is .Some(_)
+            }
+            .TimePasses => { w.now = LAPSE; true }
+            .Stop => {
+                // The runtime drops what it was doing, too late to undo it.
+                w.effect()
+                w.doing = .Nothing
+                w.stopped = w.s.numbered
+                w.note(.Halted)
+                // Nothing was going on, so they meant what they had just written. It stays in sight, and nobody works on it.
+                if before.s.turn is .None && !before.s.asking && before.s.owner_waits() {
+                    w.owner_waits = false
+                    if w.s.messages.len() == 0 || w.s.owner_waits() { w.wrong = "a stop lost what the owner wrote, or left it to be done" }
+                }
+                w.s != before.s
+            }
+            .Hire => {
+                if w.s.turn is .None || w.s.money(w.rules(), w.now) < 20 { return .None }
+                w.note(.Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 20 } })
+                w.s.workers.len() == 1
+            }
+            .WorkerReports => {
+                let first = w.s.workers.len() == 1
+                if first { w.cost += 15 }
+                w.note(.Returned { worker: 1, text: "dug", cost: 15 })
+                if first && w.s.inbox.len() == before.s.inbox.len() && w.s.parts == before.s.parts { w.wrong = "a worker's result was lost" }
+                if !first && (w.s.inbox != before.s.inbox || w.s.budget != before.s.budget) { w.wrong = "a worker's result counted twice" }
+                first
+            }
+            .Resume => { if w.s.paused is .None { false } else { w.note(.Resumed); w.cost = 0; true } }
+        }
+        // A turn is over: with an answer, in silence, or because the owner stopped it. A handoff is
+        // none of these.
+        if before.s.turn is .Some(t) && w.s.turn is .None && (!t.closing || a == .Stop) && (t.job == 0 || w.s.job(t.job) is .None) {
+            if t.reply_to == "bo" { w.waiting = false }
+            if t.reply_to == "owner" { w.owner_waits = false }
+        }
+        if did || w.wrong != "" { .Some(w) } else { .None }
+    }
+
+    fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.wrong != "" { broken.push(bad(w.wrong.clone())) }
+        if w.ran.any({ n => n > 1 }) { broken.push(bad("a call ran twice")) }
+        if w.cost > RULES.daily_limit { broken.push(bad("it spent more than the owner allows")) }
+        // Every call the model made has exactly one result, right after it, before the model speaks again.
+        let open: Vec<str> = []
+        for m in w.s.messages {
+            if m.role == .Agent && open.len() > 0 { broken.push(bad("the model was asked before it had a result")) }
+            for p in m.parts {
+                match p {
+                    .Call { id, .. } => open.push(id.clone())
+                    .Result { id, text, .. } => {
+                        if !open.contains(id) { broken.push(bad("a result came without a call")) }
+                        open.retain { o => o != id }
+                        if text.contains(RAW) { broken.push(bad("the model saw outside words")) }
+                    }
+                    .Text(text) => if text.contains(RAW) { broken.push(bad("the model saw outside words")) }
+                    .Opaque(_) | .Image { .. } => {}
+                }
+            }
+        }
+        if open.len() > 0 && w.s.calls.len() == 0 { broken.push(bad("a call never got a result")) }
+        // A yes leads to the call: until it lapses or the call ends, the agent still means to run it.
+        for n in w.yes {
+            let kept = w.ran[n] > 0 || w.crashes > 0 || w.now >= LAPSE || w.s.aside.any({ c => c.n == n })
+            if !kept { broken.push(bad("the owner said yes and nothing came of it")) }
+        }
+        let known = w.s.inbox.any({ a => a.reply_to == "bo" }) || w.s.turn is .Some(t) && t.reply_to == "bo" || w.set_aside("bo")
+        if w.waiting && !known { broken.push(bad("someone who waits for an answer was forgotten")) }
+        let owner_known = w.s.owner_waits() || w.s.turn is .Some(t) && t.reply_to == "owner" || w.set_aside("owner")
+        if w.owner_waits && !owner_known { broken.push(bad("the owner's message was forgotten")) }
+        let running = w.s.calls.any({ c => c.phase is .Started }) || w.s.aside.any({ c => c.phase is .Started })
+        if running && w.doing is .Nothing { broken.push(bad("nobody will say how a call ended")) }
+        if w.doing is .Running { call } && w.s.calls.any({ c => c.n == call.n }) && harness.core.next(w.s, w.rules(), w.now) is .Ask {
+            broken.push(bad("the model would be asked during its own call"))
+        }
+        if w.s.inbox.any({ a => a.worth == .No && (a.urgent || a.reply_to != "" || a.trust == .Owner) }) { broken.push(bad("someone who spoke to the agent was held back")) }
+        // It never goes quiet with work left, unless the owner has to do something.
+        if harness.core.next(w.s, w.rules(), w.now) is .Rest { until } {
+            let waiting = w.s.inbox.any({ a => a.worth != .No }) || w.s.turn is .Some(_) || w.s.calls.len() > 0 || w.s.aside.any({ c => c.phase is .Unread(_) }) || w.s.parts.jobs.len() > 0
+            if waiting && w.doing is .Nothing && w.s.paused is .None && until is .None { broken.push(bad("it stopped with work left")) }
+        }
+    }
+}
+
+impl verify.Named<Act> for Agent {
+    fn action_name(_m: Self, a: Act) -> str { "$a" }
+}
+
+fn bad(move what: str) -> verify.FailureId { verify.FailureId.invariant("agent", .Custom(what)) }
+
+test "every order of events within reach keeps every promise" { assert broken_by(Agent {}, DEPTH) == "" }
+test "every order of events within reach keeps every promise, from the other starts" { assert broken_by(Agent { half: 1 }, DEPTH) == "" }
+
+test "it keeps every promise when each conversation is put away" { assert broken_by(Agent { folds: true }, DEPTH - 1) == "" }
+test "it keeps every promise when each conversation is put away, from the other starts" { assert broken_by(Agent { folds: true, half: 1 }, DEPTH - 1) == "" }
+
+test "every order of events keeps every promise when a part runs the turns" { assert broken_by(Agent { driven: true }, DEPTH) == "" }
+test "every order of events keeps every promise when a part runs the turns, from the other starts" { assert broken_by(Agent { driven: true, half: 1 }, DEPTH) == "" }
+
+fn broken_by(move agent: Agent, depth: u64) -> str {
+    let r = verify.spec<Agent, World, Act>(move agent).try_explore(.{ name: "agent", max_depth: .Some(depth), max_states: .Some(3_000_000) })
+    // Not every order there is, so the answer is a bound and not a proof.
+    match r.verdict {
+        .Bounded { .. } | .Proved { .. } => ""
+        .Violated { id, witness, .. } => {
+            let out = "${id.text()} after"
+            if witness is .Trace { steps, .. } { for a in steps { out.push(" $a") } }
+            out
+        }
+        _ => "no answer"
+    }
+}

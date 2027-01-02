@@ -1,0 +1,95 @@
+/// Messages, in the runtime's own form. Provider formats stay in the `wire` package.
+namespace harness.core
+
+@derive(Eq, Hash, bind.Pack)
+pub enum Part {
+    Text(str)
+    /// A tool call the model asked for. `arguments` is the JSON text it wrote.
+    Call { id: str, name: str, arguments: str }
+    Result { id: str, text: str, failed: bool }
+    /// A provider's own block, such as signed thinking, kept as JSON and sent back unchanged.
+    Opaque(str)
+    /// A picture, such as `image/png`. `name` is what its bytes are kept under.
+    Image { media: str, name: str }
+}
+
+@derive(Eq, Hash, Copy, bind.Pack)
+pub enum Role { User, Agent }
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Message {
+    pub role: Role
+    pub parts: Vec<Part>
+    /// When it was said.
+    pub at: i64 = 0
+    /// The numbers in the log of the calls whose results these are, in the same order.
+    pub calls: Vec<u64> = []
+}
+
+pub struct ToolSpec {
+    pub name: str
+    pub description: str
+    /// A flat JSON schema, as text.
+    pub parameters: str
+    /// For the code of parts. A model never hears of it.
+    pub hidden: bool = false
+    /// It mostly waits for somebody else. Several of these that only read may go at once.
+    pub waits: bool = false
+}
+
+/// Everything one model call needs.
+pub struct Request {
+    pub system: str
+    pub tools: Vec<ToolSpec>
+    pub messages: Vec<Message>
+    /// How many messages from the start stay the same for the next call, so a provider that caches
+    /// by explicit mark knows where to put it.
+    pub stable: u64
+    pub max_output: u64
+    /// One of the agent's models, by the name its owner gave it. Empty is the usual one.
+    pub model: str = ""
+    /// The pictures in `messages`, as far as they can be had.
+    pub pictures: Vec<Picture> = []
+}
+
+/// A picture in base64, and what it is called in the messages.
+pub struct Picture { pub name: str, pub data: str }
+
+/// Tokens one call used. `input` leaves out the cached ones.
+@derive(Eq, Hash, Copy, bind.Pack)
+pub struct Usage {
+    pub input: u64 = 0
+    pub output: u64 = 0
+    pub cache_read: u64 = 0
+    pub cache_write: u64 = 0
+}
+
+@derive(Eq, Hash, Copy, bind.Pack)
+pub enum Stop {
+    /// The model finished what it was saying.
+    Done
+    /// It wants the results of its calls.
+    Calls
+    /// It ran out of output tokens. Calls in such a reply may be cut short, so there are none.
+    Length
+    Refused
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Reply {
+    pub parts: Vec<Part>
+    pub usage: Usage
+    pub stop: Stop
+}
+
+/// What a reply says, without its calls.
+pub fn Reply.words(r: Reply) -> str {
+    let out = ""
+    for p in r.parts {
+        if p is .Text(text) {
+            if out != "" { out.push("\n") }
+            out.push(text)
+        }
+    }
+    out
+}

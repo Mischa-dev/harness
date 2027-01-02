@@ -1,0 +1,4 @@
+[
+  { "name": "counts", "tool": "count_words", "input": { "text": "Grüße  aus\nOslo!" }, "gives": { "words": 3, "letters": 12 } },
+  { "name": "nothing", "tool": "count_words", "input": { "text": "" }, "gives": { "words": 0, "letters": 0 } }
+]

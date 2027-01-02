@@ -1,0 +1,212 @@
+/// Fields, indexes and iteration: what `a.b`, `a[i]`, `a.b = c` and `for .. of` mean for each kind of
+/// value.
+namespace harness.script
+
+pub fn Heap.key(h: Heap, name: u32) -> Val {
+    .Text(Str { id: name, len: h.texts[name.to_u64()].text.len().to_u32() })
+}
+
+pub fn Heap.name_text(h: Heap, name: u32) -> str { h.texts[name.to_u64()].text.clone() }
+
+/// The key a plain object files `v` under.
+pub fn Heap.field_key(mut h: Heap, v: Val) -> Val fails { Fault } {
+    if v is .Num(n) { return .Text(h.name(number_to_text(n))?) }
+    let s = h.to_text(v)?
+    .Text(h.name_of(s)?)
+}
+
+/// What an error calls a value.
+pub fn Heap.describe(h: Heap, v: Val) -> str {
+    match h.kind(v) {
+        .None => if v is .Null { "null" } else { h.type_of(v) }
+        .Some(.Plain) => "object"
+        .Some(.List) => "array"
+        .Some(.Map) => "Map"
+        .Some(.Set) => "Set"
+        .Some(.Function) => "function"
+        .Some(.Error) => "Error"
+        .Some(.Pattern) => "RegExp"
+        .Some(.Date) => "Date"
+    }
+}
+
+pub fn missing_field(v: Val, field: str) -> Fault {
+    let what = if v is .Null { "null" } else { "undefined" }
+    type_error("Cannot read properties of $what (reading '$field')")
+}
+
+/// Fields that aren't stored as keys, such as `length`.
+pub fn Heap.special_field(mut h: Heap, v: Val, key: Val) -> Option<Val> fails { Fault } {
+    let .Text(name) = key else { return .None }
+    let is_length = h.text(name) == "length"
+    if v is .Text(s) && is_length {
+        if !h.texts[s.id.to_u64()].ascii { h.spend(s.len.to_u64() / 16)? }
+        return .Some(.Num(h.units(s).to_f64()))
+    }
+    if v is .Undefined | .Null { fail missing_field(v, h.text(name).to_owned()) }
+    let .Object(id) = v else { return .None }
+    let o = h.objects[id.to_u64()]
+    match o.kind {
+        .List => {
+            if is_length { return .Some(.Num(o.items.len().to_f64())) }
+            if o.link > 0 { h.get(o.link, key) } else { .None }
+        }
+        .Map | .Set => if h.text(name) == "size" { .Some(.Num(o.items.len().to_f64())) } else { .None }
+        _ => .None
+    }
+}
+
+/// `target[key]`.
+pub fn Heap.index(mut h: Heap, target: Val, key: Val) -> Val fails { Fault } {
+    if key is .Num(n) {
+        let i = n.to_u64()
+        if target is .Object(id) && h.objects[id.to_u64()].kind == .List {
+            let items = h.objects[id.to_u64()].items
+            return if i < items.len() && i.to_f64() == n { items[i] } else { .Undefined }
+        }
+        if target is .Text(s) { return if i.to_f64() == n { h.character(s, i)? ?? .Undefined } else { .Undefined } }
+    }
+    let name = h.field_key(key)?
+    if target is .Object(id) && h.get(id, name) is .Some(found) { return found }
+    if h.whole_number(name) is .Some(i) && !(h.kind(target) is .Some(.Plain)) && !(target is .Undefined | .Null) {
+        return if target is .Text(_) || h.kind(target) is .Some(.List) { h.index(target, .Num(i.to_f64()))? } else { .Undefined }
+    }
+    h.special_field(target, name)? ?? .Undefined
+}
+
+/// The character at a unit. The second half of a pair is blank, so that joining every index of a
+/// text gives the text back.
+pub fn Heap.character(mut h: Heap, s: Str, unit: u64) -> Option<Val> fails { Fault } {
+    h.spend(if h.texts[s.id.to_u64()].ascii { 0 } else { unit / 16 })?
+    let at = h.byte_at(s, unit)
+    let text = h.text(s)
+    if at >= text.len() { return .None }
+    let c: str = if h.unit_at(s, at) == unit { text[at..at + std.text.scalar_len(text.byte(at))].clone() } else { "" }
+    .Some(.Text(h.name(c)?))
+}
+
+/// `target[key] = v`.
+pub fn Heap.assign(mut h: Heap, target: Val, key: Val, v: Val) fails { Fault } {
+    let .Object(id) = target else {
+        let name = h.field_key(key)?
+        let field = h.write_shown(name)?
+        if target is .Undefined | .Null {
+            fail type_error("Cannot set properties of ${h.describe(target)} (setting '$field')")
+        }
+        fail type_error("a ${h.type_of(target)} has no fields to set")
+    }
+    let object = id.to_u64()
+    if h.objects[object].kind == .List {
+        if key is .Num(n) && n.to_u64().to_f64() == n { return h.set_item(id, n.to_u64(), v)? }
+        let name = h.field_key(key)?
+        if h.whole_number(name) is .Some(i) { return h.set_item(id, i, v)? }
+        if name is .Text(s) && h.text(s) == "length" {
+            let .Num(length) = v else { fail range_error("Invalid array length") }
+            return h.resize(id, length)?
+        }
+        // Results of a pattern have named fields beside their items.
+        if h.objects[object].link == 0 {
+            let extras = h.new_object(.Plain)?
+            h.objects[object].link = extras
+        }
+        return h.put(h.objects[object].link, name, v)?
+    }
+    let name = h.field_key(key)?
+    h.put(id, name, v)?
+}
+
+priv fn Heap.write_shown(mut h: Heap, v: Val) -> str fails { Fault } {
+    let s = h.to_text(v)?
+    h.text(s).to_owned()
+}
+
+/// Sets item `i`, filling any gap before it with `undefined`.
+priv fn Heap.set_item(mut h: Heap, list: u32, i: u64, v: Val) fails { Fault } {
+    let len = h.objects[list.to_u64()].items.len()
+    if i > len { h.resize(list, i.to_f64())? }
+    if i >= len { return h.push(list, v)? }
+    h.objects[list.to_u64()].items[i] = v
+}
+
+pub fn Heap.resize(mut h: Heap, list: u32, length: f64) fails { Fault } {
+    let to = length.to_u64()
+    if to.to_f64() != length || to > 0xFFFF_FFFF { fail range_error("Invalid array length") }
+    let len = h.objects[list.to_u64()].items.len()
+    if to <= len { return h.objects[list.to_u64()].items.truncate(to) }
+    h.charge((to - len) * 16)?
+    h.spend(to - len)?
+    for _ in len..to { h.objects[list.to_u64()].items.push(.Undefined) }
+}
+
+pub fn Heap.delete(mut h: Heap, target: Val, key: Val) -> bool fails { Fault } {
+    let .Object(id) = target else { return true }
+    if h.objects[id.to_u64()].kind == .List { fail type_error("use `splice` to remove an item from an array") }
+    let name = h.field_key(key)?
+    let _ = h.remove(id, name)?
+    true
+}
+
+/// What iterating over a value gives: items, characters, or a `Map`'s pairs.
+pub fn Heap.items_of(mut h: Heap, v: Val) -> Vec<Val> fails { Fault } {
+    if v is .Text(s) {
+        h.spend(s.len.to_u64())?
+        h.charge(s.len.to_u64() * 16)?
+        let out: Vec<Val> = []
+        for c in h.text(s).to_owned().chars() {
+            let one: str = ""
+            one.push_scalar(c)
+            out.push(.Text(h.name(one)?))
+        }
+        return out
+    }
+    let kind = h.kind(v)
+    let .Object(id) = v else { fail type_error("${h.describe(v)} is not iterable") }
+    let count = h.objects[id.to_u64()].items.len()
+    h.spend(count)?
+    h.charge(count * 16)?
+    match kind {
+        .Some(.List) => h.objects[id.to_u64()].items.clone()
+        .Some(.Set) => h.objects[id.to_u64()].items.clone()
+        .Some(.Map) => h.pairs(id)?
+        _ => fail type_error("${h.describe(v)} is not iterable")
+    }
+}
+
+/// Every key with its value, as lists of two.
+pub fn Heap.pairs(mut h: Heap, object: u32) -> Vec<Val> fails { Fault } {
+    let out: Vec<Val> = []
+    for i in 0..h.objects[object.to_u64()].items.len() {
+        let key = h.objects[object.to_u64()].keys[i]
+        let pair: Vec<Val> = [if key is .Unset { .Num(std.f64.NAN) } else { key }, h.objects[object.to_u64()].items[i]]
+        out.push(h.new_list(move pair)?)
+    }
+    out
+}
+
+/// The keys `for .. in` and `Object.keys` give.
+pub fn Heap.list_keys(mut h: Heap, v: Val) -> Vec<Val> fails { Fault } {
+    let count = match v {
+        .Object(id) => h.objects[id.to_u64()].items.len()
+        .Text(s) => h.units(s)
+        _ => 0
+    }
+    h.spend(count)?
+    h.charge(count * 16)?
+    if v is .Text(_) || h.kind(v) is .Some(.List) {
+        let out: Vec<Val> = []
+        for i in 0..count { out.push(.Text(h.name("$i")?)) }
+        return out
+    }
+    let .Object(id) = v else { return [] }
+    if h.objects[id.to_u64()].kind != .Plain { return [] }
+    h.arrange(id)
+    h.objects[id.to_u64()].keys.clone()
+}
+
+/// Copies the fields of `from` into an object, as `{...from}` does.
+pub fn Heap.merge(mut h: Heap, into: u32, from: Val) fails { Fault } {
+    for key in h.list_keys(from)? {
+        let v = h.index(from, key)?
+        h.put(into, key, v)?
+    }
+}

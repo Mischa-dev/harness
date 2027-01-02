@@ -1,0 +1,27 @@
+/// What the service gets.
+namespace harness.webhook
+
+fn talk(p: harness.channel.Place, main: str) needs { Air } {
+    let c = harness.net.Client.new(.{ address: .Unix("${p.folder()}/broker.sock"), idle: std.time.seconds(60), total: std.time.seconds(300) }) catch { _ => { p.warn("there are too many open files"); return } }
+    defer c.close()
+    p.speak(main, LONGEST) { what => try carry(p, mut c, what) }
+}
+
+/// Nothing has to be asked after a crash, because the service drops what has the same id.
+priv fn carry(p: harness.channel.Place, mut c: harness.net.Client, what: harness.channel.Do) -> i64 needs { Air } fails { harness.channel.Declined } {
+    let .Send { to, piece, id, .. } = what else { return 0 }
+    let start = "{\"id\":\"$id\",\"to\":${std.json.encode(to)}"
+    let body = match piece {
+        .Words(text) => "$start,\"text\":${std.json.encode(text)}}"
+        .Ask { agent, call, text } => "$start,\"ask\":{\"agent\":${std.json.encode(agent)},\"call\":$call,\"text\":${std.json.encode(text)}}}"
+        .File { path, name, media } => {
+            let bytes = std.sys.Fs.read(path) catch { _ => { p.warn("$name isn't there any more, so it wasn't sent"); return 0 } }
+            "$start,\"file\":{\"name\":${std.json.encode(name)},\"type\":${std.json.encode(media)},\"data\":\"${std.enc.base64_str(bytes, .Standard)}\"}}"
+        }
+    }
+    let bytes = std.bytes.of_str(body)
+    let head = "POST /out/messages HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\nwebhook-id: $id\r\ncontent-length: ${bytes.len()}\r\n\r\n"
+    let r = c.exchange(std.bytes.of_str(head), bytes) { _, _, _ => () } catch { _ => fail harness.channel.Declined { status: 0, why: "no connection" } }
+    if r.status >= 200 && r.status < 300 { return 0 }
+    fail harness.channel.Declined { status: r.status, why: "it answered ${r.status}", wait_ms: std.num.min<u64>(r.retry_after_s ?? 0, 3_600) * 1_000 }
+}

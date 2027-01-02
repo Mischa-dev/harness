@@ -1,0 +1,52 @@
+/// Moving bytes and waiting for them, which depends on how many threads the program has.
+namespace harness.net
+
+pub shareable service Traffic {
+    /// Reads what there is, up to `most`, onto the end of `into`. It never waits.
+    fn read(fd: std.os.Fd, mut into: std.bytes.Bytes, most: u64) -> u64 fails { std.sys.IoError }
+    /// Writes as much of `a` and then `b` as there is room for. It never waits.
+    fn write(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError }
+    /// Waits until `fd`, which `p` watches, can be read, or written if `writing`. No event means that
+    /// the time is up, or as good as. A negative `fd` is none.
+    fn wait(mut p: std.sys.Poller, fd: i32, writing: bool, mut events: Vec<std.sys.PollEvent>, timeout_ns: u64) fails { std.sys.IoError }
+}
+
+/// Lends the thread to std's pool while it waits, so that a program can have more agents than threads.
+pub layer Traffic.Pooled: Traffic needs { std.sys.Net, std.sys.Poll } {
+    fn read(fd: std.os.Fd, mut into: std.bytes.Bytes, most: u64) -> u64 fails { std.sys.IoError } { std.sys.Net.recv_upto(fd, mut into, most)? }
+    fn write(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError } { std.sys.Net.send_vectored2(fd, a, b)? }
+    fn wait(mut p: std.sys.Poller, _fd: i32, _writing: bool, mut events: Vec<std.sys.PollEvent>, timeout_ns: u64) fails { std.sys.IoError } {
+        let _ = std.sys.Poll.wait(mut p, mut events, .Some(timeout_ns))?
+    }
+}
+
+/// For a program with one thread. It just waits, and so leaves out the pool, which is 110 KB. Nobody
+/// else is there to stop a call, so it doesn't listen for [[Client.waker]].
+pub layer Traffic.Alone: Traffic needs { std.os.Libc } {
+    fn read(fd: std.os.Fd, mut into: std.bytes.Bytes, most: u64) -> u64 fails { std.sys.IoError } {
+        try { into.read_from_fd_upto(fd, most)? } catch { std.os.Errno { code } => fail std.sys.io_of(code, "") }
+    }
+    fn write(fd: std.os.Fd, a: [u8], b: [u8]) -> u64 fails { std.sys.IoError } {
+        try { std.os.send_vectored2(fd.borrow(), a, b)? } catch { std.os.Errno { code } => fail std.sys.io_of(code, "") }
+    }
+    fn wait(mut _p: std.sys.Poller, fd: i32, writing: bool, mut events: Vec<std.sys.PollEvent>, timeout_ns: u64) fails { std.sys.IoError } {
+        events.clear()
+        let got = poll_one(fd, if writing { std.os.POLLIN | std.os.POLLOUT } else { std.os.POLLIN }, .Some(timeout_ns))?
+        if got == 0 { return }
+        events.push(.{
+            token: SOCKET, readable: (got & std.os.POLLIN) != 0, writable: (got & std.os.POLLOUT) != 0,
+            hangup: (got & std.os.POLLHUP) != 0, error: (got & std.os.POLLERR) != 0,
+        })
+    }
+}
+
+/// Waits for one file, for ever without a limit, and answers what `poll` says about it. A signal ends
+/// the wait early, as if nothing had happened.
+pub fn poll_one(fd: i32, wants: i16, timeout_ns: Option<u64>) -> i16 needs { std.os.Libc } fails { std.sys.IoError } {
+    let batch = std.os.poll_batch(fd, wants)
+    let limit: Option<std.os.Timespec> = if timeout_ns is .Some(ns) { .Some(.{ sec: (ns / 1_000_000_000).to_i64(), nsec: (ns % 1_000_000_000).to_i64() }) } else { .None }
+    try { let _ = std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(1), std.os.timeout_ms(limit))? } catch {
+        std.os.Errno { code } => if code == std.os.EINTR { return 0 } else { fail std.sys.io_of(code, "") }
+    }
+    batch.items[0].revents
+}

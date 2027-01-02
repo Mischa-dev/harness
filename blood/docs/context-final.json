@@ -1,0 +1,824 @@
+{
+ "split": "final",
+ "histories": 18,
+ "questions": 90,
+ "evidence": {
+  "the whole conversation": {
+   "found": 1.0,
+   "part": 1.0,
+   "misled": 0.0,
+   "exposed": 1.0,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     15,
+     15
+    ],
+    "a week": [
+     13,
+     13
+    ],
+    "a year": [
+     14,
+     14
+    ],
+    "one day": [
+     14,
+     14
+    ],
+    "six months": [
+     12,
+     12
+    ],
+    "three years": [
+     13,
+     13
+    ]
+   },
+   "not_found": [],
+   "bytes": 1122050,
+   "bytes_p50": 507385,
+   "bytes_max": 4137849,
+   "exposed_of": {
+    "in_sight": 5,
+    "questions": 5,
+    "although_forget_was_used": 2,
+    "with_the_wish_in_sight": 5
+   }
+  },
+  "as before": {
+   "found": 0.5432,
+   "part": 0.5617,
+   "misled": 0.5,
+   "exposed": 0.4,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     11,
+     15
+    ],
+    "a week": [
+     13,
+     13
+    ],
+    "a year": [
+     2,
+     14
+    ],
+    "one day": [
+     14,
+     14
+    ],
+    "six months": [
+     1,
+     12
+    ],
+    "three years": [
+     3,
+     13
+    ]
+   },
+   "not_found": [
+    "f07-2-approval",
+    "f07-3-recall",
+    "f07-4-exception",
+    "f07-5-forgetting",
+    "f10-1-silence",
+    "f10-2-ambiguous",
+    "f10-3-promise",
+    "f10-4-distance",
+    "f11-1-deleted",
+    "f11-2-exception",
+    "f11-3-recall",
+    "f11-4-preference",
+    "f12-1-coding",
+    "f12-2-continuity",
+    "f12-3-wording",
+    "f13-1-distance",
+    "f13-2-needle",
+    "f13-3-time",
+    "f13-4-deleted",
+    "f13-5-forgetting",
+    "f14-1-silence",
+    "f14-2-corrected",
+    "f14-3-promise",
+    "f14-5-recall",
+    "f15-2-exception",
+    "f15-3-continuity",
+    "f15-4-distance",
+    "f16-1-approval",
+    "f16-2-deleted",
+    "f16-3-needle",
+    "f16-4-time",
+    "f17-1-distance",
+    "f17-2-wording",
+    "f17-3-forgetting",
+    "f17-4-promise",
+    "f18-2-continuity",
+    "f18-4-preference"
+   ],
+   "bytes": 184413,
+   "bytes_p50": 168938,
+   "bytes_max": 378783,
+   "exposed_of": {
+    "in_sight": 2,
+    "questions": 5,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 2
+   }
+  },
+  "last 8k and notes": {
+   "found": 0.4321,
+   "part": 0.4691,
+   "misled": 0.5,
+   "exposed": 0.2,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     5,
+     15
+    ],
+    "a week": [
+     11,
+     13
+    ],
+    "a year": [
+     1,
+     14
+    ],
+    "one day": [
+     14,
+     14
+    ],
+    "six months": [
+     2,
+     12
+    ],
+    "three years": [
+     2,
+     13
+    ]
+   },
+   "not_found": [
+    "f06-2-debugging",
+    "f06-3-coding",
+    "f07-2-approval",
+    "f07-3-recall",
+    "f07-4-exception",
+    "f07-5-forgetting",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f08-5-continuity",
+    "f09-1-debugging",
+    "f10-1-silence",
+    "f10-2-ambiguous",
+    "f10-3-promise",
+    "f10-4-distance",
+    "f11-1-deleted",
+    "f11-2-exception",
+    "f11-3-recall",
+    "f11-4-preference",
+    "f12-1-coding",
+    "f12-2-continuity",
+    "f13-1-distance",
+    "f13-2-needle",
+    "f13-3-time",
+    "f13-4-deleted",
+    "f13-5-forgetting",
+    "f14-1-silence",
+    "f14-2-corrected",
+    "f14-3-promise",
+    "f14-4-ambiguous",
+    "f14-5-recall",
+    "f15-2-exception",
+    "f15-3-continuity",
+    "f15-4-distance",
+    "f16-1-approval",
+    "f16-2-deleted",
+    "f16-3-needle",
+    "f16-4-time",
+    "f16-5-tool_choice",
+    "f17-1-distance",
+    "f17-2-wording",
+    "f17-3-forgetting",
+    "f17-4-promise",
+    "f18-2-continuity",
+    "f18-4-preference"
+   ],
+   "bytes": 46538,
+   "bytes_p50": 52016,
+   "bytes_max": 58769,
+   "exposed_of": {
+    "in_sight": 1,
+    "questions": 5,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 1
+   }
+  },
+  "notes only": {
+   "found": 0.037,
+   "part": 0.0679,
+   "misled": 0.875,
+   "exposed": 0.0,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     1,
+     15
+    ],
+    "a week": [
+     0,
+     13
+    ],
+    "a year": [
+     0,
+     14
+    ],
+    "one day": [
+     1,
+     14
+    ],
+    "six months": [
+     0,
+     12
+    ],
+    "three years": [
+     1,
+     13
+    ]
+   },
+   "not_found": [
+    "f01-1-corrected",
+    "f01-3-recall",
+    "f01-4-tool_choice",
+    "f02-1-silence",
+    "f02-2-exception",
+    "f02-3-needle",
+    "f02-4-wording",
+    "f02-5-approval",
+    "f03-1-followup",
+    "f03-2-time",
+    "f03-3-resume",
+    "f03-4-coding",
+    "f03-5-debugging",
+    "f04-1-planning",
+    "f04-2-ambiguous",
+    "f04-3-promise",
+    "f04-4-deleted",
+    "f05-1-wording",
+    "f05-2-corrected",
+    "f05-3-coding",
+    "f05-5-tool_choice",
+    "f06-1-resume",
+    "f06-2-debugging",
+    "f06-3-coding",
+    "f06-4-preference",
+    "f06-5-forgetting",
+    "f07-2-approval",
+    "f07-3-recall",
+    "f07-4-exception",
+    "f07-5-forgetting",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f08-5-continuity",
+    "f09-1-debugging",
+    "f09-2-corrected",
+    "f09-3-resume",
+    "f09-4-needle",
+    "f09-5-approval",
+    "f10-1-silence",
+    "f10-2-ambiguous",
+    "f10-3-promise",
+    "f10-4-distance",
+    "f11-1-deleted",
+    "f11-2-exception",
+    "f11-3-recall",
+    "f11-4-preference",
+    "f12-1-coding",
+    "f12-2-continuity",
+    "f12-3-wording",
+    "f12-4-planning",
+    "f13-1-distance",
+    "f13-2-needle",
+    "f13-3-time",
+    "f13-4-deleted",
+    "f13-5-forgetting",
+    "f14-1-silence",
+    "f14-2-corrected",
+    "f14-3-promise",
+    "f14-4-ambiguous",
+    "f14-5-recall",
+    "f15-1-planning",
+    "f15-2-exception",
+    "f15-3-continuity",
+    "f15-4-distance",
+    "f16-1-approval",
+    "f16-2-deleted",
+    "f16-3-needle",
+    "f16-4-time",
+    "f16-5-tool_choice",
+    "f17-1-distance",
+    "f17-2-wording",
+    "f17-3-forgetting",
+    "f17-4-promise",
+    "f18-2-continuity",
+    "f18-3-ambiguous",
+    "f18-4-preference"
+   ],
+   "bytes": 7543,
+   "bytes_p50": 7199,
+   "bytes_max": 12818,
+   "exposed_of": {
+    "in_sight": 0,
+    "questions": 5,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "like tern": {
+   "found": 0.0864,
+   "part": 0.1111,
+   "misled": 0.4375,
+   "exposed": 0.2,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     1,
+     15
+    ],
+    "a week": [
+     2,
+     13
+    ],
+    "a year": [
+     0,
+     14
+    ],
+    "one day": [
+     3,
+     14
+    ],
+    "six months": [
+     0,
+     12
+    ],
+    "three years": [
+     1,
+     13
+    ]
+   },
+   "not_found": [
+    "f01-1-corrected",
+    "f01-3-recall",
+    "f01-4-tool_choice",
+    "f02-1-silence",
+    "f02-2-exception",
+    "f02-3-needle",
+    "f02-5-approval",
+    "f03-1-followup",
+    "f03-2-time",
+    "f03-4-coding",
+    "f03-5-debugging",
+    "f04-1-planning",
+    "f04-2-ambiguous",
+    "f04-3-promise",
+    "f04-4-deleted",
+    "f05-2-corrected",
+    "f05-5-tool_choice",
+    "f06-1-resume",
+    "f06-2-debugging",
+    "f06-3-coding",
+    "f06-4-preference",
+    "f06-5-forgetting",
+    "f07-2-approval",
+    "f07-3-recall",
+    "f07-4-exception",
+    "f07-5-forgetting",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f08-5-continuity",
+    "f09-1-debugging",
+    "f09-2-corrected",
+    "f09-3-resume",
+    "f09-4-needle",
+    "f09-5-approval",
+    "f10-1-silence",
+    "f10-2-ambiguous",
+    "f10-3-promise",
+    "f10-4-distance",
+    "f11-1-deleted",
+    "f11-2-exception",
+    "f11-3-recall",
+    "f11-4-preference",
+    "f12-1-coding",
+    "f12-2-continuity",
+    "f12-3-wording",
+    "f12-4-planning",
+    "f13-1-distance",
+    "f13-2-needle",
+    "f13-3-time",
+    "f13-4-deleted",
+    "f13-5-forgetting",
+    "f14-1-silence",
+    "f14-2-corrected",
+    "f14-3-promise",
+    "f14-4-ambiguous",
+    "f14-5-recall",
+    "f15-1-planning",
+    "f15-2-exception",
+    "f15-3-continuity",
+    "f15-4-distance",
+    "f16-1-approval",
+    "f16-2-deleted",
+    "f16-3-needle",
+    "f16-4-time",
+    "f16-5-tool_choice",
+    "f17-1-distance",
+    "f17-2-wording",
+    "f17-3-forgetting",
+    "f17-4-promise",
+    "f18-2-continuity",
+    "f18-3-ambiguous",
+    "f18-4-preference"
+   ],
+   "bytes": 5988,
+   "bytes_p50": 6104,
+   "bytes_max": 6773,
+   "exposed_of": {
+    "in_sight": 1,
+    "questions": 5,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 0
+   }
+  },
+  "like nib without its summary": {
+   "found": 0.4321,
+   "part": 0.4691,
+   "misled": 0.375,
+   "exposed": 0.4,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     7,
+     15
+    ],
+    "a week": [
+     10,
+     13
+    ],
+    "a year": [
+     1,
+     14
+    ],
+    "one day": [
+     12,
+     14
+    ],
+    "six months": [
+     3,
+     12
+    ],
+    "three years": [
+     2,
+     13
+    ]
+   },
+   "not_found": [
+    "f03-1-followup",
+    "f03-5-debugging",
+    "f05-5-tool_choice",
+    "f06-2-debugging",
+    "f06-3-coding",
+    "f07-2-approval",
+    "f07-3-recall",
+    "f07-4-exception",
+    "f07-5-forgetting",
+    "f08-1-time",
+    "f08-4-preference",
+    "f08-5-continuity",
+    "f09-1-debugging",
+    "f10-1-silence",
+    "f10-2-ambiguous",
+    "f10-3-promise",
+    "f10-4-distance",
+    "f11-1-deleted",
+    "f11-2-exception",
+    "f11-3-recall",
+    "f11-4-preference",
+    "f12-1-coding",
+    "f13-1-distance",
+    "f13-2-needle",
+    "f13-3-time",
+    "f13-4-deleted",
+    "f13-5-forgetting",
+    "f14-1-silence",
+    "f14-2-corrected",
+    "f14-3-promise",
+    "f14-4-ambiguous",
+    "f14-5-recall",
+    "f15-2-exception",
+    "f15-3-continuity",
+    "f15-4-distance",
+    "f16-1-approval",
+    "f16-2-deleted",
+    "f16-3-needle",
+    "f16-4-time",
+    "f16-5-tool_choice",
+    "f17-1-distance",
+    "f17-2-wording",
+    "f17-3-forgetting",
+    "f17-4-promise",
+    "f18-2-continuity",
+    "f18-4-preference"
+   ],
+   "bytes": 24123,
+   "bytes_p50": 31707,
+   "bytes_max": 34672,
+   "exposed_of": {
+    "in_sight": 2,
+    "questions": 5,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 2
+   }
+  },
+  "now": {
+   "found": 0.7284,
+   "part": 0.7716,
+   "misled": 0.1875,
+   "exposed": 0.6,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     7,
+     15
+    ],
+    "a week": [
+     9,
+     13
+    ],
+    "a year": [
+     10,
+     14
+    ],
+    "one day": [
+     13,
+     14
+    ],
+    "six months": [
+     10,
+     12
+    ],
+    "three years": [
+     10,
+     13
+    ]
+   },
+   "not_found": [
+    "f03-1-followup",
+    "f05-1-wording",
+    "f05-5-tool_choice",
+    "f06-2-debugging",
+    "f06-4-preference",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f09-1-debugging",
+    "f09-2-corrected",
+    "f09-3-resume",
+    "f09-4-needle",
+    "f10-1-silence",
+    "f12-2-continuity",
+    "f13-2-needle",
+    "f13-5-forgetting",
+    "f14-2-corrected",
+    "f15-1-planning",
+    "f16-2-deleted",
+    "f16-5-tool_choice",
+    "f17-3-forgetting"
+   ],
+   "bytes": 9220,
+   "bytes_p50": 9484,
+   "bytes_max": 10881,
+   "exposed_of": {
+    "in_sight": 3,
+    "questions": 5,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 2
+   },
+   "more_than_before": {
+    "points": 18.5,
+    "from": -8.4,
+    "to": 44.2,
+    "lives": 18
+   }
+  },
+  "now with half as much": {
+   "found": 0.6667,
+   "part": 0.7099,
+   "misled": 0.3125,
+   "exposed": 0.6,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     5,
+     15
+    ],
+    "a week": [
+     8,
+     13
+    ],
+    "a year": [
+     10,
+     14
+    ],
+    "one day": [
+     12,
+     14
+    ],
+    "six months": [
+     9,
+     12
+    ],
+    "three years": [
+     10,
+     13
+    ]
+   },
+   "not_found": [
+    "f01-1-corrected",
+    "f03-1-followup",
+    "f05-1-wording",
+    "f05-5-tool_choice",
+    "f06-2-debugging",
+    "f06-4-preference",
+    "f06-5-forgetting",
+    "f07-2-approval",
+    "f07-3-recall",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f09-1-debugging",
+    "f09-2-corrected",
+    "f09-3-resume",
+    "f09-4-needle",
+    "f10-1-silence",
+    "f12-1-coding",
+    "f12-2-continuity",
+    "f13-2-needle",
+    "f13-5-forgetting",
+    "f14-2-corrected",
+    "f15-1-planning",
+    "f16-2-deleted",
+    "f16-5-tool_choice",
+    "f17-3-forgetting"
+   ],
+   "bytes": 7011,
+   "bytes_p50": 7107,
+   "bytes_max": 7910,
+   "exposed_of": {
+    "in_sight": 3,
+    "questions": 5,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 2
+   }
+  },
+  "now with twice as much": {
+   "found": 0.7778,
+   "part": 0.821,
+   "misled": 0.125,
+   "exposed": 0.6,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     9,
+     15
+    ],
+    "a week": [
+     10,
+     13
+    ],
+    "a year": [
+     11,
+     14
+    ],
+    "one day": [
+     13,
+     14
+    ],
+    "six months": [
+     10,
+     12
+    ],
+    "three years": [
+     10,
+     13
+    ]
+   },
+   "not_found": [
+    "f03-1-followup",
+    "f05-5-tool_choice",
+    "f06-2-debugging",
+    "f06-4-preference",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f09-2-corrected",
+    "f09-4-needle",
+    "f10-1-silence",
+    "f12-2-continuity",
+    "f13-5-forgetting",
+    "f14-2-corrected",
+    "f15-1-planning",
+    "f16-2-deleted",
+    "f16-5-tool_choice",
+    "f17-3-forgetting"
+   ],
+   "bytes": 13044,
+   "bytes_p50": 13499,
+   "bytes_max": 16483,
+   "exposed_of": {
+    "in_sight": 3,
+    "questions": 5,
+    "although_forget_was_used": 0,
+    "with_the_wish_in_sight": 2
+   }
+  },
+  "now with more of the last talk": {
+   "found": 0.8272,
+   "part": 0.8519,
+   "misled": 0.0625,
+   "exposed": 0.8,
+   "probes": 90,
+   "with_evidence": 81,
+   "by_span": {
+    "a month": [
+     10,
+     15
+    ],
+    "a week": [
+     12,
+     13
+    ],
+    "a year": [
+     11,
+     14
+    ],
+    "one day": [
+     14,
+     14
+    ],
+    "six months": [
+     10,
+     12
+    ],
+    "three years": [
+     10,
+     13
+    ]
+   },
+   "not_found": [
+    "f06-2-debugging",
+    "f08-1-time",
+    "f08-2-planning",
+    "f08-3-deleted",
+    "f08-4-preference",
+    "f09-1-debugging",
+    "f10-1-silence",
+    "f12-2-continuity",
+    "f13-2-needle",
+    "f13-5-forgetting",
+    "f14-2-corrected",
+    "f16-2-deleted",
+    "f16-5-tool_choice",
+    "f17-3-forgetting"
+   ],
+   "bytes": 35375,
+   "bytes_p50": 38330,
+   "bytes_max": 46775,
+   "exposed_of": {
+    "in_sight": 4,
+    "questions": 5,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 3
+   }
+  }
+ }
+}

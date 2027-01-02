@@ -1,0 +1,128 @@
+/// `telegram`: a bot of your own through which people reach an agent. It is a process of its own with a
+/// broker of its own, so the bot's key is not even with the other keys.
+///
+/// A message stays with Telegram until the agent has it on disk, because Telegram forgets it only when it
+/// is asked for what comes after.
+namespace harness.telegram
+
+const USAGE: str = """
+telegram                 carry messages. The first time, it asks for the bot's key and tells you how to
+                         pair your phone. `harness phone` is the same
+telegram pair owner      a number that makes another account yours
+telegram pair NAME       a number that makes an account that of someone you know
+"""
+const SERVER: str = "https://api.telegram.org"
+
+bundle Machine = { std.sys.Host, std.os.Libc, harness.net.Usual }
+
+pub fn main() -> u8 {
+    provide { Machine, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let p = harness.channel.Place { root: harness.channel.root_here(), name: "telegram" }
+        try {
+            if !std.sys.Fs.exists("${p.root}/settings")? { fail harness.channel.oops("There is no harness here yet. Make one with `harness init`.") }
+            // With an address it speaks to that instead, which is for tests.
+            if args.is_empty() || args.len() == 1 && args[0].starts_with("http") { run(p, if args.is_empty() { SERVER } else { args[0] })?; return 0 }
+            if args.len() == 2 && args[0] == "pair" {
+                if !std.sys.Fs.exists("${p.folder()}/settings")? { fail harness.channel.oops("There is no bot yet. Run `telegram` first.") }
+                harness.channel.say("Within an hour, they send this to the bot: ${p.offer(args[1])?}\n")
+                return 0
+            }
+            std.sys.Stdio.eprintln(USAGE.trim_end())
+            2
+        } catch {
+            harness.channel.Oops { what } => { std.sys.Stdio.eprintln(what); 1 }
+            harness.settings.Problem { file, line, what } => { std.sys.Stdio.eprintln("$file:$line: $what"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+priv fn run(p: harness.channel.Place, server: str) needs { Machine, std.tasks.Tasks } fails { std.sys.IoError, harness.settings.Problem, harness.channel.Oops } {
+    p.make()?
+    let lock = p.only_one()?
+    defer std.sys.Fs.close_quiet(move lock)
+    move_in(p)?
+    let new = !std.sys.Fs.exists("${p.folder()}/settings")?
+    if new { set_up(p, server)? }
+    let main = agent_of(p)?
+    let _ = harness.host.people_in(p.root)?
+    scope {
+        // They wait for the broker as they would for Telegram.
+        let ears = fork { listen(p, main) }
+        let mouth = fork { talk(p, main) }
+        p.keep_broker()
+        ears.join_ok()
+        mouth.join_ok()
+    }
+}
+
+/// The agent people reach through the bot.
+priv fn agent_of(p: harness.channel.Place) -> str needs { std.sys.Fs } fails { std.sys.IoError, harness.settings.Problem } {
+    let file = "${p.folder()}/settings"
+    let to = ""
+    for s in harness.settings.read(file, std.text.from_utf8_lossy(std.sys.Fs.read(file)?)) {
+        if s.name != "to" { fail s.wrong("there is no setting called `${s.name}` here") }
+        if !harness.core.is_agent(s.value) { fail s.wrong("`to` is the name of an agent") }
+        to = s.value.clone()
+    }
+    if to == "" { fail harness.settings.Problem { file, line: 1, what: "it needs a `to`" } }
+    to
+}
+
+/// Asks for the bot's key, and makes up the number that pairs the owner's account.
+priv fn set_up(p: harness.channel.Place, server: str) needs { Machine } fails { std.sys.IoError, harness.channel.Oops } {
+    let all = harness.host.agents_in(p.root)?
+    if all.is_empty() { fail harness.channel.oops("There is no agent yet. Make one with: harness new NAME") }
+    let folder = p.folder()
+    harness.channel.say("Write to @BotFather on Telegram and send /newbot. It gives you a bot, and a key for it.\n")
+    let key = secret("The bot's key (it won't be shown): ")?
+    harness.channel.put_secret("$folder/key", "$key\n")?
+    routes(p, server)?
+    std.sys.Fs.write_atomic("$folder/settings", std.bytes.of_str("# The agent that people reach through the bot. Who they are is in ${p.root}/people\nto ${all[0]}\n"))?
+}
+
+priv fn routes(p: harness.channel.Place, server: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = p.folder()
+    std.sys.Fs.write_atomic("$folder/broker.settings", std.bytes.of_str("""
+# The bot's key is only known here.
+socket $folder/broker.sock
+
+route bot
+upstream $server
+key_path /bot
+key_file $folder/key
+
+route file
+upstream $server/file
+key_path /bot
+key_file $folder/key
+
+"""))?
+}
+
+priv fn secret(question: str) -> str needs { Machine } fails { std.sys.IoError, harness.channel.Oops } {
+    let input = std.bytes.Bytes.new()
+    if std.sys.Stdio.is_tty(0) { input.push_bytes(std.sys.Tty.prompt_no_echo(question, 4_096)?.view_of()) } else { while std.sys.Stdio.read_in(mut input)? > 0 {}; }
+    let text = std.text.from_utf8_lossy(input.view_of()).trim()
+    if text == "" { fail harness.channel.oops("That is no key.") }
+    text
+}
+
+/// Takes over what an earlier version kept in `phone`: the key, and the one chat that was the owner's. What
+/// it hadn't sent yet waits where it did before.
+priv fn move_in(p: harness.channel.Place) needs { std.sys.Fs } fails { std.sys.IoError, harness.settings.Problem } {
+    let (old, folder) = ("${p.root}/phone", p.folder())
+    if std.sys.Fs.exists("$folder/settings")? || !std.sys.Fs.exists("$old/settings")? { return }
+    let (chat, to, approve, server) = ("", "", true, SERVER.clone())
+    for s in harness.settings.read("$old/settings", std.text.from_utf8_lossy(std.sys.Fs.read("$old/settings")?)) {
+        match s.name { "chat" => { chat = s.value.clone() }, "to" => { to = s.value.clone() }, "approve" => { approve = s.value == "yes" }, _ => {} }
+    }
+    for s in harness.settings.read("$old/broker.settings", std.text.from_utf8_lossy(std.sys.Fs.read("$old/broker.settings")?)) { if s.name == "upstream" { server = s.value.clone() } }
+    if harness.host.channel_of(p.account(chat)) == "" { fail harness.settings.Problem { file: "$old/settings", line: 1, what: "it needs a `chat`" } }
+    // Each step may have been done before by one that was killed. The settings come last, and say that all is.
+    if std.sys.Fs.exists("$old/key")? { std.sys.Fs.rename("$old/key", "$folder/key")? }
+    routes(p, server)?
+    if harness.host.people_in(p.root)?.who(p.account(chat)) is .None { harness.channel.add_person(p.root, harness.host.ME, p.account(chat), approve)? }
+    std.sys.Fs.write_atomic("$folder/settings", std.bytes.of_str("# The agent that people reach through the bot. Who they are is in ${p.root}/people\nto $to\n"))?
+}

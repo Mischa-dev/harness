@@ -1,0 +1,6 @@
+git yes
+run python3
+run node
+run cargo
+run make
+steps 100

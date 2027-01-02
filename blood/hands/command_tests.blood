@@ -1,0 +1,291 @@
+/// The sandbox, tried from the inside with a real bubblewrap. There is no fake one: where it can't
+/// work, these fail.
+namespace harness.hands.tests
+
+fn shell(root: str, script: str) -> str needs { harness.policy.Toolbox, std.sys.Fs } {
+    // `sh` stands for anything that a build or test may start.
+    ask(root, "run", "{\"program\":\"sh\",\"args\":[\"-c\",${quoted(script)}]}")
+}
+
+test "a program runs and its result is told" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "sub/f", "hello")?
+        assert run(root, "cat sub/f") == "[exit 0]\nhello"
+        assert shell(root, "echo out; echo err >&2; exit 3") == "[exit 3]\nout\nerr\n"
+        assert ask(root, "run", r#"{"program":"pwd","dir":"sub"}"#) == "[exit 0]\n$root/sub\n"
+        assert run(root, "true") == "[exit 0]\n"
+        // Nothing is read as anything but an argument.
+        assert ask(root, "run", r#"{"program":"printf","args":["%s|","--bind","$HOME","; id","a\nb",""]}"#) == "[exit 0]\n--bind|$$HOME|; id|a\nb||"
+        assert run(root, "no-such-program").starts_with("[exit 127]\n")
+        assert run(root, "--version").starts_with("[exit 127]\n")
+        assert shell(root, "printf '\\377\\n'") == "[exit 0]\n\u{fffd}\n"
+        for bad in [r#"{"program":""}"#, r#"{"program":"a\u0000b"}"#, r#"{"program":"echo","args":["a\u0000b"]}"#, r#"{"program":"ls","args":"-l"}"#, r#"{"program":"ls","dir":"sub/f"}"#, r#"{"program":"ls","dir":"none"}"#] {
+            assert !ask(root, "run", bad).contains("[exit 0]")
+        }
+    }
+}
+
+test "arguments that are too long or too many are an error" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        assert refused(ask(root, "run", "{\"program\":\"echo\",\"args\":[\"${std.text.repeat("x", 200_000)}\"]}"))
+        let many = std.text.join(["\"x\"" for _i in 0..9_000u64], ",")
+        assert refused(ask(root, "run", "{\"program\":\"echo\",\"args\":[$many]}"))
+        for i in 0..4_000u64 { put(root, "s/$i/.env", "TOKEN")? }
+        assert run(root, "true").starts_with("FAILED: nothing was run: too many arguments")
+    }
+}
+
+test "only the work area can be changed" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.join("work")?
+        std.sys.Fs.make_dir_all(root)?
+        put(t.path(), "outside/f", "TOKEN")?
+        assert shell(root, "echo hi > made && echo hi > /tmp/x && cat made") == "[exit 0]\nhi\n"
+        assert std.sys.Fs.read_text("$root/made")? == "hi\n"
+        for script in ["echo x > /usr/x", "echo x > /etc/x", "echo x > /x", "cat ../outside/f", "cat ${t.path()}/outside/f",
+                       "ls /root", "ls /home", "ls /run/user", "ls /var", "ln -s ${t.path()}/outside l; cat l/f", "echo x > /proc/sys/kernel/hostname"] {
+            let said = shell(root, script)
+            assert !said.starts_with("[exit 0]") && !said.contains("TOKEN")
+        }
+        // The folder above is only there inside, so this goes nowhere.
+        assert shell(root, "echo x > ../x") == "[exit 0]\n"
+        assert !std.sys.Fs.exists("${t.path()}/x")?
+    }
+}
+
+test "a work area around the machine's own folders is refused" {
+    provide { Live } {
+        assert run("/", "true") == "FAILED: nothing was run: the work area can't have the machine's own folders in it"
+    }
+}
+
+test "protected paths can't be changed, even before they exist" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "tests/check", "keep")?
+        put(root, "ci/other", "")?
+        assert shell(root, "cat tests/check; echo x > ci/new") == "[exit 0]\nkeep"
+        for script in ["echo x > tests/check", "echo x > tests/new", "mv tests old", "mv ci old", "mv ci/all ci/old", "echo x > ci/all/rules/x", "echo x > ci/all/rules",
+                       "mkdir -p .github/workflows", "mv .github x", "rmdir .github"] {
+            assert !shell(root, script).starts_with("[exit 0]")
+        }
+        assert std.sys.Fs.read_text("$root/tests/check")? == "keep"
+        // What stood in for the missing ones is gone.
+        assert look(root, ".") == "ci/\ntests/\n"
+        assert look(root, "ci") == "new\nother\n"
+        std.sys.Fs.rename("$root/tests", "$root/real")?
+        host("ln", ["-s", "real", "$root/tests"])?
+        assert run(root, "true") == "FAILED: nothing was run: tests is a link, so it can't be protected"
+    }
+}
+
+test "credentials are covered up at any depth" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        for path in [".env", "a/b/.env", "a/.config/gcloud/key", ".config/gcloud/key", "node_modules/x/.env"] { put(root, path, "TOKEN")? }
+        put(root, "a/b/open", "fine")?
+        put(root, "a\nb/x", "fine")?
+        let seen = shell(root, "grep -r TOKEN . /proc/1/environ; cat .env; cat a/b/.env; ls -a a/.config/gcloud; cat a/b/open")
+        assert seen.contains("fine") && !seen.contains("TOKEN") && !seen.contains("key")
+        // Moving what is above it must not give it another name.
+        for script in ["mv .config c && cat c/gcloud/key", "mv a/.config c && cat c/gcloud/key", "mv .env e && cat e", "umount .env && cat .env",
+                       "umount -l .config/gcloud && cat .config/gcloud/key", "unshare -Urm sh -c 'umount .env && cat .env'", "rm -f .env && cat .env"] {
+            let said = shell(root, script)
+            assert !said.starts_with("[exit 0]") && !said.contains("TOKEN")
+        }
+        // Moving a folder higher up is allowed and takes the cover with it.
+        assert !shell(root, "mv a/b z; cat z/.env").contains("TOKEN")
+        assert std.sys.Fs.read_text("$root/.env")? == "TOKEN"
+        // A name that can't be passed on exactly.
+        put(root, "a\nb/.env", "TOKEN")?
+        assert run(root, "true").starts_with("FAILED: nothing was run: `a?b/.env` has credentials")
+    }
+}
+
+test "there are no privileges, environment, network or other processes inside" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        assert run(root, "env").lines().len() == 6
+        assert shell(root, "echo $$HOME $$LANG") == "[exit 0]\n/tmp C.UTF-8\n"
+        assert shell(root, "grep -h Cap /proc/self/status | sort -u -k2").count("\n") == 2
+        assert shell(root, "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '") == "[exit 0]\nlo\n"
+        assert shell(root, "ls /proc | grep -c '^[0-9]'").count("\n") == 2
+        // Only what it was given is open, and there is no terminal.
+        assert shell(root, "cd /proc/self/fd; echo *; readlink 0") == "[exit 0]\n0 1 2 3\n/dev/null\n" || shell(root, "cd /proc/self/fd; echo *; readlink 0") == "[exit 0]\n0 1 2\n/dev/null\n"
+        // These belong to the whole machine. Only asked, since a write that worked would do harm.
+        for switch in ["core_pattern", "hostname", "modprobe"] { assert shell(root, "test -w /proc/sys/kernel/$switch") == "[exit 1]\n" }
+        assert !shell(root, "echo x > /dev/tty").starts_with("[exit 0]")
+    }
+}
+
+test "long output keeps its start and its end" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let seen = run(root, "seq 1 3000000")
+        assert seen.starts_with("[exit 0]\n1\n2\n3\n") && seen.ends_with("\n2999999\n3000000\n")
+        assert seen.len() < 32_200
+        // 22,888,896 bytes in all, of which 32,000 are kept.
+        assert seen.contains("\n[22856896 bytes left out]\n")
+        let near = run(root, "head -c 32001 /dev/zero")
+        assert near.contains("[1 bytes left out]")
+        assert !run(root, "head -c 32000 /dev/zero").contains("left out")
+    }
+}
+
+test "time running out ends everything it started" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let script = "echo first; (setsid sh -c 'sleep 2; echo x > late' &) ; exec sleep 60"
+        let seen = ask(root, "run", "{\"program\":\"sh\",\"args\":[\"-c\",${quoted(script)}],\"seconds\":1}")
+        assert seen == "[stopped after 1 seconds, still running]\nfirst\n"
+        // It closes its output, but doesn't end.
+        assert ask(root, "run", r#"{"program":"sh","args":["-c","exec >&- 2>&-; sleep 60"],"seconds":1}"#).starts_with("[stopped after 1 seconds")
+        // It never stops talking.
+        assert ask(root, "run", r#"{"program":"yes","seconds":1}"#).starts_with("[stopped after 1 seconds")
+        // It ends by itself and leaves something behind.
+        assert shell(root, "(setsid sh -c 'sleep 1; echo x > later' >/dev/null 2>&1 &); exit 0").starts_with("[exit 0]")
+        // What stood in for protected paths is gone after these, too.
+        assert look(root, ".") == "[empty]"
+        std.sys.Clock.sleep(.{ ns: 2_500_000_000 })
+        assert !std.sys.Fs.exists("$root/late")? && !std.sys.Fs.exists("$root/later")?
+    }
+}
+
+test "the owner can stop it" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let start = std.sys.Clock.now()
+        Owner.stop_after(4)
+        assert run(t.path(), "sleep 60") == "[stopped: the owner said stop]\n"
+        assert std.sys.Clock.now() - start < 5_000_000_000
+    }
+}
+
+test "what is protected only for these tools stays as it is" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        put(root, "memory/index.md", "mine")?
+        let stricter = walls(root)
+        stricter.protected_paths.push("memory")
+        let h = harness.hands.Hands.new(stricter, BWRAP)?
+        for call in [("write", r#"{"path":"memory/index.md","text":"x"}"#), ("edit", r#"{"path":"memory/index.md","old":"mine","new":"x"}"#),
+                     ("run", r#"{"program":"cp","args":["/dev/null","memory/index.md"]}"#)] {
+            // The gate has nothing against it.
+            let .Go(cleared) = harness.policy.Gate.new(walls(root)).clear(call.0, call.1, false, 5) else { assert false; return }
+            let said = try { h.run(cleared, 1)?.map({ move o => o.text }) ?? "" } catch { harness.policy.ToolFailed { why } => why }
+            assert said.contains("memory is protected") || said.starts_with("[exit 1]")
+        }
+        assert std.sys.Fs.read_text("$root/memory/index.md")? == "mine"
+    }
+}
+
+test "without bubblewrap nothing is run" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        let gate = harness.policy.Gate.new(walls(root))
+        for bwrap in ["$root/none", "", "bwrap"] {
+            let h = harness.hands.Hands.new(walls(root), bwrap)?
+            let answer = gate.clear("run", r#"{"program":"touch","args":["made"]}"#, false, 5)
+            let .Go(cleared) = answer else { assert false; return }
+            let said = try { h.run(cleared, 1)?; "ran" } catch { harness.policy.ToolFailed { why } => why }
+            assert said.starts_with("nothing was run: ")
+        }
+        assert !std.sys.Fs.exists("$root/made")?
+    }
+}
+
+test "forbidden commands don't start" {
+    provide { Live } {
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        assert run(t.path(), "sudo ls").starts_with("NO: ")
+        assert run(t.path(), "git push --force").starts_with("NO: ")
+        assert run(t.path(), "/bin/bash -c ls").starts_with("NO: ")
+    }
+}
+
+fn worker_shell(h: harness.hands.Hands, gate: harness.policy.Gate, script: str) -> str
+    needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, harness.agent.Door, harness.policy.Toolbox } {
+    match gate.clear("run", "{\"program\":\"sh\",\"args\":[\"-c\",${quoted(script)}]}", false, 0) {
+        .Go(cleared) => try { (h.run(cleared, 1)? ?? .{ text: "" }).text } catch { harness.policy.ToolFailed { why } => "FAILED: $why" }
+        _ => "NO"
+    }
+}
+
+test "a worker can change only what it was given" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.join("work")?
+        for f in ["src/a/one", "src/a/tests/t", "src/a/.env", "src/b/two", "tests/t", "free/x"] { put(root, f, "old")? }
+        put(t.path(), "outside/f", "old")?
+        std.sys.Fs.symlink("${t.path()}/outside", "$root/link")?
+        let p = harness.policy.Policy { only_change: .Some(["src/a", "link", "new", "src/b/two"]), ..walls(root) }
+        p.protected_paths.push("src/a/tests")
+        let h = harness.hands.Hands.new(p, BWRAP)?
+        let gate = harness.policy.Gate.new(p.clone())
+        assert worker_shell(h, gate, "echo new > src/a/one; echo new > src/a/more; echo new > src/b/two") == "[exit 0]\n"
+        for script in ["echo new > src/b/other", "echo new > src/a/tests/t", "echo new > tests/t", "echo new > free/x", "echo new > link/f",
+                       "echo new > new", "mv src source", "rm src/b/two", "cat src/a/.env | grep old", "mv src/a src/c"] {
+            assert !worker_shell(h, gate, script).starts_with("[exit 0]")
+        }
+        for (path, now) in [("src/a/one", "new\n"), ("src/b/two", "new\n"), ("src/a/tests/t", "old"), ("free/x", "old"), ("src/a/.env", "old")] {
+            assert std.sys.Fs.read_text("$root/$path")? == now
+        }
+        assert std.sys.Fs.read_text("${t.path()}/outside/f")? == "old"
+        let reader = harness.hands.Hands.new(harness.policy.Policy { only_change: .Some([]), ..p }, BWRAP)?
+        assert !worker_shell(reader, gate, "echo new > src/a/one").starts_with("[exit 0]") && worker_shell(reader, gate, "cat src/a/one; echo x > /tmp/x") == "[exit 0]\nnew\n"
+        // The other tools ask the walls.
+        for (path, fine) in [("src/a/deep/new.txt", true), ("new", true), ("src/b/other", false), ("free/x", false), ("link/f", false)] {
+            let answer = gate.clear("write", "{\"path\":${quoted(path)},\"text\":\"x\"}", false, 0)
+            assert (answer is .Go(_)) == fine
+        }
+    }
+}
+
+test "a program that runs away with the memory ends before the machine does" {
+    provide { Live } {
+        needs_sandbox()?
+        let t = std.test.TempDir.with_prefix("hands")?
+        defer std.test.TempDir.close(move t)?
+        let root = t.path()
+        assert shell(root, "grep -E 'data size|processes|core file' /proc/self/limits | tr -s ' '") == "[exit 0]\nMax data size 4294967296 4294967296 bytes \nMax core file size 0 0 bytes \nMax processes 1024 1024 processes \n"
+        assert shell(root, "df -B1 --output=size /tmp | tail -1") == "[exit 0]\n1073741824\n"
+        // It asks for 5 GB and touches none, so this costs the machine nothing.
+        assert !shell(root, "head -c1 /dev/zero | dd bs=5G count=1 of=/dev/null 2>&1").starts_with("[exit 0]")
+    }
+}

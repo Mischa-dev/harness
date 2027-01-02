@@ -1,0 +1,33 @@
+/// The whole harness as one program: many agents with every kit, and the command line to look after
+/// them. `tiny` is the same parts without most of the kits.
+Package {
+    name: "full"
+    version: "0.1.0"
+    entry: "harness.full.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "wire" },
+        Dep { name: "line", caps: [.Clock, .Fs, .Net], allow_ffi: true },
+        Dep { name: "script" },
+        Dep { name: "settings" },
+        Dep { name: "log", caps: [.Fs] },
+        Dep { name: "home", caps: [.Fs] },
+        Dep { name: "skills", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "kept", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "store", caps: [.Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "code", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "net", caps: [.Clock, .Net] },
+        Dep { name: "mind", caps: [.Clock, .Fs, .Net, .Random] },
+        Dep { name: "parts", caps: [.Clock, .Fs, .Process, .Random, .Scheduler] },
+        Dep { name: "hands", caps: [.Clock, .Fs, .Process, .Random], allow_ffi: true },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
+        Dep { name: "mcp", caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler] },
+        Dep { name: "page", caps: [.Clock, .Env, .Net, .Process, .Scheduler, .Stdio] },
+        Dep { name: "online", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

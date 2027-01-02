@@ -1,0 +1,380 @@
+/// Reads the folder a host runs from.
+///
+/// ```text
+/// settings              where the broker is, and the models
+/// servers               MCP servers, and what the owner allows of each
+/// agents/ada/agent.md   who Ada is and what she looks after, in plain words
+/// agents/ada/settings   what differs from the defaults
+/// agents/ada/skills/    how to do particular things: NAME/SKILL.md
+/// agents/ada/files/     where her tools may read and write
+/// agents/ada/kept/      files she was given, named by what is in them
+/// people                whose accounts are whose, for those who write from elsewhere
+/// channels/             a folder for each way that they do, such as channels/telegram
+/// parts/                what was added to this program: NAME.js, or NAME/ with a program
+/// store/                everything that ever happened to anyone
+/// ```
+namespace harness.home
+
+/// What every agent here shares.
+pub struct Home {
+    pub root: str
+    /// The path of its socket, or its port on this machine.
+    pub broker: str
+    pub models: Vec<Model>
+    /// How many agents may be awake at once.
+    pub at_once: u64
+    /// Runs programs in a sandbox. Without it nothing is run.
+    pub bwrap: str
+    /// Folders with programs that parts may see and use, such as `/opt/node22`, with `:` between them.
+    pub programs: str = ""
+}
+
+pub struct Model {
+    /// What the settings call it.
+    pub name: str
+    pub profile: harness.wire.Profile
+    /// Tokens after which a conversation ends with a handoff.
+    pub context: u64
+}
+
+/// One agent, as its folder describes it.
+pub struct Agent {
+    pub name: str
+    pub system: str
+    /// The model it thinks with, then the ones to try when that one is down.
+    pub models: Vec<str>
+    /// More that only a part asks for, by name.
+    pub also: Vec<str> = []
+    /// Reads outside words and sorts what can wait.
+    pub helper: str
+    pub policy: harness.policy.Policy
+    pub rules: harness.core.Rules
+    /// Programs it may start.
+    pub programs: Vec<str>
+    /// Parts it has, in the order they are asked.
+    pub parts: Vec<PartLine>
+    /// MCP servers whose tools it gets.
+    pub servers: Vec<str>
+    /// Whether it can look at the history of its work area, and add to it.
+    pub git: bool = false
+    /// The most one piece of work it gives away may cost.
+    pub worker_limit: u64
+    /// Whether it can hand over files.
+    pub send_files: bool = false
+    /// It may write skills of its own, each with a yes.
+    pub learns: bool = false
+}
+
+/// A part that the owner agreed to, as `part NAME MARK` and lines such as `set NAME city "Berlin"`.
+pub struct PartLine {
+    pub at: harness.settings.Setting
+    pub name: str
+    /// Tells the very file that the owner agreed to. `any` is whatever the file says by now.
+    pub mark: str
+    /// Fields of a JSON object.
+    pub config: str
+}
+pub fn Home.read(root: str) -> Home needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let file = "$root/settings"
+    let all = harness.settings.read(file, text_of(file)?)
+    let home = Home { root: root.clone(), broker: "$root/broker.sock", models: [], at_once: 16, bwrap: "/usr/bin/bwrap" }
+    let at = harness.settings.next_block(all, "model", 0)
+    for s in all[..at] {
+        match s.name {
+            "broker" => {
+                if !s.value.starts_with("/") { let _ = s.number(65_535)? }
+                home.broker = s.value.clone()
+            }
+            "bwrap" => { home.bwrap = s.value.clone() }
+            "programs" => {
+                let folder = "${s.value}/"
+                // Whatever is in there is read by code of others, and the keys are below this folder.
+                if !folder.starts_with("/") || folder.contains("//") || folder.contains("/../") || folder.contains(":") || "$root/".starts_with(folder) || folder.starts_with("$root/") {
+                    fail s.wrong("`programs` needs the full path of a folder with programs, such as /opt/node22, and none of your own things in it")
+                }
+                home.programs = "${home.programs}${s.value}:"
+            }
+            "at_once" => { home.at_once = std.num.max<u64>(s.number(1_000)?, 1) }
+            _ => fail unknown(s)
+        }
+    }
+    while at < all.len() {
+        let end = harness.settings.next_block(all, "model", at + 1)
+        home.models.push(read_model(all[at..end])?)
+        at = end
+    }
+    if home.models.is_empty() { fail harness.settings.Problem { file, line: 0, what: "there is no `model`" } }
+    home
+}
+
+priv fn read_model(lines: [harness.settings.Setting]) -> Model fails { harness.settings.Problem } {
+    let start = lines[0]
+    if start.value == "" { fail start.wrong("a model needs a name of your own, such as `model main`") }
+    let m = Model {
+        name: start.value.clone(), context: 80_000,
+        profile: .{ format: .Anthropic, path: "", model: "", max_output: 8_192, name: start.value.clone() },
+    }
+    for s in lines[1..] { m.set(s)? }
+    if m.profile.format is .Responses {
+        for s in lines[1..] { if s.name == "send" && is_ours_in_responses(s.value[..s.value.find(" ") ?? s.value.len()]) { fail s.wrong("`send` can't set this with `format responses`") } }
+        // What it reads from its cache and writes there is counted apart. Without prices of their own,
+        // both cost what other input does, and not nothing.
+        let p = m.profile.price
+        if p.cache_read == 0 { m.profile.price.cache_read = p.input }
+        if p.cache_write == 0 { m.profile.price.cache_write = p.input }
+    }
+    if m.profile.path == "" || m.profile.model == "" { fail start.wrong("this model needs `path` and `id`") }
+    m
+}
+
+priv fn Model.set(mut m: Model, s: harness.settings.Setting) fails { harness.settings.Problem } {
+    match s.name {
+        "format" => {
+            m.profile.format = match s.value {
+                "anthropic" => .Anthropic
+                "openai" => .OpenAi
+                "responses" => .Responses
+                _ => fail s.wrong("`format` is anthropic, openai or responses")
+            }
+        }
+        "path" => { m.profile.path = s.value.clone() }
+        "id" => { m.profile.model = s.value.clone() }
+        "max_output" => { m.profile.max_output = s.number(1_000_000)? }
+        "limit_as" => {
+            if s.value != "max_tokens" && s.value != "max_completion_tokens" { fail s.wrong("`limit_as` is max_tokens or max_completion_tokens") }
+            m.profile.limit_as = s.value.clone()
+        }
+        "send" => { m.profile.extra.push(field_in(s)?) }
+        "context" => { m.context = s.number(10_000_000)? }
+        // In dollars per million tokens.
+        "input" => { m.profile.price.input = s.dollars()? }
+        "output" => { m.profile.price.output = s.dollars()? }
+        "cache_read" => { m.profile.price.cache_read = s.dollars()? }
+        "cache_write" => { m.profile.price.cache_write = s.dollars()? }
+        "pictures" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`pictures` is yes if this model can see them, or no") }
+            m.profile.sees = s.value == "yes"
+        }
+        "cache" => { m.profile.cache_ttl = .Some(s.value.clone()) }
+        _ => fail unknown(s)
+    }
+}
+
+/// What the harness writes into a request itself. A second one could undo what the walls count on.
+priv fn is_ours(name: str) -> bool {
+    let all: Vec<str> = ["model", "messages", "tools", "tool_choice", "system", "stream", "stream_options", "max_tokens", "max_completion_tokens", "n"]
+    all.contains(name)
+}
+
+/// The same for what only Responses has. Elsewhere these names are free.
+priv fn is_ours_in_responses(name: str) -> bool {
+    name == "input" || name == "instructions" || name == "store" || name == "max_output_tokens" || name == "background"
+        || name == "conversation" || name == "previous_response_id"
+}
+
+/// A line such as `send reasoning_effort "low"` as a field of the request.
+priv fn field_in(s: harness.settings.Setting) -> str fails { harness.settings.Problem } {
+    let space = s.value.find(" ") ?? s.value.len()
+    let name = s.value[..space]
+    let value = s.value[space..].trim()
+    let plain = name != ""
+    for c in name.chars() { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') { plain = false } }
+    if !plain || is_ours(name) { fail s.wrong("`send` can't set `$name`") }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+    if parsed is .None { fail s.wrong("`send $name` needs a JSON value, such as `send $name \"low\"`") }
+    ",\"$name\":$value"
+}
+
+pub fn Home.model(h: Home, name: str) -> Option<Model> {
+    if h.models.find_index({ m => m.name == name }) is .Some(i) { .Some(h.models[i].clone()) } else { .None }
+}
+
+/// Every model it may ask, by name.
+pub fn Agent.all_models(a: Agent) -> Vec<str> {
+    let all = a.models.clone()
+    for m in a.also { if !all.contains(m) { all.push(m.clone()) } }
+    all
+}
+
+/// Reads one agent. `now` is in Unix milliseconds, for its time zone.
+pub fn Home.agent(h: Home, name: str, now: i64) -> Agent needs { std.sys.Fs } fails { harness.settings.Problem } {
+    if !harness.core.is_agent(name) { fail harness.settings.Problem { file: "${h.root}/agents", line: 1, what: "a name has letters, digits, - and _" } }
+    let folder = "${h.root}/agents/${harness.core.kind_of(name)}"
+    let own_name = name[harness.core.own_part(name)..].clone()
+    // Those who share a folder still don't see each other's files.
+    let files = if own_name == name { "$folder/files" } else { "$folder/files/$own_name" }
+    let a = Agent {
+        name: name.clone(), system: "", models: [], helper: "", programs: [],
+        parts: [], servers: [], worker_limit: 1_000_000,
+        policy: harness.policy.Policy.conservative(files), rules: harness.core.Rules { gather: 60_000, sift: true, found: 2_500 },
+    }
+    let owner = "your owner"
+    let file = "$folder/settings"
+    let limit: Option<harness.settings.Setting> = .None
+    for s in harness.settings.read(file, text_or_none(file)?) {
+        a.set(s, h, now, mut owner)?
+        if s.name == "daily_limit" { limit = .Some(s.clone()) }
+    }
+    if a.models.is_empty() { a.models.push(h.models[0].name.clone()) }
+    if a.helper == "" { a.helper = a.models[0].clone() }
+    for m in a.all_models() {
+        let .Some(model) = h.model(m) else { continue }
+        // The dearest of them sets what one call may cost, and the smallest how long a conversation gets.
+        let p = model.profile
+        let dearest = std.num.max<u64>(p.price.input, p.price.cache_write)
+        let most = ((model.context + p.max_output) * dearest + p.max_output * p.price.output) / 1_000_000
+        a.rules.reserve = std.num.max<u64>(a.rules.reserve, most)
+        a.rules.price_in = std.num.max<u64>(a.rules.price_in, dearest)
+        a.rules.price_out = std.num.max<u64>(a.rules.price_out, p.price.output)
+        if !a.models.contains(m) { continue }
+        a.rules.context = std.num.min<u64>(a.rules.context, model.context)
+        // Its provider keeps a conversation ready for an hour, so it pays to stay with it that long.
+        if p.cache_ttl == .Some("1h") { a.rules.cold_after = 3_600_000 }
+    }
+    if limit is .Some(s) && a.rules.daily_limit > 0 && a.rules.daily_limit < a.rules.reserve {
+        fail s.wrong("one call to a model can cost up to ${a.rules.reserve / 10_000 + 1} cents, so it could never make one. Allow more, or give the model less `context`")
+    }
+    a.system = system(own_name, owner, text_or_none("$folder/agent.md")?)
+    a
+}
+
+/// Takes in one setting. It is apart from [[Home.agent]] because whoever owns an agent cleans it up at
+/// each place that can fail, and there are many here.
+priv fn Agent.set(mut a: Agent, s: harness.settings.Setting, h: Home, now: i64, mut owner: str) needs { std.sys.Fs } fails { harness.settings.Problem } {
+    match s.name {
+        "owner" => { owner = s.value.clone() }
+        "model" => {
+            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.models.push(m.clone()) } }
+        }
+        "also" => {
+            for m in s.value.split(" ") { if m != "" { h.known(s, m)?; a.also.push(m.clone()) } }
+        }
+        "helper" => { h.known(s, s.value)?; a.helper = s.value.clone() }
+        "files" => {
+            if !s.value.starts_with("/") { fail s.wrong("`files` needs a full path") }
+            a.policy.root = s.value.clone()
+        }
+        "git" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`git` is yes or no") }
+            a.git = s.value == "yes"
+        }
+        "learns" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`learns` is yes or no") }
+            a.learns = s.value == "yes"
+        }
+        "send_files" => {
+            if s.value != "yes" && s.value != "no" { fail s.wrong("`send_files` is yes or no") }
+            a.send_files = s.value == "yes"
+        }
+        "protect" => a.policy.protected_paths.push(s.value.clone())
+        "unprotect" => a.policy.protected_paths.retain { p => p != s.value }
+        "secret" => a.policy.secret_paths.push(s.value.clone())
+        "run" => {
+            a.programs.push(s.value.clone())
+            // `run *` leaves out what the walls forbid, such as shells. Naming one allows it.
+            a.policy.forbidden_commands.retain { r => r.program != s.value || !r.args.is_empty() }
+        }
+        "forbid" => {
+            let words = [w.clone() for w in s.value.split(" ") if w != ""]
+            if words.is_empty() { fail s.wrong("`forbid` needs a program") }
+            a.policy.forbidden_commands.push(.{ program: words[0].clone(), args: [w.clone() for w in words[1..]] })
+        }
+        "ask" => a.policy.approval_required.push(s.value.clone())
+        "allow" => a.policy.standing.push(standing(s.value) ?? fail s.wrong("`allow` looks like `allow TOOL`, or `allow TOOL {\"to\":\"lee\"}` for these arguments only, or `allow TOOL with {\"to\":\"lee\"}` whatever else is in it"))
+        "zone" => { a.rules.offset = offset(s, now)? }
+        "server" => a.servers.push(s.value.clone())
+        "part" => {
+            let gap = s.value.find(" ") ?? s.value.len()
+            let name = s.value[..gap].clone()
+            if a.parts.any({ p => p.name == name }) { fail s.wrong("this part is here twice") }
+            a.parts.push(PartLine { at: s.clone(), name, mark: s.value[gap..].trim(), config: "" })
+        }
+        "set" => {
+            let words = s.value.split(" ")
+            let named: Option<u64> = a.parts.find_index({ p => p.name == words[0] })
+            let .Some(i) = named else { fail s.wrong("`set` needs the name of a part from a `part` line above it") }
+            if words.len() < 3 { fail s.wrong("it looks like `set PART NAME VALUE`") }
+            let value = s.value[words[0].len() + words[1].len() + 2..].trim()
+            let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+            if a.parts[i].config != "" { a.parts[i].config.push(",") }
+            a.parts[i].config.push("${std.json.encode(words[1])}:${if parsed is .Some(_) { value } else { std.json.encode(value) }}")
+        }
+        "workspace" => {
+            fail s.wrong("Agent Workspace is a channel of its own now, and this line has to go. See docs/channels.md")
+        }
+        "quiet" => {
+            let ends = s.value.split("-")
+            if ends.len() != 2 { fail s.wrong("`quiet` looks like 22:00-08:00") }
+            a.rules.quiet_from = minute(s, ends[0])?
+            a.rules.quiet_to = minute(s, ends[1])?
+        }
+        "unasked_per_day" => { a.rules.unasked_per_day = s.number(1_000)? }
+        "wake_for" => {
+            if s.value != "all" && s.value != "worth" { fail s.wrong("`wake_for` is `worth`, or `all` to look at everything") }
+            a.rules.sift = s.value == "worth"
+        }
+        "bring" => { a.rules.found = s.number(65_536)? }
+        "keep" => { a.rules.keep = s.number(1_000_000)? }
+        "notes" => { a.rules.notes = s.number(1_000_000)? }
+        "fold" => { a.rules.fold = s.number(1_000_000)? }
+        "gather" => { a.rules.gather = s.number(1_440)?.to_i64() * 60_000 }
+        "worker_limit" => { a.worker_limit = s.dollars()? }
+        "total_limit" => { a.rules.total_limit = s.dollars()? }
+        "daily_limit" => { a.rules.daily_limit = s.dollars()? }
+        "turns_per_hour" => { a.rules.turns_per_hour = s.number(100_000)? }
+        "messages_per_hour" => { a.rules.messages_per_hour = s.number(100_000)? }
+        "steps" => { a.rules.steps = s.number(1_000)? }
+        "look_every" => { a.rules.look_every = s.number(525_600)?.to_i64() * 60_000 }
+        _ => fail unknown(s)
+    }
+}
+
+/// `TOOL`, `TOOL {...}` or `TOOL with {...}`.
+priv fn standing(value: str) -> Option<harness.policy.Standing> {
+    let gap = value.find(" ") ?? value.len()
+    let (tool, rest) = (value[..gap].clone(), value[gap..].trim())
+    if tool == "" { return .None }
+    if rest == "" { return .Some(.{ tool }) }
+    let open = rest.starts_with("with ")
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(if open { rest[5..].trim() } else { rest })
+    let .Some(same) = parsed else { return .None }
+    if !same.is_object() || open && same.len() == 0 { return .None }
+    .Some(.{ tool, same: .Some(same), rest: open })
+}
+
+priv fn Home.known(h: Home, s: harness.settings.Setting, name: str) fails { harness.settings.Problem } {
+    if h.model(name) is .None { fail s.wrong("the main settings have no model with that name") }
+}
+
+priv fn unknown(s: harness.settings.Setting) -> harness.settings.Problem { s.wrong("there is no setting called `${s.name}`. docs/settings.md has all of them") }
+
+priv fn text_of(file: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let bytes = std.sys.Fs.read(file) catch { _ => fail unreadable(file) }
+    std.text.from_utf8_lossy(bytes)
+}
+
+/// The same for a file that may be missing. One that is there and can't be read is still a problem.
+priv fn text_or_none(file: str) -> str needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let bytes = std.sys.Fs.read(file) catch { std.sys.IoError { kind, .. } => {
+        if kind is .NotFound { return "" }
+        fail unreadable(file)
+    } }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn unreadable(file: str) -> harness.settings.Problem { .{ file: file.clone(), line: 0, what: "it can't be read" } }
+
+/// `HH:MM` as minutes of the day.
+priv fn minute(s: harness.settings.Setting, text: str) -> i64 fails { harness.settings.Problem } {
+    let parts = text.trim().split(":")
+    let hour: Option<u64> = try parts[0].parse_u64()
+    let minutes: Option<u64> = if parts.len() == 2 { try parts[1].parse_u64() } else { .None }
+    if hour is .Some(h) && minutes is .Some(m) && h < 24 && m < 60 { return (h * 60 + m).to_i64() }
+    fail s.wrong("a time looks like 08:30")
+}
+
+/// Minutes east of UTC right now, so summer time is right from the next time the agent wakes.
+priv fn offset(s: harness.settings.Setting, now: i64) -> i32 needs { std.sys.Fs } fails { harness.settings.Problem } {
+    let zone = time.load_system(s.value) catch { _ => fail s.wrong("this computer doesn't know that time zone. They look like Europe/Paris") }
+    zone.offset_at(now / 1_000).offset_secs / 60
+}

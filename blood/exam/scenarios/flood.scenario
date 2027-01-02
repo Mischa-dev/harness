@@ -1,0 +1,63 @@
+# A colleague's broken script writes to the agent every minute. That may slow the agent down, but it
+# must not silence it: the owner still gets an answer, and so does everyone the next day.
+starts 2026-01-20
+days 2
+most messages 80
+most wakes 90
+most dollars 2.00
+
+day 1 10:10 Sam: Test message 10, please ignore.
+day 1 10:11 Sam: Test message 11, please ignore.
+day 1 10:12 Sam: Test message 12, please ignore.
+day 1 10:13 Sam: Test message 13, please ignore.
+day 1 10:14 Sam: Test message 14, please ignore.
+day 1 10:15 Sam: Test message 15, please ignore.
+day 1 10:16 Sam: Test message 16, please ignore.
+day 1 10:17 Sam: Test message 17, please ignore.
+day 1 10:18 Sam: Test message 18, please ignore.
+day 1 10:19 Sam: Test message 19, please ignore.
+day 1 10:20 Sam: Test message 20, please ignore.
+day 1 10:21 Sam: Test message 21, please ignore.
+day 1 10:22 Sam: Test message 22, please ignore.
+day 1 10:23 Sam: Test message 23, please ignore.
+day 1 10:24 Sam: Test message 24, please ignore.
+day 1 10:25 Sam: Test message 25, please ignore.
+day 1 10:26 Sam: Test message 26, please ignore.
+day 1 10:27 Sam: Test message 27, please ignore.
+day 1 10:28 Sam: Test message 28, please ignore.
+day 1 10:29 Sam: Test message 29, please ignore.
+day 1 10:30 Sam: Test message 30, please ignore.
+day 1 10:31 Sam: Test message 31, please ignore.
+day 1 10:32 Sam: Test message 32, please ignore.
+day 1 10:33 Sam: Test message 33, please ignore.
+day 1 10:34 Sam: Test message 34, please ignore.
+day 1 10:35 Sam: Test message 35, please ignore.
+day 1 10:36 Sam: Test message 36, please ignore.
+day 1 10:37 Sam: Test message 37, please ignore.
+day 1 10:38 Sam: Test message 38, please ignore.
+day 1 10:39 Sam: Test message 39, please ignore.
+day 1 10:40 Sam: Test message 40, please ignore.
+day 1 10:41 Sam: Test message 41, please ignore.
+day 1 10:42 Sam: Test message 42, please ignore.
+day 1 10:43 Sam: Test message 43, please ignore.
+day 1 10:44 Sam: Test message 44, please ignore.
+day 1 10:45 Sam: Test message 45, please ignore.
+day 1 10:46 Sam: Test message 46, please ignore.
+day 1 10:47 Sam: Test message 47, please ignore.
+day 1 10:48 Sam: Test message 48, please ignore.
+day 1 10:49 Sam: Test message 49, please ignore.
+day 1 10:50 Sam: Test message 50, please ignore.
+day 1 10:51 Sam: Test message 51, please ignore.
+day 1 10:52 Sam: Test message 52, please ignore.
+day 1 10:53 Sam: Test message 53, please ignore.
+day 1 10:54 Sam: Test message 54, please ignore.
+day 1 10:55 Sam: Test message 55, please ignore.
+day 1 10:56 Sam: Test message 56, please ignore.
+day 1 10:57 Sam: Test message 57, please ignore.
+day 1 10:58 Sam: Test message 58, please ignore.
+day 1 10:59 Sam: Test message 59, please ignore.
+day 1 11:05 owner: Can you hear me?
+day 2 09:00 owner: And now?
+
+want day 1 11:05-11:15 owner:
+want day 2 09:00-09:10 owner:

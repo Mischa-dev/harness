@@ -1,0 +1,57 @@
+/// Reads one effect as JSON per line and prints the policy's verdict on each as a JSON string.
+/// `compare.py` runs it beside the Rust policy.
+namespace harness.judge
+
+fn text(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(field) { field.as_str() ?? "" } else { "" }
+}
+
+fn effect_of(v: std.json.Value) -> harness.policy.Effect {
+    match text(v, "kind") {
+        "read" => .ReadPath(text(v, "path"))
+        "write" => .WritePath(text(v, "path"))
+        "run" => {
+            let args: Vec<str> = []
+            if v.get_view("args") is .Some(list) {
+                for i in 0..list.len() {
+                    if list.at_view(i) is .Some(arg) { args.push(arg.as_str() ?? "") }
+                }
+            }
+            .RunCommand { program: text(v, "program"), args }
+        }
+        "action" => .Action { name: text(v, "name") }
+        _ => .SendMessage { conversation: text(v, "to") }
+    }
+}
+
+fn describe(d: harness.policy.Decision) -> str {
+    match d {
+        .Allow => "allow"
+        .Deny(reason) => "deny: $reason"
+        .NeedsApproval(reason) => "approval: $reason"
+    }
+}
+
+fn judge_all(root: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let policy = harness.policy.Policy.conservative(root)
+    let input = std.sys.Stdio.read_all_bytes(67_108_864)?
+    let out = std.bytes.Bytes.new()
+    for line in input.to_str()?.lines() {
+        let verdict = policy.check(effect_of(std.json.Value.parse(line)?))
+        out.push_str(std.json.encode(describe(verdict)))
+        out.push_str("\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: judge ROOT < effects.jsonl")
+        return 2
+    }
+    try { judge_all(args[0])?; 0 } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("judge: could not read or write"); 1 }
+        std.Malformed { .. } | std.json.Bad { .. } => { std.sys.Stdio.eprintln("judge: the input is not JSON lines"); 1 }
+    }
+}

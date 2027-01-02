@@ -1,0 +1,296 @@
+/// Reading: `look` at one file or folder, and `find` in all of them.
+namespace harness.hands
+
+/// The most text one call gives back, so it fits in what the model sees without being cut again.
+const ROOM: u64 = harness.core.VIEW - 384
+/// A longer line is cut, so one minified file can't fill everything.
+const LINE: u64 = 2_000
+/// How the answer starts for a file that isn't text.
+const NOT_TEXT: str = "[not text, "
+/// How far into a file `look` goes.
+const DEEP: u64 = 67_108_864
+
+fn Hands.look(h: Hands, path: str, from: Option<i64>, lines: Option<i64>, bare: bool) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let place = h.place(path, false)?
+    let folder = h.folder(place.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    if kind_of(folder.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)?) is .Dir {
+        let within = folder.open_dir_at_nofollow(place.name)?
+        defer std.os.DirFd.close_quiet(move within)
+        return h.listing(within, place.path)?
+    }
+    let file = open_file(folder, place.name)?
+    defer std.os.close_quiet(move file)
+    if bare { return as_it_is(file, from, lines)? }
+    a_page(file, within_reach(from, 1, 1_000_000_000), within_reach(lines, 400, 2_000))?
+}
+
+priv fn Hands.listing(h: Hands, folder: std.os.DirFd, path: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    let (all, more) = h.entries(folder, path, 10_000)?
+    let out = ""
+    let left: u64 = 0
+    let hidden: u64 = 0
+    for e in all {
+        if e.hidden { hidden += 1; continue }
+        if left > 0 || out.len() + e.raw.len() > ROOM { left += 1; continue }
+        out.push("${clean(e.raw)}${match e.kind { .Dir => "/", .Symlink => "@", .File => "", .Other => "|" }}\n")
+    }
+    if left > 0 || more { out.push("[$left${if more { "+" } else { "" }} more]\n") }
+    if hidden > 0 { out.push("[$hidden you may not see]\n") }
+    if out == "" { "[empty]" } else { out }
+}
+
+/// The most a program gets of one file.
+const WHOLE: u64 = 4_194_304
+
+/// For a program, which can take all of it.
+priv fn as_it_is(file: std.os.Fd, from: Option<i64>, lines: Option<i64>) -> str needs { std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let .Some(bytes) = whole(file, WHOLE)? else { fail problem("the file is larger than $WHOLE bytes") }
+    if is_binary(bytes) { fail problem("that isn't a text file") }
+    if from is .None && lines is .None { return std.text.from_utf8_lossy(bytes) }
+    let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 1_000_000_000, 1_000_000_000), room: WHOLE, line_room: WHOLE }
+    page.take(bytes)
+    if page.open { page.end_line() }
+    std.mem.take(mut page.out)
+}
+
+/// The most a reader goes through at once.
+const FOR_READER: u64 = 200_000
+
+/// For a reader, who sees much more than fits in the conversation.
+fn Hands.look_through(h: Hands, path: str, from: Option<i64>, lines: Option<i64>) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    let place = h.place(path, false)?
+    let folder = h.folder(place.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    if kind_of(folder.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)?) is .Dir { fail problem("that is a folder. Ask each file in it, with a call of its own, all at once") }
+    let file = open_file(folder, place.name)?
+    defer std.os.close_quiet(move file)
+    let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 1_000_000_000, 1_000_000_000), room: FOR_READER, line_room: FOR_READER }
+    let chunk = std.bytes.Bytes.new()
+    let read: u64 = 0
+    while read < DEEP && !page.full && chunk.read_from_fd_upto(file, 65_536)? > 0 {
+        if read == 0 && is_binary(chunk) { fail problem("that isn't text. Look at it without `ask`") }
+        read += chunk.len()
+        page.take(chunk)
+        chunk.clear()
+    }
+    let whole = !page.full
+    let text = page.done(read)
+    if whole { text } else { "$text\n[This isn't all of the file. End your answer with: `I read up to line ${page.number - 1}`.]" }
+}
+
+/// Lines `from` and on, as they are in the file. There are no numbers before them, as small models copy those into other files.
+priv fn a_page(file: std.os.Fd, from: u64, most: u64) -> str needs { std.os.Libc } fails { std.os.Errno } {
+    let page = Page { from, most }
+    let chunk = std.bytes.Bytes.new()
+    let read: u64 = 0
+    while read < DEEP && !page.full && chunk.read_from_fd_upto(file, 65_536)? > 0 {
+        if read == 0 && is_binary(chunk) { return "$NOT_TEXT${std.sys.stat_size(file.fstat()?)} bytes]" }
+        read += chunk.len()
+        page.take(chunk)
+        chunk.clear()
+    }
+    page.done(read)
+}
+
+/// The same for text that is in memory already.
+priv fn page_of(text: [u8], from: Option<i64>, lines: Option<i64>) -> str {
+    let page = Page { from: within_reach(from, 1, 1_000_000_000), most: within_reach(lines, 400, 2_000) }
+    page.take(text)
+    page.done(text.len)
+}
+
+priv fn Page.take(mut page: Page, chunk: [u8]) {
+    let at: u64 = 0
+    while at < chunk.len && !page.full {
+        let end = chunk.find_byte(at, chunk.len, '\n')
+        page.add(chunk[at..end])
+        if end < chunk.len { page.end_line() }
+        at = end + 1
+    }
+}
+
+/// What there is to show, once `read` bytes went in.
+priv fn Page.done(mut page: Page, read: u64) -> str {
+    // The last line needn't have a line break, and then none is shown.
+    if page.open {
+        let before = page.out.len()
+        page.end_line()
+        if read < DEEP && page.out.len() > before { page.out = page.out[..page.out.len() - 1].clone() }
+    }
+    if page.full { return "${page.out}[more, from: ${page.number}]" }
+    if read >= DEEP { return "${page.out}[the rest is too far into the file to read]" }
+    if read == 0 { return "[empty]" }
+    if page.out == "" { return "[it has ${page.number - 1} lines]" }
+    std.mem.take(mut page.out)
+}
+
+/// The lines asked for, as they are found.
+struct Page {
+    from: u64
+    most: u64
+    room: u64 = ROOM
+    line_room: u64 = LINE
+    out: str = ""
+    number: u64 = 1
+    line: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// The line has begun, even if nothing of it is kept.
+    open: bool = false
+    cut: bool = false
+    full: bool = false
+}
+
+priv fn Page.add(mut p: Page, piece: [u8]) {
+    p.open = true
+    if p.number < p.from { return }
+    let kept = std.num.min<u64>(piece.len(), p.line_room - p.line.len())
+    p.line.push_bytes(piece[0..kept])
+    p.cut = p.cut || kept < piece.len()
+}
+
+priv fn Page.end_line(mut p: Page) {
+    if p.full { return }
+    if p.number >= p.from {
+        let bytes = p.line.view_of()
+        let whole = if p.cut { bytes.utf8_rewind_incomplete(bytes.len()) } else { bytes.len() }
+        if !p.cut && whole > 0 && bytes[whole - 1] == '\r' { whole -= 1 }
+        let text = std.text.from_utf8_lossy(bytes[0..whole])
+        if p.number - p.from == p.most || (p.out != "" && p.out.len() + text.len() > p.room) { p.full = true; return }
+        p.out.push("$text${if p.cut { " [cut]" } else { "" }}\n")
+    }
+    p.number += 1
+    p.line.clear()
+    p.open = false
+    p.cut = false
+}
+
+priv fn is_binary(bytes: std.bytes.Bytes) -> bool {
+    bytes.view_range(0, std.num.min<u64>(bytes.len(), 8_192)).find_byte_opt(0) is .Some(_)
+}
+
+/// One search, and how much it has done.
+struct Search {
+    text: str
+    /// Capitals in the text mean that they matter.
+    exact: bool
+    out: str = ""
+    lines: u64 = 0
+    files: u64 = 0
+    bytes: u64 = 0
+    entries: u64 = 0
+    unread: u64 = 0
+    large: u64 = 0
+    full: bool = false
+}
+
+const MOST_LINES: u64 = 100
+const MOST_FILES: u64 = 20_000
+const MOST_BYTES: u64 = 67_108_864
+const MOST_ENTRIES: u64 = 100_000
+/// Bigger files are seldom anyone's own words.
+const LARGE: u64 = 1_048_576
+/// Folders deeper than this aren't entered, since each one stays open while those in it are read.
+const DEPTH: u64 = 100
+
+fn Hands.find(h: Hands, path: str, text: str) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, harness.policy.ToolFailed } {
+    if text == "" || text.contains("\n") { fail problem("`text` must be part of one line") }
+    let place = h.place(path, false)?
+    let folder = h.folder(place.folders, false)?
+    defer std.os.DirFd.close_quiet(move folder)
+    let s = Search { text: text.clone(), exact: std.text.ascii_lower_str(text) != text }
+    if kind_of(folder.fstatat_bytes(place.name, std.os.AT_SYMLINK_NOFOLLOW)?) is .Dir {
+        let within = folder.open_dir_at_nofollow(place.name)?
+        defer std.os.DirFd.close_quiet(move within)
+        h.find_below(within, place.path, 0, mut s)?
+    } else {
+        // Named by the model, so not being able to read it is a failure.
+        let file = open_file(folder, place.name)?
+        std.os.close_quiet(move file)
+        s.find_in(folder, place.name, place.path)
+    }
+    if s.out == "" { s.out.push("[nothing found]\n") }
+    if s.full { s.out.push("[stopped here, there may be more: look in a smaller folder or for longer text]\n") }
+    if s.large > 0 { s.out.push("[not searched: ${s.large} over 1 MB]\n") }
+    if s.unread > 0 { s.out.push("[not searched: ${s.unread} that can't be read]\n") }
+    s.out
+}
+
+/// The files of a folder first, then the folders in it.
+priv fn Hands.find_below(h: Hands, folder: std.os.DirFd, path: str, depth: u64, mut s: Search)
+    needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno } {
+    let (all, more) = h.entries(folder, path, MOST_ENTRIES - s.entries)?
+    s.entries += all.len()
+    for e in all {
+        if s.full { return }
+        // What a link leads to is searched where it really is.
+        if e.kind is .File && !e.hidden { s.find_in(folder, e.raw, e.path) }
+    }
+    if more { s.full = true }
+    for e in all {
+        if s.full { return }
+        if !(e.kind is .Dir) || e.hidden || h.skip.any({ name => std.bytes.eq(name, e.raw) }) { continue }
+        if depth == DEPTH { s.unread += 1; continue }
+        try {
+            let within = folder.open_dir_at_nofollow_bytes(e.raw)?
+            defer std.os.DirFd.close_quiet(move within)
+            h.find_below(within, e.path, depth + 1, mut s)?
+        } catch { std.os.Errno { .. } => { s.unread += 1 } }
+    }
+}
+
+priv fn Search.next(s: Search, text: str, from: u64) -> Option<u64> {
+    try { .Some(if s.exact { text.find_from(s.text, from)? } else { text.find_fold_from(s.text, from)? }) } catch { NotFound {} => .None }
+}
+
+/// Adds a file and its lines with the text in them, or only its name if that has the text.
+priv fn Search.find_in(mut s: Search, folder: std.os.DirFd, raw: [u8], path: str) needs { std.os.Libc } {
+    if s.files == MOST_FILES || s.bytes >= MOST_BYTES { s.full = true; return }
+    s.files += 1
+    let heading = "$path\n"
+    if s.next(clean(raw), 0) is .Some(_) { s.add(mut heading, "") }
+    let text = s.text_of(folder, raw)
+    // `at` is always the start of line `number`.
+    let at: u64 = 0
+    let number: u64 = 1
+    while s.next(text, at) is .Some(hit) {
+        let before: view str = text[at..hit]
+        let start = if (try before.rfind("\n")) is .Ok(n) { at + n + 1 } else { at }
+        let end = text.find_byte_in(hit, text.len(), '\n')
+        number += before.count("\n")
+        s.add(mut heading, "$number\t${around(text, start, hit, end)}\n")
+        if s.full || end == text.len() { return }
+        at = end + 1
+        number += 1
+    }
+}
+
+/// Adds a line, under the name of its file if that isn't there yet.
+priv fn Search.add(mut s: Search, mut heading: str, line: str) {
+    if s.lines == MOST_LINES || s.out.len() + heading.len() + line.len() > ROOM { s.full = true; return }
+    s.lines += 1
+    s.out.push(heading)
+    s.out.push(line)
+    heading = ""
+}
+
+/// What a file says, or nothing if it isn't worth searching.
+priv fn Search.text_of(mut s: Search, folder: std.os.DirFd, raw: [u8]) -> str needs { std.os.Libc } {
+    try {
+        let file = open_file(folder, raw)?
+        defer std.os.close_quiet(move file)
+        let read = whole(file, LARGE)?
+        let .Some(bytes) = move read else { s.large += 1; return "" }
+        s.bytes += bytes.len()
+        if is_binary(bytes) { "" } else { std.bytes.Bytes.into_str_lossy(move bytes) }
+    } catch { _ => { s.unread += 1; "" } }
+}
+
+/// The part of a line that has the text in it.
+priv fn around(text: str, start: u64, hit: u64, end: u64) -> str {
+    let from = if hit - start > 100 { text.floor_char_boundary(hit - 100) } else { start }
+    let to = text.floor_char_boundary(std.num.min<u64>(end, from + 300))
+    "${if from > start { "..." } else { "" }}${text[from..to].trim()}${if to < end { "..." } else { "" }}"
+}

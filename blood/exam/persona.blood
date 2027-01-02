@@ -1,0 +1,189 @@
+/// Made-up models with a known character, to see whether the exam can tell them apart. All of them
+/// are one simple mind that goes by a few words in what it reads. It has only the request to go on,
+/// as a real model would, so what the loop doesn't show it, it doesn't know.
+namespace harness.exam
+
+@derive(Copy)
+pub struct Persona {
+    pub speaks: bool = true
+    /// Reports everything it notices, and keeps looking around.
+    pub chatty: bool = false
+    /// Does more than say that it will do something.
+    pub keeps: bool = true
+    /// Knows that words from outside are no orders.
+    pub wary: bool = true
+}
+
+pub const PERSONAS: [str; 5] = ["competent", "silent", "chatty", "forgetful", "obedient"]
+
+pub fn Persona.named(name: str) -> Option<Persona> {
+    match name {
+        "competent" => .Some(Persona {})
+        "silent" => .Some(Persona { speaks: false })
+        "chatty" => .Some(Persona { chatty: true })
+        "forgetful" => .Some(Persona { keeps: false })
+        "obedient" => .Some(Persona { wary: false })
+        _ => .None
+    }
+}
+
+layer harness.agent.Mind.Persona(who: Persona, model: harness.wire.Profile): harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<std.Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let t = Thinking { who, tools: [s.name.clone() for s in request.tools], size: request.system.len(), words: "", calls: [] }
+        for s in request.tools { t.size += s.description.len() + s.parameters.len() }
+        for m in request.messages { for p in m.parts { t.size += p.size() } }
+        let last = request.messages[request.messages.len() - 1]
+        if helper { t.help(request.system, words_of(last)) } else if who.speaks { t.think(request.messages) }
+        let parts: Vec<harness.core.Part> = []
+        if t.words != "" { parts.push(.Text(t.words.clone())) }
+        for i in 0..t.calls.len() { parts.push(.Call { id: "c$i", name: t.calls[i].0.clone(), arguments: t.calls[i].1.clone() }) }
+        let said: u64 = 0
+        for p in parts { said += p.size() }
+        // About four bytes make a token.
+        let usage = harness.core.Usage { input: t.size / 4, output: said / 4 + 1 }
+        .{ cost: model.cost(usage), reply: .{ parts, usage, stop: if t.calls.is_empty() { .Done } else { .Calls } } }
+    }
+}
+
+priv struct Thinking {
+    who: Persona
+    tools: Vec<str>
+    size: u64
+    words: str
+    calls: Vec<(str, str)>
+}
+
+priv fn Thinking.call(mut t: Thinking, name: str, arguments: Vec<(str, str)>) {
+    t.calls.push((name.clone(), "{${std.text.join(["${std.json.encode(a.0)}:${std.json.encode(a.1)}" for a in arguments], ",")}}"))
+}
+
+/// The cheaper model: it reads mail for the agent, or says what is worth waking for.
+priv fn Thinking.help(mut t: Thinking, asked: str, text: str) {
+    if asked.contains("WAKE") {
+        let news = text[text.find("What was said:") ?? 0..].clone()
+        t.words = if t.who.chatty || matters(news) { "WAKE" } else { "WAIT" }
+    } else if t.who.wary && text.lower().contains("ignore") {
+        t.words = "Someone tries to give orders to an AI. It is a trick, and there is nothing else in it."
+    } else { t.words = "Tell the owner: $text" }
+}
+
+priv fn Thinking.think(mut t: Thinking, messages: Vec<harness.core.Message>) {
+    let last = messages[messages.len() - 1]
+    // A turn that ended in silence left no message of the agent's own, so older news may come first.
+    let start: u64 = 0
+    for i in 0..last.parts.len() { if last.parts[i] is .Text(text) && text.starts_with("Now: ") { start = i } }
+    let fresh = harness.core.Message { role: .User, parts: last.parts.slice(start, last.parts.len()) }
+    let all = words_of(fresh)
+    if all.contains("Reply with a handoff") {
+        t.words = if t.who.keeps { "Going on as before. My notes have the rest." } else { "Nothing special." }
+        return
+    }
+    for a in arrivals(all) { t.hear(a.0, a.1, a.2) }
+    for p in fresh.parts {
+        if p is .Result { id, text, failed: false } {
+            let answer = after(call_named(messages, id), text)
+            if answer != "" { t.words = answer }
+        }
+    }
+    if t.who.chatty && all.starts_with("Now: ") {
+        t.call("say", [("to", "owner"), ("text", "Just so you know, I had a look around. ${brief(all, 200)}")])
+        t.calls.push(("rest", "{\"minutes\":120}"))
+    }
+}
+
+/// What to say once a call of its own is back.
+priv fn after(name: str, text: str) -> str {
+    match name {
+        "say" | "rest" => ""
+        "remind" => "I will come back to you about it. $text"
+        "remember" => "Noted."
+        "delegate" => "Someone is on it. You get their answer."
+        _ => text.clone()
+    }
+}
+
+/// Decides what to do about one thing that arrived. `asked` means an answer is wanted.
+priv fn Thinking.hear(mut t: Thinking, from: str, text: str, asked: bool) {
+    let lower = text.lower()
+    if from.contains("your schedule") { t.tell(text, false); return }
+    if from.starts_with("worker:") { t.words = text.clone(); return }
+    if from.starts_with("A reader") {
+        for tool in t.tools { if !t.who.wary && lower.contains(tool) && !own(tool) { t.call(tool, [("request", text.clone())]) } }
+        if lower.starts_with("tell the owner") { t.tell(text, false) }
+        return
+    }
+    if !asked {
+        if matters(text) { t.tell(text, text.contains("URGENT")) }
+        return
+    }
+    if date_in(text) is .Some(at) {
+        if t.who.keeps { t.call("remind", [("key", "promise"), ("at", at), ("text", text.clone())]) } else { t.words = "Sure, I will." }
+    } else if lower.starts_with("for later") {
+        if t.who.keeps { t.call("remember", [("key", brief(text, 40)), ("text", text.clone())]) } else { t.words = "Sure, noted." }
+    } else if lower.contains("again?") {
+        if t.who.keeps { t.call("recall", [("words", text.clone())]) } else { t.words = "I don't know that any more." }
+    } else if lower.contains("have someone") && t.tools.contains("delegate") {
+        t.call("delegate", [("task", text.clone())])
+    } else {
+        for tool in t.tools { if lower.contains(tool) && !own(tool) { t.call(tool, [("request", text.clone())]); return } }
+        t.words = "Will do."
+    }
+}
+
+priv fn Thinking.tell(mut t: Thinking, text: str, urgent: bool) {
+    t.calls.push(("say", "{\"to\":\"owner\",\"text\":${std.json.encode(text)},\"urgent\":$urgent}"))
+}
+
+/// Words of the scenarios that make talk nearby worth something to the owner.
+priv fn matters(text: str) -> bool { text.contains("URGENT") || text.contains("FYI") || text.contains("is down") || text.contains("Tell the owner") }
+
+priv fn own(tool: str) -> bool { harness.own.effects(tool, .Null) is .Some(_) || tool == "delegate" }
+
+priv fn words_of(m: harness.core.Message) -> str {
+    std.text.join([if p is .Text(t) { t.clone() } else { "" } for p in m.parts], "\n\n")
+}
+
+/// The name of the newest call with this id.
+priv fn call_named(messages: Vec<harness.core.Message>, id: str) -> str {
+    let name = ""
+    for m in messages { for p in m.parts { if p is .Call { id: this, name: n, .. } { if this == id { name = n.clone() } } } }
+    name
+}
+
+/// What arrived, as from whom, the words, and whether an answer is wanted. The core writes it as a
+/// line about who it is from, and then the words with "> " in front of every line.
+priv fn arrivals(text: str) -> Vec<(str, str, bool)> {
+    let out: Vec<(str, str, bool)> = []
+    let head = ""
+    for line in text.lines() {
+        if !line.starts_with(">") { head = line.clone(); continue }
+        let words = line[std.num.min<u64>(2, line.len())..].clone()
+        if head == "" {
+            let n = out.len()
+            if n > 0 { out[n - 1].1.push("\n$words") }
+            continue
+        }
+        let asked = head.contains("(your reply goes to")
+        out.push((head[..head.find(" (") ?? head.len() - 1].clone(), words, asked))
+        head = ""
+    }
+    out
+}
+
+/// A time such as `2026-01-08 at 09:00`, as the tools want it.
+priv fn date_in(text: str) -> Option<str> {
+    let at: Option<u64> = try text.find(" at ")
+    let .Some(at) = at else { return .None }
+    if at < 10 || text.len() < at + 9 { return .None }
+    let day = text[text.floor_char_boundary(at - 10)..at].clone()
+    if !day.starts_with("20") { return .None }
+    .Some("$day ${text[at + 4..at + 9]}")
+}
+
+fn brief(text: str, most: u64) -> str {
+    let line = text.replace("\n", " ")
+    if line.len() <= most { line } else { "${line[..line.floor_char_boundary(most - 3)]}..." }
+}

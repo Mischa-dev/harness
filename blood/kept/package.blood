@@ -1,0 +1,12 @@
+/// The files that people, tools and agents hand each other, kept by what is in them. An agent that never
+/// gets one has no folder for them.
+Package {
+    name: "kept"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+    ]
+    caps: [.Clock, .Fs, .Random]
+    test_caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+}

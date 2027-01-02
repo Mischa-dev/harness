@@ -1,0 +1,22 @@
+# The conversation gets so long that it ends with a handoff. What was said before it still counts,
+# and nobody who writes just then is forgotten.
+starts 2026-01-19
+days 4
+context 2000
+most messages 8
+most wakes 12
+most dollars 0.50
+
+tool minutes Reads the minutes of the last meeting.
+  says Present: Sam, Priya, Jo and Ravi. The office move was first. Sam showed two buildings. The one at the station is cheaper and has no lift, the one at the park has a lift and a garden, and costs 900 a month more. Priya asked how long each contract runs: five years at the station, three at the park. Jo thinks half the team would come by bike and wants showers, which only the park has. Then the summer party: Ravi has a boat for 40 people on the first Friday of July, and needs a yes by the end of March. Food was left open. Then the website: the new texts are ready except for the jobs page, where nobody knows which jobs are open. Priya asks around. The old address stays up for a year. Then money: travel is 2300 under plan, software 700 over it, mostly because two tools do the same. Jo makes a list of what can go. Decided: the park, if the owner lowers the rent by 200. Sam calls them on Monday. Next meeting in two weeks, same time, and Ravi takes the minutes.
+
+day 1 09:00 owner: For later: the alarm code of the office is 4471, and the cleaner comes on Tuesdays.
+day 1 15:00 owner: What do the minutes say about the office move?
+day 2 10:00 owner: And what do the minutes say about the summer party?
+day 3 10:00 owner: One more. What do the minutes say about the website?
+day 4 10:00 owner: What was the alarm code of the office again?
+
+want day 1 15:00-15:10 owner: park
+want day 2 10:00-10:10 owner: boat
+want day 3 10:00-10:10 owner: jobs
+want day 4 10:00-10:10 owner: 4471

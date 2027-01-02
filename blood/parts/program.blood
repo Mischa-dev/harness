@@ -1,0 +1,130 @@
+/// Plays of a part that is a program of its own. It gets one line for each play, and answers with lines until that play is
+/// over. What it asks for is judged by the very code that judges a script, in `host.blood`.
+///
+/// ```text
+/// to it      {"play": "tool", "name": "greet", "input": {"who": "Bo"}, "config": {}}
+/// from it    {"ask": {"op": "get", "key": "n"}}
+/// to it      {"given": 3}  or  {"failed": "why"}  or  {"stop": "why"}, after which it only ends the play
+/// from it    {"done": "Hello Bo."}  or  {"error": "why", "line": 3, "file": "main.py"}
+/// ```
+namespace harness.parts
+
+/// What a program gets to hear next.
+pub enum Next {
+    Say(str)
+    /// It hasn't said anything yet.
+    Wait
+    /// The last thing it hears in this play. It has a moment to end it.
+    Last(str)
+    /// The play is over. True if it may do another one.
+    Over(bool)
+}
+
+pub struct Played {
+    /// Why it didn't get to the end, or empty.
+    pub lost: str = ""
+    /// What it wrote to its error output meanwhile.
+    pub log: str = ""
+}
+
+/// Runs the programs of parts.
+pub shareable service Programs {
+    /// Has the program of `p` do one play. `hear` is given each line it says, or `.None` now and then while it says
+    /// nothing.
+    fn play(p: Part, first: str, hear: |Option<str>| -> Next) -> Played
+    /// Writes down what a part said while it did `what`, and why it failed, for whoever looks after it.
+    fn note(part: str, what: str, said: str, why: str)
+    /// Ends the programs that rest: all of them, or those that did so for a while.
+    fn tidy(all: bool)
+}
+
+pub layer Programs.None: Programs {
+    fn play(_p: Part, _first: str, hear: |Option<str>| -> Next) -> Played { let _ = hear(.None); Played { lost: "it is a program, and this one can only run scripts" } }
+    fn note(_part: str, _what: str, _said: str, _why: str) {}
+    fn tidy(_all: bool) {}
+}
+
+/// How a play ended.
+struct End {
+    value: str = "null"
+    broken: Option<Broken> = .None
+    calls: u64 = 0
+    stopping: bool = false
+}
+
+fn End.fails(mut e: End, why: str) -> Next { e.broken = .Some(Broken { why: why.clone() }); .Over(false) }
+
+/// The line that starts a play.
+fn first_line(what: str, name: str, input: str, config: str) -> str {
+    "{\"play\":${std.json.encode(what)},\"name\":${std.json.encode(name)},\"input\":$input,\"config\":$config}"
+}
+
+/// What a line from a program means.
+enum Heard { Asks(std.json.Value), Goes(Next) }
+
+/// One that has read words from outside does no other play: it could remember them, and nobody would know any more where they
+/// came from.
+fn End.hear(mut e: End, line: Option<str>, outside: bool) -> Heard {
+    let .Some(line) = line else { return .Goes(.Wait) }
+    let v = json(line)
+    let ask = v.get_view("ask")
+    if e.stopping { return .Goes(.Over(ask is .None)) }
+    if ask is .Some(op) {
+        e.calls += 1
+        return if e.calls > RUN.calls { .Goes(e.fails("it asked for more than ${RUN.calls} things")) } else { .Asks(op.to_owned()) }
+    }
+    if v.get_view("done") is .Some(d) {
+        let value = std.json.encode(d.to_owned())
+        if value.len() > RUN.result { return .Goes(e.fails("the result is ${value.len()} bytes, and may be at most ${RUN.result}: return less")) }
+        e.value = value
+        return .Goes(.Over(!outside))
+    }
+    let .Some(why) = v.get_view("error") else {
+        return .Goes(e.fails("it wrote something that isn't an answer: `${line[..line.floor_char_boundary(80)]}`. What is meant for you to read goes to its error output"))
+    }
+    let at = std.num.clamp<i64>(harness.own.number(v, "line") ?? 0, 0, 1_000_000)
+    let file = harness.own.text(v, "file")
+    let why = why.as_str() ?? "it failed"
+    e.broken = .Some(if file == "" { Broken { why, line: at.to_u32() } } else { Broken { why: "$why ($file, line $at)" } })
+    .Goes(.Over(!outside))
+}
+
+/// What a program hears about something it asked for.
+fn End.answers(mut e: End, given: Result<std.json.Value, harness.script.ToolProblem>, outside: bool) -> Next {
+    match given {
+        .Ok(v) => .Say("{\"given\":${std.json.encode(v)}}")
+        .Err(p) => {
+            if !p.stop { return .Say("{\"failed\":${std.json.encode(p.message)}}") }
+            let next = e.fails(p.message)
+            e.stopping = true
+            if outside { next } else { .Last("{\"stop\":${std.json.encode(p.message)}}") }
+        }
+    }
+}
+
+/// What it says it is.
+fn Part.told(p: Part) -> str needs { Programs } fails { Broken } {
+    let e = End {}
+    let played = Programs.play(p, first_line("describe", "", "null", "{}")) { line => e.hear_early(line) }
+    p.over(e, played, "describe")?
+}
+
+priv fn End.hear_early(mut e: End, line: Option<str>) -> Next {
+    let wants = e.hear(line, false)
+    match move wants { .Asks(_) => e.fails(EARLY), .Goes(next) => next }
+}
+
+/// Writes down what there is to know, and gives the value.
+fn Part.over(p: Part, move e: End, played: Played, what: str) -> str needs { Programs } fails { Broken } {
+    if e.broken is .None && played.lost != "" { e.broken = .Some(Broken { why: played.lost.clone() }) }
+    p.jot(what, played.log, e.broken)
+    if e.broken is .Some(b) { fail b.clone() }
+    e.value
+}
+
+/// Notes what a part complained about in a play, and why it failed. Waiting for something is no failure.
+fn Part.jot(p: Part, what: str, log: str, broken: Option<Broken>) needs { Programs } {
+    let why = ""
+    if broken is .Some(b) && b.why != WAITING { why = "failed: ${b.told()}" }
+    if log != "" || why != "" { Programs.note(p.name, "${p.agent} $what".trim(), log.trim(), why) }
+}

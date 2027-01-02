@@ -1,0 +1,9 @@
+/// The program `harness-part`, which is what `harness part` starts.
+Package {
+    name: "parts-cli"
+    version: "0.1.0"
+    entry: "harness.parts_cli.main"
+    deps: [Dep { name: "full", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true }]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

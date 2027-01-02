@@ -1,0 +1,17 @@
+/// Tools from outside: a client for Model Context Protocol servers. It starts the programs its owner named
+/// and reaches the web only through the `Http` it is given.
+Package {
+    name: "mcp"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "child", caps: [.Clock, .Process] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "kept", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+    ]
+    test_deps: [Dep { name: "store", caps: [.Fs, .Random] }, Dep { name: "verify", source: .Blood }]
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Scheduler, .Stdio]
+}

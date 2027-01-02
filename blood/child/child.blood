@@ -1,0 +1,161 @@
+/// One running program, and the lines that go to it and come from it. It can do anything: hang, flood, die, or
+/// say what means nothing. Each ends in [[Lost]], within its time and [[MOST]] bytes.
+namespace harness.child
+
+/// The most a program may say before it is spoken to again.
+pub const MOST: u64 = 2_097_152
+/// The most of its complaints that is kept, and how much of them at once is too much.
+pub const MOST_COMPLAINTS: u64 = 65_536
+const FLOOD: u64 = 1_048_576
+
+/// Why there is no line. The program is in an unknown state then, and isn't used again.
+@derive(Copy, Eq)
+pub enum Lost {
+    /// It never got the whole line, so it can't have acted on it.
+    Gone
+    Deaf
+    Late
+    Ended
+    TooMuch
+    Unheard
+}
+
+pub linear struct Talk {
+    /// The program, if there is one and it runs.
+    child: Vec<std.sys.IoChild>
+    /// What arrived. Everything before `read` has been dealt with.
+    pub input: std.bytes.Bytes
+    read: u64
+    /// Bytes since the last time it was spoken to.
+    pub heard: u64
+    /// What it wrote to its error output, if somebody wants to know.
+    complaints: std.bytes.Bytes
+    listens: bool
+}
+
+pub fn Talk.none() -> Talk {
+    Talk { child: Vec.new_linear<std.sys.IoChild>(), input: std.bytes.Bytes.new(), read: 0, heard: 0, complaints: std.bytes.Bytes.new(), listens: false }
+}
+
+/// `env` has its whole environment, as `NAME=value`. Its error output is dropped unless `listens`.
+///
+/// It starts in a process group of its own, so ending it ends everything it started.
+pub fn Talk.start(mut t: Talk, path: str, args: Vec<str>, env: Vec<str>, folder: str, listens: bool) needs { std.sys.Process } fails { std.sys.IoError } {
+    t.end()
+    let command = std.sys.command(path)
+    for a in args { std.sys.arg(mut command, a) }
+    command.cwd = if folder == "" { "/" } else { folder.clone() }
+    command.env = .Some(env.clone())
+    let pipes = std.sys.SpawnOptions.piped()
+    // Unread, it would stop the program.
+    if !listens { pipes.stderr = .Null }
+    t.listens = listens
+    t.child.push_linear(std.sys.spawn_io(command, pipes)?)
+}
+
+pub fn Talk.runs(t: Talk) -> bool { t.child.len() > 0 }
+
+/// Ends the program with everything it started, and forgets what it said.
+pub fn Talk.end(mut t: Talk) needs { std.sys.Process } {
+    let ended = std.mem.replace(mut t.child, Vec.new_linear<std.sys.IoChild>())
+    ended.drain_with { move c => std.sys.IoChild.abort(move c) }
+    t.input = std.bytes.Bytes.new()
+    t.read = 0
+    t.heard = 0
+}
+
+pub fn Talk.drop(move t: Talk) needs { std.sys.Process } {
+    let Talk { child, .. } = move t
+    child.drain_with { move c => std.sys.IoChild.abort(move c) }
+}
+
+/// Writes one line. While the program doesn't take it, what it says meanwhile is read, so the two
+/// can't wait for each other.
+pub fn Talk.write(mut t: Talk, line: str, until: u64) needs { std.sys.Clock, std.sys.Process } fails { Lost } {
+    if !t.runs() { fail Lost.Gone }
+    let bytes = std.bytes.Bytes.with_capacity(line.len() + 1)
+    bytes.push_str(line)
+    bytes.push_byte('\n')
+    while bytes.len() > 0 {
+        let step: Result<u64, std.sys.IoError> = try t.child[0].write_some(bytes.view_of())
+        match step {
+            .Ok(n) => bytes.consume(n)
+            .Err(e) => {
+                if !(e.kind is .WouldBlock) { fail Lost.Gone }
+                if std.sys.Clock.now() >= until { fail Lost.Deaf }
+                t.fill(10_000_000)?
+            }
+        }
+    }
+}
+
+/// Where the next line in `input` starts and ends. It stays there until the next read.
+pub fn Talk.next_line(mut t: Talk, until: u64) -> (u64, u64) needs { std.sys.Clock, std.sys.Process } fails { Lost } {
+    t.line_within(until)? ?? { fail Lost.Late }
+}
+
+/// The same, or `.None` if there is no whole line by then. What there is of it isn't lost.
+pub fn Talk.line_within(mut t: Talk, until: u64) -> Option<(u64, u64)> needs { std.sys.Clock, std.sys.Process } fails { Lost } {
+    t.input.consume(t.read)
+    t.read = 0
+    let looked: u64 = 0
+    loop {
+        if std.bytes.find_byte_opt(t.input.view_of()[looked..t.input.len()], '\n') is .Some(at) {
+            t.read = looked + at + 1
+            return .Some((0, looked + at))
+        }
+        looked = t.input.len()
+        let now = std.sys.Clock.now()
+        if now >= until { return .None }
+        t.fill(until - now)?
+    }
+}
+
+/// Reads what the program says, or nothing if it is quiet for `wait` nanoseconds.
+priv fn Talk.fill(mut t: Talk, wait: u64) needs { std.sys.Process } fails { Lost } {
+    if !t.runs() { fail Lost.Ended }
+    let got: Result<u64, std.sys.IoError> = try t.child[0].read_stdout_within(mut t.input, wait)
+    match got {
+        .Ok(0) => fail Lost.Ended
+        .Ok(n) => {
+            t.heard += n
+            if t.heard > MOST { fail Lost.TooMuch }
+        }
+        .Err(e) => if !(e.kind is .TimedOut) { fail Lost.Unheard }
+    }
+}
+
+/// It runs, and has said nothing since its last line was read.
+pub fn Talk.is_quiet(mut t: Talk) -> bool needs { std.sys.Process } {
+    let more: Result<(), Lost> = try t.fill(0)
+    more is .Ok(_) && t.input.len() == t.read
+}
+
+/// How it ended, if it does within `wait` and not well: ` (exit 3)`.
+pub fn Talk.ending(mut t: Talk, wait: u64) -> str needs { std.sys.Process } {
+    if !t.runs() { return "" }
+    let how: Option<std.sys.Exit> = t.child[0].wait_within(wait) catch { _ => .None }
+    match how { .Some(.Code(0)) | .None => "", .Some(.Code(n)) => " (exit $n)", .Some(.Signal(n)) => " (signal $n)", _ => "" }
+}
+
+/// What it complained about since the last time, or the end of that. `wait` is for a program that has just
+/// ended, whose last words may still be on their way.
+pub fn Talk.complained(mut t: Talk, wait: u64) needs { std.sys.Process } fails { Lost } {
+    if !t.listens || !t.runs() { return }
+    let all: u64 = 0
+    loop {
+        let got: Result<u64, std.sys.IoError> = try t.child[0].read_stderr_within(mut t.complaints, wait)
+        let n = got.ok() ?? 0
+        all += n
+        if t.complaints.len() > MOST_COMPLAINTS { t.complaints.consume(t.complaints.len() - MOST_COMPLAINTS) }
+        if n == 0 { return }
+        if all > FLOOD { fail Lost.TooMuch }
+    }
+}
+
+/// Takes what it complained about.
+pub fn Talk.take_complaints(mut t: Talk) -> str {
+    let out = std.text.from_utf8_lossy(t.complaints.view_of())
+    t.complaints.clear()
+    out
+}

@@ -1,0 +1,19 @@
+/// A host whose model only echoes, for trying and measuring the host itself.
+Package {
+    name: "trial"
+    version: "0.1.0"
+    entry: "harness.trial.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "wire" },
+        Dep { name: "net", caps: [.Clock, .Net] },
+        Dep { name: "mind", caps: [.Clock, .Fs, .Net, .Random] },
+        Dep { name: "log", caps: [.Fs] },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "store", caps: [.Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

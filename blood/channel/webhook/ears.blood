@@ -1,0 +1,82 @@
+/// What the service sends.
+namespace harness.webhook
+
+/// Takes one at a time. Each is on disk before the service hears that it arrived.
+fn listen(p: harness.channel.Place, s: Settings, listener: std.os.Fd) needs { Machine } {
+    while true {
+        let fd = std.sys.Net.accept(listener) catch { _ => { std.sys.Clock.sleep(std.time.millis(100)); continue } }
+        defer std.sys.Net.close_quiet(move fd)
+        let status = serve(p, s, fd) catch { _ => 400 }
+        let _ = try std.sys.Net.send(fd, std.bytes.of_str("HTTP/1.1 $status ${if status == 202 { "Accepted" } else { "No" }}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"))
+    }
+}
+
+/// Nobody without the secret learns more than 401.
+priv fn serve(p: harness.channel.Place, s: Settings, fd: std.os.Fd) -> u64 needs { Machine } fails { std.sys.IoError, harness.wire.Failure } {
+    let input = std.bytes.Bytes.new()
+    let wrong = harness.hook.receive(fd, mut input, LARGEST)?
+    if wrong != 0 { return wrong }
+    let .Some(r) = harness.wire.Request.read(input.view_of())? else { return 400 }
+    let body = input.view_range(r.size, input.len())
+    let id = s.hook.genuine(r, body, std.sys.Clock.wall().ns / 1_000_000_000)
+    if id == "" { return 401 }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(body)
+    let .Some(v) = parsed else { return 422 }
+    hear(p, s.to, id, v)
+}
+
+/// 202 once the agent has it, 503 for the service to try again, and 422 if that wouldn't help.
+priv fn hear(p: harness.channel.Place, main: str, id: str, v: std.json.Value) -> u64 needs { Machine } {
+    let by = p.account(harness.own.text(v, "from"))
+    if harness.host.channel_of(by) == "" { return 422 }
+    if harness.own.number(v, "answer") is .Some(call) {
+        let agent = harness.own.text(v, "agent")
+        // If the harness goes away right after this, the service hasn't heard that it arrived.
+        let line = "{\"to\":${std.json.encode(if agent == "" { main } else { agent })},\"by\":${std.json.encode(by)},\"key\":${std.json.encode(id)},\"answer\":$call,\"yes\":${harness.agent.is_true(v, "yes")}}"
+        for _ in 0..50 {
+            let status = status_of(p.bring_now(line))
+            if status != OPEN { return status }
+            std.sys.Clock.sleep(std.time.millis(100))
+        }
+        return 503
+    }
+    let text = harness.own.text(v, "text")
+    let paired = p.pair(by, text) catch { _ => return 503 }
+    if !(paired is .No) { return 202 }
+    for what in ["stop", "resume"] {
+        if harness.agent.is_true(v, what) { return status_of(p.bring_now("{\"to\":${std.json.encode(main)},\"by\":${std.json.encode(by)},\"key\":${std.json.encode(id)},\"$what\":true}")) }
+    }
+    let files: Vec<harness.channel.Brings> = []
+    if v.get_view("files") is .Some(all) {
+        for i in 0..all.len() { if all.at_view(i) is .Some(f) {
+            let path = "${p.folder()}/in-$i"
+            files.push(.{ name: harness.own.text(f, "name"), path: path.clone(), lost: put_down(path, harness.own.text(f, "data")) })
+        } }
+    }
+    let count = files.len()
+    let m = harness.channel.Message { by, key: id.clone(), name: harness.own.text(v, "name"), text, passed_on: harness.agent.is_true(v, "passed_on"), files }
+    let status = status_of(p.bring_now(m.line(main)))
+    for i in 0..count { let _ = try std.sys.Fs.remove("${p.folder()}/in-$i") }
+    status
+}
+
+/// Not a status: the agent hasn't taken the answer yet.
+const OPEN: u64 = 1
+
+priv fn status_of(b: Option<harness.channel.Brought>) -> u64 {
+    match b {
+        .None => 503
+        .Some(.Refused(_)) => 422
+        .Some(.Answered { open: true }) => OPEN
+        .Some(_) => 202
+    }
+}
+
+/// Answers why it can't, or nothing.
+priv fn put_down(path: str, data: str) -> str needs { std.sys.Fs } {
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard) catch { _ => return "it isn't base64" }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o600) catch { _ => return "the disk failed" }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes) catch { _ => return "the disk failed" }
+    ""
+}

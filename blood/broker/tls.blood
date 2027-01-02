@@ -1,0 +1,246 @@
+/// TLS by the system's OpenSSL 3. It is loaded the first time a call needs it, so a broker that
+/// has done nothing yet starts faster and is a seventh of the size in memory.
+namespace harness.broker
+
+extern service Ssl {
+    priv fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen";
+    priv fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym";
+    // Each takes the function's address first. Contexts and sessions are passed as addresses.
+    @indirect priv fn init(f: u64, options: u64, settings: u64) -> i32;
+    @indirect priv fn method(f: u64) -> u64;
+    @indirect priv fn make(f: u64, from: u64) -> u64;
+    @indirect priv fn drop(f: u64, what: u64);
+    @indirect priv fn control(f: u64, on: u64, command: i32, value: i64, extra: u64) -> i64;
+    @indirect priv fn control_name(f: u64, on: u64, command: i32, value: i64, name: std.ffi.CStr) -> i64;
+    @indirect priv fn set_verify(f: u64, ctx: u64, mode: i32, callback: u64);
+    @indirect priv fn trust_default(f: u64, ctx: u64) -> i32;
+    @indirect priv fn trust_file(f: u64, ctx: u64, path: std.ffi.CStr) -> i32;
+    @indirect priv fn set_alpn(f: u64, ctx: u64, list: [u8]) -> i32;
+    @indirect priv fn set_fd(f: u64, ssl: u64, fd: i32) -> i32;
+    @indirect priv fn set_host(f: u64, ssl: u64, name: std.ffi.CStr) -> i32;
+    @indirect priv fn ask(f: u64, ssl: u64) -> i32;
+    @indirect priv fn read(f: u64, ssl: u64, mut into: [u8]) -> i32;
+    @indirect priv fn write(f: u64, ssl: u64, bytes: [u8]) -> i32;
+    @indirect priv fn error_of(f: u64, ssl: u64, result: i32) -> i32;
+    @indirect priv fn verdict(f: u64, ssl: u64) -> i64;
+    @indirect priv fn clear_errors(f: u64);
+}
+
+const RTLD_NOW: i32 = 2
+/// Leaves /etc/ssl/openssl.cnf and OPENSSL_CONF unread: they can load other code.
+const NO_CONFIG: u64 = 0x80
+const VERIFY_PEER: i32 = 1
+const SET_MODE: i32 = 33
+const SET_SERVER_NAME: i32 = 55
+const SET_MIN_VERSION: i32 = 123
+const TLS_1_2: i64 = 0x0303
+/// Partial writes, from a buffer that may move, and no buffers kept while a session is quiet.
+const MODES: i64 = 0x13
+
+/// The OpenSSL functions the broker uses: all of them.
+@derive(Copy)
+struct Calls {
+    session: u64
+    free: u64
+    control: u64
+    set_fd: u64
+    set_host: u64
+    connect: u64
+    read: u64
+    write: u64
+    shutdown: u64
+    error_of: u64
+    verdict: u64
+    clear_errors: u64
+    trust_bundle: u64
+}
+
+/// OpenSSL, loaded, with the certificates to trust.
+@derive(Copy)
+pub struct Tls {
+    priv ctx: u64
+    priv calls: Calls
+    /// Whether every certificate that may be trusted has been read.
+    priv trusts_all: bool
+}
+
+/// One connection's TLS. Its keys are wiped when it is closed.
+pub linear struct Session {
+    priv ssl: u64
+    priv calls: Calls
+    /// Whether it started with every certificate that may be trusted.
+    priv trusts_all: bool
+}
+
+/// What one read or write did.
+@derive(Eq, Show, Copy)
+pub enum Moved {
+    Some(u64)
+    /// Nothing until the socket can be read.
+    WaitsToRead
+    /// Nothing until the socket can be written.
+    WaitsToWrite
+    /// The other side ended the connection properly.
+    Ended
+    Broken
+}
+
+/// OpenSSL can't be used, and why.
+@derive(Eq, Show)
+pub struct NoTls { pub why: str }
+
+/// Loads OpenSSL. With a `ca_file`, only what it signs is trusted.
+pub fn Tls.load(ca_file: Option<str>) -> Tls needs { Ssl } fails { NoTls } {
+    let library = Ssl.dlopen(c"libssl.so.3", RTLD_NOW)
+    if library == 0 { fail NoTls { why: "OpenSSL 3 (libssl.so.3) isn't installed" } }
+    let calls = Calls {
+        session: find(library, c"SSL_new")?,
+        free: find(library, c"SSL_free")?,
+        control: find(library, c"SSL_ctrl")?,
+        set_fd: find(library, c"SSL_set_fd")?,
+        set_host: find(library, c"SSL_set1_host")?,
+        connect: find(library, c"SSL_connect")?,
+        read: find(library, c"SSL_read")?,
+        write: find(library, c"SSL_write")?,
+        shutdown: find(library, c"SSL_shutdown")?,
+        error_of: find(library, c"SSL_get_error")?,
+        verdict: find(library, c"SSL_get_verify_result")?,
+        clear_errors: find(library, c"ERR_clear_error")?,
+        trust_bundle: find(library, c"SSL_CTX_set_default_verify_file")?,
+    }
+    let ready = Ssl.init(find(library, c"OPENSSL_init_ssl")?, NO_CONFIG, 0)
+    let ctx = Ssl.make(find(library, c"SSL_CTX_new")?, Ssl.method(find(library, c"TLS_client_method")?))
+    if ready != 1 || ctx == 0 { fail NoTls { why: "OpenSSL didn't start" } }
+
+    let control = find(library, c"SSL_CTX_ctrl")?
+    let version_set = Ssl.control(control, ctx, SET_MIN_VERSION, TLS_1_2, 0)
+    let _ = Ssl.control(control, ctx, SET_MODE, MODES, 0)
+    Ssl.set_verify(find(library, c"SSL_CTX_set_verify")?, ctx, VERIFY_PEER, 0)
+    let alpn_failed = Ssl.set_alpn(find(library, c"SSL_CTX_set_alpn_protos")?, ctx, b"\x08http/1.1")
+    if version_set != 1 || alpn_failed != 0 { fail NoTls { why: "OpenSSL refused the broker's settings" } }
+
+    let trusted = if ca_file is .Some(path) {
+        trust_only(find(library, c"SSL_CTX_load_verify_file")?, ctx, path)
+    } else {
+        // The folder is read one certificate at a time, as needed. The whole bundle takes 18 ms and
+        // a megabyte, so it waits until the folder turns out not to be enough.
+        Ssl.trust_default(find(library, c"SSL_CTX_set_default_verify_dir")?, ctx) == 1
+    }
+    Ssl.clear_errors(calls.clear_errors)
+    if !trusted { fail NoTls { why: "the trusted certificates can't be read" } }
+    Tls { ctx, calls, trusts_all: ca_file.is_some() }
+}
+
+priv fn find(library: u64, name: std.ffi.CStr) -> u64 needs { Ssl } fails { NoTls } {
+    let f = Ssl.dlsym(library, name)
+    if f == 0 { fail NoTls { why: "this OpenSSL lacks a function the broker needs" } }
+    f
+}
+
+priv fn trust_only(f: u64, ctx: u64, path: str) -> bool needs { Ssl } {
+    provide { std.mem.Arena } {
+        let file = std.ffi.CStr.from_str(path) catch { _ => return false }
+        Ssl.trust_file(f, ctx, file) == 1
+    }
+}
+
+/// Reads the system's whole bundle of certificates, unless that has been done.
+pub fn Tls.trust_more(mut t: Tls) needs { Ssl } {
+    if t.trusts_all { return }
+    t.trusts_all = true
+    let _ = Ssl.trust_default(t.calls.trust_bundle, t.ctx)
+    Ssl.clear_errors(t.calls.clear_errors)
+}
+
+/// Starts TLS on a connected socket. The certificate must be valid for `host`.
+pub fn Tls.open(t: Tls, fd: std.os.Fd, host: str) -> Option<Session> needs { Ssl } {
+    let ssl = Ssl.make(t.calls.session, t.ctx)
+    if ssl == 0 { return .None }
+    let session = Session { ssl, calls: t.calls, trusts_all: t.trusts_all }
+    if Ssl.set_fd(t.calls.set_fd, ssl, fd.borrow().raw_fd()) == 1 && session.expect(host) {
+        return .Some(move session)
+    }
+    session.close()
+    .None
+}
+
+/// Says which host the certificate must be for, and asks for it by name.
+priv fn Session.expect(s: Session, host: str) -> bool needs { Ssl } {
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(host) catch { _ => return false }
+        if Ssl.set_host(s.calls.set_host, s.ssl, name) != 1 { return false }
+        // An address has no server name to send.
+        let is_address = (try std.sys.IpAddr.parse_bytes(host)).is_ok()
+        is_address || Ssl.control_name(s.calls.control, s.ssl, SET_SERVER_NAME, 0, name) == 1
+    }
+}
+
+/// Goes on with the handshake. `.Some` means it is done and the certificate was good.
+pub fn Session.shake(s: Session) -> Moved needs { Ssl } {
+    let result = Ssl.ask(s.calls.connect, s.ssl)
+    if result == 1 { .Some(0) } else { s.explain(result) }
+}
+
+/// Reads at most `into.len()` bytes, which must fit an `i32`.
+pub fn Session.read(s: Session, mut into: [u8]) -> Moved needs { Ssl } {
+    let n = Ssl.read(s.calls.read, s.ssl, mut into)
+    if n > 0 { .Some(n.to_u64()) } else { s.explain(n) }
+}
+
+pub fn Session.write(s: Session, bytes: [u8]) -> Moved needs { Ssl } {
+    let n = Ssl.write(s.calls.write, s.ssl, bytes[..std.num.min(bytes.len(), 1_048_576)])
+    if n > 0 { .Some(n.to_u64()) } else { s.explain(n) }
+}
+
+priv fn Session.explain(s: Session, result: i32) -> Moved needs { Ssl } {
+    match Ssl.error_of(s.calls.error_of, s.ssl, result) {
+        2 => .WaitsToRead
+        3 => .WaitsToWrite
+        6 => .Ended
+        _ => {
+            // An error left behind would be blamed on the next session.
+            Ssl.clear_errors(s.calls.clear_errors)
+            .Broken
+        }
+    }
+}
+
+/// Why the certificate was refused, or `.None` if that isn't what went wrong.
+pub fn Session.distrust(s: Session) -> Option<Distrust> needs { Ssl } {
+    match Ssl.verdict(s.calls.verdict, s.ssl) {
+        0 => .None
+        2 | 18 | 19 | 20 | 21 if !s.trusts_all => .Some(.Unsure)
+        2 | 20 | 21 => .Some(.UnknownIssuer)
+        9 => .Some(.NotYetValid)
+        10 => .Some(.Expired)
+        18 | 19 => .Some(.SelfSigned)
+        62 | 64 => .Some(.WrongHost)
+        _ => .Some(.Invalid)
+    }
+}
+
+@derive(Eq, Show, Copy)
+pub enum Distrust {
+    /// Its issuer wasn't found, but not every trusted certificate has been read.
+    Unsure
+    UnknownIssuer, NotYetValid, Expired, SelfSigned, WrongHost, Invalid
+}
+
+pub fn Distrust.why(d: Distrust) -> str {
+    match d {
+        .Unsure | .UnknownIssuer => "the provider's certificate is from an unknown issuer"
+        .NotYetValid => "the provider's certificate isn't valid yet"
+        .Expired => "the provider's certificate has expired"
+        .SelfSigned => "the provider's certificate is self-signed"
+        .WrongHost => "the provider's certificate is for another host"
+        .Invalid => "the provider's certificate is invalid"
+    }
+}
+
+/// Tells the other side we are done, if the socket will take it, and frees the session.
+pub fn Session.close(move s: Session) needs { Ssl } {
+    let Session { ssl, calls, .. } = move s
+    let _ = Ssl.ask(calls.shutdown, ssl)
+    Ssl.drop(calls.free, ssl)
+    Ssl.clear_errors(calls.clear_errors)
+}

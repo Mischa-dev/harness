@@ -1,0 +1,22 @@
+[
+  { "name": "an answer that is fine goes out as it is",
+    "loop": { "text": "What is 2 + 2?" },
+    "host": [{ "ask": "What is 2 + 2?", "gives": "4" }, { "ask": "Does the answer leave out", "gives": "OK." }],
+    "gives": "4", "keeps": { "talk": [{ "asked": "What is 2 + 2?", "answered": "4" }] } },
+  { "name": "one that isn't is asked for again, after using a tool",
+    "loop": { "text": "How long are a.txt and b.txt?" },
+    "host": [
+      { "ask": "How long are", "gives": { "calls": [{ "name": "read", "args": { "path": "a.txt" } }] } },
+      { "call": "read", "args": { "path": "a.txt" }, "gives": "three\nshort\nlines" },
+      { "ask": "three", "gives": "a.txt has 3 lines." },
+      { "ask": "Does the answer leave out", "gives": "It says nothing about b.txt." },
+      { "ask": "nothing about b.txt", "gives": "a.txt has 3 lines, and I couldn't find b.txt." }
+    ],
+    "gives": "a.txt has 3 lines, and I couldn't find b.txt." },
+  { "name": "it knows the last turns", "kept": { "talk": [{ "asked": "I am Bo.", "answered": "Hello Bo." }] },
+    "loop": { "text": "Who am I?" },
+    "host": [{ "ask": "Who am I?", "gives": "Bo" }, { "ask": "Does the answer", "gives": "OK" }],
+    "gives": "Bo",
+    "keeps": { "talk": [{ "asked": "I am Bo.", "answered": "Hello Bo." }, { "asked": "Who am I?", "answered": "Bo" }] } },
+  { "name": "forgets when told to", "command": "fresh", "kept": { "talk": [1] }, "gives": "Forgotten.", "keeps": { "talk": null } }
+]

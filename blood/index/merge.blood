@@ -1,0 +1,76 @@
+/// Making one segment out of several.
+namespace harness.index
+
+/// One segment with everything in these, which are in order: every id in the first is lower than
+/// every id in the second. The result has the same bytes as one that was built at once.
+pub fn merge(segments: [Segment]) -> Vec<u8> fails { Problem } {
+    let parts = [s.clone() for s in segments if s.docs > 0]
+    let ids: Vec<u64> = []
+    let times: Vec<i64> = []
+    let starts: Vec<u64> = []
+    let letters: u64 = 0
+    let terms: u64 = 0
+    for s in parts {
+        starts.push(ids.len())
+        for place in 0..s.docs {
+            let (id, time) = s.doc(place)
+            if ids.len() > 0 && id <= ids[ids.len() - 1] { fail .Order }
+            ids.push(id)
+            times.push(time)
+        }
+        letters += s.table_at - s.words_at
+        terms += s.terms
+    }
+    if ids.len() >= MOST_BYTES { fail .Full }
+    let out = Writer.new(ids, times, letters, terms)
+    let at = [s.first() for s in parts]
+    let docs: Vec<u32> = []
+    let left = [s.terms for s in parts]
+    let damaged = false
+    // Few segments are merged at once, so looking at each of them for the next word is quick enough.
+    while lowest(parts, at) is .Some(first) {
+        let .Some(c) = at[first] else { break }
+        let word = parts[first].word(c)
+        docs.clear()
+        for i in 0..parts.len() {
+            let s = parts[i]
+            if at[i] is .Some(c) && s.word(c) == word {
+                let start = starts[i]
+                let places = s.places(c.places)
+                while places.step(s.bytes) is .Some((group, bits)) {
+                    let more = bits
+                    while more != 0 {
+                        let place = (start + group * 64 + more.trailing_zeros()).to_u32()
+                        // Damaged places can be out of order.
+                        if docs.len() > 0 && place <= docs[docs.len() - 1] { fail .Damaged }
+                        docs.push(place)
+                        more = more & (more - 1)
+                    }
+                }
+                if places.damaged { damaged = true }
+                left[i] = left[i].saturating_sub(1)
+                at[i] = s.after(c, places.next_word())
+                // Without this, a damaged segment could give the same word twice.
+                if at[i] is .Some(after) && !(std.bytes.cmp(word, s.word(after)) is .Less) { damaged = true }
+            }
+        }
+        if damaged || word.len == 0 { fail .Damaged }
+        out.add(word, docs)
+    }
+    // A damaged segment can seem to end early.
+    if (left.any { n => n != 0 }) { fail .Damaged }
+    out.finish()?
+}
+
+/// Which segment has the word that comes first.
+priv fn lowest(parts: Vec<Segment>, at: Vec<Option<Cursor>>) -> Option<u64> {
+    let out: Option<u64> = .None
+    let best: [u8] = []
+    for i in 0..parts.len() {
+        if at[i] is .Some(c) {
+            let word = parts[i].word(c)
+            if out is .None || std.bytes.cmp(word, best) is .Less { out = .Some(i); best = word }
+        }
+    }
+    out
+}

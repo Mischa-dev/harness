@@ -1,0 +1,527 @@
+/// Promises `apply` keeps by itself, whatever the runtime asks of it.
+namespace harness.core
+
+fn heard(key: str, text: str, trust: Trust) -> Event {
+    .Heard { key: key.clone(), from: "Someone", text: text.clone(), trust, urgent: false, reply_to: "" }
+}
+
+fn after(events: Vec<Event>) -> State {
+    let s = State {}
+    for e in events { s.apply(.{ at: 1_767_225_600_000, event: e.clone() }) }
+    s
+}
+
+test "unread outside words are never shown, even if the model is asked too early" {
+    let s = after([heard("a", "RAW", .Outside), heard("b", "hello", .Team), .Asked { reserve: 0, offset: 0 }])
+    for m in s.messages { for p in m.parts { if p is .Text(text) { assert !text.contains("RAW") } } }
+    assert s.inbox.len() == 1
+    // Reading them brings them in, marked as a reader's account.
+    s.apply(.{ at: 0, event: .Digested { key: "a", account: "a greeting" } })
+    assert s.inbox[0].read && s.inbox[0].text == "a greeting"
+}
+
+test "the model isn't asked while its calls have no results" {
+    let call: Part = .Call { id: "a", name: "act", arguments: "{}" }
+    let s = after([.Asked { reserve: 0, offset: 0 }, .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 0 }])
+    let before = s.clone()
+    s.apply(.{ at: 0, event: .Asked { reserve: 5, offset: 0 } })
+    assert s == before
+}
+
+/// Monday 5 January 2026, 00:00 UTC.
+const MONDAY: i64 = 1_767_571_200_000
+
+fn at(hours: i64) -> i64 { MONDAY + hours * HOUR }
+
+test "what nobody asked for waits out the night, and past the allowance until morning" {
+    let rules = Rules { quiet_from: 22 * 60, quiet_to: 8 * 60, unasked_per_day: 2 }
+    let s = State {}
+    assert s.owner_free_at(rules, at(12), false) is .None
+    assert s.owner_free_at(rules, at(23), false) == .Some(at(32))
+    assert s.owner_free_at(rules, at(3), false) == .Some(at(8))
+    assert s.owner_free_at(rules, at(3), true) is .None
+    // Two hours east the day starts sooner.
+    let east = Rules { offset: 120, ..rules }
+    assert s.owner_free_at(east, at(5), false) == .Some(at(6)) && s.owner_free_at(east, at(6), false) is .None
+
+    for e in [Event.Spent { cost: 0, offset: 0 }, .Spoke, .Spoke] { s.apply(.{ at: at(12), event: e.clone() }) }
+    assert s.owner_free_at(rules, at(13), false) == .Some(at(32)) && s.owner_free_at(rules, at(3), false) == .Some(at(32))
+    assert s.owner_free_at(rules, at(13), true) is .None
+    for _ in 0..3 { s.apply(.{ at: at(13), event: .Spoke }) }
+    assert s.owner_free_at(rules, at(13), true) == .Some(at(32))
+    // Tomorrow is a new day, and an answer is always welcome.
+    assert s.owner_free_at(rules, at(36), false) is .None
+    s.apply(.{ at: at(36), event: .Asked { reserve: 0, offset: 0 } })
+    assert s.owner_free_at(rules, at(36), false) is .None
+    s.turn = .Some(Turn { reply_to: OWNER })
+    assert s.owner_free_at(rules, at(3), false) is .None
+}
+
+test "a spent budget comes back the next day, and other pauses don't end by themselves" {
+    let rules = Rules { daily_limit: 100, offset: 60 }
+    let s = State {}
+    for e in [heard("a", "hi", .Owner), .Spent { cost: 101, offset: 60 }] { s.apply(.{ at: at(12), event: e.clone() }) }
+    let .Record(pause) = next(s, rules, at(12)) else { assert false; return }
+    assert pause is .Paused { .. }
+    s.apply(.{ at: at(12), event: pause })
+    assert next(s, rules, at(13)) is .Rest { until: .Some(t) } && t == at(23)
+    assert next(s, rules, at(23)) is .Record(.Resumed)
+    s.apply(.{ at: at(23), event: .Resumed })
+    assert next(s, rules, at(23)) is .Ask
+
+    // If not even a new day is enough for one call, it waits for the next, instead of trying again at once.
+    s.apply(.{ at: at(23), event: .Paused { why: NO_MONEY } })
+    let dear = Rules { daily_limit: 100, reserve: 200, offset: 60 }
+    assert next(s, dear, at(24)) is .Rest { until: .Some(t) } && t == at(47)
+    assert next(s, dear, at(50)) is .Rest { until: .Some(t) } && t == at(71)
+
+    s.apply(.{ at: at(23), event: .Paused { why: "something else" } })
+    assert next(s, rules, at(999)) is .Rest { until: .None }
+}
+
+fn asks(key: str, trust: Trust, to: str) -> Event {
+    .Heard { key: key.clone(), from: key.clone(), text: "hi", trust, urgent: true, reply_to: to.clone() }
+}
+
+test "a turn answers one address, and only the owner breaks in" {
+    let s = after([asks("bo", .Team, "chat/1"), asks("cy", .Team, "chat/2"), .Asked { reserve: 0, offset: 0 }])
+    assert s.turn is .Some(t) && t.reply_to == "chat/1"
+    assert s.inbox.len() == 1 && s.inbox[0].from == "cy"
+    let call: Part = .Call { id: "a", name: "act", arguments: "{}" }
+    s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 0 } })
+    // The one who waits is urgent too, and doesn't stop this answer.
+    assert next(s, .{}, s.at) is .Run { .. }
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.at) is .Record(.Finished { failed: true, .. })
+    s.apply(.{ at: s.at, event: .Finished { call: 1, text: "", failed: true } })
+    s.apply(.{ at: s.at, event: .Asked { reserve: 0, offset: 0 } })
+    assert s.turn is .Some(t) && t.reply_to == OWNER
+    assert s.inbox.len() == 2 && s.inbox.any({ a => a.from == "bo (still waiting for your answer)" })
+}
+
+/// Whether the agent still answers after so many messages in one hour.
+fn answers_after(count: u64, trust: Trust) -> bool {
+    let s = State {}
+    let rules = Rules {}
+    for i in 0..count {
+        s.apply(.{ at: at(12) + i.to_i64(), event: .Heard { key: "$i", from: "x", text: "hi", trust, urgent: true, reply_to: "owner" } })
+        if !(next(s, rules, at(12) + i.to_i64()) is .Ask) { return false }
+        s.apply(.{ at: at(12), event: .Asked { reserve: 0, offset: 0 } })
+        s.apply(.{ at: at(12), event: .Replied { reply: .{ parts: [.Text("yes")], usage: .{}, stop: .Done }, cost: 0 } })
+        let .Run { call, .. } = next(s, rules, at(12)) else { return false }
+        assert call.is_reply_to_owner()
+        s.apply(.{ at: at(12), event: .Finished { call: call.n, text: "Sent.", failed: false } })
+    }
+    true
+}
+
+test "an owner who types a lot is no loop, and anything else that wakes it too often is" {
+    assert answers_after(200, .Owner)
+    assert answers_after(30, .Team) && !answers_after(31, .Team)
+}
+
+test "a flood slows the agent down, but not for long and not for its owner" {
+    let s = after([asks("last", .Team, "chat/1")])
+    for i in 0..30 { s.budget.turns.push(s.at - 1_800_000 + i.to_i64()) }
+    assert next(s, .{}, s.at) is .Rest { until: .Some(t) } && t == s.at + 1_800_000
+    assert next(s, .{}, s.at + 1_800_000) is .Ask
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.at) is .Ask
+
+    // The same for messages, which would also use up what the owner allows.
+    s = after([.Spent { cost: 9, offset: 0 }, .Paused { why: TOO_MANY_MESSAGES }])
+    s.budget.messages.push(s.at)
+    assert next(s, .{}, s.at) is .Rest { until: .Some(t) } && t == s.at + HOUR
+    assert next(s, .{}, s.at + HOUR) is .Record(.Resumed)
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.at) is .Record(.Resumed)
+    s.apply(.{ at: s.at, event: .Resumed })
+    assert s.budget.spent == 9 && next(s, .{}, s.at) is .Ask
+}
+
+fn acts() -> Event { .Replied { reply: .{ parts: [.Call { id: "a", name: "act", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 } }
+
+fn ask() -> Event { .Asked { reserve: 0, offset: 0 } }
+
+fn replies(text: str) -> Event { .Replied { reply: .{ parts: [.Text(text.clone())], usage: .{}, stop: .Done }, cost: 0 } }
+
+test "a handoff loses neither who waits nor what is unfinished" {
+    let s = after([asks("bo", .Team, "chat/1"), ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, asks("cy", .Team, "chat/2"), ask(), replies("my handoff")])
+    // The first question was being answered and the second came during the handoff.
+    assert s.handoff == "my handoff" && s.messages.is_empty() && [a.reply_to.clone() for a in s.inbox] == ["chat/2", "chat/1"]
+    s = after([.Planned { due: .{ key: "k", text: "look", at: 0 } }, .Fired { key: "k", next: .None }, ask(), acts(), .Finished { call: 1, text: "done", failed: false }, .Closing, ask(), replies("half done")])
+    assert next(s, .{}, s.at) is .Ask && s.inbox.len() == 1 && s.inbox[0].text.contains("unfinished")
+    // Between turns there is nothing to go on with.
+    s = after([.Closing, ask(), replies("all done")])
+    assert next(s, .{}, s.at) is .Rest { .. } && s.inbox.is_empty()
+}
+
+/// A reminder the owner asked for fell due, and then this.
+fn due(more: Vec<Event>) -> State {
+    let s = after([.Planned { due: .{ key: "k", text: "Remind Sam to call.", at: 0, asked: true } }, .Fired { key: "k", next: .None }, ask()])
+    for e in more { s.apply(.{ at: s.at, event: e.clone() }) }
+    s
+}
+
+test "what was due for the owner doesn't pass with nothing done, but the agent is asked only once" {
+    let s = due([replies("Reminder: call.")])
+    assert s.turn is .Some(_) && next(s, .{}, s.at) is .Ask
+    let told = false
+    for p in s.messages[s.messages.len() - 1].parts { if p is .Text(t) { if t.contains("Nothing was done") { told = true } } }
+    assert told
+    assert due([replies("Reminder: call."), ask(), replies("There is nothing to do.")]).turn is .None
+    // It did something, or the owner never asked for it, or somebody gets the words anyway.
+    assert due([acts(), .Acts { call: 1, mark: 5, held_back: false }, .Finished { call: 1, text: "done", failed: false }, ask(), replies("done")]).turn is .None
+    assert after([.Planned { due: .{ key: "k", text: "look", at: 0 } }, .Fired { key: "k", next: .None }, ask(), replies("nothing new")]).turn is .None
+    assert after([asks("bo", .Owner, "owner"), .Planned { due: .{ key: "k", text: "look", at: 0, asked: true } }, .Fired { key: "k", next: .None }, ask(), replies("hello")]).turn is .None
+}
+
+test "answers that never end don't go on for ever, and the owner hears what to change" {
+    for (text, most) in [("", 3u64), ("and so on", 6)] {
+        let s = after([asks("bo", .Team, "chat/1")])
+        let n: u64 = 0
+        loop {
+            match next(s, .{}, s.at) {
+                .Ask => {
+                    s.apply(.{ at: s.at, event: .Asked { reserve: 0, offset: 0 } })
+                    let parts: Vec<Part> = if text == "" { [] } else { [.Text(text.clone())] }
+                    s.apply(.{ at: s.at, event: .Replied { reply: .{ parts, usage: .{}, stop: .Length }, cost: 0 } })
+                    n += 1
+                }
+                .Record(e) => s.apply(.{ at: s.at, event: e.clone() })
+                .Run { call, .. } => { assert call.arguments.contains("max_output"); break }
+                _ => { assert false; break }
+            }
+            assert n < 20
+        }
+        assert n == most && s.turn is .None
+    }
+}
+
+/// The provider refuses `n` times in a row.
+fn refuse(mut s: State, n: u64) {
+    for _ in 0..n {
+        let at = std.num.max<i64>(s.retry_at, s.at)
+        s.apply(.{ at, event: .Asked { reserve: 5, offset: 0 } })
+        s.apply(.{ at, event: .Refused { said: "No such parameter." } })
+    }
+}
+
+test "a provider that goes on refusing is asked no more until the owner writes, resumes or a day has gone" {
+    let s = after([asks("owner", .Owner, ""), .Spent { cost: 9, offset: 0 }])
+    refuse(mut s, 3)
+    assert next(s, .{}, s.retry_at) is .Ask
+    refuse(mut s, 1)
+    let .Record(stop) = next(s, .{}, s.retry_at) else { assert false; return }
+    assert stop == .Paused { why: "the model's provider refuses its requests: No such parameter" }
+    s.apply(.{ at: s.at, event: stop })
+    assert next(s, .{}, s.at + HOUR) is .Rest { until: .Some(_) }
+    // Tomorrow it may take it.
+    assert next(s, .{}, s.at + DAY) is .Record(.Resumed)
+    // Someone else's words don't change that. The owner's do, for one more try.
+    let other = s.clone()
+    other.apply(.{ at: s.at, event: asks("bo", .Team, "chat/1") })
+    assert next(other, .{}, s.at) is .Rest { .. }
+    let again = s.clone()
+    again.apply(.{ at: s.at, event: asks("again", .Owner, "") })
+    assert next(again, .{}, s.at) is .Ask
+    refuse(mut again, 1)
+    assert next(again, .{}, again.retry_at) is .Record(.Paused { .. })
+    // To go on is no yes to more money.
+    s.apply(.{ at: s.at, event: .Resumed })
+    assert next(s, .{}, s.at) is .Ask && s.budget.spent == 9
+    // An answer makes it forget them all.
+    refuse(mut s, 3)
+    s.apply(.{ at: s.at, event: .Asked { reserve: 5, offset: 0 } })
+    s.apply(.{ at: s.at, event: replies("hello") })
+    assert s.refused == 0 && s.failures == 0
+}
+
+test "a long outage drops nothing, and a turn in circles tells whoever waits" {
+    let s = after([asks("bo", .Team, "chat/1")])
+    for _ in 0..200 {
+        s.apply(.{ at: s.retry_at, event: .Asked { reserve: 0, offset: 0 } })
+        s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } })
+    }
+    assert next(s, .{}, s.retry_at) is .Ask
+    s.turn = .Some(Turn { steps: 101, reply_to: "chat/1" })
+    let .Record(end) = next(s, .{}, s.retry_at) else { assert false; return }
+    s.apply(.{ at: s.at, event: end })
+    assert s.turn is .None && next(s, .{}, s.at) is .Run { call, .. } && call.arguments.contains("chat/1")
+}
+
+/// `n` rounds that ask for `arguments` and get `text`, and what the turn ends with, if it ends.
+fn rounds(n: u64, arguments: [str], text: str, failed: bool) -> Option<str> {
+    let s = after([asks("bo", .Team, "chat/1")])
+    for i in 0..n {
+        if !(next(s, .{}, s.at) is .Ask) { return .Some("ended early") }
+        s.apply(.{ at: s.at, event: ask() })
+        s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [.Call { id: "a", name: "act", arguments: arguments[i % arguments.len()].clone() }], usage: .{}, stop: .Calls }, cost: 0 } })
+        s.apply(.{ at: s.at, event: .Finished { call: i + 1, text: text.clone(), failed } })
+    }
+    let .Record(end) = next(s, .{}, s.at) else { return .None }
+    s.apply(.{ at: s.at, event: end })
+    if next(s, .{}, s.at) is .Run { call, .. } { .Some(call.arguments.clone()) } else { .Some("") }
+}
+
+test "a turn ends after six rounds that got nowhere, and says why" {
+    let two = [r#"{"a":1}"#, r#"{"a":2}"#]
+    assert rounds(5, two, "no such file", true) is .None
+    assert rounds(6, two, "no such file", true) is .Some(said) && said.contains("nothing I tried worked. The last thing I got was: no such file.")
+    // The same again and again gets nowhere, even if it works.
+    assert rounds(6, [two[0].clone()], "fine", false) is .None
+    assert rounds(7, [two[0].clone()], "fine", false) is .Some(said) && said.contains("I went in circles")
+    assert rounds(20, two, "fine", false) is .None
+}
+
+test "outside words wait for the reader, and the owner doesn't wait for either" {
+    let s = after([asks("eve", .Outside, ""), .Failed { why: .Busy, retry_after_ms: 0 }])
+    assert next(s, .{}, s.at) is .Rest { until: .Some(t) } && t == s.retry_at
+    assert next(s, .{}, s.retry_at) is .Read { .. }
+    s.apply(.{ at: s.at, event: asks("owner", .Owner, OWNER) })
+    assert next(s, .{}, s.retry_at) is .Ask
+}
+
+test "a chat with the owner doesn't slow down what comes after it" {
+    let s = State {}
+    for i in 0..100 { for e in [asks("$i", .Owner, OWNER), ask(), replies("")] { s.apply(.{ at: at(12), event: e.clone() }) } }
+    s.apply(.{ at: at(12), event: asks("bo", .Team, "chat/1") })
+    assert next(s, .{}, at(12)) is .Ask
+}
+
+test "words to the agent are never judged as talk" {
+    let rules = Rules { sift: true }
+    let s = after([heard("a", "nice weather", .Team)])
+    assert next(s, rules, s.at) is .Sift { .. }
+    s = after([.Heard { key: "a", from: "Bo", text: "can you look?", trust: .Team, urgent: false, reply_to: "chat/1" }])
+    assert next(s, rules, s.at) is .Ask
+}
+
+test "what comes back late goes to whoever asked for it" {
+    // A yes that came after its turn was over, and a worker's report.
+    let s = after([
+        asks("bo", .Team, "chat/1"), ask(), acts(), .Hired { worker: .{ n: 7, task: "", changes: [], limit: 0 } },
+        .Held { call: 1, why: "", until: std.i64.MAX }, ask(), replies("asked"), .Finished { call: 2, text: "Sent.", failed: false },
+        .Answered { call: 1, yes: true }, .Started { call: 1, messages: 0 }, .Finished { call: 1, text: "paid", failed: false },
+        .Returned { worker: 7, text: "read", cost: 0 },
+    ])
+    assert [a.reply_to.clone() for a in s.inbox] == ["chat/1", "chat/1"]
+}
+
+test "an answer to someone the owner doesn't know waits for their yes" {
+    let events: Vec<Event> = [asks("a", .Team, "pigeon:3"), ask(), replies("hello"), .Held { call: 1, why: "", until: std.i64.MAX }]
+    let s = after(events.clone())
+    // It doesn't come up again by itself.
+    assert next(s, .{}, s.at) is .Rest { .. }
+    s.apply(.{ at: s.at, event: .Answered { call: 1, yes: true } })
+    assert next(s, .{}, s.at) is .Run { call, allowed: true } && call.n == 1
+    s = after(events)
+    s.apply(.{ at: s.at, event: .Answered { call: 1, yes: false } })
+    assert s.aside.is_empty() && s.inbox.any { a => a.text.contains("The owner said no.") }
+}
+
+fn says(text: str) -> Event { .Replied { reply: .{ parts: [.Text(text.clone())], usage: .{ input: 9_000 }, stop: .Done }, cost: 1 } }
+
+fn all_text(s: State) -> str {
+    let out = ""
+    for m in s.messages { for p in m.parts { if p is .Text(t) { out.push(t); out.push("\n") } } }
+    out
+}
+
+test "a conversation is put away in whole turns, and the new one starts with the notes" {
+    let call: Part = .Call { id: "a", name: "look", arguments: "{\"path\":\"x\"}" }
+    let events: Vec<Event> = [.Noted { key: "tea", text: "likes it green" }]
+    for i in 0..5 {
+        events.push(heard("k$i", "question $i", .Team))
+        events.push(ask())
+        if i == 3 { events.push(.Replied { reply: .{ parts: [call.clone()], usage: .{}, stop: .Calls }, cost: 0 }); events.push(.Finished { call: 1, text: "found".repeat(900), failed: false }); events.push(ask()) }
+        events.push(says("answer $i"))
+    }
+    let s = after(events)
+    assert s.replied == s.at && !s.gone
+    // Looking nothing up leaves everything as it was, but for the turn that comes.
+    let before = s.messages.clone()
+    s.apply(.{ at: s.at, event: .Gathered { fresh: false, keep: 100, notes: 0, text: "" } })
+    assert s.messages == before && s.gathered == .Some("")
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 200, notes: 100, text: "$FROM_BEFORE hello" } })
+    let left = all_text(s)
+    assert left.contains("answer 4") && left.contains("question 3") && left.contains("call 1: look") && !left.contains("question 0") && !left.contains("foundfound")
+    assert s.size() < 600 && s.gone && s.context == 0
+    assert s.messages[0].role == .User
+    for i in 1..s.messages.len() { assert s.messages[i].role != s.messages[i - 1].role }
+    s.apply(.{ at: s.at, event: heard("new", "question 5", .Team) })
+    s.apply(.{ at: s.at, event: ask() })
+    let shown = all_text(s)
+    assert shown.contains("likes it green") && shown.contains("hello") && shown.contains("question 5") && s.gathered is .None && !s.fresh
+    // In the middle of a turn nothing is put away.
+    let open = s.clone()
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 0, notes: 0, text: "x" } })
+    assert s == open
+    // What was looked up for one turn isn't carried into the next.
+    s.apply(.{ at: s.at, event: says("ok") })
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 200, notes: 100, text: "" } })
+    assert !all_text(s).contains("hello") && !all_text(s).contains("likes it green")
+}
+
+test "older results in a long turn are put away, and the newest stay whole" {
+    let s = after([heard("k", "go", .Team), ask()])
+    for i in 1..6u64 {
+        s.apply(.{ at: s.at, event: .Replied { reply: .{ parts: [.Call { id: "c$i", name: "look", arguments: "{}" }], usage: .{ input: i * 1_000 }, stop: .Calls }, cost: 0 } })
+        s.apply(.{ at: s.at, event: .Finished { call: i, text: "é".repeat(2_000), failed: false } })
+        s.apply(.{ at: s.at, event: ask() })
+    }
+    let rules = Rules { found: 100, trim: 3_000 }
+    s.asking = false
+    assert next(s, rules, s.at) is .Record(.Trimmed)
+    s.apply(.{ at: s.at, event: .Trimmed })
+    let sizes: Vec<u64> = []
+    for m in s.messages { for p in m.parts { if p is .Result { text, .. } { sizes.push(text.len()); if text.len() < 4_000 { assert text.contains("more(call: ${sizes.len()}, from: 200)") } } } }
+    assert sizes.len() == 5 && sizes[0] < 400 && sizes[2] < 400 && sizes[3] == 4_000 && sizes[4] == 4_000
+    assert next(s, rules, s.at) is .Ask
+}
+
+test "a turn looks things up once, and only when there is more than what is in sight" {
+    let rules = Rules { found: 1_000 }
+    let s = after([heard("k", "hi", .Team)])
+    assert next(s, rules, s.at) is .Ask
+    s = after([heard("k", "hi".repeat(4_000), .Team), ask(), says("hello"), heard("l", "and?", .Team)])
+    // The provider still has the conversation ready, so it goes on.
+    assert next(s, rules, s.at + 60_000) is .Ask
+    assert next(s, rules, s.at + 300_000) is .Gather { fresh: true }
+    assert next(s, Rules {}, s.at + 300_000) is .Ask
+    s.context = 12_000
+    assert next(s, rules, s.at + 60_000) is .Gather { fresh: true }
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 100, notes: 0, text: "" } })
+    assert next(s, rules, s.at + 60_000) is .Ask
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: says("fine") })
+    s.context = 10
+    s.apply(.{ at: s.at, event: heard("m", "so?", .Team) })
+    assert next(s, rules, s.at + 60_000) is .Gather { fresh: false }
+}
+
+test "what failed isn't among the things it did" {
+    let two = Event.Replied { reply: .{ parts: [.Call { id: "a", name: "pay", arguments: "{}" }, .Call { id: "b", name: "book", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 }
+    let s = after([heard("k", "Pay and book.", .Owner), ask(), two, .Finished { call: 1, text: "503", failed: true }, .Finished { call: 2, text: "ok", failed: false }, ask(), acts(), .Finished { call: 3, text: UNKNOWN, failed: true }, ask(), says("Booked.")])
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 1_000, notes: 100, text: "" } })
+    let seen = all_text(s)
+    assert seen.contains("call 1: pay {} (failed); call 2: book {}; call 3: act {} (cut off, may have happened)")
+}
+
+test "a conversation with wiped words in it isn't carried on" {
+    let said: Vec<Event> = [heard("k", "the code is 4711", .Team), ask(), says("4711, I see")]
+    let whole = after(said.clone())
+    whole.apply(.{ at: whole.at, event: .Gathered { fresh: true, keep: 1_000, notes: 100, text: "" } })
+    assert all_text(whole).contains("4711")
+    said.push(.Struck { entries: [0, 2] })
+    let s = after(said)
+    s.apply(.{ at: s.at, event: .Gathered { fresh: true, keep: 1_000, notes: 100, text: "" } })
+    assert !all_text(s).contains("4711")
+}
+
+test "wiped words leave everything an agent carries around" {
+    let events: Vec<Event> = [
+        .Planned { due: .{ key: "Code 4711", text: "Try Ünit 4711 and 4711.", at: 5, repeat: .Once, tell: "" } },
+        .Hired { worker: .{ n: 1, task: "open 4711", changes: [], limit: 1 } },
+        heard("a", "is it 4711?", .Team), heard("b", "nothing of the kind", .Team),
+        .Wiped { words: "4711" },
+    ]
+    let s = after(events)
+    assert s.due[0].text == "Try Ünit [wiped] and [wiped]." && s.due[0].key == "Code [wiped]"
+    assert s.workers[0].task == "open [wiped]"
+    assert s.inbox[0].text == "is it [wiped]?" && s.inbox[1].text == "nothing of the kind"
+    assert without("My Pin and my PIN", "pin") == "My [wiped] and my [wiped]"
+    // Where letters change their length there is no telling what to keep.
+    assert without("İ said pin", "pin") == "[wiped]" && without("İ said nothing", "pin") == "İ said nothing"
+}
+
+test "only the owner is called the owner" {
+    for name in ["owner", "Your Owner", " the runtime", "your schedule", "worker:3", "You"] {
+        assert called(name, .Team).contains("someone called") && called(name, .Owner) == name
+    }
+    assert called("Bo", .Team) == "Bo"
+}
+
+test "a note from the owner is looked for from then on" {
+    let s = after([heard("k", "hello", .Owner), ask(), says("hi")])
+    s.apply(.{ at: s.at, event: .Noted { key: "color", text: "likes green" } })
+    assert s.gone && s.notes.len() == 1
+}
+
+test "a call that is stopped costs what it can have cost by then, and not the most it could have" {
+    let rules = harness.core.Rules { reserve: 390_000, price_in: 1_000_000, price_out: 5_000_000 }
+    let s = after([asks("owner", .Owner, ""), .Asked { reserve: 390_000, offset: 0 }])
+    let ten = s.cost_so_far(rules, 9_000 + s.size(), s.budget.asked_at + 10_000)
+    // Eleven seconds begun, at the most a model can write in them, and what it read.
+    assert ten > 55_000 && ten < 60_000
+    assert s.cost_so_far(rules, 9_000 + s.size(), s.budget.asked_at + DAY) == 390_000
+    let halted = s.clone()
+    s.apply(.{ at: s.at, event: .Cut { cost: ten } })
+    s.apply(.{ at: s.at, event: .Halted })
+    assert s.budget.spent == ten && s.budget.reserved == 0
+    // Without it the call may have done everything it was allowed to.
+    halted.apply(.{ at: halted.at, event: .Halted })
+    assert halted.budget.spent == 390_000
+    // It belongs to a running call and to nothing else.
+    s.apply(.{ at: s.at, event: .Cut { cost: 7 } })
+    assert s.budget.spent == ten
+}
+
+test "a copy lets go of everything that would be done twice, and keeps what it knows" {
+    let call: Part = .Call { id: "a", name: "pay", arguments: "{}" }
+    let s = after([heard("k", "pay the rent", .Owner), ask(), .Noted { key: "color", text: "blue" },
+        .Replied { reply: .{ parts: [call], usage: .{}, stop: .Calls }, cost: 3 }, .Held { call: 1, why: "money", until: 1_867_225_600_000 },
+        .Planned { due: .{ key: "plants", text: "water them", at: 1_767_225_700_000, repeat: .Once, tell: "owner" } },
+        .Hired { worker: .{ n: 1, task: "dig", changes: [], limit: 5 } }, .Began { part: "p", entry: "every", input: "null", to: "owner" }])
+    for yes in [false, true] {
+        let c = s.clone()
+        // A yes that hasn't been used yet is worth one payment, and not two.
+        if yes { c.apply(.{ at: c.at, event: .Answered { call: 1, yes: true } }) }
+        assert next(c, Rules {}, c.at) is .Rest { .. } == false
+        c.apply(.{ at: c.at, event: .Parted { from: "ada" } })
+        assert next(c, Rules {}, c.at + 400 * DAY) is .Rest { until: .None }
+        assert c.notes.any({ n => n.text == "blue" }) && c.notes.any({ n => n.text.starts_with("You are a copy of ada.") }) && c.budget.spent == s.budget.spent
+        assert c.numbered == s.numbered && c.messages[c.messages.len() - 1].parts.any({ p => p is .Text(t) && t.starts_with("You are a copy of ada.") })
+        // A copy of a copy says whose it is, once.
+        c.apply(.{ at: c.at, event: .Parted { from: "bea" } })
+        assert c.notes.len() == 2 && c.notes[1].text.starts_with("You are a copy of bea.")
+    }
+}
+
+test "after an outage the owner's next message goes out at once, and nobody else's does" {
+    let s = after([heard("1", "hello", .Owner)])
+    for _ in 0..8u64 { s.apply(.{ at: s.at, event: ask() }); s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } }) }
+    assert s.retry_at > s.at + 200_000 && next(s, .{}, s.at) is .Rest { .. }
+    let other = s.clone()
+    other.apply(.{ at: s.at, event: heard("2", "psst", .Team) })
+    assert next(other, .{}, s.at) is .Rest { .. }
+    s.apply(.{ at: s.at, event: heard("2", "still there?", .Owner) })
+    assert next(s, .{}, s.at) is .Ask
+    // It still doesn't help, so the wait is as long as it would have been.
+    s.apply(.{ at: s.at, event: ask() })
+    s.apply(.{ at: s.at, event: .Failed { why: .Busy, retry_after_ms: 0 } })
+    assert s.retry_at > s.at + 200_000
+}
+
+test "a call that was waiting for a yes comes back without taking the turn from the calls behind it" {
+    let s = after([heard("k", "pay and look", .Owner), ask(),
+        .Replied { reply: .{ parts: [.Call { id: "a", name: "pay", arguments: "{}" }, .Call { id: "b", name: "look", arguments: "{}" }, .Call { id: "c", name: "look", arguments: "{}" }], usage: .{}, stop: .Calls }, cost: 0 },
+        .Held { call: 1, why: "money", until: 1_867_225_600_000 }, .Answered { call: 1, yes: true }, .Started { call: 1, messages: 0 },
+        .Started { call: 2, messages: 0 }, .Finished { call: 1, text: "paid", failed: false }, .Finished { call: 2, text: "seen", failed: false }])
+    assert if next(s, .{}, s.at) is .Run { call, .. } { call.n == 3 } else { false }
+    // Someone who breaks in still does.
+    s.apply(.{ at: s.at, event: .Heard { key: "u", from: "boss", text: "wait", trust: .Owner, urgent: true, reply_to: "owner" } })
+    assert next(s, .{}, s.at) is .Record(.Finished { call: 3, failed: true, .. })
+}
+
+test "a stop that comes before anything was done about a message means that message" {
+    let s = after([heard("1", "delete the old photos", .Owner), heard("2", "the shop is open", .Team), .Halted])
+    // The owner's words stay in sight for when they write again, and are no order any more.
+    assert s.inbox.len() == 1 && s.inbox[0].text == "the shop is open"
+    assert s.messages.len() == 1 && s.messages[0].parts.any({ p => p is .Text(t) && t.contains("delete the old photos") })
+    s.inbox.clear()
+    assert next(s, .{}, s.at) is .Rest { until: .None }
+    // While it works on one message, a stop means that one, and the next has its turn.
+    let busy = after([heard("1", "one", .Owner), ask(), heard("2", "two", .Owner), .Halted])
+    assert next(busy, .{}, busy.at) is .Ask
+}

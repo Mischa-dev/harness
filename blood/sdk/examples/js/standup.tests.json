@@ -1,0 +1,4 @@
+[
+  { "name": "says nothing when nothing is due", "every": "standup", "gives": "" },
+  { "name": "answers when asked", "command": "due", "gives": "Nothing is due." }
+]

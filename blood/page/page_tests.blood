@@ -1,0 +1,77 @@
+namespace harness.page
+
+priv fn at(text: str) -> std.url.Url { std.url.parse(text) catch { _ => { assert false; std.url.Url { text: "", scheme: "", userinfo: "", host: "", port: .None, path: "", query: .None, fragment: .None } } } }
+priv fn shown(html: str) -> str { read_html(html, at("https://a.example/dir/page")).text }
+
+test "a page becomes what a person would read" {
+    let p = read_html(r##"<!doctype html><HTML><head><title>The
+      Bakery</title><style>p { color: red }</style></head><body><nav><a href="/">Home</a></nav>
+      <h1>Opening   hours</h1><p>We open at <b>7</b>&nbsp;&amp; close at 6.<br>Not on <i>Mondays</i>.</p>
+      <script>document.write("<p>never</p>")</script><!-- a > b <p>nor this</p> -->
+      <ul><li>Bread<li>Cake</ul><a href='../order?a=1&amp;b=2'>Order here</a> <a href="#top">Up</a>
+      <img src=x alt="A loaf"><pre>  two
+    lines</pre></body>"##, at("https://a.example/dir/page"))
+    assert p.title == "The Bakery"
+    assert p.text == "# Opening hours\n\nWe open at 7 & close at 6.\nNot on Mondays.\n\n- Bread\n- Cake\nOrder here (https://a.example/order?a=1&b=2) Up [picture: A loaf]\n  two\n    lines"
+}
+
+test "only the main part, if the page says which it is" {
+    assert shown("<body>menu<main><p>news</p></main>footer") == "news"
+    assert shown("<body>a<mainframe>b</body>") == "ab"
+}
+
+test "tables, odd names and lone signs" {
+    assert shown("<table><tr><th>Item<th>Price</th></tr><tr><td>Bun</td><td>2&euro;</td></tr></table>") == "ItemPrice |\nBun | 2€ |"
+    assert shown("1 < 2 &&amp; &nosuch; &#65;&#x42;&#0; a&b;") == "1 < 2 && &nosuch; AB a&b;"
+    assert shown("<a href=\"javascript:alert(1)\">x</a> <a title=\"a > b\" href=https://b.example/>y</a>") == "x y (https://b.example/)"
+}
+
+test "nothing in a page breaks the reader" {
+    for piece in ["<", "</", "<a", "<a href", "<a href=", "<a href='", "<!--", "<script", "<script>", "<main", "</main>", "&", "&#", "&#x", "&#99999999999999999999;", "<li", "<pre>", "", "<title>", "<body"] {
+        for other in ["", "x", "<", ">", "'", "</script>", "<main>", "é"] { let _ = shown("$piece$other$piece"); let _ = shown("$other$piece$other") }
+    }
+}
+
+test "only addresses that anyone could reach" {
+    for a in ["8.8.8.8", "1.1.1.1", "172.32.0.1", "100.128.0.1", "2606:4700::1111"] { assert is_public(std.sys.IpAddr.parse(a)?) }
+    for a in [
+        "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "198.18.0.1", "192.0.0.1",
+        "::1", "::", "fe80::1", "fd00::1", "fc00::1", "::ffff:127.0.0.1", "::127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001:0:4136:e378::", "ff02::1",
+    ] { assert !is_public(std.sys.IpAddr.parse(a)?) }
+}
+
+test "addresses are plain, whatever they were written as" {
+    assert plain_address(" HTTPS://A.example:443/x/../y#part ")?.text == "https://a.example/y"
+    assert plain_address("http://2130706433/")?.host == "127.0.0.1"
+    assert plain_address("http://0x7f.1/")?.host == "127.0.0.1"
+    for bad in ["", "a.example", "file:///etc/passwd", "ftp://a.example", "gopher://a.example", "https://u:p@a.example/", "https://a.example@b.example/", "-o/x", "https://", "javascript:1"] {
+        assert (try plain_address(bad)) is .Err(_)
+    }
+}
+
+layer Names: std.sys.Dns {
+    fn resolve(host: str) -> Vec<str> fails { std.sys.DnsError } {
+        match host { "good.example" => ["93.184.216.34"], "mixed.example" => ["93.184.216.34", "10.0.0.1"], "none.example" => [], _ => ["127.0.0.1"] }
+    }
+}
+
+test "a name must lead to public places only" {
+    provide { Names } {
+        assert destination(at("https://good.example/"), false)? == "93.184.216.34"
+        for bad in ["https://mixed.example/", "https://inside.example/", "http://127.0.0.1/", "https://none.example/"] { assert (try destination(at(bad), false)) is .Err(_) }
+        assert destination(at("https://inside.example/"), true)? == "127.0.0.1"
+    }
+}
+
+test "the head of an answer" {
+    let raw = std.bytes.of_str("HTTP/1.1 103 Early\r\nlink: x\r\n\r\nHTTP/1.1 302 Found\r\nLocation: /b\r\nContent-Type: Text/HTML; charset=utf-8\r\n\r\nbody\r\n\r\nmore")
+    let b = std.bytes.Bytes.new(); b.push_bytes(raw)
+    let g = read_answer(mut b, "a.example")?
+    assert (g.status, g.location, g.kind) == (302, "/b", "text/html; charset=utf-8")
+    assert g.body.len() == 12
+    for bad in ["", "HTTP/1.1 200 OK\r\n", "nonsense\r\n\r\n", "\r\n\r\n"] { let b = std.bytes.Bytes.new(); b.push_str(bad); assert (try read_answer(mut b, "a.example")) is .Err(_) }
+}
+
+test "the title is said once, with a body or without" {
+    assert shown("<title>A</title><p>b") == "b"
+}

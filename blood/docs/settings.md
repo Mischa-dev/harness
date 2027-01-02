@@ -1,0 +1,153 @@
+# Every setting
+
+A home is a folder, `~/.harness` unless `HARNESS_HOME` names another. Everything in it is text you can edit. One setting is one line: a name, a space, a value. A line that starts with `#` is a comment, and nothing after a value is.
+
+`harness set quiet 22:00-08:00` changes one of an agent without opening the file, `harness set quiet -` takes it away, and `harness set` shows them. `harness check` finds mistakes and names the line. A change counts from the next turn on, but where it says otherwise here.
+
+- [`settings`](#settings): the models, for everyone
+- [`agents/NAME/settings`](#agentsnamesettings): what one agent may do
+- [`broker.settings`](#brokersettings): providers and keys
+- [`servers`](#servers): MCP servers
+- `people` and `channels/`: [channels.md](channels.md)
+- `agents/NAME/agent.md`: who the agent is, in plain words. It isn't a list of settings
+- `agents/NAME/skills/`: [building.md](building.md#3-teach-her)
+
+## `settings`
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `broker PATH` or `broker PORT` | `broker.sock` in the home | where the broker is |
+| `at_once 16` | 16 | how many agents may be awake at the same moment. Needs a restart |
+| `bwrap PATH` | `/usr/bin/bwrap` | what runs programs in a sandbox. Without it nothing is run |
+| `programs FOLDER` | | a folder with programs that parts and `run` may see, such as `/opt/node22`. May be repeated |
+| `model NAME` | | begins a model. All that follows is about it, up to the next `model` |
+
+### A model
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `path /main/v1/responses` | has to be there | the name of a `route` in `broker.settings`, then the provider's path |
+| `id NAME` | has to be there | what the provider calls it |
+| `format` | `anthropic` | `anthropic`, `openai` or `responses`. [Which one](building.md#which-format-a-model-speaks) |
+| `context 80000` | 80000 | tokens after which a conversation is put away, whatever else is set |
+| `max_output 8192` | 8192 | the longest answer. For a model that reasons, what it thinks counts too |
+| `input`, `output` | 0 | dollars for a million tokens. **Without them no limit in dollars holds** |
+| `cache_read`, `cache_write` | 0. With `responses`, the price of `input` | the same for what a provider keeps ready |
+| `cache 1h` | | how long Anthropic keeps it ready |
+| `pictures yes` | `no` | whether it can see |
+| `send NAME JSON` | | a field of the provider's own, such as `send reasoning_effort "low"`. May be repeated |
+| `limit_as max_completion_tokens` | `max_tokens` | for providers that call it that. Only with `openai` |
+
+## `agents/NAME/settings`
+
+An empty file is fine.
+
+### Who and with what
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `owner Sam` | your owner | what the agent calls you |
+| `zone Europe/Paris` | UTC | your time zone |
+| `model main spare` | the first one | the model it thinks with, then those to try when that one can't be reached |
+| `also NAME` | | a model that only a part asks for |
+| `helper NAME` | its `model` | reads what strangers write, and sorts out what can wait. A cheap one will do |
+| `server NAME` | | gives it the tools of a server from `servers` |
+| `part NAME MARK` | | a part you agreed to. `harness part add` writes this line, and `any` as a mark takes whatever the file says by now |
+| `set PART NAME VALUE` | | a setting of that part, below its line. `harness part set` writes it |
+
+### What it may do
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `files /full/path` | `files` beside this file | the folder it works in |
+| `run git` | | a program it may start, in a sandbox without a network. `run *` is all but shells |
+| `git yes` | `no` | whether it can look at the history of its folder, commit, change branches and merge them, and give workers copies of their own |
+| `send_files yes` | `no` | whether it can hand over files. An agent that a channel reaches always can |
+| `learns yes` | `no` | whether it may write skills of its own, each with your yes |
+| `protect PATH` | `.github`, `tests` | what it can read and not change |
+| `unprotect tests` | | takes one of these away |
+| `secret PATH` | `.env`, `.git`, `.ssh`, `.aws`, `.config/gcloud`, `.npmrc`, `.pypirc`, `.netrc` | what it can't even read |
+| `forbid git push --force` | forced pushes, and shells unless `run` names one | a program, or a program with these words anywhere in what it is given |
+| `ask TOOL` | `merge`, `publish`, `spend`, `contact_outside` | a tool that needs your yes each time. No `allow` changes that for the four that are always there |
+| `allow TOOL` | | a yes for good. `allow TOOL {"to":"lee"}` is for exactly this, and `allow TOOL with {"to":"lee"}` whatever else is in it |
+
+All but `forbid`, `protect`, `secret` and `ask` only give more. If two lines disagree, no wins.
+
+### What it costs
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `daily_limit 5` | 15 | dollars a day |
+| `total_limit 200` | none | dollars ever |
+| `worker_limit 1` | 1 | dollars for each piece of work it gives away |
+| `turns_per_hour 30` | 30 | |
+| `messages_per_hour 30` | 30 | |
+| `steps 100` | 100 | requests in one turn |
+
+### When it leaves you alone
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `quiet 22:00-08:00` | never | when nothing comes that you didn't ask for |
+| `unasked_per_day 5` | 5 | messages a day that you didn't ask for |
+| `gather 1` | 1 | minutes that news waits for more to come with it |
+| `wake_for all` | `worth` | whether it looks at everything that is said around it, or only at what is worth it |
+| `look_every 1440` | never | minutes after which it looks around by itself |
+
+### What it has in mind
+
+You need none of these. They trade money for how much it sees at once.
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `bring 2500` | 2500 | bytes of its past that are looked up for a turn. With 0 the whole conversation is sent every time |
+| `keep 1200` | 1200 | bytes of the talk just before that it sees word for word once that was put away |
+| `notes 4000` | 4000 | bytes of its notes that a conversation starts with, the newest first |
+| `fold 12000` | 12000 | tokens after which a conversation is put away |
+
+## `broker.settings`
+
+The one program that knows keys reads this file. A path without `/` at its start begins at the folder of this file.
+
+| | If it isn't there | |
+| --- | --- | --- |
+| `socket PATH` | this or `tcp` | where programs of yours reach it. Needs a restart |
+| `tcp 127.0.0.1:8787` | this or `socket` | the same with a port. It needs a `token_file`. Needs a restart |
+| `token_file PATH` | | what callers over `tcp` have to know, at least 32 characters |
+| `allow_uid 1001` | only you | another user who may call. May be repeated. Needs a restart |
+| `ca_file PATH` | the system's | certificates to trust |
+| `timeout 600` | 600 | seconds a call may go without a byte |
+| `route NAME` | | begins a provider or a service. All that follows is about it |
+
+A route:
+
+| | | |
+| --- | --- | --- |
+| `upstream https://api.example.com` | has to be there | where it goes. `http://` only on this machine |
+| `key_header x-api-key` | one of the two | the header that carries the key. `key_header Authorization: Bearer` puts a word in front |
+| `key_path /bot` | one of the two | for a key that belongs in the path |
+| `key_file keys/main` | has to be there | the file with the key. Only you may be able to read it. It holds `none` for a server that wants no key |
+| `header x-team: blue` | | goes with every request. May be repeated |
+
+A part that says `needs: { secrets: ["weather"] }` uses the route `weather`, and only for the host that the route names.
+
+## `servers`
+
+JSON, since `harness servers NAME` writes what it learns into it. A change needs a restart.
+
+```json
+{"servers": [
+  {"name": "files", "program": "/usr/bin/files-server", "args": ["--here"], "env": {"MODE": "quiet", "FILES_KEY": ""}},
+  {"name": "browser", "program": "/usr/bin/browser-server", "idle": 0},
+  {"name": "shop", "url": "/shop/mcp"}
+]}
+```
+
+| | |
+| --- | --- |
+| `name` | what `server NAME` in an agent's settings means |
+| `program`, `args`, `folder` | a program on this machine, by its full path |
+| `env` | variables it gets. `"NAME": "value"` as written, and `"NAME": ""` from your own environment. A list such as `["HOME", "MODE=quiet"]` says the same. Agents never see the values |
+| `idle` | minutes after which a program that nobody uses is ended. 5 if you say nothing, 0 for never |
+| `url` | a server on the web: a route of the broker, or `http://` on this machine |
+| `tools` | what `harness servers NAME` found. Change `"may"` to `read`, `act` or `ask` |

@@ -1,0 +1,140 @@
+/// One side of a call: a socket that never waits, with or without TLS, and what is still to be
+/// sent on it. The socket can be missing, so a request can be ready before its connection is.
+namespace harness.broker
+
+/// How much is read at once: the most one TLS record holds.
+const PIECE: u64 = 16_384
+
+pub linear struct Link {
+    priv fd: Option<std.os.Fd>
+    priv session: Option<Session>
+    /// Bytes to send. They may hold a key, so they are wiped once sent.
+    pub out: std.bytes.Bytes
+    /// Whether it is worth trying. A [[Happening]] says when each is true again.
+    pub readable: bool
+    pub writable: bool
+    /// Whether any byte has left on this connection.
+    pub sent: bool
+}
+
+pub fn Link.new() -> Link {
+    Link { fd: .None, session: .None, out: std.bytes.Bytes.new(), readable: false, writable: false, sent: false }
+}
+
+/// Uses `fd` from now on. What was waiting to be sent goes there.
+pub fn Link.plug(mut l: Link, move fd: std.os.Fd, move session: Option<Session>) needs { std.os.Libc, Ssl } {
+    if std.mem.replace(mut l.session, move session) is .Some(old) { old.close() }
+    if std.mem.replace(mut l.fd, .Some(move fd)) is .Some(old) { std.os.close_quiet(move old) }
+    l.readable = false
+    l.writable = false
+    l.sent = false
+}
+
+/// Closes the socket and keeps what is waiting to be sent.
+pub fn Link.unplug(mut l: Link) needs { std.os.Libc, Ssl } {
+    if l.session.take() is .Some(session) { session.close() }
+    if l.fd.take() is .Some(fd) { std.os.close_quiet(move fd) }
+    l.readable = false
+    l.writable = false
+    l.sent = false
+}
+
+pub fn Link.close(move l: Link) needs { std.os.Libc, Ssl } {
+    l.unplug()
+    l.forget()
+    let Link { fd, session, .. } = move l
+    if move session is .Some(s) { s.close() }
+    if move fd is .Some(f) { std.os.close_quiet(move f) }
+}
+
+/// Wipes what is waiting to be sent, and gives its memory back.
+pub fn Link.forget(mut l: Link) {
+    l.out.zeroize()
+    l.out = std.bytes.Bytes.new()
+}
+
+/// Reads into `piece`, replacing what it held.
+pub fn Link.read(mut l: Link, mut piece: std.bytes.Bytes) -> Moved needs { std.os.Libc, Ssl } {
+    piece.clear()
+    let moved: Moved = if l.session is .Some(session) {
+        piece.resize(PIECE, 0)
+        let read = session.read(mut piece.slice_mut(0, PIECE))
+        piece.truncate(if read is .Some(n) { n } else { 0 })
+        read
+    } else if l.fd is .Some(fd) {
+        match (try piece.read_from_fd_upto(fd, PIECE)) {
+            .Ok(n) => if n == 0 { .Ended } else { .Some(n) }
+            .Err(e) => if e.code == std.os.EAGAIN { .WaitsToRead } else { .Broken }
+        }
+    } else { .Broken }
+    l.note(moved)
+}
+
+/// Sends what is waiting, and answers how much went.
+pub fn Link.flush(mut l: Link) -> Moved needs { std.os.Libc, Ssl } {
+    let at: u64 = 0
+    let moved: Moved = .Some(0)
+    while at < l.out.len() && moved is .Some(_) {
+        moved = l.write_from(at)
+        if moved is .Some(n) { at += n }
+    }
+    if at > 0 { l.sent = true }
+    if at == l.out.len() { if at > 0 { l.forget() } } else { l.out.consume(at) }
+    let _ = l.note(moved)
+    if moved is .Broken { .Broken } else { .Some(at) }
+}
+
+priv fn Link.write_from(l: Link, at: u64) -> Moved needs { std.os.Libc, Ssl } {
+    if l.session is .Some(session) { return session.write(l.out.view_range(at, l.out.len())) }
+    let .Some(fd) = l.fd else { return .Broken }
+    match (try std.os.send(fd, l.out.view_range(at, l.out.len()))) {
+        .Ok(n) => .Some(n)
+        .Err(e) => if e.code == std.os.EAGAIN { .WaitsToWrite } else { .Broken }
+    }
+}
+
+/// Goes on with the TLS handshake.
+pub fn Link.shake(mut l: Link) -> Moved needs { Ssl } {
+    let moved: Moved = if l.session is .Some(session) { session.shake() } else { .Broken }
+    l.note(moved)
+}
+
+/// Remembers what the socket is waiting for.
+priv fn Link.note(mut l: Link, moved: Moved) -> Moved {
+    if moved is .WaitsToRead { l.readable = false }
+    if moved is .WaitsToWrite { l.writable = false }
+    moved
+}
+
+/// Tells the other side that nothing more is coming.
+pub fn Link.finish_sending(l: Link) needs { std.os.Libc } {
+    if l.fd is .Some(fd) { let _ = try std.os.shutdown_write(fd) }
+}
+
+/// Whether the connection is as an earlier call left it: open, with nothing to read. Session
+/// tickets that come late are taken in here.
+pub fn Link.is_quiet(mut l: Link, mut piece: std.bytes.Bytes) -> bool needs { std.os.Libc, Ssl } {
+    l.read(mut piece) is .WaitsToRead
+}
+
+/// Whether a connection that was starting has been made.
+pub fn Link.is_connected(l: Link) -> bool needs { std.os.Libc } {
+    if l.fd is .Some(fd) { (try std.os.tcp_connect_finish(fd)).is_ok() } else { false }
+}
+
+/// Starts TLS. The certificate must be for `host`.
+pub fn Link.secure(mut l: Link, tls: Tls, host: str) -> bool needs { Ssl } {
+    let session: Option<Session> = if l.fd is .Some(fd) { tls.open(fd, host) } else { .None }
+    if std.mem.replace(mut l.session, move session) is .Some(old) { old.close() }
+    l.session.is_some()
+}
+
+pub fn Link.distrust(l: Link) -> Option<Distrust> needs { Ssl } {
+    if l.session is .Some(session) { session.distrust() } else { .None }
+}
+
+/// Has whatever happens to the socket reported under this name, `again` if it had another before.
+pub fn Link.watch(mut l: Link, watch: Watch, kind: Kind, place: u64, again: bool) -> bool needs { std.os.EpollSys } {
+    let .Some(fd) = l.fd else { return false }
+    if again { watch.rename(fd, kind, place) } else { watch.add(fd, kind, place) }
+}

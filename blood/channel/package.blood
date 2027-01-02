@@ -1,0 +1,15 @@
+/// What every channel needs: bringing words in, taking what waits out, and telling people apart. A channel
+/// is a program of its own on top of it, such as `channel/telegram`.
+Package {
+    name: "channel"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "settings" },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    ffi: Ffi {}
+}

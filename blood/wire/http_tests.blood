@@ -1,0 +1,120 @@
+namespace harness.wire
+
+fn response(text: str) -> Response fails { Failure } {
+    let .Some(r) = Response.read(text)? else { fail .Unavailable("more") }
+    r
+}
+
+/// How the body is framed and whether the connection can be used again.
+fn shape(text: str) -> (Framing, bool) fails { Failure } {
+    let r = response(text)?
+    (r.framing, r.keep)
+}
+
+fn framing(fields: str) -> Result<Framing, Failure> { try { response("HTTP/1.1 200 OK\r\n$fields\r\n")?.framing } }
+
+/// The content of a whole body fed in pieces that end at `cuts`, or why it was refused.
+fn content(f: Framing, bytes: [u8], cuts: Vec<u64>) -> Result<(str, bool), Failure> {
+    try {
+        let out = std.bytes.Bytes.new()
+        let b = Body.new(f)
+        let from: u64 = 0
+        for i in 0..=cuts.len() {
+            let to = if i == cuts.len() { bytes.len() } else { cuts[i] }
+            let at: u64 = 0
+            while b.next(bytes[from..to], mut at)? is .Some(piece) { out.push_bytes(piece) }
+            from = to
+        }
+        (std.text.from_utf8_lossy(out), b.is_done())
+    }
+}
+
+test "a response head says how to read what follows" {
+    let text = "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 12\r\nContent-Length: 34\r\n\r\nbody"
+    let r = response(text)?
+    assert r.status == 429 && r.framing == .Length(34) && r.retry_after_s == .Some(12) && r.keep
+    assert text[r.size..] == "body"
+    for end in 0..r.size { assert Response.read(text[..end])? is .None }
+    assert shape("HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nConnection: close\r\n\r\n")? == (.Chunked, false)
+    assert shape("HTTP/1.1 200\r\n\r\n")? == (.Close, false)
+    assert shape("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n")? == (.Length(0), false)
+    assert shape("HTTP/1.1 204 No Content\r\n\r\n")? == (.Length(0), true)
+    assert response("HTTP/1.1 503 x\r\nRetry-After: Wed, 21 Oct 2026 07:28:00 GMT\r\n\r\n")?.retry_after_s is .None
+}
+
+test "framing that could be read in two ways is refused" {
+    assert framing("Content-Length: 5\r\n") == .Ok(.Length(5))
+    for fields in [
+        "Content-Length: 5\r\nTransfer-Encoding: chunked\r\n", "Transfer-Encoding: chunked\r\nContent-Length: 5\r\n",
+        "Content-Length: 5\r\nContent-Length: 5\r\n", "Content-Length: 5, 5\r\n", "Content-Length: +5\r\n", "Content-Length: -5\r\n",
+        "Content-Length: 0x5\r\n", "Content-Length:\r\n", "Content-Length: 5 5\r\n", "Content-Length: 99999999999999999999\r\n",
+        "Transfer-Encoding: gzip, chunked\r\n", "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n", "Transfer-Encoding: xchunked\r\n",
+        "Transfer-Encoding : chunked\r\n", " Content-Length: 5\r\n", "X: a\r\n Content-Length: 5\r\n", "X: a\nContent-Length: 5\r\n",
+        "X: a\rContent-Length: 5\r\n", "X\r\n", ": x\r\n", "X y: z\r\n", "X: a\0b\r\n",
+    ] { assert framing(fields) == .Err(.Garbled) }
+}
+
+test "a status line has to be one" {
+    for line in ["HTTP/2 200 OK", "HTTP/1.1 20 OK", "HTTP/1.1 2000", "HTTP/1.1 100 Continue", "http/1.1 200 OK", "HTTP/1.1  200", "", "x"] {
+        assert (try Response.read("$line\r\n\r\n")) is .Err(.Garbled)
+    }
+}
+
+test "a head that never ends is stopped" {
+    let long = "HTTP/1.1 200 OK\r\nX: ${"a".repeat(MAX_HEAD)}"
+    assert (try Response.read(long)) is .Err(.TooLarge)
+    assert Response.read(long[..MAX_HEAD - 1])? is .None
+}
+
+test "a request head gives its method, path and headers" {
+    let text = "POST /v1/messages?beta=1 HTTP/1.1\r\nHost: x\r\nX-Token:  s3cret \r\nContent-Length: 2\r\n\r\n{}"
+    let .Some(r) = Request.read(text)? else { return }
+    assert std.bytes.eq(r.method, b"POST") && std.bytes.eq(r.path, b"/v1/messages?beta=1")
+    assert r.framing == .Length(2) && r.keep && text[r.size..] == "{}"
+    assert r.header("x-token") is .Some(v) && std.bytes.eq(v, b"s3cret")
+    assert r.header("x-other") is .None
+    let .Some(bare) = Request.read("GET / HTTP/1.1\r\n\r\n")? else { return }
+    assert bare.framing == .Length(0)
+}
+
+test "a request line has to be one" {
+    for line in ["GET /", "GET  / HTTP/1.1", "GET / HTTP/1.1 ", "GET x HTTP/1.1", "GET /a b HTTP/1.1", "G T / HTTP/1.1", " / HTTP/1.1",
+        "GET / HTTP/1.2", "GET /\t HTTP/1.1", "HTTP/1.1", "GET / HTTP/1.1\nX: y"] {
+        assert (try Request.read("$line\r\n\r\n")) is .Err(.Garbled)
+    }
+}
+
+test "chunks come apart wherever they are cut" {
+    let text = "4\r\nWiki\r\n1a\r\nabcdefghijklmnopqrstuvwxyz\r\n001\r\n!\r\n0\r\n\r\n"
+    let want: Result<(str, bool), Failure> = .Ok(("Wikiabcdefghijklmnopqrstuvwxyz!", true))
+    for cut in 0..=text.len() { assert content(.Chunked, text, [cut]) == want }
+    assert content(.Chunked, text, [i for i in 0..text.len()]) == want
+    for end in 0..text.len() { assert content(.Chunked, text[..end], []) is .Ok((_, false)) }
+}
+
+test "chunks that aren't exact are refused" {
+    for text in ["\r\n", "g\r\n", "-1\r\n", "+4\r\n", " 4\r\n", "4 \r\n", "4;a=b\r\n", "4\nWiki", "123456789\r\n", "4\r\nWikiX", "4\r\nWiki\n",
+        "0\r\nX: y\r\n\r\n", "0x4\r\nWiki"] { assert content(.Chunked, text, []) == .Err(.Garbled) }
+}
+
+test "a body stops where its length says" {
+    let b = Body.new(.Length(3))
+    let at: u64 = 0
+    assert b.next(b"abcdef", mut at)? is .Some(piece) && std.bytes.eq(piece, b"abc")
+    assert at == 3 && b.is_done() && b.next(b"abcdef", mut at)? is .None && at == 3
+    let open = Body.new(.Close)
+    assert open.may_close() && !open.is_done() && !Body.new(.Chunked).may_close() && Body.new(.Length(0)).is_done()
+}
+
+test "a call's head can't be made to carry another header" {
+    let p = profile(.Anthropic)
+    let text = head(p, [("x-token", "abc")], 12)?.to_str()?
+    assert text == "POST /anthropic/v1/messages HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\nanthropic-version: 2023-06-01\r\nx-token: abc\r\ncontent-length: 12\r\n\r\n"
+    assert Request.read(text)? is .Some(r) && r.framing == .Length(12)
+    for (name, value) in [("x", "a\r\nY: b"), ("x\r\ny", "a"), ("", "a"), ("x", "a\nb"), ("x:", "a")] {
+        assert (try head(p, [(name.clone(), value.clone())], 1)) is .Err(.Rejected { status: 0, .. })
+    }
+    for path in ["", "x", "/a b", "/a\r\nX: y"] {
+        assert (try head(Profile { path: path.clone(), ..p.clone() }, [], 1)) is .Err(.Rejected { .. })
+    }
+}

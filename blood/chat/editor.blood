@@ -1,0 +1,170 @@
+/// The text someone is writing, and what they wrote before.
+namespace harness.chat
+
+struct Editor {
+    text: str = ""
+    /// Where the cursor is, in bytes.
+    at: u64 = 0
+    past: Vec<str> = []
+    /// Which of those it shows, and what was there before they looked.
+    looking: Option<u64> = .None
+    draft: str = ""
+    /// What was cut last, for ctrl-y.
+    cut: str = ""
+}
+
+/// A text this long is no message any more.
+const LONGEST: u64 = 262_144
+
+fn Editor.put(mut e: Editor, text: str) {
+    if e.text.len() + text.len() > LONGEST { return }
+    e.text = "${e.text[..e.at]}$text${e.text[e.at..]}"
+    e.at += text.len()
+    e.looking = .None
+}
+
+fn Editor.set(mut e: Editor, text: str) { e.text = text.clone(); e.at = text.len() }
+
+/// Hands it over, and remembers it.
+fn Editor.take(mut e: Editor) -> str {
+    let text = std.mem.take(mut e.text)
+    e.at = 0
+    e.looking = .None
+    if text.trim() != "" && (e.past.is_empty() || e.past[e.past.len() - 1] != text) { e.past.push(text.clone()) }
+    text
+}
+
+priv fn Editor.drop_between(mut e: Editor, from: u64, to: u64) {
+    e.text = "${e.text[..from]}${e.text[to..]}"
+    e.at = from
+}
+
+fn Editor.left(e: Editor) -> u64 { if e.at == 0 { 0 } else { std.text.prev_grapheme(e.text, e.at) } }
+
+fn Editor.right(e: Editor) -> u64 { if e.at >= e.text.len() { e.text.len() } else { std.text.next_grapheme(e.text, e.at) } }
+
+/// The start of the word before the cursor, past what is between them.
+fn Editor.word_left(e: Editor) -> u64 {
+    let at = e.at
+    while at > 0 && is_gap(e.text.byte(at - 1)) { at -= 1 }
+    while at > 0 && !is_gap(e.text.byte(at - 1)) { at -= 1 }
+    at
+}
+
+fn Editor.word_right(e: Editor) -> u64 {
+    let at = e.at
+    while at < e.text.len() && is_gap(e.text.byte(at)) { at += 1 }
+    while at < e.text.len() && !is_gap(e.text.byte(at)) { at += 1 }
+    at
+}
+
+priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '/' }
+
+priv fn after_line(text: str) -> u64 { (text.rfind("\n") ?? return 0) + 1 }
+
+/// Where the line with the cursor in it begins and ends.
+fn Editor.line_start(e: Editor) -> u64 { after_line(e.text[..e.at]) }
+
+fn Editor.line_end(e: Editor) -> u64 { e.at + (e.text[e.at..].find("\n") ?? e.text.len() - e.at) }
+
+/// Does what a key does to a text. False if it does nothing here.
+fn Editor.press(mut e: Editor, key: Key) -> bool {
+    match key {
+        .Text(t) => e.put(t)
+        .Paste(t) => e.put(harness.line.plain(t))
+        .NewLine => e.put("\n")
+        .Back => { let from = e.left(); e.drop_between(from, e.at) }
+        .Delete => { let to = e.right(); e.drop_between(e.at, to) }
+        .BackWord => e.cut_between(e.word_left(), e.at)
+        .Left => { e.at = e.left() }
+        .Right => { e.at = e.right() }
+        .WordLeft => { e.at = e.word_left() }
+        .WordRight => { e.at = e.word_right() }
+        .Home => { e.at = e.line_start() }
+        .End => { e.at = e.line_end() }
+        .Up => return e.up()
+        .Down => return e.down()
+        .Ctrl(c) => match c {
+            "a" => { e.at = e.line_start() }
+            "e" => { e.at = e.line_end() }
+            "b" => { e.at = e.left() }
+            "f" => { e.at = e.right() }
+            "k" => e.cut_between(e.at, if e.line_end() == e.at { e.right() } else { e.line_end() })
+            "u" => e.cut_between(e.line_start(), e.at)
+            "w" => e.cut_between(e.word_left(), e.at)
+            "y" => e.put(e.cut.clone())
+            "p" => return e.up()
+            "n" => return e.down()
+            _ => return false
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn Editor.cut_between(mut e: Editor, from: u64, to: u64) {
+    if from == to { return }
+    e.cut = e.text[from..to].clone()
+    e.drop_between(from, to)
+}
+
+/// A line up, or on the first one what was written before.
+priv fn Editor.up(mut e: Editor) -> bool {
+    let start = e.line_start()
+    if start > 0 { e.at = e.in_line(start - 1, std.text.str_width(e.text[start..e.at])); return true }
+    let i = e.looking ?? e.past.len()
+    if i == 0 { return false }
+    if e.looking is .None { e.draft = e.text.clone() }
+    e.set(e.past[i - 1].clone())
+    e.looking = .Some(i - 1)
+    true
+}
+
+priv fn Editor.down(mut e: Editor) -> bool {
+    let end = e.line_end()
+    if end < e.text.len() {
+        let column = std.text.str_width(e.text[e.line_start()..e.at])
+        e.at = end + 1
+        e.at = e.in_line(e.line_end(), column)
+        return true
+    }
+    let .Some(i) = e.looking else { return false }
+    if i + 1 < e.past.len() { e.set(e.past[i + 1].clone()); e.looking = .Some(i + 1) } else { e.set(e.draft.clone()); e.looking = .None }
+    true
+}
+
+/// The place at `column` in the line that ends at `end`.
+priv fn Editor.in_line(e: Editor, end: u64, column: u64) -> u64 {
+    let at: u64 = after_line(e.text[..end])
+    let used: u64 = 0
+    while at < end {
+        let next = std.text.next_grapheme(e.text, at)
+        used += std.text.str_width(e.text[at..next])
+        if used > column { break }
+        at = next
+    }
+    at
+}
+
+/// The text in rows of `width`, and the row and column of the cursor. Cut where a row is full, so that
+/// the cursor is always where the next letter goes.
+fn Editor.rows(e: Editor, width: u64) -> (Vec<str>, u64, u64) {
+    let rows: Vec<str> = []
+    let row = ""
+    let (used, at) = (0u64, 0u64)
+    let place: Option<(u64, u64)> = .None
+    while at < e.text.len() {
+        let next = std.text.next_grapheme(e.text, at)
+        let g = e.text[at..next].clone()
+        let wide = if g == "\t" { 1 } else { std.text.str_width(g) }
+        if g != "\n" && used + wide > width { rows.push(std.mem.take(mut row)); used = 0 }
+        if at == e.at { place = .Some((rows.len(), used)) }
+        if g == "\n" { rows.push(std.mem.take(mut row)); used = 0 } else { row.push(if g == "\t" { " " } else { g }); used += wide }
+        at = next
+    }
+    if used >= width { rows.push(std.mem.take(mut row)); used = 0 }
+    let end = (rows.len(), used)
+    rows.push(row)
+    let p = place ?? end
+    (rows, p.0, p.1)
+}

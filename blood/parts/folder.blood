@@ -1,0 +1,138 @@
+/// A part as it lies on the disk: one JavaScript file, or a folder with a program in any language.
+namespace harness.parts
+
+/// What makes a folder a part: `{"api": 1, "run": ["python3", "main.py"]}`.
+pub const MANIFEST: str = "part.json"
+const MOST_FILES: u64 = 5_000
+const MOST_BYTES: u64 = 67_108_864
+
+pub struct Found {
+    /// The source, or for a folder what tells whether anything in it was touched. Looking takes one question for each
+    /// file, and reading them all would be too much each time an agent wakes.
+    pub seen: str
+    /// Empty for a file.
+    pub folder: str = ""
+    pub files: Vec<Piece> = []
+}
+
+pub struct Piece {
+    /// From the folder.
+    pub path: str
+    pub bytes: u64
+    /// It is a program.
+    pub runs: bool
+    /// When and where it was written.
+    priv stamp: str
+}
+
+/// What this program may show to parts that are programs, and how it keeps them in.
+@derive(Eq)
+pub struct Fence {
+    pub bwrap: str = "/usr/bin/bwrap"
+    /// Folders with programs of the owner's, such as `/opt/node22`, with `:` between them.
+    pub shows: str = ""
+}
+
+/// The way a part that is a program runs.
+pub struct Program {
+    pub folder: str
+    pub run: Vec<str>
+    /// How long it may think about one play, and how much memory each of its processes may have.
+    pub seconds: u64 = 30
+    pub megabytes: u64 = 1_024
+    pub fence: Fence
+    pub files: u64
+    stamp: str
+}
+
+/// What is at `path`: a folder, or a file that ends in `.js`.
+///
+/// Without `all`, what a working folder has beside a part stays out: hidden files, `__pycache__` and `target`.
+pub fn Found.at(path: str, all: bool) -> Found needs { std.sys.Fs } fails { Broken } {
+    let kind = (std.sys.Fs.stat(path) catch { e => fail unread(e) }).kind
+    if kind is .Dir {
+        let f = Found.in_folder(path, all)?
+        if !f.files.any({ x => x.path == MANIFEST }) { fail Broken { why: "there is no $MANIFEST in $path" } }
+        return f
+    }
+    let bytes = std.sys.Fs.read(path) catch { e => fail unread(e) }
+    Found { seen: std.text.from_utf8_lossy(bytes) }
+}
+
+priv fn unread(e: std.sys.IoError) -> Broken { Broken { why: "${e.path}: ${e.kind.message()}" } }
+
+/// Every file of a folder, in the order of the names in each.
+pub fn Found.in_folder(folder: str, all: bool) -> Found needs { std.sys.Fs } fails { Broken } {
+    let f = Found { seen: "", folder: folder.clone() }
+    let bytes: u64 = 0
+    collect(folder, "", all, 0, mut bytes, mut f.files)?
+    f.seen = std.text.join([ "${x.path} ${x.stamp}" for x in f.files ], "\n")
+    f
+}
+
+priv fn collect(top: str, below: str, all: bool, depth: u64, mut bytes: u64, mut out: Vec<Piece>) needs { std.sys.Fs } fails { Broken } {
+    let here = "$top$below"
+    let list = std.sys.Fs.list_lossless(here) catch { e => fail unread(e) }
+    if !list.invalid.is_empty() { fail Broken { why: "$here has a file with a name that isn't text" } }
+    for e in list.entries {
+        if !all && (e.name.starts_with(".") || e.name == "__pycache__" || e.name == "target") { continue }
+        let path = "$here/${e.name}"
+        if e.kind is .Dir && depth < 32 { collect(top, "$below/${e.name}", all, depth + 1, mut bytes, mut out)?; continue }
+        // A link could lead anywhere, and to somewhere else tomorrow.
+        if !(e.kind is .File) { fail Broken { why: "$path is a link, or too deep, or something else that isn't a file. A part has only files and folders" } }
+        let s = std.sys.Fs.stat(path) catch { e => fail unread(e) }
+        bytes += s.len
+        out.push(Piece { path: "$below/${e.name}"[1..].clone(), bytes: s.len, runs: (s.mode & 64) != 0, stamp: "${s.len} ${s.mode} ${s.inode} ${s.modified.ns} ${s.changed.ns}" })
+        if out.len() > MOST_FILES || bytes > MOST_BYTES { fail Broken { why: "$top has more than $MOST_FILES files or 64 MB in it" } }
+    }
+}
+
+/// Tells this very content from any other: every file with its path, its bytes and whether it is a program.
+pub fn Found.mark(f: Found) -> str needs { std.sys.Fs } fails { Broken } {
+    if f.folder == "" { return mark_of(f.seen) }
+    let h = std.crypto.Sha256.new()
+    for x in f.files {
+        let bytes = f.read(x)?
+        h.update(std.bytes.of_str("${if x.runs { "program" } else { "file" }} ${x.path.len()} ${bytes.len()}\n${x.path}\n"))
+        h.update(bytes)
+    }
+    std.enc.hex_str(h.finish())[..24].clone()
+}
+
+priv fn Found.read(f: Found, x: Piece) -> Vec<u8> needs { std.sys.Fs } fails { Broken } {
+    std.sys.Fs.read("${f.folder}/${x.path}") catch { e => fail unread(e) }
+}
+
+/// Copies its files to a folder that isn't there yet.
+pub fn Found.put(f: Found, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for x in f.files {
+        let end = "$to/${x.path}"
+        std.sys.Fs.make_dir_all(end[..end.rfind("/") ?? 0])?
+        let _ = std.sys.Fs.copy_file_with("${f.folder}/${x.path}", end, std.sys.CopyOptions {})?
+    }
+}
+
+/// How it runs, from its `part.json`. `source` gets what its files say, as far as they are text: words from there are the
+/// part's own.
+fn Found.program(f: Found, fence: Fence, mut source: str) -> Program needs { std.sys.Fs } fails { Broken } {
+    let v: std.json.Value = .Null
+    for x in f.files {
+        if x.path != MANIFEST && source.len() + x.bytes > MOST_SOURCE { continue }
+        let bytes = f.read(x)?
+        let text: Option<str> = try std.text.from_utf8(bytes)
+        if x.path == MANIFEST { v = std.json.Value.parse(text ?? "") catch { _ => fail manifest("isn't JSON") } }
+        if text is .Some(t) && source.len() + t.len() <= MOST_SOURCE { source.push(t); source.push("\n") }
+    }
+    let .Object { keys, .. } = v else { fail manifest("isn't an object") }
+    for i in 0..keys.len() { if !["api", "run", "seconds", "megabytes"].any({ k => k == keys.get(i) }) { fail manifest("has api, run, seconds and megabytes, and not `${keys.get(i)}`") } }
+    let api = harness.own.number(v, "api")
+    if api != .Some(API.to_i64()) { fail manifest(if api is .Some(n) { "is for version $n of parts, and this program has $API" } else { "needs `\"api\": $API`" }) }
+    let run = strings(v, "run")
+    if run.is_empty() || run.any({ w => w == "" || w.contains("\0") }) { fail manifest("needs `run`, such as [\"python3\", \"main.py\"]") }
+    let p = Program { folder: f.folder.clone(), run, fence: fence.clone(), files: f.files.len(), stamp: f.seen.clone() }
+    if harness.own.number(v, "seconds") is .Some(n) { p.seconds = std.num.clamp<i64>(n, 1, 600).to_u64() }
+    if harness.own.number(v, "megabytes") is .Some(n) { p.megabytes = std.num.clamp<i64>(n, 16, 16_384).to_u64() }
+    p
+}
+
+priv fn manifest(what: str) -> Broken { Broken { why: "$MANIFEST $what" } }

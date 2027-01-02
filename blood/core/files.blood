@@ -1,0 +1,69 @@
+/// Files that come with words or with the result of a call. Those have a line about each. Their bytes
+/// are kept beside the log, under a name that is made from them.
+///
+/// A picture stays in the conversation for as long as the conversation does, so what a provider has
+/// cached stays good. It goes when older things are put away, which changes the start of the
+/// conversation anyway. The line about it stays, and says how to look at it again.
+namespace harness.core
+
+/// How `look` is told that a kept file is meant. As much of its id as the model sees comes after it.
+pub const ATTACHED: str = "attached:"
+pub const ID_SHOWN: u64 = 16
+
+/// What waits for its message, or for the result of its call, is kept like a thing of a part. No part can
+/// be called like this.
+const FILES: str = "its files"
+
+priv fn place(key: str, call: u64) -> str { "$call $key" }
+
+/// Where they are among those things.
+priv fn State.files_at(s: State, key: str, call: u64) -> Option<u64> {
+    if s.parts.things.is_empty() { return .None }
+    let at = place(key, call)
+    s.parts.things.find_index { t => t.key == at && t.part == FILES }
+}
+
+/// The pictures on their way with this message or this result. If only a reader may see them, what the agent
+/// gets to know about them comes first.
+pub fn State.files_of(s: State, key: str, call: u64) -> (str, Vec<Part>) {
+    let .Some(i) = s.files_at(key, call) else { return ("", []) }
+    let t = s.parts.things[i]
+    (if t.outside { "\n${t.text[t.text.find("[") ?? 0..]}" } else { "" }, pictures_in(t.text))
+}
+
+/// They have a line each, before the lines that are for the model.
+priv fn pictures_in(about: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for line in about.split("\n") {
+        if line.starts_with("[") { break }
+        let gap = line.find(" ") ?? 0
+        out.push(.Image { media: line[..gap].clone(), name: line[gap + 1..].clone() })
+    }
+    out
+}
+
+/// Files of a message which comes next, or of a call that is running. Whoever sends a message again sends
+/// all of it again.
+fn State.attach(mut s: State, key: str, call: u64, trust: Trust, about: str) {
+    let runs = s.calls.any({ c => c.n == call && !c.for_code() }) || s.aside.any({ c => c.n == call && !c.for_code() })
+    if call != 0 && !runs || call == 0 && s.has_heard(key) { return }
+    let _ = s.drop_files(key, call)
+    s.parts.things.push(.{ part: FILES, key: place(key, call), text: about.clone(), outside: trust == .Outside })
+}
+
+/// Takes them away, and answers what they were.
+fn State.drop_files(mut s: State, key: str, call: u64) -> Option<Thing> {
+    if s.files_at(key, call) is .Some(i) { s.parts.things.try_remove(i) } else { .None }
+}
+
+/// Puts what came with a message or a result into the newest message. A picture can have words in it as
+/// well, so a stranger's goes no further than the reader.
+fn State.take_files(mut s: State, key: str, call: u64) {
+    if s.drop_files(key, call) is .Some(t) && !t.outside { s.messages[s.messages.len() - 1].parts.append_move(pictures_in(t.text)) }
+}
+
+/// A provider that refused this conversation would refuse it for ever, and a picture is what most likely
+/// was wrong with it.
+fn State.without_pictures(mut s: State) {
+    for m in mut s.messages { for p in mut m.parts { if p is .Image { .. } { p = .Text("(A picture was here. The model's provider didn't take it.)") } } }
+}

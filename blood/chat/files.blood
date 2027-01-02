@@ -1,0 +1,36 @@
+/// Files that someone sends along from a terminal.
+namespace harness.chat
+
+/// The path that `rest` begins with, and the words after it. A path with spaces can be in quotes, or as a
+/// terminal writes it when a file is dropped there: `My\ holiday.jpg`.
+fn path_and_words(rest: str) -> (str, str) {
+    if rest.starts_with("'") || rest.starts_with("\"") {
+        if (try rest[1..].find(rest[..1])) is .Ok(end) { return (rest[1..1 + end].clone(), rest[end + 2..].trim()) }
+    }
+    let path = ""
+    let odd = false
+    for (at, c) in rest.char_indices() {
+        if odd { path.push_char(c); odd = false; continue }
+        if c == '\\' { odd = true; continue }
+        if c == ' ' || c == '\n' { return (path, rest[at..].trim()) }
+        path.push_char(c)
+    }
+    (path, "")
+}
+
+/// The harness runs somewhere else and has another idea of `here`, so it gets the whole path.
+fn full_path(path: str, here: str, home: str) -> str {
+    let p = if path.starts_with("file://") { path[7..].clone() } else { path.clone() }
+    if p.starts_with("/") { p } else if p == "~" || p.starts_with("~/") { "$home${p[1..]}" } else { "$here/$p" }
+}
+
+/// What goes into the line that sends a message.
+fn with_files(paths: Vec<str>) -> str {
+    if paths.is_empty() { return "" }
+    ",\"files\":[${std.text.join([ "{\"path\":${std.json.encode(p)}}" for p in paths ], ",")}]"
+}
+
+fn last_part(path: str) -> str { harness.line.plain(if (try path.rfind("/")) is .Ok(at) { path[at + 1..].clone() } else { path.clone() }) }
+
+/// Where this program was started, and whose home it is.
+fn here_and_home() -> (str, str) needs { std.sys.Env, std.sys.Fs } { (std.sys.Env.var("PWD") ?? (std.sys.Fs.resolve(".") ?? ""), std.sys.Env.var("HOME") ?? "/root") }

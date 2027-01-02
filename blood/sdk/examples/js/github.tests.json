@@ -1,0 +1,7 @@
+[
+  { "name": "asks which repository", "tool": "read_github", "input": { "number": 7 }, "fails": "part set github repo" },
+  { "name": "leaves main alone", "tool": "propose_change", "input": { "title": "a", "text": "b" }, "config": { "repo": "sam/shop" },
+    "host": [{ "call": "git", "args": { "do": "status" }, "gives": "[exit 0]\n## main...origin/main\n" }], "fails": "is on `main` itself" },
+  { "name": "sends nothing that isn't committed", "tool": "propose_change", "input": { "title": "a", "text": "b" }, "config": { "repo": "sam/shop" },
+    "host": [{ "call": "git", "args": { "do": "status" }, "gives": "[exit 0]\n## lamps\n M lamp.txt\n" }], "fails": "Not all is committed" }
+]

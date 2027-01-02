@@ -1,0 +1,8 @@
+/// Makes one streamed call and prints the answer, or measures many. The smallest program on `net`.
+Package {
+    name: "call"
+    version: "0.1.0"
+    entry: "harness.call.main"
+    deps: [Dep { name: "core" }, Dep { name: "wire" }, Dep { name: "net", caps: [.Clock, .Net] }]
+    caps: [.Clock, .Env, .Net, .Stdio]
+}

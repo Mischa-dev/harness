@@ -1,0 +1,60 @@
+/// `harness set`: the settings of an agent, without opening the file. A line that would be a mistake isn't kept.
+namespace harness.full
+
+const SET_USAGE: str = """
+harness set [AGENT]                    its settings
+harness set [AGENT] NAME VALUE         such as: harness set quiet 22:00-08:00
+harness set [AGENT] NAME - [VALUE]     take one away. For `run`, `ask` and others that can be there more than once, say which
+
+docs/settings.md has all of them.
+"""
+
+/// These may stand there more than once.
+priv fn repeats(name: str) -> bool {
+    let all: Vec<str> = ["also", "protect", "unprotect", "secret", "run", "forbid", "ask", "allow", "server"]
+    all.contains(name)
+}
+
+fn set_command(root: str, given: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, Oops, harness.settings.Problem } {
+    let args = given.clone()
+    let here = harness.host.agents_in(root)?
+    let name = if !args.is_empty() && here.contains(args[0]) { let n = args[0].clone(); let _ = args.try_remove(0); n } else { first_agent(root)? }
+    let file = "$root/agents/$name/settings"
+    let before = text_in(file)
+    if args.is_empty() {
+        let lines = [l.trim().clone() for l in before.lines() if l.trim() != "" && !l.trim().starts_with("#")]
+        say(if lines.is_empty() { "$name has no settings of its own, so all is as docs/settings.md says.\n" } else { "${std.text.join(lines, "\n")}\n" })
+        return
+    }
+    if args.len() < 2 { fail oops(SET_USAGE.trim()) }
+    let what = args[0].clone()
+    if what == "part" || what == "set" { fail oops("Parts have a command of their own: harness part") }
+    let value = std.text.join(args[1..].to_vec(), " ")
+    // A line of its own could be anything.
+    if value.contains("\n") || what.contains(" ") || what.contains("\n") || what.starts_with("#") { fail oops("A setting is one word and a value, on one line.") }
+    let away = args[1] == "-"
+    let which = if away { std.text.join(args[2..].to_vec(), " ") } else { "" }
+    if away && which == "" && repeats(what) { fail oops("Say which: harness set $name $what - VALUE") }
+    let out: Vec<str> = []
+    let done = false
+    for l in before.lines() {
+        let t = l.trim()
+        let gap = t.find(" ") ?? t.len()
+        let (word, rest) = (t[..gap].clone(), t[gap..].trim().clone())
+        let this = word == what && (if away { which == "" || rest == which } else { !repeats(what) || rest == value })
+        if !this { out.push(l.clone()); continue }
+        if !away && !done { out.push("$what $value") }
+        done = true
+    }
+    if away && !done { fail oops("$name has no such line.") }
+    // Those of a part are below its line, so this goes in front of all of them.
+    if !done {
+        let at = out.find_index({ l => l.trim().starts_with("part ") }) ?? out.len()
+        let _ = try out.insert(at, "$what $value")
+    }
+    harness.line.put(file, "${std.text.join(out, "\n").trim_end()}\n")?
+    try { let _ = harness.home.Home.read(root)?.agent(name, now())? } catch {
+        harness.settings.Problem { what: why, .. } => { harness.line.put(file, before)?; fail oops("$why. Nothing was changed.") }
+    }
+    say(if away { "It is gone, from $name's next turn on.\n" } else { "$what $value, from $name's next turn on.\n" })
+}

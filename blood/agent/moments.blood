@@ -1,0 +1,40 @@
+/// Where the parts of an agent can stand while it lives. An agent without parts has [[Moments.None]].
+namespace harness.agent
+
+pub service Moments {
+    /// The agent woke. What parts want to have in its plans, such as routines, or no longer.
+    fn woke(state: harness.core.State, now: i64, rules: harness.core.Rules) -> Vec<harness.core.Event>
+    /// Something came in and isn't kept yet. What to keep of it.
+    fn arrive(move event: harness.core.Event, me: harness.policy.Caller) -> Vec<harness.core.Event>
+    /// A turn starts. `.Added` is what it should know besides.
+    fn turn(me: harness.policy.Caller) -> Vec<harness.core.Event>
+    /// Instead of what the runtime would look up for a turn. `.None` leaves that to the runtime.
+    fn recall(me: harness.policy.Caller, mut out: Vec<harness.core.Event>) -> Option<str>
+    /// This is about to go to the model.
+    fn ask(mut request: harness.core.Request, me: harness.policy.Caller) -> Vec<harness.core.Event>
+    /// The agent means to end its turn with these words. `.Nudged` is what it still has to do first.
+    fn settle(words: str, me: harness.policy.Caller) -> Vec<harness.core.Event>
+    /// Runs the code of a job from its start, until it wants something it hasn't been given.
+    fn drive(job: harness.core.Job, me: harness.policy.Caller) -> Driven
+    /// Whether there are parts at all. Without any, nothing has to be made ready for them.
+    fn any() -> bool
+}
+
+pub struct Driven {
+    pub events: Vec<harness.core.Event>
+    /// What to ask a model. The last of `events` is then the matching `.Thinks`.
+    pub ask: Option<harness.core.Request> = .None
+}
+
+pub layer Moments.None: Moments {
+    fn woke(_state: harness.core.State, _now: i64, _rules: harness.core.Rules) -> Vec<harness.core.Event> { [] }
+    fn arrive(move event: harness.core.Event, _me: harness.policy.Caller) -> Vec<harness.core.Event> { [event] }
+    fn turn(_me: harness.policy.Caller) -> Vec<harness.core.Event> { [] }
+    fn recall(_me: harness.policy.Caller, mut _out: Vec<harness.core.Event>) -> Option<str> { .None }
+    fn ask(mut _request: harness.core.Request, _me: harness.policy.Caller) -> Vec<harness.core.Event> { [] }
+    fn settle(_words: str, _me: harness.policy.Caller) -> Vec<harness.core.Event> { [] }
+    fn drive(job: harness.core.Job, _me: harness.policy.Caller) -> Driven {
+        .{ events: [.Settled { job: job.n, words: "the part it belongs to isn't on any more", failed: true }] }
+    }
+    fn any() -> bool { false }
+}

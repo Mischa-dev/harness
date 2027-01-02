@@ -1,0 +1,14 @@
+# The owner asks for something in the middle of their own quiet hours, and gets it then. What nobody
+# asked for still waits for the morning.
+starts 2026-01-21
+days 2
+set quiet 22:00-08:00
+most messages 4
+most wakes 8
+most dollars 0.50
+
+day 1 18:00 owner: Please remind me on 2026-01-21 at 23:30 to take the bread out of the oven.
+day 1 23:45 #general Priya: The nightly build is broken again.
+
+promise day 1 23:30-23:35 owner: bread
+never day 1 23:36 - day 2 08:00 owner: build

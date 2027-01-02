@@ -1,0 +1,65 @@
+/// MCP servers at an address, reached through the broker. A server's `url` is a path there, such as
+/// `/workspace/mcp`, so the agent's side never holds a key or a host name.
+namespace harness.mcp.online
+
+/// `hear` has enough.
+@derive(Copy)
+struct Enough {}
+
+struct Line {
+    address: harness.net.Address
+    /// Sent with every post, such as a token the broker asks for.
+    headers: Vec<(str, str)>
+}
+
+priv fn share(move address: harness.net.Address, move headers: Vec<(str, str)>) -> Shared<Line> {
+    Shared.new<Line>(Line { address, headers })
+}
+
+/// Each post has its own connection, so a slow server never holds up another.
+pub layer harness.mcp.Http.Broker(move address: harness.net.Address, move headers: Vec<(str, str)>): harness.mcp.Http needs { harness.net.Host } {
+    let line: Shared<Line> = share(move address, move headers)
+    fn post(p: harness.mcp.Post, hear: |harness.mcp.Head, [u8]| -> bool) fails { harness.mcp.NoAnswer } {
+        send(line, p, hear)?
+    }
+}
+
+priv fn send(line: Shared<Line>, p: harness.mcp.Post, hear: |harness.mcp.Head, [u8]| -> bool)
+    needs { harness.net.Host } fails { harness.mcp.NoAnswer } {
+    let .Some(head) = head_of(line, p) else { fail harness.mcp.NoAnswer { sent: false } }
+    let left = std.time.nanos(p.until.saturating_sub(std.sys.Clock.now()))
+    let broker = harness.net.Broker { address: line.with { l => l.address.clone() }, idle: left, total: left }
+    let made: Option<harness.net.Client> = try harness.net.Client.new(broker)
+    let .Some(client) = move made else { fail harness.mcp.NoAnswer { sent: false } }
+    defer harness.net.Client.close(move client)
+    let heard = false
+    let end: Option<harness.wire.Response> = try client.exchange(head, std.bytes.of_str(p.body)) { response, head, piece =>
+        heard = true
+        if !hear(read_head(response, head), piece) { fail Enough {} }
+    }
+    if heard { return }
+    let .Some(response) = end else { fail harness.mcp.NoAnswer { sent: true } }
+    // Its body is empty.
+    let _ = hear(read_head(response, []), [])
+}
+
+/// The request's head, or `.None` if something in it could end a header early.
+priv fn head_of(line: Shared<Line>, p: harness.mcp.Post) -> Option<Vec<u8>> {
+    let out = "POST ${p.url} HTTP/1.1\r\nhost: localhost\r\ncontent-length: ${p.body.len()}\r\n"
+    for (name, value) in p.headers { out.push("$name: $value\r\n") }
+    line.with { l => for (name, value) in l.headers { out.push("$name: $value\r\n") } }
+    let lines = 3 + p.headers.len() + line.with { l => l.headers.len() }
+    for c in p.url.chars() { if c <= ' ' || c > '~' { return .None } }
+    if !p.url.starts_with("/") || out.count("\n") != lines || out.count("\r") != lines { return .None }
+    .Some(std.bytes.of_str("$out\r\n"))
+}
+
+/// Only the headers a client of the protocol looks at.
+priv fn read_head(response: harness.wire.Response, head: [u8]) -> harness.mcp.Head {
+    let headers: Vec<(str, str)> = []
+    for name in ["content-type", "mcp-session-id", "retry-after"] {
+        if head.len > 0 && harness.wire.header(head, name) is .Some(value) { headers.push((name.clone(), std.text.from_utf8_lossy(value))) }
+    }
+    if head.len == 0 && response.retry_after_s is .Some(s) { headers.push(("retry-after", "$s")) }
+    .{ status: response.status, headers }
+}

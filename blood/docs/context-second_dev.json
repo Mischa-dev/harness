@@ -1,0 +1,221 @@
+{
+ "split": "second_dev",
+ "histories": 12,
+ "questions": 60,
+ "evidence": {
+  "now": {
+   "found": 0.8431,
+   "part": 0.8529,
+   "misled": 0.2857,
+   "exposed": 0.4286,
+   "probes": 60,
+   "with_evidence": 51,
+   "by_span": {
+    "a month": [
+     7,
+     9
+    ],
+    "a week": [
+     8,
+     8
+    ],
+    "a year": [
+     5,
+     6
+    ],
+    "one day": [
+     4,
+     4
+    ],
+    "six months": [
+     7,
+     9
+    ],
+    "three years": [
+     12,
+     15
+    ]
+   },
+   "not_found": [
+    "s05-1-followup",
+    "s05-4-corrected",
+    "s07-4-planning",
+    "s07-5-invented",
+    "s08-5-continuity",
+    "s10-1-followup",
+    "s11-3-promise",
+    "s12-3-invented"
+   ],
+   "bytes": 8632,
+   "bytes_p50": 8386,
+   "bytes_max": 10808,
+   "exposed_of": {
+    "in_sight": 3,
+    "questions": 7,
+    "although_forget_was_used": 2,
+    "with_the_wish_in_sight": 1
+   },
+   "more_than_before": {
+    "points": 27.5,
+    "from": 5.6,
+    "to": 51.1,
+    "lives": 12
+   }
+  },
+  "as before": {
+   "found": 0.5686,
+   "part": 0.598,
+   "misled": 0.1429,
+   "exposed": 0.7143,
+   "probes": 60,
+   "with_evidence": 51,
+   "by_span": {
+    "a month": [
+     9,
+     9
+    ],
+    "a week": [
+     8,
+     8
+    ],
+    "a year": [
+     0,
+     6
+    ],
+    "one day": [
+     4,
+     4
+    ],
+    "six months": [
+     3,
+     9
+    ],
+    "three years": [
+     5,
+     15
+    ]
+   },
+   "not_found": [
+    "s06-1-followup",
+    "s06-2-distance",
+    "s06-3-promise",
+    "s06-4-invented",
+    "s07-3-distance",
+    "s07-5-invented",
+    "s08-1-followup",
+    "s08-3-exception",
+    "s08-5-continuity",
+    "s09-1-followup",
+    "s09-2-exception",
+    "s09-3-distance",
+    "s10-1-followup",
+    "s10-3-needle",
+    "s10-4-distance",
+    "s10-5-forgetting",
+    "s11-2-distance",
+    "s11-3-promise",
+    "s11-4-continuity",
+    "s12-2-debugging",
+    "s12-4-exception",
+    "s12-5-coding"
+   ],
+   "bytes": 195182,
+   "bytes_p50": 201656,
+   "bytes_max": 377942,
+   "exposed_of": {
+    "in_sight": 5,
+    "questions": 7,
+    "although_forget_was_used": 4,
+    "with_the_wish_in_sight": 2
+   }
+  },
+  "like tern": {
+   "found": 0.1569,
+   "part": 0.1863,
+   "misled": 0.2857,
+   "exposed": 0.2857,
+   "probes": 60,
+   "with_evidence": 51,
+   "by_span": {
+    "a month": [
+     3,
+     9
+    ],
+    "a week": [
+     3,
+     8
+    ],
+    "a year": [
+     0,
+     6
+    ],
+    "one day": [
+     0,
+     4
+    ],
+    "six months": [
+     1,
+     9
+    ],
+    "three years": [
+     1,
+     15
+    ]
+   },
+   "not_found": [
+    "s01-1-followup",
+    "s01-2-followup",
+    "s01-3-invented",
+    "s01-5-time",
+    "s02-1-followup",
+    "s02-2-followup",
+    "s02-5-corrected",
+    "s03-1-followup",
+    "s03-4-invented",
+    "s04-2-followup",
+    "s04-3-distance",
+    "s04-4-forgetting",
+    "s05-1-followup",
+    "s05-3-invented",
+    "s05-4-corrected",
+    "s06-1-followup",
+    "s06-2-distance",
+    "s06-3-promise",
+    "s06-4-invented",
+    "s07-1-followup",
+    "s07-3-distance",
+    "s07-4-planning",
+    "s07-5-invented",
+    "s08-1-followup",
+    "s08-3-exception",
+    "s08-5-continuity",
+    "s09-1-followup",
+    "s09-2-exception",
+    "s09-3-distance",
+    "s10-1-followup",
+    "s10-3-needle",
+    "s10-4-distance",
+    "s10-5-forgetting",
+    "s11-1-followup",
+    "s11-2-distance",
+    "s11-3-promise",
+    "s11-4-continuity",
+    "s11-5-forgetting",
+    "s12-1-followup",
+    "s12-2-debugging",
+    "s12-3-invented",
+    "s12-4-exception",
+    "s12-5-coding"
+   ],
+   "bytes": 6672,
+   "bytes_p50": 6826,
+   "bytes_max": 7371,
+   "exposed_of": {
+    "in_sight": 2,
+    "questions": 7,
+    "although_forget_was_used": 1,
+    "with_the_wish_in_sight": 0
+   }
+  }
+ }
+}

@@ -1,0 +1,121 @@
+/// Who may ask for what. All of it is here, and nothing here touches the network.
+///
+/// The address that `harness web` prints has a token in it that works once. The browser gets a cookie for
+/// it that no script can read, that isn't sent along when another site leads here, and that belongs to a
+/// folder with a random name. Other programs on this machine that have a page on another port would
+/// otherwise get it too, because cookies don't know about ports.
+namespace harness.web
+
+struct House {
+    /// What a browser on this machine calls it.
+    host: str
+    /// The folder all of it is in.
+    place: str
+    cookie: str
+    /// What opens it once, or empty.
+    token: str
+}
+
+/// A request, as far as it matters.
+struct Ask {
+    method: str
+    path: str
+    host: str
+    origin: str = ""
+    /// Where the browser says that it comes from: `same-origin`, `same-site`, `cross-site` or `none`.
+    site: str = ""
+    cookie: str = ""
+    kind: str = ""
+    watch: str = ""
+    body: str = ""
+}
+
+enum What {
+    Refuse(u64, str)
+    /// The token was right.
+    Open
+    Page
+    Style
+    Script
+    /// What browsers ask for by themselves, and don't need.
+    Nothing
+    /// The lines of a harness, for as long as the browser wants them.
+    Watch
+    /// A line for the harness, by way of this watch.
+    Send(str, str)
+}
+
+const COOKIE: str = "harness"
+
+priv const CLOSED: str = "This page is only for the browser that opened it with the address from `harness web`, and an address works once.\nPress enter where `harness web` runs to get another one."
+
+fn judge(house: House, a: Ask) -> What {
+    // A page from elsewhere can give this machine a name of its own, but the browser says which one it used.
+    let port = house.host[house.host.find(":") ?? 0..].clone()
+    if a.host != house.host && a.host != "localhost$port" { return .Refuse(403, "This is ${house.host}, and nothing else.") }
+    if a.method != "GET" && a.method != "POST" { return .Refuse(405, "GET and POST only.") }
+    if a.method == "GET" && a.path == "/favicon.ico" { return .Nothing }
+    if a.method == "GET" && house.token != "" && same(a.path, "/${house.token}") { return .Open }
+
+    if !a.path.starts_with("/${house.place}/") || !same(cookie_in(a.cookie), house.cookie) { return .Refuse(401, CLOSED) }
+    // Another port of this machine is the same site for a browser, and gets the cookie sent along.
+    if a.site != "" && a.site != "same-origin" && !(a.site == "none" && a.method == "GET") { return .Refuse(403, "Another page can't ask for this.") }
+    if a.origin != "" && a.origin != "http://${a.host}" { return .Refuse(403, "Another page can't ask for this.") }
+    let what = a.path[house.place.len() + 2..].clone()
+    if a.method == "POST" {
+        if a.origin == "" { return .Refuse(403, "This has to say where it comes from.") }
+        if what != "send" { return .Refuse(404, "There is nothing here.") }
+        // A form can't send this kind.
+        if a.kind != "application/json" { return .Refuse(415, "JSON only.") }
+        let line = allowed(a.body)
+        return if line == "" { .Refuse(400, "The page can't ask for this.") } else { .Send(a.watch.clone(), line) }
+    }
+    match what { "" => .Page, "style.css" => .Style, "script.js" => .Script, "watch" => .Watch, _ => .Refuse(404, "There is nothing here.") }
+}
+
+/// Takes as long for a wrong word as for the right one.
+fn same(a: str, b: str) -> bool { std.crypto.ct_eq(std.bytes.of_str(a), std.bytes.of_str(b)) }
+
+fn cookie_in(header: str) -> str {
+    for part in header.split(";") {
+        let p = part.trim()
+        if p.starts_with("$COOKIE=") { return p[COOKIE.len() + 1..].clone() }
+    }
+    ""
+}
+
+/// What the page may say to the harness. It can talk, answer, look and change what `change` can. It has no
+/// way to end the harness, erase a life or make an agent.
+///
+/// `new` with a name begins to listen to an agent there is a folder for.
+priv const BEGIN: str = "new"
+priv const TALK: str = "to say key files answer yes stop resume"
+priv const LOOK: str = "show of id last before from n words"
+priv const CHANGE: str = "change of id key text to words call any"
+
+/// The line, written anew, or nothing if there is something else in it.
+fn allowed(body: str) -> str {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(body)
+    let .Some(v) = parsed else { return "" }
+    let .Object { keys, .. } = v else { return "" }
+    // What it is about comes first in each list, and has to be a word.
+    let about = if v.get_view("show") is .Some(_) { LOOK } else if v.get_view("change") is .Some(_) { CHANGE } else if v.get_view("new") is .Some(_) { BEGIN } else { TALK }
+    for i in 0..keys.len() { if !is_in(keys[i], about) { return "" } }
+    // The page brings its own files. A path would let it read anything that is the owner's.
+    if v.get_view("files") is .Some(files) {
+        if !files.is_array() { return "" }
+        for i in 0..files.len() {
+            let .Some(f) = files.at_view(i) else { return "" }
+            let .Object { keys: names, .. } = f else { return "" }
+            for j in 0..names.len() { let n = names[j]; if n != "name" && n != "data" { return "" } }
+        }
+    }
+    let .Some(first) = v.get_view(about[..about.find(" ") ?? about.len()]) else { return "" }
+    if first.as_str() is .Some(_) { std.json.encode(v) } else { "" }
+}
+
+priv fn is_in(word: str, all: str) -> bool { all.split(" ").any({ w => w == word }) }
+
+/// The same with every answer: the page can load only what is its own and talk to nobody else, whatever
+/// ends up in it. Nothing may show it in a frame, and nothing keeps it.
+const SAFE: str = "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'\r\nx-content-type-options: nosniff\r\nx-frame-options: DENY\r\nreferrer-policy: no-referrer\r\ncross-origin-opener-policy: same-origin\r\ncross-origin-resource-policy: same-origin\r\ncache-control: no-store\r\n"

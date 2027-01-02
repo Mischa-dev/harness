@@ -1,0 +1,65 @@
+/// The model behind an agent, reached through the broker.
+namespace harness.mind
+
+/// Lets another thread cut a model call short.
+pub service Interrupt {
+    /// `bell` is rung as soon as something urgent arrives, or right now if it already has.
+    fn ring(bell: std.sys.Waker)
+    /// The bell is gone, so nobody may ring it any more.
+    fn hush()
+}
+
+/// For a program where nothing else runs, so nothing can interrupt.
+pub layer Interrupt.Never: Interrupt {
+    fn ring(_bell: std.sys.Waker) {}
+    fn hush() {}
+}
+
+/// The models to use, best first. The next one is tried only when one is down or too busy, or its provider won't have us.
+pub layer harness.agent.Mind.Http(broker: harness.net.Address, models: Vec<harness.wire.Profile>, helper: harness.wire.Profile):
+    harness.agent.Mind needs { harness.agent.Door, Interrupt, harness.net.Host } {
+    fn ask(request: harness.core.Request, for_helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        if for_helper { return ask_one(broker, helper, request, false)? }
+        let ways = harness.wire.ways(models, request.model)
+        for i in 0..ways.len() {
+            let last = i + 1 == ways.len()
+            try { return ask_one(broker, models[ways[i]], request, true)? } catch {
+                e => if last || !e.elsewhere() { fail e }
+            }
+        }
+        fail harness.agent.NoAnswer { why: .Rejected }
+    }
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+}
+
+/// A connection for each call costs some 10 microseconds more than keeping one, and an agent that
+/// waits holds nothing open.
+fn ask_one(broker: harness.net.Address, p: harness.wire.Profile, r: harness.core.Request, aloud: bool) -> harness.agent.Thought
+    needs { harness.agent.Door, Interrupt, harness.net.Host } fails { harness.agent.NoAnswer } {
+    try {
+        let c = harness.net.Client.new(.{ address: broker.clone() })?
+        defer harness.net.Client.close(move c)
+        let bell = c.waker()
+        defer bell.release()
+        Interrupt.ring(bell)
+        defer Interrupt.hush()
+        let reply = c.ask(p, r) { words => if aloud { harness.agent.Door.show(.Words(words.clone())) } }?
+        .{ cost: p.cost(reply.usage), reply }
+    } catch {
+        harness.net.Cancelled {} => fail harness.agent.NoAnswer { why: .Interrupted }
+        std.sys.IoError { .. } => fail harness.agent.NoAnswer { why: .Busy }
+        f => fail no_answer(f)
+    }
+}
+
+/// What a failed call means for whoever made it.
+pub fn no_answer(f: harness.wire.Failure) -> harness.agent.NoAnswer {
+    match f {
+        .RateLimited { retry_after_s } => .{ why: .Busy, retry_after_ms: (retry_after_s ?? 0) * 1_000 }
+        .Unavailable { .. } | .Garbled => .{ why: .Busy }
+        .Rejected { said, code, status } => .{ why: .Rejected, theirs: status >= 401 && status <= 404, said: if said == "" { code.clone() } else { said.clone() } }
+        .TooLarge => .{ why: .Rejected, said: "its answer is too long" }
+    }
+}

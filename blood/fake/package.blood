@@ -1,0 +1,8 @@
+/// A model server that says what a script tells it to, for tests and benchmarks.
+Package {
+    name: "fake"
+    version: "0.1.0"
+    entry: "harness.fake.main"
+    deps: [Dep { name: "core" }, Dep { name: "wire" }]
+    caps: [.Clock, .Env, .Fs, .Net, .Stdio]
+}

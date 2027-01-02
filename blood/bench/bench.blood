@@ -1,0 +1,156 @@
+/// `bench FOLDER [TURNS | find MESSAGES]` prints how long the runtime's own work takes, as one JSON line per measurement.
+/// The model answers at once, so nothing here is model time.
+namespace harness.bench
+
+layer harness.agent.Mind.Instant: harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    /// First a call, then words, so a turn has one tool step.
+    fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let last = request.messages[request.messages.len() - 1]
+        // What it says it read is what it was sent, or no conversation would ever get long.
+        let read: u64 = 0
+        for m in request.messages { for p in m.parts { match p { .Text(t) | .Result { text: t, .. } => { read += t.len() / 4 }, _ => {} } } }
+        let answered = last.parts.any { p => p is .Result { .. } }
+        let part: harness.core.Part = if answered { .Text("Done, I noted it.") } else {
+            .Call { id: "c1", name: "remember", arguments: r#"{"key":"k","text":"a small fact"}"# }
+        }
+        .{ reply: .{ parts: [part], usage: .{ input: read, output: 20 }, stop: if answered { .Done } else { .Calls } }, cost: 10 }
+    }
+}
+
+layer harness.agent.Door.Once: harness.agent.Door {
+    let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
+    let count: Shared<Atomic<u64>> = Shared.new_atomic<u64>(0)
+    fn take() -> Vec<harness.core.Event> { mail.with_mutex { mut m => std.mem.replace(mut m, []) } }
+    fn letters() -> bool { true }
+    fn urgent() -> bool { mail.with_mutex { mut m => m.len() > 0 } }
+    fn stopped() -> bool { false }
+    fn show(what: harness.agent.Shown) {
+        // The bench speaks to the agent through here.
+        if what is .Words(text) {
+            let n = count.with { c => c.fetch_add(1, .Relaxed) }
+            mail.with_mutex { mut m => m.push(.Heard { key: "b$n", from: "Owner", text: text.clone(), trust: .Owner, urgent: true, reply_to: "owner" }) }
+        }
+    }
+}
+
+layer harness.own.Outlet.None: harness.own.Outlet {
+    fn deliver(_key: str, _to: str, _text: str, _back: str) fails { harness.policy.ToolFailed } {}
+}
+
+fn report(name: str, mut took: Vec<u64>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    took.sort()
+    std.sys.Stdio.write_out("{\"what\":${std.json.encode(name)},\"n\":${took.len()},\"p50_us\":${percentile(took, 50)},\"p95_us\":${percentile(took, 95)},\"p99_us\":${percentile(took, 99)}}\n")?
+}
+
+const TOPICS: [str; 16] = [
+    "dentist", "meeting with the bank", "painter", "school play", "car inspection", "dinner with Noor", "boiler service", "tax letter",
+    "train to Lyon", "book club", "garden fence", "phone contract", "birthday of Sam", "library card", "piano lesson", "water meter",
+]
+
+/// In microseconds, from times that are sorted.
+fn percentile(took: Vec<u64>, p: u64) -> u64 { took[std.num.min<u64>(took.len() * p / 100, took.len() - 1)] / 1_000 }
+
+/// Only the last `n` turns count, after `before` others.
+fn turns(what: str, setup: harness.agent.Setup, before: u64, n: u64)
+    needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, harness.agent.Unreadable } {
+    let a = harness.agent.Agent.open("a")?
+    let took: Vec<u64> = []
+    for i in 0..before + n {
+        // Different words each time, as in a life.
+        let topic = TOPICS[(i * 7 + i / 11) % TOPICS.len]
+        let start = std.sys.Clock.now()
+        harness.agent.Door.show(.Words("Please note that the $topic moved to day $i. Who else knows about the ${TOPICS[(i * 5 + 3) % TOPICS.len]}?"))
+        let _ = a.live(setup)?
+        if i >= before { took.push(std.sys.Clock.now() - start) }
+    }
+    report(what, mut took)?
+}
+
+/// A life of `n` messages of which most are about something else, and then how long it takes to look
+/// something up in it: for a turn, and with `recall`.
+fn long_life(n: u64) needs { harness.store.Shelf, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let a = harness.agent.Agent.open("long")?
+    let x: u64 = 1
+    for i in 0..n / 2 {
+        let text = "On day $i"
+        for _ in 0..12u64 {
+            x = (x * 1_103_515_245 + 12_345) % 2_147_483_648
+            // Few words are common and most are rare, as in any language.
+            let r = x / 1_024 % 4_096
+            text.push(" w${r * r / 1_024 % 16_384}")
+        }
+        if i % 97 == 5 { text.push(". The ${TOPICS[i / 97 % TOPICS.len]} was moved to day $i") }
+        a.note(.Heard { key: "l$i", from: "Owner", text, trust: .Owner, urgent: false, reply_to: "" })
+        a.note(.Gathered { fresh: true, keep: 0, notes: 0, text: "" })
+        a.note(.Asked { reserve: 0, offset: 0 })
+        a.note(.Replied { reply: .{ parts: [.Text("Noted for day $i.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+        if i % 16 == 15 { a.save()? }
+    }
+    let start = std.sys.Clock.now()
+    a.rest(0)?
+    std.sys.Stdio.eprintln("marks made in ${(std.sys.Clock.now() - start) / 1_000_000} ms")
+    search("search $n messages", { i => "When was the ${TOPICS[i % TOPICS.len]} moved?" })?
+    // "Noted" is in every second message and "day" in all of them.
+    search("search $n messages for what is everywhere", { i => "What was noted for day ${i * 37 % (n / 2)}?" })?
+}
+
+fn search(what: str, question: u64 -> str) needs { harness.store.Shelf, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let took: Vec<u64> = []
+    for i in 0..100u64 {
+        let words = question(i)
+        let start = std.sys.Clock.now()
+        let found = harness.past.recall("long", [], words, std.i64.MAX, 2_000, 0)?
+        took.push(std.sys.Clock.now() - start)
+        if found.is_empty() { std.sys.Stdio.eprintln("nothing was found") }
+    }
+    report(what, mut took)?
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } {
+    let args = std.os.args()
+    if args.len() < 1 || args.len() > 3 { std.sys.Stdio.eprintln("usage: bench FOLDER [TURNS | find MESSAGES]"); return 2 }
+    let long: u64 = if args.len() == 3 && args[1] == "find" { args[2].parse_u64() ?? 0 } else { 0 }
+    let most = if args.len() == 2 { args[1].parse_u64() ?? 1_100 } else { 1_100 }
+    let root = args[0]
+    let store = harness.store.take_out("$root/store") catch { _ => { std.sys.Stdio.eprintln("bench: the store can't be opened"); return 1 } }
+    defer harness.store.put_away(move store)
+    provide { harness.agent.Mind.Instant, harness.agent.Door.Once, harness.own.Outlet.None, harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Own } {
+        let setup = harness.agent.Setup {
+            system: "You are a test.",
+            gate: harness.policy.Gate.new(harness.policy.Policy.conservative(root)),
+            rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, daily_limit: 1_000_000_000, context: 1_000_000_000, found: 2_500 },
+        }
+        try {
+            if long > 0 { long_life(long)?; return 0 }
+            turns("one turn with a tool call, 100 in a row", setup, 0, 100)?
+            turns("the next 1000", setup, 0, 1_000)?
+            let at: u64 = 1_100
+            while at < most {
+                at *= 3
+                turns("up to $at turns, the last 100", setup, at - at / 3 - 100, 100)?
+            }
+            let rested = setup.clone()
+            rested.rules.cold_after = 0
+            turns("the first turn after a pause, with $at turns behind it", rested, 0, 100)?
+            let took: Vec<u64> = []
+            for i in 0..1_000u64 {
+                let start = std.sys.Clock.now()
+                let _ = harness.agent.Agent.open("many-$i")?
+                took.push(std.sys.Clock.now() - start)
+            }
+            report("make a new agent", mut took)?
+            took.clear()
+            for _ in 0..200u64 {
+                let start = std.sys.Clock.now()
+                let _ = harness.agent.Agent.open("a")?
+                took.push(std.sys.Clock.now() - start)
+            }
+            report("open an agent with $at turns of history", mut took)?
+            0
+        } catch { _ => { std.sys.Stdio.eprintln("bench: the disk failed"); 1 } }
+    } }
+}

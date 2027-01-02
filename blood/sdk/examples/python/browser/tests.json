@@ -1,0 +1,3 @@
+[
+  { "name": "takes the address of a page and nothing else", "tool": "browse", "input": { "address": "file:///etc/passwd" }, "fails": "starts with https://" }
+]

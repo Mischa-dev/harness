@@ -1,0 +1,66 @@
+/// A made-up past that is the same on every machine: message `n` depends on `n` alone.
+///
+/// Words are as common as in real talk: up to rank 6,000 they follow Zipf's law, and after that they
+/// get rare twice as fast, without an end. So the most common word is in nearly every message, and
+/// there are always new ones, as many as the square root of all that was said. Messages have 5 to 60
+/// words. One in 200 is a long result of a tool, with 500 to 4,000 words and more numbers and ids.
+/// Every 50 messages are about something, which makes words come in clusters as they do in talk. The
+/// words are made of syllables, with endings, so many share a start.
+namespace harness.index_bench
+
+const EVERYDAY: f64 = 6_000.0
+const TOPIC: u64 = 50
+
+const ENDINGS: [str; 4] = ["", "s", "ed", "ing"]
+const ACCENTED: [str; 4] = ["é", "ü", "ñ", "ж"]
+
+fn message(n: u64) -> harness.index.Doc {
+    let r = std.rand.seeded(std.rand.splitmix_mix(n + 1))
+    let long = n % 200 == 117
+    let words = if long { 500 + r.below(3_500) } else { 5 + r.below(56) }
+    let text = std.bytes.Bytes.with_capacity(words * 7)
+    for i in 0..words {
+        if i > 0 { text.push_str(if r.below(12) == 0 { ", " } else if r.below(15) == 0 { ".\n" } else { " " }) }
+        let kind = r.below(1_000)
+        if kind < (if long { 60 } else { 15 }) { text.push_u64(r.below(100_000)) }
+        else if kind < (if long { 80 } else { 18 }) { text.push_hex(r.next(), 12, .Lower) }
+        else if kind < 160 { push_word(mut text, topic_word(n / TOPIC, r.below(12)), false) }
+        else { push_word(mut text, zipf(mut r), r.below(10) == 0) }
+    }
+    .{ id: n * 3 + std.rand.splitmix_mix(n) % 3, time: 1_700_000_000_000 + (n * 30_000 + r.below(30_000)).to_i64(), text: text.to_str() ?? "" }
+}
+
+/// A rank from 1.
+fn zipf(mut r: std.rand.Rng) -> u64 {
+    let x = r.unit() * (EVERYDAY.ln() + 1.0)
+    if x < EVERYDAY.ln() { return x.exp().to_u64() }
+    std.num.min<f64>(EVERYDAY / (EVERYDAY.ln() + 1.0 - x), 1.0e12).to_u64()
+}
+
+fn topic_word(topic: u64, i: u64) -> u64 { 500 + std.rand.splitmix_mix(topic * 12 + i) % 20_000 }
+
+fn word(rank: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    push_word(mut b, rank, false)
+    b.to_str() ?? ""
+}
+
+/// Common words are short, and from rank 400 on four in a row share a stem.
+fn push_word(mut out: std.bytes.Bytes, rank: u64, capital: bool) {
+    let start = out.len()
+    let stem = if rank < 400 { rank } else { rank / 4 + 300 }
+    let left = if stem < 100 { stem } else { stem + 10_000 }
+    while true {
+        out.push_byte("bdfghklmnprstvwzcjqx".byte(left % 20))
+        left = left / 20
+        out.push_byte("aeiou".byte(left % 5))
+        left = left / 5
+        if left == 0 { break }
+        left -= 1
+    }
+    // Half of the most common words have three letters, as in English.
+    if stem < 100 && stem % 2 == 1 { out.push_byte('n') }
+    if stem % 60 == 59 { out.push_str(ACCENTED[stem / 60 % 4]) }
+    if rank >= 400 { out.push_str(ENDINGS[rank % 4]) }
+    if capital { let first = out.slice_mut(start, start + 1); first[0] = first[0] - 32 }
+}

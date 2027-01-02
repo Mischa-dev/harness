@@ -1,0 +1,22 @@
+namespace harness.full
+
+fn thing(n: u32, kind: str, call: u64) -> Thing { Thing { n, at: 0, kind: kind.clone(), call } }
+
+test "the calls of one reply get the numbers that their results have" {
+    let things = [thing(1, "said", 0), thing(2, "call", 0), thing(2, "call", 0), thing(3, "result", 7), thing(4, "result", 8), thing(5, "call", 0), thing(6, "asks", 9)].to_vec()
+    number_calls(mut things)
+    assert [t.call for t in things] == [0, 7, 8, 7, 8, 9, 9]
+}
+
+test "a cut text ends between letters and says that it is cut" {
+    let t = Thing { n: 3, at: 5, kind: "said", who: "ada", text: "ab猫" }
+    let v = std.json.Value.parse(t.line(4))?
+    assert harness.own.text(v, "text") == "ab" && v.get("cut")?.as_bool() == .Some(true)
+    assert std.json.Value.parse(t.line(9))?.get_view("cut") is .None
+}
+
+test "another model comes first, and nothing else in the settings changes" {
+    assert with_models("# mine\nrun git\nmodel main\ndaily_limit 3\n", ["big", "main"]) == "# mine\nrun git\nmodel big main\ndaily_limit 3"
+    assert with_models("run git\nmodel_x 1", ["big"]) == "run git\nmodel_x 1\nmodel big"
+    assert with_models("model a\nmodel b", ["c"]) == "model c"
+}

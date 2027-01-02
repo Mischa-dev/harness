@@ -1,0 +1,17 @@
+/// The tools that read, change and search files, and run programs in a sandbox. This is the part
+/// of the runtime that touches the outside most, so its caps are the widest, and `ffi` is for
+/// opening files folder by folder without following links, and for how many may be open and where memory comes from.
+Package {
+    name: "hands"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "small" },
+        Dep { name: "walls", caps: [.Fs] },
+        Dep { name: "kept", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+    ]
+    caps: [.Clock, .Fs, .Process, .Random]
+    ffi: Ffi { symbols: ["getrlimit", "setrlimit", "mallopt"] }
+    test_caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+}

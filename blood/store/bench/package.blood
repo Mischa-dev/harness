@@ -1,0 +1,8 @@
+/// How the store alone does with many agents.
+Package {
+    name: "store_bench"
+    version: "0.1.0"
+    entry: "harness.store_bench.main"
+    deps: [Dep { name: "store", caps: [.Fs, .Random] }]
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+}

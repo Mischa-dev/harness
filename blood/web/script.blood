@@ -1,0 +1,574 @@
+/// What the page does. It says and hears lines of the same protocol as every other client.
+namespace harness.web
+
+const SCRIPT: str = r##""use strict";
+const $ = id => document.getElementById(id);
+const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
+
+// ---- Words from others ----
+
+// Marks that nobody sees, or that turn text around. In what someone has to say yes to they are spelled out.
+const TRICKS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu;
+const clean = text => String(text).replace(/\r\n/g, "\n").replace(TRICKS, c => c === "\u200d" ? c : "");
+const spelled = text => String(text).replace(TRICKS, c => "\\u{" + c.codePointAt(0).toString(16).padStart(4, "0") + "}");
+const brief = (text, most) => { const line = clean(text).replace(/\s+/g, " ").trim(); return line.length > most ? line.slice(0, most - 1) + "\u2026" : line; };
+
+const sentence = text => { const t = clean(text); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+// **bold**, *leaning*, `code` and [links](https://...), as elements.
+const INLINE = /(`+)(.+?)\1(?!`)|\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])|(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
+function inline(text) {
+  const out = []; let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m[2] !== undefined) out.push(make("code", {textContent: m[2]}));
+    else if (m[3] !== undefined) out.push(make("strong", {}, ...inline(m[3])));
+    else if (m[4] !== undefined || m[5] !== undefined) out.push(make("em", {}, ...inline(m[4] ?? m[5])));
+    else out.push(...link(m[7] ?? m[8], m[6] ?? m[8]));
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+// Where a link goes is always there to read.
+function link(to, words) {
+  let host; try { host = new URL(to).host; } catch { return [words]; }
+  const a = make("a", {href: to, target: "_blank", rel: "noopener noreferrer", textContent: words});
+  return words.includes(host) ? [a] : [a, ` (${host})`];
+}
+
+function markdown(text) {
+  const out = make("div", {className: "words"}), lines = clean(text).split("\n");
+  let i = 0;
+  const is = (l, how) => how.test(l ?? "");
+  const starts = l => is(l, /^\s*(```|~~~|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)|^\s*$|^\s*([-*_])(\s*\2){2,}\s*$/) || is(l, /^\s*\|/);
+  while (i < lines.length) {
+    const l = lines[i]; let m;
+    if (!l.trim()) { i++; continue; }
+    if (m = l.match(/^\s*(```+|~~~+)/)) {
+      const code = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(m[1])) code.push(lines[i++]);
+      i++;
+      out.append(make("pre", {tabIndex: 0}, make("code", {textContent: code.join("\n")})));
+    } else if (m = l.match(/^\s*(#{1,6})\s+(.*?)\s*#*$/)) { out.append(make(m[1].length < 3 ? "h2" : m[1].length < 4 ? "h3" : "h4", {}, ...inline(m[2]))); i++; }
+    else if (is(l, /^\s*([-*_])(\s*\1){2,}\s*$/)) { out.append(make("hr")); i++; }
+    else if (is(l, /^\s*>/)) {
+      const said = []; while (is(lines[i], /^\s*>/)) said.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out.append(make("blockquote", {}, ...paragraph(said)));
+    } else if (is(l, /^\s*\|/) && is(lines[i + 1], /^\s*\|?[\s:|-]+$/) && lines[i + 1].includes("-")) {
+      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+      const body = make("tbody"), table = make("table", {}, make("thead", {}, make("tr", {}, ...cells(l).map(c => make("th", {}, ...inline(c)))))); i += 2;
+      while (is(lines[i], /^\s*\|/)) body.append(make("tr", {}, ...cells(lines[i++]).map(c => make("td", {}, ...inline(c)))));
+      table.append(body); out.append(make("div", {className: "table"}, table));
+    } else if (is(l, /^\s*([-*+]|\d+[.)])\s/)) { const [list, next] = listed(lines, i); out.append(list); i = next; }
+    else { const said = [lines[i++]]; while (i < lines.length && !starts(lines[i])) said.push(lines[i++]); out.append(make("p", {}, ...paragraph(said))); }
+  }
+  return out;
+}
+const paragraph = lines => lines.flatMap((l, i) => i ? [make("br"), ...inline(l)] : inline(l));
+function listed(lines, i) {
+  const deep = l => l.match(/^\s*/)[0].length, mark = /^\s*([-*+]|(\d+)[.)])\s+/;
+  const first = lines[i].match(mark), depth = deep(lines[i]), list = make(first[2] ? "ol" : "ul");
+  if (first[2] && first[2] !== "1") list.start = Number(first[2]);
+  let item = null;
+  while (i < lines.length) {
+    const l = lines[i], m = l.match(mark);
+    if (m && deep(l) > depth + 1 && item) { const [inner, next] = listed(lines, i); item.append(inner); i = next; }
+    else if (m && deep(l) >= depth) { item = make("li", {}, ...inline(l.slice(m[0].length))); list.append(item); i++; }
+    else if (l.trim() && deep(l) > depth && item && !m) { item.append(" ", ...inline(l.trim())); i++; }
+    else if (!l.trim() && lines[i + 1]?.match(mark) && deep(lines[i + 1]) >= depth) i++;
+    else break;
+  }
+  return [list, i];
+}
+
+// What a call is about: the program and its arguments, the file, or whatever comes first.
+function gist(tool, args) {
+  let a; try { a = JSON.parse(args); } catch { return brief(tool, 40); }
+  const words = v => Array.isArray(v) ? v.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") : typeof v === "string" ? v : "";
+  let about = "";
+  for (const [k, v] of Object.entries(a ?? {})) { const w = words(v); if (w && !about) about = w; else if (w && k === "args") about += " " + w; }
+  return `${brief(tool, 40)} ${brief(about, 90)}`.trim();
+}
+const money = n => "$" + (Math.max(0, n || 0) / 1e6).toFixed(2);
+const tokens = n => n < 1000 ? String(n) : n < 1e6 ? (n / 1000).toFixed(n < 1e5 ? 1 : 0) + "k" : (n / 1e6).toFixed(1) + "M";
+let offset = 0;
+const here = at => new Date(at + offset * 60000);
+const clock = at => here(at).toISOString().slice(11, 16);
+const day = at => here(at).toLocaleDateString(undefined, {weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC"});
+
+// ---- What is known ----
+
+let me = "", agents = [], models = [], about = null, commands = [], first = 0, next = 0, past = false;
+let busy = false, since = 0, watch = "", lost = false, view = "talk", stopping = false;
+const mine = new Map(), asks = new Map();
+
+// ---- The line to the harness ----
+
+let sent = 0;
+async function tell(line) {
+  try {
+    const r = await fetch("send", {method: "POST", headers: {"content-type": "application/json", "x-watch": watch}, body: JSON.stringify(line)});
+    if (r.status === 401) closed();
+    else if (!r.ok && r.status !== 410) trouble(await r.text());
+    return r.ok;
+  } catch { return false; }
+}
+const wants = (show, more = {}, id = show) => tell({show, of: me, id, ...more});
+let over = false;
+function closed() { over = true; trouble("This page isn't open any more. Run `harness web` again, or press enter where it runs, and open the new address."); offline(true); }
+
+async function listen() {
+  while (!over) {
+    try {
+      const r = await fetch("watch", {cache: "no-store"});
+      if (r.status === 401) return closed();
+      if (r.ok) {
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); let rest = "";
+        for (;;) {
+          const {done, value} = await reader.read(); if (done) break;
+          const lines = (rest + value).split("\n"); rest = lines.pop();
+          for (const l of lines) if (l) hear(JSON.parse(l));
+        }
+      }
+    } catch {}
+    offline(true);
+    await new Promise(done => setTimeout(done, 1000));
+  }
+}
+function offline(yes) {
+  lost = yes; $("send").disabled = yes;
+  if (yes) { watch = ""; busy = false; asks.clear(); questions(); standing(); }
+}
+
+function hear(v) {
+  if (v.watch) { watch = v.watch; offline(false); trouble(""); tell({show: "agents", id: "begin"}); return; }
+  if (v.shown) return shown(v);
+  if (v.files && v.left) { const s = l => l.map(clean).join(", "); note((v.files.length ? `${v.changed === "undo" ? "Took back" : "Did again"} what ${me} changed in ${s(v.files)}.` : "Nothing is different now.") + (v.left.length ? ` Somebody changed ${s(v.left)} since, so that stays as it is.` : "")); }
+  if (v.changed) { trouble(""); if (v.changed === "model") tell({show: "agents", id: "again"}); else wants("agent"); return; }
+  if ("trouble" in v) { trouble(clean(v.trouble)); if (v.from === me) { busy = false; standing(); } return; }
+  if ("kept" in v) { const m = mine.get(v.kept); if (m) m.kept = true; return; }
+  const worker = v.from?.startsWith(me + "/") ? v.from.slice(me.length + 1) : "";
+  if (v.from !== me && !worker) return;
+  if ("words" in v) { if (!worker) stream(v.words); }
+  else if ("said" in v) { if (!worker) { reply(v.said); for (const f of v.files ?? []) note(`${f.name} is at ${f.path}`); } }
+  else if ("heard" in v) { if (!worker) { start(); heard(v); } }
+  else if ("thinking" in v) { if (!worker) start(); }
+  else if ("calling" in v) { start(); if (v.calling === "say" && /"owner"/.test(v.with)) return; settle(); step({call: v.call, tool: v.calling, args: v.with, who: worker}); }
+  else if ("called" in v) called(worker, v);
+  else if ("needs_yes" in v) { settle(); asks.set(v.needs_yes, {call: v.needs_yes, tool: v.tool, with: v.with, why: v.why, since: Date.now()}); questions(); fresh(); }
+  else if ("answered" in v) { const a = asks.get(v.answered); if (a) note(`You said ${v.yes ? "yes" : "no"} to ${gist(a.tool, a.with)}.`); asks.delete(v.answered); questions(); fresh(); }
+  else if ("no_answer" in v) {
+    const again = v.again > Date.now() ? ` It is asked again in ${Math.ceil((v.again - Date.now()) / 1000)} s.` : "";
+    const why = {busy: "The model can't be reached, or is busy.", refused: "The model's provider refuses the request" + (v.because ? ": " + clean(v.because) : ". `harness doctor` says why."), lost: "The answer got lost."}[v.no_answer];
+    if (why) note(why + again, true);
+  }
+  else if ("broke" in v) note(`The part ${clean(v.part)} has a problem: ${clean(v.broke)}`, true);
+  else if ("paused" in v) { settle(); busy = false; note(`Paused, because ${clean(v.paused)}.`, true); fresh(); }
+  else if ("resting" in v) {
+    settle(); if (!worker) { busy = false; if (stopping) note("Stopped."); stopping = false; if (about) Object.assign(about, {today: v.today, context: v.context, workers: v.workers}); }
+    standing(); fresh();
+  }
+}
+let soon = 0;
+function fresh() { clearTimeout(soon); soon = setTimeout(() => tell({show: "agents", id: "again"}), 300); }
+function start() { if (!busy) { busy = true; since = Date.now(); standing(); } }
+
+function shown(v) {
+  if (v.shown === "agents") {
+    agents = v.agents; models = v.models;
+    if (!agents.some(a => a.name === me)) me = decodeURIComponent(location.hash.slice(1)) || "";
+    if (!agents.some(a => a.name === me)) me = agents[0]?.name ?? "";
+    list();
+    if (v.id === "begin" && me) begin();
+    else { about = agents.find(a => a.name === me) ?? null; if (about?.wrong) trouble(clean(about.what)); standing(); }
+    return;
+  }
+  if (v.of !== me) return;
+  if (v.shown === "agent") {
+    about = {...about, ...v.agent}; offset = v.offset; commands = v.commands;
+    if (v.agent.busy) start();
+    for (const q of v.agent.questions) if (!asks.has(q.call)) asks.set(q.call, {...q, why: "", since: Date.now()});
+    questions(); standing(); memory(v);
+  } else if (v.shown === "life") life(v);
+  else if (v.shown === "entry") {
+    const words = v.things.filter(t => t.kind === "said"), old = words.length ? document.querySelectorAll(`[data-n="${Number(words[0].n)}"]`) : [];
+    old.forEach((e, i) => { if (words[i]) { const all = said(words[i].who, words[i].text, words[i].at); all.dataset.n = words[i].n; e.replaceWith(all); } });
+  }
+  else if (v.shown === "found") found(v);
+  else if (v.shown === "parts") partsOf(v);
+  else if (v.shown === "usage") usageOf(v);
+}
+
+function begin() {
+  tell({new: me}); wants("agent"); wants("life", {last: 60}, "newest");
+  if (view === "parts" || view === "usage") wants(view);
+}
+function go(name) {
+  if (name === me) return open("talk");
+  me = name; history.replaceState(null, "", "#" + encodeURIComponent(name));
+  asks.clear(); mine.clear(); busy = false; past = false; about = agents.find(a => a.name === me) ?? null; commands = [];
+  $("log").replaceChildren(); live = null; steps = null; questions(); trouble(""); list(); standing(); begin();
+}
+
+// ---- The conversation ----
+
+let live = null, steps = null, last = 0, today = "";
+const scroll = $("scroll");
+let stuck = true;
+function add(e) { $("log").append(e); if (!stuck) $("down").hidden = false; return e; }
+function bottom() { stuck = true; scroll.scrollTop = scroll.scrollHeight; $("down").hidden = true; }
+// Whoever scrolls up stays there. For everyone else the newest stays in sight, whatever grows or shrinks.
+let was = 0;
+scroll.addEventListener("scroll", () => {
+  const low = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40;
+  if (low) stuck = !past; else if (scroll.scrollTop < was) stuck = false;
+  was = scroll.scrollTop; if (stuck) $("down").hidden = true;
+}, {passive: true});
+const grown = new ResizeObserver(() => { if (stuck) scroll.scrollTop = scroll.scrollHeight; });
+grown.observe(scroll); grown.observe($("log"));
+$("down").onclick = () => { if (past) { past = false; wants("life", {last: 60}, "newest"); } else bottom(); };
+
+function said(who, words, at, by) {
+  const e = make("article", {className: who === me ? "said" : "said mine"});
+  const line = make("div", {className: "by"}, make("b", {textContent: who === "you" ? "You" : brief(who, 40)}));
+  if (by) line.append(by);
+  if (at) line.append(make("time", {textContent: clock(at), dateTime: new Date(at).toISOString()}));
+  e.append(line, who === me ? markdown(words) : make("div", {className: "words", textContent: clean(words)}));
+  return e;
+}
+let drawing = 0;
+function stream(words) {
+  if (past) return;
+  steps = null; start();
+  if (!live) { live = {text: "", e: said(me, "", Date.now())}; add(live.e); }
+  live.text += words;
+  drawing ||= requestAnimationFrame(draw);
+}
+function draw() { drawing = 0; if (!live) return; live.e.lastChild.replaceWith(markdown(live.text)); }
+function settle() { if (live) { draw(); live.text.trim() || live.e.remove(); } live = null; }
+function reply(words) {
+  if (past) return;
+  if (live && live.text.trim() === words.trim()) { settle(); return; }
+  if (live) { live.e.remove(); live = null; }
+  steps = null; if (words.trim()) add(said(me, words, Date.now()));
+}
+function heard(v) {
+  if (past || mine.has(v.key)) return;
+  settle(); steps = null;
+  if (v.outside) note(`${brief(v.by, 60)} wrote from outside. A reader looks at it first.`);
+  else add(said(v.by, v.heard, Date.now(), v.by === "you" ? "from elsewhere" : ""));
+}
+function note(words, warn) { if (past) return; steps = null; add(make("p", {className: warn ? "note warn" : "note", textContent: words})); }
+
+// Steps that follow each other are one line that opens.
+function group() {
+  const g = {all: [], e: make("details", {className: "step"}, make("summary"))};
+  g.e.addEventListener("toggle", () => { if (g.e.open) fill(g); });
+  return g;
+}
+function fill(g) {
+  while (g.e.childNodes.length > 1) g.e.lastChild.remove();
+  for (const s of g.all) {
+    const one = make("div", {className: "one"}, make("h3", {textContent: (s.who ? `worker ${s.who}: ` : "") + brief(s.tool, 60)}), make("pre", {tabIndex: 0, textContent: pretty(s.args)}));
+    if (s.outside) one.append(make("p", {className: "note", textContent: "A reader goes through it first. This is what they read:"}));
+    if (s.gave) one.append(make("pre", {tabIndex: 0, className: s.failed ? "failed" : "", textContent: clean(s.gave)}));
+    g.e.append(one);
+  }
+}
+const pretty = args => { let a; try { a = JSON.parse(args); } catch { return spelled(args); }
+  return a && typeof a === "object" ? Object.entries(a).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).map(l => spelled(l).replaceAll("\\u{000a}", "\n")).join("\n") : spelled(args); };
+function title(g) {
+  const one = g.all.length === 1 ? g.all[0] : null, bad = g.all.filter(s => s.failed).length, open = g.all.filter(s => s.open).length;
+  const names = new Map(); for (const s of g.all) { const n = (s.who ? `worker ${s.who}: ` : "") + brief(s.tool, 40); names.set(n, (names.get(n) ?? 0) + 1); }
+  const words = one ? (one.who ? `worker ${one.who}: ` : "") + gist(one.tool, one.args) : `${g.all.length} steps: ` + [...names].map(([n, c]) => c > 1 ? `${n} x${c}` : n).join(", ");
+  const s = g.e.firstChild; s.replaceChildren(words);
+  if (bad) s.append(make("span", {className: "failed", textContent: one ? "  failed" : `  ${bad} failed`}));
+  else if (open) s.append(" \u2026");
+}
+function step(s) {
+  if (past) return;
+  if (!steps) { steps = group(); add(steps.e); }
+  steps.all.push({...s, open: true}); title(steps); if (steps.e.open) fill(steps);
+}
+function called(worker, v) {
+  if (!steps) return;
+  const s = steps.all.find(s => s.call === v.call && s.who === worker); if (!s) return;
+  Object.assign(s, {open: false, failed: v.failed, outside: v.outside, gave: v.gave}); title(steps); if (steps.e.open) fill(steps);
+}
+
+// ---- What was before ----
+
+function life(v) {
+  offset = v.offset;
+  const box = document.createDocumentFragment(); let g = null, shownDay = "";
+  for (const t of v.things) {
+    if (day(t.at) !== shownDay) { shownDay = day(t.at); box.append(make("p", {className: "day", textContent: shownDay})); g = null; }
+    if (t.kind === "call") { if (!g) { g = group(); box.append(g.e); } g.all.push({call: t.call, who: "", tool: t.tool, args: t.text}); title(g); continue; }
+    if (t.kind === "result") { const s = g?.all.find(s => s.call === t.call); if (s) { Object.assign(s, {gave: t.text, failed: t.failed, outside: t.outside}); title(g); } continue; }
+    if (t.kind === "asks") { const a = asks.get(t.call); if (a && !a.why) { a.why = t.text; questions(); } continue; }
+    if (t.kind === "said") { g = null; const e = said(t.who, t.text, t.at); if (t.cut) e.append(whole(t)); e.dataset.n = t.n; box.append(e); continue; }
+    g = null;
+    const words = t.kind === "answer" ? `You said ${t.yes ? "yes" : "no"}.` : t.kind === "outside" ? `${brief(t.who, 60)} wrote from outside: ${brief(t.text, 300)}` : t.kind === "reader" ? `The reader says: ${brief(t.text, 300)}` : sentence(t.text);
+    box.append(make("p", {className: "note", textContent: words}));
+  }
+  const log = $("log");
+  if (v.id === "earlier") { stuck = false; const from = scroll.scrollHeight - scroll.scrollTop; log.prepend(box); scroll.scrollTop = scroll.scrollHeight - from; }
+  else {
+    live = null; steps = null; log.replaceChildren(box);
+    if (!v.things.length) log.append(make("p", {className: "note", textContent: `You haven't talked with ${me} yet. Write something below.`}));
+    if (v.id === "place") { const e = log.querySelector(`[data-n="${Number(target)}"]`); stuck = false; (e ?? log).scrollIntoView({block: "center"}); e?.classList.add("here"); $("down").hidden = false; }
+    else bottom();
+  }
+  first = v.first; $("earlier").hidden = first <= 0 || !v.things.length;
+}
+function whole(t) { const b = make("button", {className: "quiet", textContent: "Show all of it"}); b.onclick = () => wants("entry", {n: t.n}); return b; }
+$("earlier").onclick = () => wants("life", {before: first, last: 60}, "earlier");
+let target = 0;
+
+// ---- Waiting for a yes ----
+
+function questions() {
+  const box = $("questions"), known = new Set([...box.children].map(e => e.dataset.call));
+  for (const e of [...box.children]) if (!asks.has(Number(e.dataset.call))) e.remove();
+  for (const a of asks.values()) {
+    const old = [...box.children].find(e => e.dataset.call === String(a.call));
+    if (old) { old.querySelector(".why").textContent = a.why ? "Why: " + clean(a.why) : ""; continue; }
+    const list = make("dl", {className: "args", tabIndex: 0});
+    let args; try { args = JSON.parse(a.with); } catch {}
+    if (args && typeof args === "object") for (const [k, v] of Object.entries(args)) list.append(make("dt", {textContent: spelled(k)}), make("dd", {textContent: (typeof v === "string" ? v : JSON.stringify(v)).split("\n").map(spelled).join("\n")}));
+    else list.append(make("dd", {textContent: spelled(a.with)}));
+    const yes = make("button", {className: "yes", textContent: "Allow", disabled: true}), no = make("button", {textContent: "Don't allow", disabled: true});
+    const always = make("button", {textContent: "Don't ask again\u2026", disabled: true}), same = make("button", {textContent: "Always allow exactly this"}), any = make("button", {textContent: `Always allow all of ${spelled(a.tool)}`});
+    const sure = make("div", {className: "row", hidden: true}, same, any); always.setAttribute("aria-expanded", "false");
+    always.onclick = () => { sure.hidden = !sure.hidden; always.setAttribute("aria-expanded", String(!sure.hidden)); };
+    const forGood = async all => { same.disabled = any.disabled = true; if (await tell({change: "allow", of: me, call: a.call, any: all})) note(`${me} won't ask for that again. The line is in its settings.`); else same.disabled = any.disabled = false; };
+    same.onclick = () => forGood(false); any.onclick = () => forGood(true);
+    const e = make("div", {className: "question"}, make("h2", {textContent: `${me} wants to use ${spelled(a.tool)}`}), list, make("p", {className: "why", textContent: a.why ? "Why: " + clean(a.why) : ""}), make("div", {className: "row"}, yes, no, always), sure);
+    e.dataset.call = a.call;
+    const answer = async which => { yes.disabled = no.disabled = true; if (!await tell({to: me, answer: a.call, yes: which})) yes.disabled = no.disabled = false; };
+    yes.onclick = () => answer(true); no.onclick = () => answer(false);
+    // It may have come up under a finger that was on its way to something else.
+    setTimeout(() => { yes.disabled = no.disabled = always.disabled = false; }, 600);
+    box.append(e);
+  }
+  if (document.hidden && asks.size > known.size) document.title = "(yes?) " + me;
+}
+
+// ---- Writing ----
+
+const say = $("say"), menu = $("commands");
+const coarse = matchMedia("(pointer: coarse)").matches;
+$("hint").textContent = coarse ? "" : "Enter sends, shift-enter makes a new line. While it works, it hears that at once.";
+$("hint").classList.add("keys");
+let written = [], back = 0, picked = 0;
+function grow() { say.style.height = "auto"; say.style.height = say.scrollHeight + "px"; }
+// Files go in the line itself, and the harness takes 16 MB in one. Large pictures are made smaller, to what a model looks at anyway.
+const ROOM = 11e6; let files = [];
+async function smaller(f) {
+  const p = await createImageBitmap(f), by = Math.min(1, 1600 / Math.max(p.width, p.height)), c = new OffscreenCanvas(Math.max(1, Math.round(p.width * by)), Math.max(1, Math.round(p.height * by)));
+  c.getContext("2d").drawImage(p, 0, 0, c.width, c.height);
+  return c.convertToBlob({type: "image/jpeg", quality: .85});
+}
+async function bring(list) {
+  trouble("");
+  for (const f of list) {
+    let data = f, name = f.name || "picture.png";
+    if (f.size > 350000 && /^image\/(png|jpeg|webp)$/.test(f.type)) try { data = await smaller(f); name = name.replace(/\.\w+$/, "") + ".jpg"; } catch {}
+    if (files.length >= 10) { trouble("Ten files are the most for one message."); break; }
+    if (files.reduce((n, x) => n + x.data.size, data.size) > ROOM) { trouble(`${brief(name, 60)} is too large to send from here. In a terminal \`harness chat\` takes up to 20 MB, with /file.`); continue; }
+    files.push({name, data});
+  }
+  goes(); say.focus();
+}
+function goes() {
+  $("files").replaceChildren(...files.map(f => {
+    const off = make("button", {type: "button", textContent: "\u00d7"}); off.setAttribute("aria-label", "Leave out " + brief(f.name, 60));
+    off.onclick = () => { files = files.filter(x => x !== f); goes(); say.focus(); };
+    return make("li", {}, brief(f.name, 60), off);
+  }));
+  $("files").hidden = !files.length;
+}
+const packed = f => new Promise((good, bad) => { const r = new FileReader(); r.onload = () => good({name: f.name, data: r.result.slice(r.result.indexOf(",") + 1)}); r.onerror = bad; r.readAsDataURL(f.data); });
+$("attach").onclick = () => $("pick").click();
+$("pick").onchange = e => { bring([...e.target.files]); e.target.value = ""; };
+say.onpaste = e => { const all = [...e.clipboardData.files]; if (all.length) { e.preventDefault(); bring(all); } };
+$("talk").ondragover = e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); $("talk").classList.add("over"); } };
+$("talk").ondragleave = e => { if (!$("talk").contains(e.relatedTarget)) $("talk").classList.remove("over"); };
+$("talk").ondrop = e => { e.preventDefault(); $("talk").classList.remove("over"); bring([...e.dataTransfer.files]); };
+async function send() {
+  const words = say.value.trim(); if (!words && !files.length || lost) return;
+  if (words === "/stop") { say.value = ""; grow(); return halt(); }
+  if (words === "/resume") { say.value = ""; grow(); return tell({to: me, resume: true}); }
+  if (asks.size === 1 && !files.length && /^(y|yes|n|no)$/i.test(words)) { say.value = ""; grow(); return tell({to: me, answer: [...asks.keys()][0], yes: /^y/i.test(words)}); }
+  if (words === "/undo" || words === "/redo") { say.value = ""; grow(); return tell({change: words.slice(1), of: me}); }
+  const note_ = /^\/note\s+(?:([^.:]{1,40}): )?(.+)/s.exec(words);
+  if (note_) { const key = note_[1] ?? note_[2].replace(/[.,;:!?"()]/g, "").trim().split(/\s+/).reduce((a, w) => (a + " " + w).trim().length > 40 ? a : (a + " " + w).trim(), ""); say.value = ""; grow(); if (await tell({change: "note", of: me, key: key || "note", text: note_[2]})) note(`Noted as ${key || "note"}.`); return; }
+  if (/^\/[^\s/]*(\s|$)/.test(words) && !commands.some(c => "/" + c.name === words.split(/\s/)[0])) { trouble(`There is no command ${brief(words.split(/\s/)[0], 40)}. Type / to see what there is.`); return; }
+  if (past) { past = false; await wants("life", {last: 60}, "newest"); }
+  const key = `web ${Date.now()} ${++sent} ${Math.random().toString(36).slice(2, 8)}`;
+  const along = files; files = []; goes();
+  if (words) written.push(words); back = written.length; say.value = ""; grow(); suggest();
+  settle(); steps = null; mine.set(key, {words}); trouble("");
+  add(said("you", [words, along.length ? `(with ${along.map(f => brief(f.name, 60)).join(", ")})` : ""].filter(Boolean).join("\n\n"), Date.now())); bottom(); start();
+  if (!await tell({to: me, say: words, key, ...along.length ? {files: await Promise.all(along.map(packed))} : {}})) { files = along; goes(); trouble("That didn't arrive. It is still here to send again."); say.value = words; grow(); $("log").lastChild?.remove(); busy = false; standing(); }
+}
+function halt() { stopping = true; tell({to: me, stop: true}); }
+$("compose").onsubmit = e => { e.preventDefault(); send(); };
+$("stop").onclick = halt;
+say.oninput = () => { grow(); suggest(); };
+say.onkeydown = e => {
+  if (e.isComposing) return;
+  const all = [...menu.children];
+  if (all.length) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); picked = (picked + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length; suggest(true); return; }
+    if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); all[picked].click(); return; }
+    if (e.key === "Escape") { e.stopPropagation(); menu.replaceChildren(); menu.hidden = true; return; }
+  }
+  if (e.key === "Enter" && !e.shiftKey && !e.altKey && !coarse) { e.preventDefault(); send(); }
+  else if (e.key === "ArrowUp" && !say.value && written.length) { e.preventDefault(); back = written.length - 1; say.value = written[back]; grow(); }
+  else if (e.key === "Escape" && busy) { e.stopPropagation(); halt(); }
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape" && busy && view === "talk") halt(); });
+function suggest(keep) {
+  if (!keep) picked = 0;
+  const typed = say.value, own = [{name: "stop", about: "end what it is doing"}, {name: "resume", about: "go on after a pause"}, {name: "note", about: "tell it something for good"}, {name: "undo", about: "take back what it last changed in files"}, {name: "redo", about: "do that again"}];
+  const fit = /^\/\S*$/.test(typed) ? [...own, ...commands].filter(c => ("/" + c.name).startsWith(typed) && "/" + c.name !== typed) : [];
+  menu.replaceChildren(...fit.map((c, i) => {
+    const e = make("li", {id: "command" + i}, "/" + brief(c.name, 40), make("small", {textContent: brief(c.about, 100)}));
+    e.setAttribute("role", "option"); e.setAttribute("aria-selected", i === picked);
+    e.onclick = () => { say.value = `/${c.name} `; say.focus(); suggest(); };
+    return e;
+  }));
+  menu.hidden = !fit.length;
+  fit.length ? say.setAttribute("aria-activedescendant", "command" + picked) : say.removeAttribute("aria-activedescendant");
+}
+
+// ---- Around it ----
+
+function trouble(words) { $("trouble").textContent = words; $("trouble").hidden = !words; }
+function standing() {
+  $("name").textContent = me || "Harness"; $("name").classList.toggle("unseen", !$("pick-agent").hidden); if (!document.hidden) document.title = me ? `${me} \u2013 Harness` : "Harness";
+  const a = about; let words = "";
+  if (over) words = "Closed";
+  else if (lost) words = "The harness isn't running. `harness up` starts it, and this page goes on.";
+  else if (a) {
+    const seconds = Math.floor((Date.now() - since) / 1000);
+    const parts = [a.paused ? "Paused" : asks.size ? "Waiting for you" : busy ? (seconds < 60 ? `Working, ${seconds} s` : `Working, ${Math.floor(seconds / 60)} min`) : "Resting"];
+    if (a.workers) parts.push(a.workers === 1 ? "1 worker" : `${a.workers} workers`);
+    if (a.room) parts.push(`${Math.round(100 * a.context / a.room)}% of ${tokens(a.room)}`);
+    if (a.limit) parts.push(`${money(a.today)} of ${money(a.limit)} today`);
+    words = parts.join("  \u00b7  ");
+  }
+  if ($("state").textContent !== words) $("state").textContent = words;
+  $("stop").hidden = !busy || lost;
+  say.placeholder = me ? `Message ${me}` : "";
+}
+setInterval(() => { if (busy && !document.hidden) standing(); }, 1000);
+// Others may have something to ask while this one is looked at.
+setInterval(() => { if (!document.hidden && !lost && agents.length > 1) tell({show: "agents", id: "again"}); }, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { standing(); if (!lost && watch) tell({show: "agents", id: "again"}); } });
+
+function list() {
+  const box = $("agents"), was = document.activeElement?.dataset?.name;
+  box.replaceChildren(...agents.map(a => {
+    const waits = a.questions?.length;
+    const b = make("button", {}, make("b", {textContent: a.name}), make("small", {className: waits ? "waits" : "", textContent: waits ? "needs your yes" : brief(a.wrong ? "mistake in its settings" : a.what, 60)}));
+    b.dataset.name = a.name; b.setAttribute("aria-current", a.name === me); b.onclick = () => go(a.name); return b;
+  }));
+  if (was) [...box.children].find(b => b.dataset.name === was)?.focus();
+  const pick = $("agent"); pick.replaceChildren(...agents.map(a => new Option(a.name + (a.questions?.length ? " (yes?)" : ""), a.name, false, a.name === me)));
+  $("pick-agent").hidden = agents.length < 2 || !matchMedia("(max-width: 46rem)").matches;
+  const a = agents.find(a => a.name === me), model = $("model");
+  model.replaceChildren(...models.map(m => new Option(m.id === m.name ? m.name : `${m.id}`, m.name, false, a?.models?.[0] === m.name)));
+  model.parentElement.hidden = !models.length;
+  standing();
+}
+matchMedia("(max-width: 46rem)").addEventListener("change", list);
+$("agent").onchange = e => go(e.target.value);
+$("model").onchange = async e => { if (await tell({change: "model", of: me, to: e.target.value})) trouble(""); };
+
+const tabs = [...$("views").children];
+function open(name) {
+  view = name;
+  for (const t of tabs) { const on = t.id === "tab-" + name; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $(t.id.slice(4)).hidden = !on; }
+  if (name === "memory") wants("agent"); else if (name === "parts") wants("parts"); else if (name === "usage") wants("usage");
+  if (name === "talk" && !past) bottom();
+}
+$("views").onclick = e => { const t = e.target.closest("button"); if (t) open(t.id.slice(4)); };
+$("views").onkeydown = e => {
+  const at = tabs.indexOf(document.activeElement), to = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1}[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault(); const t = tabs[(to + tabs.length) % tabs.length]; open(t.id.slice(4)); t.focus();
+};
+
+// ---- The other views ----
+
+const none = words => make("p", {className: "none", textContent: words});
+function forgets(key) {
+  const b = make("button", {textContent: "Forget"}); b.setAttribute("aria-label", `Forget ${key}`);
+  b.onclick = () => { if (b.textContent !== "Forget") return tell({change: "forget", of: me, key}); b.textContent = "Really forget it"; b.className = "failed"; setTimeout(() => { b.textContent = "Forget"; b.className = ""; }, 4000); };
+  return b;
+}
+function memory(v) {
+  const box = $("memory"); if (box.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") return;
+  const notes = v.notes.map(n => {
+    const e = make("div", {className: "entry"}, ...(n.text.startsWith(n.key) ? [] : [make("h3", {textContent: clean(n.key)})]), make("p", {textContent: clean(n.text)}));
+    const change = make("button", {textContent: "Change"}), forget = forgets(n.key);
+    change.setAttribute("aria-label", `Change ${n.key}`);
+    change.onclick = () => { const f = noteForm(n.key, n.text); e.replaceChildren(f); f.querySelector("textarea").focus(); };
+    e.append(make("div", {className: "row"}, change, forget)); return e;
+  });
+  const due = v.due.map(d => make("div", {className: "entry"}, make("p", {textContent: clean(d.text)}), make("small", {textContent: `${d.at ? `${day(d.at)}, ${clock(d.at)}` : "When it happens"}${d.again ? ", again and again" : ""}`}), make("div", {className: "row"}, forgets(d.key))));
+  box.replaceChildren(
+    make("section", {}, make("h2", {textContent: "Notes"}), ...(notes.length ? notes : [none("It has noted nothing yet. It does that by itself when something is worth it.")])),
+    make("section", {}, make("h2", {textContent: "Something it should know"}), noteForm()),
+    make("section", {}, make("h2", {textContent: "Reminders"}), ...(due.length ? due : [none("Nothing is planned.")])));
+}
+function noteForm(key = "", text = "") {
+  const f = make("form"), name = make("input", {value: key, required: true, readOnly: !!key, autocomplete: "off"}), words = make("textarea", {value: text, required: true});
+  f.append(make("label", {}, "Name", name), make("label", {}, "Text", words), make("div", {className: "row"}, make("button", {className: "yes", textContent: "Save"})));
+  f.onsubmit = e => { e.preventDefault(); words.blur(); tell({change: "note", of: me, key: name.value, text: words.value}); };
+  return f;
+}
+function partsOf(v) {
+  $("parts").replaceChildren(...(v.parts.length ? v.parts.map(p => {
+    const e = make("div", {className: "entry"}, make("h3", {textContent: clean(p.name)}), make("p", {textContent: p.on ? clean(p.about) : "Not switched on for this agent."}));
+    for (const c of p.commands) e.append(make("p", {}, make("code", {textContent: "/" + clean(c.name)}), " " + brief(c.about, 200)));
+    if (p.tools.length) e.append(make("small", {textContent: "Tools: " + p.tools.map(t => brief(t.name, 60)).join(", ")}));
+    return e;
+  }) : [none("Nothing was added to this agent. `harness part` in a terminal says how.")]));
+}
+function usageOf(v) {
+  const sum = key => { const all = new Map(); for (const r of v.rows) { const k = key(r), s = all.get(k) ?? {calls: 0, input: 0, cached: 0, output: 0, cost: 0};
+    all.set(k, {calls: s.calls + r.calls, input: s.input + r.input + r.cache_write, cached: s.cached + r.cache_read, output: s.output + r.output, cost: s.cost + r.cost}); } return [...all]; };
+  const table = (title, rows, all) => make("section", {}, make("h2", {textContent: `By ${title.toLowerCase()}`}), make("div", {className: "table"}, make("table", {},
+    make("thead", {}, make("tr", {}, make("th", {textContent: title}), ...["Calls", "Input", "Cached", "Output", "Cost"].map(h => make("th", {className: "number", textContent: h})))),
+    make("tbody", {}, ...rows.map(([k, s], i) => make("tr", {className: all && i === rows.length - 1 ? "total" : ""}, make("td", {textContent: clean(k)}), ...[s.calls, tokens(s.input), tokens(s.cached), tokens(s.output), money(s.cost)].map(x => make("td", {className: "number", textContent: x}))))))));
+  if (!v.rows.length) return $("usage").replaceChildren(none("No model was asked yet."));
+  $("usage").replaceChildren(table("Model", [...sum(r => ({"": "not noted", helper: "reads for it"})[r.model] ?? r.model), ...sum(() => "In all")], true), table("Day", sum(r => r.day).sort((a, b) => a[0] < b[0] ? 1 : -1)));
+}
+$("look").onsubmit = e => { e.preventDefault(); const words = $("words").value.trim(); if (words) wants("found", {words, last: 50}); };
+function found(v) {
+  const words = $("words").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  $("found").replaceChildren(make("h2", {textContent: v.count === 1 ? "1 found" : `${v.count} found${v.count > v.things.length ? `, these are the newest ${v.things.length}` : ""}`}), ...v.things.map(t => {
+    const b = make("button", {className: "link"}, make("p", {}, ...marked(near(clean(t.kind === "call" ? plain_call(t) : t.text).replace(/\s+/g, " "), words), words)), make("small", {textContent: `${t.who ? brief(t.who, 40) + ", " : ""}${day(t.at)}, ${clock(t.at)}`}));
+    b.onclick = () => { target = t.n; past = true; open("talk"); wants("life", {before: t.n + 30, last: 80}, "place"); };
+    return make("div", {className: "entry"}, b);
+  }));
+}
+// What a tool was given, without the marks of JSON.
+function plain_call(t) { try { return `${t.tool}: ${Object.values(JSON.parse(t.text)).map(v => typeof v === "string" ? v : JSON.stringify(v)).join(", ")}`; } catch { return t.text; } }
+function near(text, words) { const at = Math.max(0, text.toLowerCase().indexOf(words[0] ?? "") - 100); return (at ? "\u2026" : "") + text.slice(at, at + 300) + (text.length > at + 300 ? "\u2026" : ""); }
+function marked(text, words) {
+  const out = [], low = text.toLowerCase(); let at = 0;
+  while (at < text.length) {
+    const hits = words.map(w => [low.indexOf(w, at), w.length]).filter(h => h[0] >= 0).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    if (!hits.length || low.length !== text.length) break;
+    out.push(text.slice(at, hits[0][0]), make("mark", {textContent: text.substr(...hits[0])})); at = hits[0][0] + hits[0][1];
+  }
+  return [...out, text.slice(at)];
+}
+
+listen();
+"##

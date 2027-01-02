@@ -1,0 +1,228 @@
+/// What can happen to an agent. Its log is a list of these and nothing else.
+///
+/// Times are milliseconds since 1970, UTC.
+///
+/// Logs outlive programs: add new variants at the end, and never change one that has shipped.
+namespace harness.core
+
+/// Whose words these are.
+@derive(Eq, Hash, Copy, Show, bind.Pack)
+pub enum Trust {
+    /// The agent's owner.
+    Owner
+    /// A teammate, another agent, or the runtime itself.
+    Team
+    /// Mail, web pages, strangers. The agent never sees these words, only a reader's account of them.
+    Outside
+}
+
+/// Why a model call gave no reply.
+@derive(Eq, Hash, Copy, Show, bind.Pack)
+pub enum Failure {
+    /// The provider is busy or down. Trying again may work.
+    Busy
+    /// The provider won't accept this request, so trying again won't help.
+    Rejected
+    /// Something urgent arrived and the call was dropped.
+    Interrupted
+    /// The runtime stopped during the call.
+    Lost
+}
+
+/// Something to come back to at a time: a reminder, a routine, a follow-up.
+@derive(Eq, Hash, bind.Pack)
+pub struct Due {
+    pub key: str
+    pub text: str
+    /// [[NEWS]] if it waits for something to happen and not for a time.
+    pub at: i64
+    pub repeat: Repeat = .Once
+    /// Where to send `text` as it is, with no model call. Empty wakes the agent instead. `part:NAME` runs
+    /// what that part has under `text`.
+    pub tell: str = ""
+    /// The owner asked for it, so what comes of it may reach them at any hour.
+    pub asked: bool = false
+}
+
+/// A time that never comes, for what waits for news. The agent looks at what arrives with that in mind, and cancels it
+/// when it is done. Without it a model that is to pay "when they sign" sets a reminder every five minutes to look.
+pub const NEWS: i64 = std.i64.MAX
+
+/// How news repeats that is waited for again and again.
+pub const EVERY_TIME: Repeat = .Every { ms: 0 }
+
+/// The time for whoever shows it, or 0 if there is none.
+pub fn Due.time(d: Due) -> i64 { if d.at == NEWS { 0 } else { d.at } }
+
+@derive(Eq, Hash, Copy, Show, bind.Pack)
+pub enum Repeat { Once, Daily, Weekdays, Weekly, Every { ms: u64 } }
+
+/// How it goes on after its time, for whoever reads it.
+pub fn Repeat.words(r: Repeat) -> str {
+    match r { .Once => "", .Daily => ", daily", .Weekdays => ", on weekdays", .Weekly => ", weekly", .Every { ms } => if ms == 0 { ", every time" } else { ", every ${ms / 60_000} minutes" } }
+}
+
+/// A piece of work given to someone else, who sees only this and answers only once.
+@derive(Eq, Hash, bind.Pack)
+pub struct Worker {
+    pub n: u64
+    pub task: str
+    /// What it may change. Nobody else is hired to change the same until it is done.
+    pub changes: Vec<str>
+    /// The most it may cost, in millionths of a dollar.
+    pub limit: u64
+    /// The owner's day it was hired on, in days since 1970.
+    pub day: i64 = 0
+    /// Who its report is for in the end: whoever the turn that hired it was answering.
+    pub reply_to: str = ""
+}
+
+@derive(Eq, Hash, bind.Pack)
+pub enum Event {
+    /// Words reached the agent. A `key` that was heard before is ignored, so a sender can retry.
+    /// From nobody means that a part has dealt with it already.
+    /// The answer goes to `reply_to`, if there is one.
+    Heard { key: str, from: str, text: str, trust: Trust, urgent: bool, reply_to: str }
+    /// A reader's account of outside words that were heard.
+    Digested { key: str, account: str }
+
+    /// A model call is starting. `reserve` is the most it can cost, in millionths of a dollar.
+    /// `offset` is the owner's minutes east of UTC.
+    Asked { reserve: u64, offset: i32 }
+    Replied { reply: Reply, cost: u64 }
+    /// A model gave no answer: the one that was asked, or else a reader or sorter.
+    Failed { why: Failure, retry_after_ms: u64 }
+
+    /// A call that must not run twice is starting. `messages` is how many messages it sends.
+    Started { call: u64, messages: u64 }
+    /// A call brought back outside words, which a reader must see first.
+    Fetched { call: u64, text: str }
+    Finished { call: u64, text: str, failed: bool }
+    /// A call needs the owner's yes, and lapses at `until` without one.
+    Held { call: u64, why: str, until: i64 }
+    Answered { call: u64, yes: bool }
+
+    Planned { due: Due }
+    /// A due time came. `next` is when it comes again.
+    Fired { key: str, next: Option<i64> }
+    Unplanned { key: str }
+    Noted { key: str, text: str }
+    Forgot { key: str }
+    /// The agent chose when to look around next.
+    Slept { until: i64 }
+
+    /// The conversation is long enough to end with a handoff.
+    Closing
+    /// The owner stopped this turn.
+    Halted
+    /// Nothing more runs until the owner resumes.
+    Paused { why: str }
+    Resumed
+    /// A model was used outside the conversation, such as a reader. Recorded at its most before the
+    /// call, and corrected after it with what is left over, as a negative cost.
+    Spent { cost: i64, offset: i32 }
+    /// The agent wrote to its owner without being asked.
+    Spoke
+
+    /// Someone starts on a piece of work. What it may cost is set aside.
+    Hired { worker: Worker }
+    /// It is done, or stopped. Only the first of these counts.
+    Returned { worker: u64, text: str, cost: u64 }
+    Dismissed { worker: u64 }
+
+    /// A message may or may not have gone out before a crash. It goes out again under the same key,
+    /// and whoever gets it knows it by that.
+    Again { call: u64 }
+    /// Somebody looked through the news that isn't urgent, to see if it is worth waking for.
+    Sifted { worth: bool }
+    /// The turn went on for too long, or in circles, so it ends unfinished.
+    GaveUp
+
+    /// The next turn starts, and this is what was looked up for it in all that went before. With `fresh`,
+    /// the conversation is put away first: `keep` bytes of its end stay, in short, and `notes` bytes
+    /// of the agent's notes are shown again.
+    Gathered { fresh: bool, keep: u64, notes: u64, text: str }
+    /// The older results in this turn are put away. The agent can still read them by their number.
+    Trimmed
+    /// These things in its life, by number, must never come up again. The log keeps them, for the owner.
+    Struck { entries: Vec<u32> }
+    /// These things led to a note that was dropped. Nobody brings them up unasked, and `recall` still
+    /// finds them.
+    Faded { entries: Vec<u32> }
+    /// The owner wants these words gone from everything the agent still carries around.
+    Wiped { words: str }
+
+    /// A part keeps a value of its own. An empty one is dropped. `outside` is as in [[Came]].
+    Put { part: str, key: str, text: str, outside: bool }
+    /// What parts want the agent to know in the turn that starts next.
+    Added { text: str }
+    /// A part says that the turn isn't done yet, and why. It comes right before the reply it is about.
+    Nudged { text: str }
+    /// The turn starts, and a part runs it instead of the model alone. `offset` as in `Asked`.
+    Drove { offset: i32 }
+    /// A part begins a job beside the conversation, such as a routine. `input` is JSON. What it says in the
+    /// end goes to the address `to`, with no model in between.
+    Began { part: str, entry: str, input: str, to: str }
+    /// A model is asked for what the code of a job wants to know. The rest is as in `Asked`.
+    Thinks { job: u64, asked: u64, reserve: u64, offset: i32 }
+    /// The code of a job wants these calls. It is run again from its start when they are done.
+    Wished { job: u64, calls: Vec<Wish> }
+    /// The code of a job found this out by itself, and must find the same when it runs again.
+    Learned { job: u64, asked: u64, text: str, outside: bool }
+    /// A job has to wait for something that may take long, so the agent does other things meanwhile.
+    Parked { job: u64, asked: u64, wait: Wait }
+    /// What it waited for is there.
+    Woke { job: u64 }
+    /// The job is over. If its code `failed`, a turn goes on without it.
+    Settled { job: u64, words: str, failed: bool }
+    /// A part did something wrong, and the agent went on without it. For whoever looks after the part.
+    Trouble { part: str, what: str }
+    /// The code that runs this turn takes what arrived since it began.
+    Took { job: u64, asked: u64 }
+    /// The replies from here on come from this model. Noted only when it isn't the one from before.
+    Model { id: str }
+
+    /// Files that belong to the message `key`, which comes next, or to the result of `call`. That has a
+    /// line about each. `about` has the same lines without the names, for whoever only gets to see what a
+    /// reader made of it, and an `image/png ID` before that of each picture that a model can be shown.
+    Attached { key: str, call: u64, trust: Trust, about: str }
+    /// The provider won't answer this request, and `said` why. Asked again, it would say the same.
+    Refused { said: str }
+    /// The model call that is running was cut short, and can't have cost more than this by then.
+    Cut { cost: u64 }
+    /// From here on this is another agent, a copy of the one whose life this was. What was planned, handed out, waiting for
+    /// a yes or on its way stays with that one, or it would be done twice.
+    Parted { from: str }
+    /// `call` does something outside. `mark` is the same for calls that would do the same. With `held_back` it
+    /// didn't run, as it was done before, and the agent was told.
+    Acts { call: u64, mark: u64, held_back: bool }
+    /// `call` did something outside, and its result says too little to be found by it later.
+    Did { call: u64, what: str }
+}
+
+/// A call that the code of a job asks for. `asked` tells whether it asks for the same when it runs again.
+/// With `model` the result is for a model, so it is made ready like those of the agent itself: a reader
+/// goes over outside words, and long ones are cut. Without it the code gets all of it as it is.
+@derive(Eq, Hash, bind.Pack)
+pub struct Wish { pub asked: u64, pub name: str, pub arguments: str, pub model: bool = false }
+
+/// What a job waits for.
+@derive(Eq, Hash, bind.Pack)
+pub enum Wait {
+    /// Nothing but its own calls.
+    Nothing
+    Time(i64)
+    /// The report of a worker.
+    Worker(u64)
+    /// The first report of any of these.
+    Any(Vec<u64>)
+}
+
+/// Whether the report of worker `n` ends it.
+fn Wait.is_for(w: Wait, n: u64) -> bool { match w { .Worker(one) => one == n, .Any(all) => all.contains(n), _ => false } }
+
+@derive(Eq, Hash, bind.Pack)
+pub struct Entry {
+    pub at: i64
+    pub event: Event
+}

@@ -1,0 +1,108 @@
+/// JSON in and out.
+namespace harness.script
+
+/// Deepest nesting of values that are written as JSON or text, or read from a tool. It is how deep
+/// these functions call themselves.
+pub const MAX_DEPTH: u64 = 200
+
+/// `undefined` and functions have none.
+priv fn Heap.has_json(h: Heap, v: Val) -> bool { !(v is .Undefined | .Unset) && h.type_of(v) != "function" }
+
+/// Appends `v` as JSON and says whether it did: `undefined` and functions have no JSON. `indent` is
+/// what each level adds, or blank for one line.
+pub fn Heap.write_json(mut h: Heap, mut out: str, v: Val, indent: str, depth: u64) -> bool fails { Fault } {
+    if depth > MAX_DEPTH { fail type_error("Converting circular structure to JSON, or one nested too deeply") }
+    h.spend(1)?
+    if !h.has_json(v) { return false }
+    let shown: str = match v {
+        .Undefined | .Unset | .Cell(_) | .Native(_) | .Tool(_) | .Null => "null"
+        .Bool(b) => if b { "true" } else { "false" }
+        .Num(n) => if n.is_finite() { number_to_text(n) } else { "null" }
+        .Text(s) => {
+            h.charge(s.len.to_u64())?
+            std.json.encode(h.text(s))
+        }
+        .Object(id) => match h.objects[id.to_u64()].kind {
+            .List => return h.write_items(mut out, id, indent, depth)?
+            .Plain => return h.write_fields(mut out, id, indent, depth)?
+            .Date => if h.objects[id.to_u64()].items[0] is .Num(at) && at.is_finite() { "\"${date_text(at)}\"" } else { "null" }
+            .Map | .Set | .Error | .Pattern | .Function => "{}"
+        }
+    }
+    h.charge(shown.len())?
+    out.push(shown)
+    true
+}
+
+priv fn Heap.write_items(mut h: Heap, mut out: str, list: u32, indent: str, depth: u64) -> bool fails { Fault } {
+    let count = h.objects[list.to_u64()].items.len()
+    out.push("[")
+    for i in 0..count {
+        h.write_break(mut out, i > 0, indent, depth + 1)?
+        if !h.write_json(mut out, h.objects[list.to_u64()].items[i], indent, depth + 1)? { out.push("null") }
+    }
+    if count > 0 { h.write_break(mut out, false, indent, depth)? }
+    out.push("]")
+    true
+}
+
+priv fn Heap.write_fields(mut h: Heap, mut out: str, object: u32, indent: str, depth: u64) -> bool fails { Fault } {
+    h.arrange(object)
+    let any = false
+    out.push("{")
+    for i in 0..h.objects[object.to_u64()].keys.len() {
+        if !h.has_json(h.objects[object.to_u64()].items[i]) { continue }
+        h.write_break(mut out, any, indent, depth + 1)?
+        let _ = h.write_json(mut out, h.objects[object.to_u64()].keys[i], indent, depth)?
+        out.push(if indent.is_empty() { ":" } else { ": " })
+        any = h.write_json(mut out, h.objects[object.to_u64()].items[i], indent, depth + 1)?
+    }
+    if any { h.write_break(mut out, false, indent, depth)? }
+    out.push("}")
+    true
+}
+
+/// The comma and the new line between two values.
+priv fn Heap.write_break(mut h: Heap, mut out: str, comma: bool, indent: str, depth: u64) fails { Fault } {
+    h.charge(8 + indent.len() * depth)?
+    if comma { out.push(",") }
+    if indent.is_empty() { return }
+    out.push("\n")
+    for _ in 0..depth { out.push(indent) }
+}
+
+/// Copies parsed JSON into the script's own values.
+pub fn Heap.from_json(mut h: Heap, v: std.json.Value, depth: u64) -> Val fails { Fault } {
+    if depth > MAX_DEPTH { fail type_error("this JSON is nested too deeply") }
+    match v {
+        .Null => .Null
+        .Bool { value } => .Bool(value)
+        .Number { value } => .Num(std.num.parse_f64(value.text) ?? std.f64.NAN)
+        .Str { value } => h.store(value.clone())?
+        .List { items } => {
+            let out: Vec<Val> = []
+            for i in 0..items.len() { out.push(h.from_json(items.get(i), depth + 1)?) }
+            h.new_list(move out)?
+        }
+        .Object { keys, values } => {
+            let id = h.new_object(.Plain)?
+            for i in 0..keys.len() {
+                let key = h.name(keys.get(i))?
+                let value = h.from_json(values.get(i), depth + 1)?
+                h.put(id, .Text(key), value)?
+            }
+            .Object(id)
+        }
+    }
+}
+
+/// `JSON.parse`.
+pub fn Heap.parse_json(mut h: Heap, s: Str) -> Val fails { Fault } {
+    // The parsed tree is bigger than its text, and exists until it is copied.
+    h.charge(s.len.to_u64() * 16)?
+    let text = h.text(s).to_owned()
+    let parsed = std.json.Value.parse(text) catch {
+        bad => fail .Error { name: "SyntaxError", message: "this isn't JSON: ${bad.format_in(text)}" }
+    }
+    h.from_json(parsed, 0)?
+}

@@ -1,0 +1,111 @@
+/// `crowd FOLDER AGENTS TURNS WAVE [looks]` does what `agent_scale.rs` of AWS Infinity does, with the same words:
+/// in a turn an agent hears something, answers with 1.1 KB and a call, gets 340 bytes back, and answers with 1.1 KB
+/// more. The model answers at once. Agents take their turns a wave at a time, and in between nothing of them is
+/// held here. What each agent was told stays in its conversation, as it does there. With `looks` it goes as it does
+/// in `harness` by itself: the conversation is put away in time, and what matters is looked up.
+///
+/// It prints `agents,rss_bytes,stored_bytes` after each wave, and last how long it took.
+namespace harness.crowd
+
+/// Theirs, word for word.
+const CHUNK: str = "Reviewed the module and updated the failing case; the assertion now covers the boundary path. "
+const CHUNKS: u64 = 12
+const RESULT: str = "test result: ok. 148 passed; 0 failed; 3 ignored; finished in 21.38s"
+
+layer harness.agent.Mind.Scripted: harness.agent.Mind {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    fn ask(request: harness.core.Request, _helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        let after = request.messages[request.messages.len() - 1].parts.any { p => p is .Result { .. } }
+        let read: u64 = 0
+        for m in request.messages { for p in m.parts { match p { .Text(t) | .Result { text: t, .. } => { read += t.len() / 4 }, _ => {} } } }
+        let words = harness.core.Part.Text(CHUNK.repeat(CHUNKS))
+        let parts: Vec<harness.core.Part> = if after { [words] } else { [words, .Call { id: "c${request.messages.len()}", name: "run_command", arguments: r#"{"command":"cargo test --workspace"}"# }] }
+        .{ reply: .{ parts, usage: .{ input: read, output: 300 }, stop: if after { .Done } else { .Calls } }, cost: 0 }
+    }
+}
+
+layer harness.policy.Toolbox.Command: harness.policy.Toolbox {
+    fn specs() -> Vec<harness.core.ToolSpec> {
+        [.{ name: "run_command", description: "Run a shell command.", parameters: r#"{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}"# }]
+    }
+    fn effects(_name: str, _arguments: std.json.Value) -> Vec<harness.policy.Effect> { [] }
+    fn run(_call: harness.policy.Cleared, _me: harness.policy.Caller) -> harness.policy.Output fails { harness.policy.ToolFailed } { .{ text: RESULT.repeat(5) } }
+}
+
+layer harness.agent.Door.Crowd: harness.agent.Door needs { std.sys.Clock } {
+    let mail: Shared<Mutex<Vec<harness.core.Event>>> = Shared.new_mutex<Vec<harness.core.Event>>([])
+    fn take() -> Vec<harness.core.Event> { mail.with_mutex { mut m => std.mem.replace(mut m, []) } }
+    fn letters() -> bool { false }
+    fn urgent() -> bool { mail.with_mutex { mut m => m.len() > 0 } }
+    fn stopped() -> bool { false }
+    fn show(what: harness.agent.Shown) {
+        if what is .Words(text) {
+            mail.with_mutex { mut m => m.push(.Heard { key: "b${std.sys.Clock.wall().ns}", from: "Owner", text: text.clone(), trust: .Owner, urgent: true, reply_to: "" }) }
+        }
+    }
+}
+
+layer harness.own.Outlet.Nobody: harness.own.Outlet {
+    fn deliver(_key: str, _to: str, _text: str, _back: str) fails { harness.policy.ToolFailed } {}
+}
+
+fn turn(setup: harness.agent.Setup, name: str, n: u64)
+    needs { harness.agent.Mind, harness.agent.Door, harness.policy.Toolbox, harness.store.Shelf, std.sys.Clock, std.sys.Fs }
+    fails { std.sys.IoError, harness.agent.Unreadable } {
+    let a = harness.agent.Agent.open(name)?
+    harness.agent.Door.show(.Words("Turn $n: re-run the affected tests for $name and summarize any failures along with the modules they belong to."))
+    let _ = a.live(setup)?
+    a.rest(0)?
+}
+
+fn print(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? () }
+
+fn resident() -> u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/self/status") ?? ""
+    for l in text.lines() {
+        if l.starts_with("VmRSS:") { return (l[6..].trim().split(" ")[0].parse_u64() ?? 0) * 1_024 }
+    }
+    0
+}
+
+fn stored(folder: str) -> u64 needs { std.sys.Fs } {
+    let sum: u64 = 0
+    for f in std.sys.Fs.list(folder) catch { _ => return 0 } {
+        if f.kind is .Dir { sum += stored("$folder/${f.name}") } else if (try std.sys.Fs.stat("$folder/${f.name}")) is .Ok(s) { sum += s.len }
+    }
+    sum
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } {
+    let args = std.os.args()
+    if args.len() < 4 { std.sys.Stdio.eprintln("usage: crowd FOLDER AGENTS TURNS WAVE [looks]"); return 2 }
+    let root = args[0]
+    let (agents, turns, wave) = (args[1].parse_u64() ?? 0, args[2].parse_u64() ?? 0, args[3].parse_u64() ?? 1)
+    let store = harness.store.take_out("$root/store") catch { _ => { std.sys.Stdio.eprintln("crowd: the store can't be opened"); return 1 } }
+    defer harness.store.put_away(move store)
+    provide { harness.agent.Mind.Scripted, harness.agent.Door.Crowd, harness.own.Outlet.Nobody, harness.store.Shelf.Open(store), harness.policy.Toolbox.Command } {
+        let setup = harness.agent.Setup {
+            system: "",
+            gate: harness.policy.Gate.new(harness.policy.Policy.conservative(root)),
+            rules: .{ turns_per_hour: 1_000_000, messages_per_hour: 1_000_000, daily_limit: 1_000_000_000, context: if args.len() > 4 { 80_000 } else { 1_000_000_000 }, found: if args.len() > 4 { 2_500 } else { 0 } },
+        }
+        print("agents,rss_bytes,stored_bytes")
+        print("0,${resident()},0")
+        let before = std.sys.Clock.now()
+        try {
+            let first: u64 = 0
+            while first < agents {
+                let last = std.num.min<u64>(first + wave, agents)
+                for t in 0..turns { for i in first..last { turn(setup, "agent-$i", t)? } }
+                first = last
+                // As the host does when nobody is awake.
+                harness.store.Shelf.tidy(true)?
+                print("$last,${resident()},${stored("$root/store")}")
+            }
+        } catch { _ => { std.sys.Stdio.eprintln("crowd: the disk failed"); return 1 } }
+        print("ms,${(std.sys.Clock.now() - before) / 1_000_000},")
+        0
+    }
+}

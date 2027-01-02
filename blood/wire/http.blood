@@ -1,0 +1,247 @@
+/// As much of HTTP/1.1 as two programs on one machine need. Whatever could be read in two ways is
+/// refused, because a second reader that takes it the other way is how requests get smuggled.
+namespace harness.wire
+
+const MAX_HEAD: u64 = 16_384
+const API_VERSION: str = "2023-06-01"
+const SEPARATORS: [u8; 17] = b"\"(),/:;<=>?@[\\]{}"
+
+/// Where a body ends.
+@derive(Eq, Copy)
+pub enum Framing {
+    Length(u64)
+    Chunked
+    /// When the connection does. Only a response may use this.
+    Close
+}
+
+@derive(Copy)
+pub struct Response {
+    pub status: u64
+    pub framing: Framing
+    /// The connection can be used again after the body.
+    pub keep: bool
+    pub retry_after_s: Option<u64>
+    /// How many bytes the head took. The body starts there.
+    pub size: u64
+}
+
+/// A request's head. It borrows the bytes it was read from. Method and path are plain ASCII.
+@derive(Copy)
+pub struct Request {
+    pub method: [u8]
+    pub path: [u8]
+    pub framing: Framing
+    pub keep: bool
+    pub size: u64
+    priv fields: [u8]
+}
+
+/// Reads the head at the start of `bytes`, or answers `.None` if it isn't all there yet.
+pub fn Response.read(bytes: [u8]) -> Option<Response> fails { Failure } {
+    let .Some(size) = head_size(bytes)? else { return .None }
+    let line = first_line(bytes)
+    let status = if line.len() >= 12 { decimal(line[9..12])? } else { 0 }
+    if status < 200 || line.len() > 12 && line[12] != ' ' { fail .Garbled }
+    let f = Fields.read(bytes[line.len() + 2..size], version(line[..8])?)?
+    let framing: Framing = if status == 204 || status == 304 { .Length(0) } else { f.framing ?? .Close }
+    .Some(Response { status, framing, keep: f.keep && !(framing is .Close), retry_after_s: f.retry_after_s, size })
+}
+
+/// Reads the head at the start of `bytes`, or answers `.None` if it isn't all there yet.
+pub fn Request.read(bytes: [u8]) -> Option<Request> fails { Failure } {
+    let .Some(size) = head_size(bytes)? else { return .None }
+    let line = first_line(bytes)
+    let space = line.find_byte(0, line.len(), ' ')
+    // `METHOD /path HTTP/1.1`
+    if line.len() < space + 11 || line[line.len() - 9] != ' ' { fail .Garbled }
+    let path = line[space + 1..line.len() - 9]
+    if !is_token(line[..space]) || !is_path(path) { fail .Garbled }
+    let fields = bytes[line.len() + 2..size]
+    let f = Fields.read(fields, version(line[line.len() - 8..])?)?
+    .Some(Request { method: line[..space], path, framing: f.framing ?? .Length(0), keep: f.keep, size, fields })
+}
+
+/// The value of the first header with this name.
+pub fn Request.header(r: Request, name: str) -> Option<[u8]> from { r } { header_in(r.fields, name) }
+
+/// The same for a whole head, of a response or a request, that was read before.
+pub fn header(head: [u8], name: str) -> Option<[u8]> from { head } { header_in(head[first_line(head).len() + 2..], name) }
+
+priv fn header_in(fields: [u8], name: str) -> Option<[u8]> from { fields } {
+    let at: u64 = 0
+    while (next_field(fields, mut at) ?? .None) is .Some(field) {
+        if same(field.name, name) { return .Some(field.value) }
+    }
+    .None
+}
+
+/// The head of a model call. The broker adds the key.
+pub fn head(p: Profile, extra: Vec<(str, str)>, length: u64) -> std.bytes.Bytes fails { Failure } {
+    let unsafe: Failure = .Rejected { status: 0, code: "unsafe_header", said: "" }
+    if !is_path(p.path) { fail unsafe }
+    let out = std.bytes.Bytes.with_capacity(256)
+    out.push_str("POST ${p.path} HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\n")
+    if p.format is .Anthropic { out.push_str("anthropic-version: $API_VERSION\r\n") }
+    for (name, value) in extra {
+        if !is_token(name) || !is_value(value) { fail unsafe }
+        out.push_str("$name: $value\r\n")
+    }
+    out.push_str("content-length: $length\r\n\r\n")
+    out
+}
+
+priv fn head_size(bytes: [u8]) -> Option<u64> fails { Failure } {
+    let end = std.num.min(bytes.len(), MAX_HEAD)
+    let at = bytes.find(0, end, b"\r\n\r\n")
+    if at < end { return .Some(at + 4) }
+    if end == MAX_HEAD { fail .TooLarge }
+    .None
+}
+
+/// Every head has one, since it ends in an empty line.
+priv fn first_line(head: [u8]) -> [u8] from { head } { head[..head.find(0, head.len(), b"\r\n")] }
+
+/// Whether this version keeps connections open unless told otherwise.
+priv fn version(text: [u8]) -> bool fails { Failure } {
+    if text.eq(b"HTTP/1.1") { true } else if text.eq(b"HTTP/1.0") { false } else { fail .Garbled }
+}
+
+@derive(Copy)
+priv struct Fields {
+    framing: Option<Framing> = .None
+    keep: bool
+    retry_after_s: Option<u64> = .None
+}
+
+priv fn Fields.read(bytes: [u8], keep: bool) -> Fields fails { Failure } {
+    let out = Fields { keep }
+    let at: u64 = 0
+    while next_field(bytes, mut at)? is .Some(f) {
+        let framing: Option<Framing> = if same(f.name, "content-length") { .Some(.Length(decimal(f.value)?)) }
+            else if same(f.name, "transfer-encoding") {
+                if !same(f.value, "chunked") { fail .Garbled }
+                .Some(.Chunked)
+            } else { .None }
+        if framing is .Some(_) {
+            if out.framing is .Some(_) { fail .Garbled }
+            out.framing = framing
+        }
+        if same(f.name, "connection") { out.keep = keep && same(f.value, "keep-alive") }
+        // A date is allowed here too. No provider sends one, and it isn't worth a calendar.
+        if same(f.name, "retry-after") { out.retry_after_s = (try decimal(f.value)).ok() }
+    }
+    out
+}
+
+@derive(Copy)
+priv struct Field { name: [u8], value: [u8] }
+
+/// The header line at `at`, or `.None` at the empty line that ends the head.
+priv fn next_field(head: [u8], mut at: u64) -> Option<Field> from { head } fails { Failure } {
+    let end = head.find(at, head.len(), b"\r\n")
+    if end == at { return .None }
+    let colon = head.find_byte(at, end, ':')
+    if colon == end { fail .Garbled }
+    let field = Field { name: head[at..colon], value: head[colon + 1..end].trim_ascii() }
+    // This also refuses a line that continues the one before, and a line break that isn't CR LF.
+    if !is_token(field.name) || !is_value(field.value) { fail .Garbled }
+    at = end + 2
+    .Some(field)
+}
+
+priv fn same(bytes: [u8], name: str) -> bool { bytes.eq_ignore_ascii_case(0, bytes.len(), name) }
+
+priv fn is_token(bytes: [u8]) -> bool {
+    for b in bytes { if b <= ' ' || b >= 0x7f || std.bytes.find_byte_opt(SEPARATORS, b) is .Some(_) { return false } }
+    !bytes.is_empty()
+}
+
+priv fn is_value(bytes: [u8]) -> bool {
+    for b in bytes { if b < ' ' && b != '\t' || b == 0x7f { return false } }
+    true
+}
+
+priv fn is_path(bytes: [u8]) -> bool {
+    for b in bytes { if b <= ' ' || b >= 0x7f { return false } }
+    !bytes.is_empty() && bytes[0] == '/'
+}
+
+/// Digits only. `+5`, `0x5`, `5, 5` and an empty value all mean something to someone.
+priv fn decimal(bytes: [u8]) -> u64 fails { Failure } {
+    if bytes.is_empty() || bytes.len() > 18 { fail .Garbled }
+    let n: u64 = 0
+    for b in bytes {
+        if b < '0' || b > '9' { fail .Garbled }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    n
+}
+
+/// Takes the framing off a body while it arrives.
+@derive(Copy)
+pub struct Body {
+    priv step: Step
+    /// Bytes left in this chunk, or in the whole body when it isn't chunked.
+    priv left: u64
+    /// Digits read of a chunk's size.
+    priv digits: u64 = 0
+}
+
+@derive(Eq, Copy)
+priv enum Step { Open, Plain, Size, SizeLf, Chunk, ChunkCr, ChunkLf, EndCr, EndLf, Done }
+
+pub fn Body.new(framing: Framing) -> Body {
+    match framing {
+        .Length(0) => Body { step: .Done, left: 0 }
+        .Length(left) => Body { step: .Plain, left }
+        .Chunked => Body { step: .Size, left: 0 }
+        .Close => Body { step: .Open, left: 0 }
+    }
+}
+
+/// The next stretch of content in `bytes` from `at` on, or `.None` when there is no more in them.
+/// Afterwards `at` is where the body ended, or the end of `bytes`.
+pub fn Body.next(mut b: Body, bytes: [u8], mut at: u64) -> Option<[u8]> from { bytes } fails { Failure } {
+    while at < bytes.len() && !(b.step is .Done) {
+        if b.step is .Open | .Plain | .Chunk {
+            let rest = bytes.len() - at
+            let take = if b.step is .Open { rest } else { std.num.min(rest, b.left) }
+            let piece = bytes[at..at + take]
+            at += take
+            if !(b.step is .Open) {
+                b.left -= take
+                if b.left == 0 { b.step = if b.step is .Plain { .Done } else { .ChunkCr } }
+            }
+            return .Some(piece)
+        }
+        let c = bytes[at]
+        at += 1
+        b.step = match b.step {
+            .Size => if c == '\r' && b.digits > 0 { .SizeLf } else { b.add_digit(c)?; .Size }
+            .SizeLf if c == '\n' => if b.left == 0 { .EndCr } else { .Chunk }
+            .ChunkCr if c == '\r' => .ChunkLf
+            .ChunkLf if c == '\n' => { b.digits = 0; .Size }
+            // Headers after the last chunk are refused. Nothing we talk to sends them.
+            .EndCr if c == '\r' => .EndLf
+            .EndLf if c == '\n' => .Done
+            _ => fail .Garbled
+        }
+    }
+    .None
+}
+
+/// Eight digits are 4 GB, so a size can't overflow.
+priv fn Body.add_digit(mut b: Body, c: u8) fails { Failure } {
+    let letter = c | 0x20
+    let digit = if c >= '0' && c <= '9' { c - '0' } else if letter >= 'a' && letter <= 'f' { letter - 'a' + 10 } else { fail .Garbled }
+    if b.digits == 8 { fail .Garbled }
+    b.digits += 1
+    b.left = b.left * 16 + digit.to_u64()
+}
+
+/// The body has ended, whatever else arrives.
+pub fn Body.is_done(b: Body) -> bool { b.step is .Done }
+
+/// The body is all there if the connection closes now.
+pub fn Body.may_close(b: Body) -> bool { b.step is .Done | .Open }

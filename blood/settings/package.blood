@@ -1,0 +1,7 @@
+/// The settings files: one setting a line, as a name, a space and a value.
+Package {
+    name: "settings"
+    version: "0.1.0"
+    deps: []
+    caps: []
+}

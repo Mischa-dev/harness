@@ -1,0 +1,7 @@
+# What nobody asked for waits for the morning, and there is little of it.
+quiet 22:00-07:30
+unasked_per_day 4
+# Look around once a day even if nothing happens.
+look_every 1440
+# Mail, a calendar or anything else comes from MCP servers. Name them in the main folder's `servers`,
+# and then here, one line each: server NAME

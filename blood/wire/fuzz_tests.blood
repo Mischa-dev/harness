@@ -1,0 +1,131 @@
+/// A trap would end the whole runtime, so no bytes a server sends may cause one. These tests damage
+/// real answers at random. `blood test wire -k fuzz --seeds 5000` runs more of them.
+namespace harness.wire
+
+const PIECES: [str; 27] = [
+    "\n", "\r\n", "\n\n", "data:", "data: ", "data: [DONE]\n\n", "{", "}", "[", "]", ",", ":", "\"", "\\", "\\ud83c", "null",
+    "-1", "18446744073709551616", "1e999", "\"index\":7", "{\"type\":\"message_stop\"}", "\"text\"", "\"error\":{}", "\0",
+    "\"type\":\"response.completed\"", "\"status\":\"failed\"", "\"output_index\":0,",
+]
+
+/// Makes up to six changes: other bytes, bytes gone, bytes twice, or a piece of syntax put in.
+fn damaged(mut t: std.Tape, bytes: [u8]) -> Vec<u8> {
+    let now: Vec<u8> = bytes.to_vec()
+    for _ in 0..t.pick(6) + 1 {
+        let at = t.pick(now.len() + 1)
+        let end = at + t.pick(std.num.min(now.len() - at, 40) + 1)
+        let next = std.bytes.Bytes.new()
+        next.push_bytes(now.view_of()[..at])
+        match t.pick(4) {
+            0 => next.push_byte(t.pick(256).to_u8())
+            1 => {}
+            2 => for _ in 0..2u64 { next.push_bytes(now.view_of()[at..end]) }
+            _ => next.push_str(PIECES[t.pick(PIECES.len())])
+        }
+        next.push_bytes(now.view_of()[end..])
+        now = next.into_vec()
+    }
+    now
+}
+
+fn cuts(mut t: std.Tape, len: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 0
+    while at < len {
+        out.push(at)
+        at += t.pick(60) + 1
+    }
+    out
+}
+
+test "fuzz: a damaged answer gives a sound reply or a failure, however it is cut" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    provide { std.sys.SystemFs } {
+        for (format, path) in fixtures() {
+            let whole = std.sys.Fs.read(path)?
+            for _ in 0..20u64 {
+                let bytes = damaged(mut t, whole)
+                let got = answer(format, bytes, [])
+                assert answer(format, bytes, cuts(mut t, bytes.len())) == got
+                if got.reply is .Ok(r) {
+                    assert (r.stop == .Calls) == r.parts.any({ part => part is .Call { .. } })
+                    for part in r.parts { if part is .Call { id, name, arguments } { assert !id.is_empty() && !name.is_empty() && !arguments.is_empty() } }
+                    let _ = written(format, request([message(.Agent, r.parts.clone())], 1))
+                }
+                let _ = Failure.of(400, .None, bytes)
+            }
+        }
+    }
+}
+
+const HEADS: [str; 14] = [
+    "HTTP/1.1 200 OK\r\n", "HTTP/1.1 ", "POST /v1/messages HTTP/1.1\r\n", "GET ", "/ HTTP/1.1\r\n", "Content-Length: 5\r\n", "Content-Length: ",
+    "Transfer-Encoding: chunked\r\n", "Connection: close\r\n", "Retry-After: 9\r\n", "\r\n", "\r", "\n", ": ",
+]
+const CHUNKS: [str; 12] = ["\r\n", "\r", "\n", "0\r\n\r\n", "5\r\nhello\r\n", "a\r\n0123456789\r\n", "0", "1", "f", "ffffffff\r\n", ";", " "]
+
+/// Pieces of `parts`, some real bytes and some at random.
+fn soup(mut t: std.Tape, parts: [str]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..t.pick(12) {
+        if t.pick(12) == 0 { out.push(t.pick(256).to_u8()) } else { out.push_str(parts[t.pick(parts.len())]) }
+    }
+    out
+}
+
+test "fuzz: any HTTP head is read, refused or waited for" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..500u64 {
+        let bytes = soup(mut t, HEADS)
+        if (try Response.read(bytes)) is .Ok(.Some(r)) { assert r.size <= bytes.len() && r.status >= 200 }
+        if (try Request.read(bytes)) is .Ok(.Some(r)) {
+            assert r.size <= bytes.len() && !(r.framing is .Close)
+            let _ = r.header("retry-after")
+        }
+    }
+}
+
+test "fuzz: a chunked body reads the same however it is cut" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..500u64 {
+        let bytes = soup(mut t, CHUNKS)
+        // Content before a mistake may already have been given out, so only the verdict has to match.
+        assert content(.Chunked, bytes, cuts(mut t, bytes.len())) == content(.Chunked, bytes, [])
+    }
+}
+
+const TEXTS: [str; 10] = ["", "hi", "\"", "\\", "\0\u{1f}", "é😀", "a\nb\tc\r", "</script>", "{\"a\":1}", "{\"a\":"]
+
+fn any_text(mut t: std.Tape) -> str {
+    let out = ""
+    for _ in 0..t.pick(4) { out.push(TEXTS[t.pick(TEXTS.len())]) }
+    out
+}
+
+test "fuzz: every request becomes valid JSON that keeps its text" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..50u64 {
+        let list: Vec<harness.core.Message> = []
+        for _ in 0..t.pick(6) {
+            let parts: Vec<harness.core.Part> = []
+            for _ in 0..t.pick(5) {
+                parts.push(match t.pick(5) {
+                    0 => .Text(any_text(mut t))
+                    1 => .Call { id: any_text(mut t), name: any_text(mut t), arguments: any_text(mut t) }
+                    2 => .Result { id: any_text(mut t), text: any_text(mut t), failed: t.bool() }
+                    3 => .Image { media: any_text(mut t), name: any_text(mut t) }
+                    _ => .Opaque(if t.bool() { THINKING } else { REASONING })
+                })
+            }
+            list.push(message(if t.bool() { .User } else { .Agent }, parts))
+        }
+        let r = request(list, t.pick(6))
+        let _ = written(.Anthropic, r)
+        for text in [written(.OpenAi, r), written(.Responses, r)] {
+            for m in r.messages {
+                if !(m.role is .User) { continue }
+                for part in m.parts { if part is .Result { text: said, .. } { assert text.contains(std.json.encode(said)[1..]) } }
+            }
+        }
+    }
+}

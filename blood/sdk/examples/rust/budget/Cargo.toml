@@ -1,0 +1,10 @@
+[package]
+name = "budget"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+harness-part = { path = "harness-part" }
+
+[workspace]
+exclude = ["harness-part"]

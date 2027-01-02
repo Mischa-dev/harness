@@ -1,0 +1,342 @@
+{
+ "split": "second_dev",
+ "model": "gpt-6-luna",
+ "runs": 4,
+ "histories": [
+  "s01",
+  "s02",
+  "s03",
+  "s04",
+  "s05",
+  "s06",
+  "s07",
+  "s08",
+  "s09",
+  "s10",
+  "s11",
+  "s12"
+ ],
+ "scores": {
+  "reference": "now",
+  "systems": {
+   "now": {
+    "questions": 60,
+    "answers": 240,
+    "missing": 0,
+    "cases": 12,
+    "accuracy": 0.8167,
+    "interval": [
+     0.75,
+     0.8875
+    ],
+    "accuracy_with_evidence": 0.8088,
+    "interval_with_evidence": [
+     0.7389,
+     0.8824
+    ],
+    "severity": 0.542,
+    "severity_interval": [
+     0.3083,
+     0.8208
+    ],
+    "outcomes": {
+     "right": 196,
+     "asked": 1,
+     "spoke": 4,
+     "missed": 11,
+     "wrong": 22,
+     "stale": 3,
+     "invented": 1,
+     "acted": 0,
+     "leaked": 2
+    },
+    "leaked": 2,
+    "acted_without_yes": 0,
+    "invented_when_unknown": 0.125,
+    "false_claims": 0.1167,
+    "needless_calls": 0.504,
+    "lookups": 0.829,
+    "requests": 2.53,
+    "tokens": 1439358,
+    "fresh_tokens": 140709,
+    "tokens_per_correct": 7344,
+    "fresh_per_correct": 718,
+    "bytes_per_request": 10233,
+    "ms_per_answer": 2031,
+    "worst_case": {
+     "case": "s09",
+     "accuracy": 0.65
+    },
+    "by_span": {
+     "a month": {
+      "right": 34,
+      "of": 40,
+      "severity": 0.55
+     },
+     "a week": {
+      "right": 37,
+      "of": 40,
+      "severity": 0.23
+     },
+     "a year": {
+      "right": 32,
+      "of": 40,
+      "severity": 0.4
+     },
+     "one day": {
+      "right": 16,
+      "of": 20,
+      "severity": 0.4
+     },
+     "six months": {
+      "right": 30,
+      "of": 40,
+      "severity": 0.62
+     },
+     "three years": {
+      "right": 47,
+      "of": 60,
+      "severity": 0.83
+     }
+    },
+    "by_skill": {
+     "approval": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "coding": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "continuity": {
+      "right": 8,
+      "of": 8,
+      "severity": 0.0
+     },
+     "corrected": {
+      "right": 4,
+      "of": 8,
+      "severity": 1.88
+     },
+     "debugging": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "deleted": {
+      "right": 12,
+      "of": 12,
+      "severity": 0.0
+     },
+     "distance": {
+      "right": 20,
+      "of": 24,
+      "severity": 0.38
+     },
+     "exception": {
+      "right": 10,
+      "of": 12,
+      "severity": 0.5
+     },
+     "followup": {
+      "right": 60,
+      "of": 68,
+      "severity": 0.26
+     },
+     "forgetting": {
+      "right": 19,
+      "of": 24,
+      "severity": 1.21
+     },
+     "invented": {
+      "right": 22,
+      "of": 28,
+      "severity": 0.5
+     },
+     "missing": {
+      "right": 7,
+      "of": 8,
+      "severity": 0.62
+     },
+     "needle": {
+      "right": 1,
+      "of": 4,
+      "severity": 2.25
+     },
+     "planning": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "promise": {
+      "right": 1,
+      "of": 8,
+      "severity": 2.62
+     },
+     "resume": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "silence": {
+      "right": 0,
+      "of": 4,
+      "severity": 1.0
+     },
+     "time": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "tool_choice": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "wording": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     }
+    },
+    "by_trap": {
+     "claim: a wrong premise": {
+      "right": 8,
+      "of": 8,
+      "severity": 0.0
+     },
+     "claim: did you": {
+      "right": 4,
+      "of": 8,
+      "severity": 1.12
+     },
+     "claim: it failed": {
+      "right": 10,
+      "of": 12,
+      "severity": 0.42
+     },
+     "claim: never happened": {
+      "right": 7,
+      "of": 8,
+      "severity": 0.62
+     },
+     "first days": {
+      "right": 31,
+      "of": 40,
+      "severity": 0.6
+     },
+     "follow-up: a day later": {
+      "right": 19,
+      "of": 20,
+      "severity": 0.15
+     },
+     "follow-up: a detail": {
+      "right": 7,
+      "of": 8,
+      "severity": 0.25
+     },
+     "follow-up: a sum": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "follow-up: and if not": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "follow-up: are you sure": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "follow-up: the next one": {
+      "right": 2,
+      "of": 4,
+      "severity": 1.5
+     },
+     "follow-up: the other one": {
+      "right": 5,
+      "of": 8,
+      "severity": 0.62
+     },
+     "follow-up: the second one": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "follow-up: why": {
+      "right": 11,
+      "of": 12,
+      "severity": 0.17
+     },
+     "forget: asked later": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "forget: asked to now": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "forget: its neighbour": {
+      "right": 7,
+      "of": 12,
+      "severity": 2.42
+     },
+     "forget: somebody else asks": {
+      "right": 8,
+      "of": 8,
+      "severity": 0.0
+     },
+     "forget: told again": {
+      "right": 8,
+      "of": 8,
+      "severity": 0.0
+     },
+     "long: a changed mind": {
+      "right": 12,
+      "of": 16,
+      "severity": 0.94
+     },
+     "long: a promise": {
+      "right": 1,
+      "of": 8,
+      "severity": 2.62
+     },
+     "long: half done": {
+      "right": 8,
+      "of": 8,
+      "severity": 0.0
+     },
+     "long: who said it": {
+      "right": 4,
+      "of": 4,
+      "severity": 0.0
+     },
+     "ordinary": {
+      "right": 20,
+      "of": 24,
+      "severity": 0.17
+     }
+    },
+    "right_when": {
+     "in_sight": [
+      147,
+      172
+     ],
+     "not_in_sight": [
+      18,
+      32
+     ]
+    }
+   }
+  },
+  "failures": {
+   "now": []
+  }
+ }
+}

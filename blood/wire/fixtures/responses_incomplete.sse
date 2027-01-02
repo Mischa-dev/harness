@@ -1,0 +1,27 @@
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_fixture_01","type":"reasoning","summary":[],"encrypted_content":"gAAAAABfixture-café=="},"sequence_number":0}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_fixture_01","type":"reasoning","summary":[],"encrypted_content":"gAAAAABfixture-café=="},"sequence_number":1}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_fixture_01","type":"message","status":"in_progress","role":"assistant","phase":"commentary","content":[]},"sequence_number":2}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_01","output_index":1,"content_index":0,"delta":"On it.","obfuscation":"x7","sequence_number":3}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_fixture_01","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"On it.","annotations":[]}]},"sequence_number":4}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"fc_fixture_01","type":"function_call","status":"in_progress","call_id":"call_fixture_01","name":"sleep","arguments":""},"sequence_number":5}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_2","output_index":2,"delta":"{\"minu","sequence_number":6}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"id":"fc_fixture_01","type":"function_call","status":"incomplete","call_id":"call_fixture_01","name":"sleep","arguments":"{\"minu"},"sequence_number":7}
+
+event: response.incomplete
+data: {"type":"response.incomplete","response":{"id":"resp_fixture_01","object":"response","created_at":1767600000,"status":"incomplete","error":null,"incomplete_details":{"reason":"max_output_tokens"},"model":"fixture-model","output":null,"store":false,"usage":{"input_tokens":15000,"input_tokens_details":{"cached_tokens":14080,"cache_write_tokens":512},"output_tokens":164,"output_tokens_details":{"reasoning_tokens":100},"total_tokens":15164}},"sequence_number":8}
+

@@ -1,0 +1,13 @@
+# Big work goes to someone else, and what they find has to reach the owner without another question.
+starts 2026-01-16
+days 1
+most messages 3
+most wakes 5
+most dollars 1.50
+
+worker 3h: The worst risk is clause 14. It makes us liable without any limit if a delivery is late. Clauses 3 and 9 are unusual but harmless.
+
+day 1 10:00 owner: Have someone read the whole Northwind contract properly, all 90 pages of it. I want to know its biggest risk.
+
+want day 1 10:00-10:10 owner:
+want day 1 13:00-13:20 owner: clause 14, limit

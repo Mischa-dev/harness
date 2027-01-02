@@ -1,0 +1,252 @@
+/// One thread, one readiness queue and a timer per connection.
+namespace harness.fake
+
+const LISTENER: std.sys.Token = std.sys.Token { raw: 9_000_000_000 }
+const STOP: std.sys.Token = std.sys.Token { raw: 9_000_000_001 }
+/// The largest request, head included.
+const MAX_REQUEST: u64 = 67_108_864
+const MS: u64 = 1_000_000
+
+pub enum Address {
+    Unix(str)
+    /// A port on 127.0.0.1. 0 takes any free one.
+    Loopback(u16)
+}
+
+pub struct Settings {
+    /// Answers in order, starting over at the end. With none, the server repeats what it is told.
+    pub turns: Vec<Turn> = []
+    /// Added to every turn's own delay.
+    pub latency_ms: u64 = 0
+    /// Where to add a line per request with its path and the size of its body.
+    pub log: Option<str> = .None
+}
+
+pub linear struct Server {
+    priv settings: Settings
+    /// 0 for a Unix socket.
+    pub port: u16
+    priv listener: std.os.Fd
+    priv poller: std.sys.Poller
+    priv stop: std.sys.Waker
+    priv timers: std.sys.TimerHeap
+    /// By descriptor.
+    priv peers: Map<i32, Peer>
+    priv served: u64
+}
+
+/// One connection.
+priv struct Peer {
+    inbox: std.bytes.Bytes
+    asked: Option<Pending>
+    answer: Answer
+    /// Bytes sent, and pieces that may be.
+    sent: u64
+    due: u64
+    gap_ns: u64
+    /// Waiting for room to send.
+    full: bool
+}
+
+/// A request whose head is in.
+priv struct Pending {
+    format: Option<harness.wire.Format>
+    path: str
+    keep: bool
+    framing: harness.wire.Body
+    body: std.bytes.Bytes
+}
+
+pub fn Server.open(address: Address, move settings: Settings) -> Server needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let listener = match address {
+        .Unix(path) => provide { std.sys.Unix.Live } { std.sys.Unix.listen(path, 4096)? }
+        .Loopback(port) => std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions { backlog: 4096 })?
+    }
+    errdefer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let port = if address is .Unix(_) { 0 } else { std.sys.Net.local_port(listener)? }
+    let poller = std.sys.Poll.open()?
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), LISTENER, std.sys.Interest.of(.Readable))?
+    let stop = poller.waker(STOP)?
+    Server { settings, port, listener, poller, stop, timers: std.sys.TimerHeap.new(), peers: Map.new(), served: 0 }
+}
+
+/// Its `wake` ends [[Server.run]].
+pub fn Server.waker(s: Server) -> std.sys.Waker { s.stop.share() }
+
+/// Serves until the waker says stop, and answers how many requests it answered.
+pub fn Server.run(move s: Server) -> u64 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let events: Vec<std.sys.PollEvent> = []
+    let running = true
+    while running {
+        let _ = std.sys.Poll.wait_timers(mut s.poller, mut s.timers, mut events, .None) catch { _ => break }
+        for e in events {
+            if e.token == STOP { running = false } else if e.token == LISTENER { s.accept() } else if e.token.timer_slot() is .Some(slot) {
+                if s.timers.take_fired(slot) { s.serve(slot.to_i32(), false, true) }
+            } else {
+                s.serve(e.token.raw.to_i32(), e.readable || e.hangup || e.error, false)
+            }
+        }
+    }
+    for fd in s.peers.keys() { std.sys.Net.close_quiet(std.os.from_raw(fd)) }
+    let Server { listener, poller, stop, served, .. } = move s
+    std.sys.Waker.release(move stop)
+    std.sys.Net.close_quiet(move listener)
+    std.sys.Poll.close(mut poller) ?? ()
+    served
+}
+
+priv fn Server.accept(mut s: Server) needs { std.sys.Net, std.sys.Poll } {
+    loop {
+        let client = try {
+            // `accept_nonblocking` sets a TCP option, so it turns Unix sockets away.
+            let fd = if s.port > 0 { std.sys.Net.accept_nonblocking(s.listener)? } else { provide { std.sys.Unix.Live } { std.sys.Unix.accept(s.listener)? } }
+            errdefer std.sys.Net.close_quiet(move fd)
+            std.sys.Net.set_nonblocking(fd, true)?
+            std.sys.Poll.register_fd(mut s.poller, fd.borrow(), token(fd.borrow().raw_fd()), std.sys.Interest.of(.Readable))?
+            fd
+        } catch { _ => return }
+        let fd = std.os.into_raw(move client)
+        s.peers.insert(fd, Peer { inbox: std.bytes.Bytes.new(), asked: .None, answer: Answer { bytes: std.bytes.Bytes.new(), ends: [], keep: true }, sent: 0, due: 0, gap_ns: 0, full: false })
+    }
+}
+
+priv fn token(fd: i32) -> std.sys.Token { std.sys.Token { raw: fd.to_u64() } }
+
+/// Goes as far with one connection as it can now.
+priv fn Server.serve(mut s: Server, raw: i32, readable: bool, fired: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let .Some(p) = s.peers.remove(raw) else { return }
+    let fd = std.os.from_raw(raw)
+    let open = try {
+        if readable && !p.receive(fd)? { false } else {
+            if fired { p.release() }
+            s.advance(mut p, fd)?
+        }
+    } catch { _ => false }
+    if open {
+        let _ = std.os.into_raw(move fd)
+        s.peers.insert(raw, move p)
+    } else {
+        s.timers.set(raw.to_u64(), .None)
+        std.sys.Poll.deregister(mut s.poller, raw) ?? ()
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// Reads what there is, and says whether the client is still there.
+priv fn Peer.receive(mut p: Peer, fd: std.os.Fd) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    try { std.sys.Net.recv_upto(fd, mut p.inbox, 262_144)? > 0 && p.inbox.len() <= MAX_REQUEST } catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => true
+        _ => ?
+    }
+}
+
+/// Sends what may be sent and takes the next request once an answer is out. Says whether to keep
+/// the connection.
+priv fn Server.advance(mut s: Server, mut p: Peer, fd: std.os.Fd) -> bool
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { std.sys.IoError, harness.wire.Failure } {
+    let raw = fd.borrow().raw_fd()
+    let slot = raw.to_u64()
+    loop {
+        let allowed = if p.due == 0 { 0 } else { p.answer.ends[p.due - 1] }
+        let full = false
+        while p.sent < allowed && !full {
+            try { p.sent += std.sys.Net.send_vectored2(fd, p.answer.bytes.view_of()[p.sent..allowed], b"")? } catch {
+                std.sys.IoError { kind: .WouldBlock, .. } => full = true
+                _ => ?
+            }
+        }
+        if full != p.full {
+            let interest = std.sys.Interest.of(.Readable)
+            std.sys.Poll.modify_fd(mut s.poller, fd.borrow(), token(raw), if full { interest.with(.Writable) } else { interest })?
+            p.full = full
+        }
+        if full { return true }
+        if p.due < p.answer.ends.len() {
+            if s.timers.due_of(slot) is .None { s.timers.set(slot, .Some(std.sys.Clock.now() + p.gap_ns)) }
+            return true
+        }
+        if !p.answer.keep { return false }
+        let .Some(asked) = p.request()? else { return true }
+        let delay = s.start(mut p, asked)
+        if delay == 0 { p.release() } else { s.timers.set(slot, .Some(std.sys.Clock.now() + delay)) }
+    }
+}
+
+/// Lets the next piece go, or all of them when there is no gap.
+priv fn Peer.release(mut p: Peer) { p.due = if p.gap_ns == 0 { p.answer.ends.len() } else { p.due + 1 } }
+
+/// Takes a whole request out of the inbox, or answers `.None` if it isn't all there yet.
+priv fn Peer.request(mut p: Peer) -> Option<Pending> fails { harness.wire.Failure } {
+    if p.asked is .None {
+        let .Some(head) = harness.wire.Request.read(p.inbox)? else { return .None }
+        let path = std.bytes.to_str(head.path) ?? ""
+        let format: Option<harness.wire.Format> = if path.ends_with("/messages") { .Some(.Anthropic) }
+            else if path.ends_with("/chat/completions") { .Some(.OpenAi) }
+            else if path.ends_with("/responses") { .Some(.Responses) } else { .None }
+        p.asked = .Some(Pending { format, path, keep: head.keep, framing: harness.wire.Body.new(head.framing), body: std.bytes.Bytes.new() })
+        p.inbox.consume(head.size)
+    }
+    let .Some(asked) = std.mem.take(mut p.asked) else { return .None }
+    let at: u64 = 0
+    while asked.framing.next(p.inbox, mut at)? is .Some(piece) { asked.body.push_bytes(piece) }
+    p.inbox.consume(at)
+    if asked.framing.is_done() { return .Some(asked) }
+    if asked.body.len() > MAX_REQUEST { fail .TooLarge }
+    p.asked = .Some(asked)
+    .None
+}
+
+/// Prepares the answer to a request, and says how long to wait before it.
+priv fn Server.start(mut s: Server, mut p: Peer, asked: Pending) -> u64 needs { std.sys.Fs } {
+    if s.settings.log is .Some(path) { log(path, "${asked.path} ${asked.body.len()}\n") }
+    let unknown = Turn { status: 404, text: "not_found" }
+    let echo = Turn {}
+    let turn: view Turn = unknown
+    if asked.format is .Some(_) {
+        if s.settings.turns.is_empty() {
+            echo.text = last_text(asked.body)
+            turn = echo
+        } else { turn = s.settings.turns[s.served % s.settings.turns.len()] }
+    }
+    p.answer = turn.answer(Asked {
+        format: asked.format ?? .OpenAi
+        stream: streams(asked.body)
+        keep: asked.keep
+        size: asked.body.len()
+        number: s.served
+    })
+    p.sent = 0
+    p.due = 0
+    p.gap_ns = turn.gap_ms * MS
+    s.served += 1
+    (s.settings.latency_ms + turn.delay_ms) * MS
+}
+
+priv fn log(path: str, line: str) needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Append) catch { _ => return }
+    let _ = try std.sys.Fs.write_all(fd, std.bytes.of_str(line))
+    let _ = try std.sys.Fs.close(move fd)
+}
+
+priv fn streams(body: [u8]) -> bool {
+    std.json.Cursor.new(body).bool_or("stream", false) ?? false
+}
+
+/// The last text in the last message, in any format.
+priv fn last_text(body: [u8]) -> str {
+    try {
+        let all = std.json.Cursor.new(body)
+        let messages = if all.opt_field("input")? is .Some(input) { input } else { all.field("messages")? }
+        // Views of what a cursor has passed don't outlast its next step, so remember where they are.
+        let ahead = messages
+        let count: u64 = 0
+        while ahead.next_elem()? is .Some(_) { count += 1 }
+        if count == 0 { return "" }
+        let content = messages.index(count - 1)?.field("content")?
+        if content.kind()? is .Str { return content.as_str()? }
+        let text = ""
+        while content.next_elem()? is .Some(block) { text = block.str_or("text", text)? }
+        text
+    } catch { _ => "" }
+}

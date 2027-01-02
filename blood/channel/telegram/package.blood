@@ -1,0 +1,18 @@
+/// A Telegram bot as the way to an agent.
+Package {
+    name: "telegram"
+    version: "0.1.0"
+    entry: "harness.telegram.main"
+    deps: [
+        Dep { name: "core" },
+        Dep { name: "settings" },
+        Dep { name: "kept", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "agent", caps: [.Clock, .Fs, .Random] },
+        Dep { name: "net", caps: [.Clock, .Net] },
+        Dep { name: "wire" },
+        Dep { name: "host", caps: [.Clock, .Fs, .Net, .Random, .Scheduler], allow_ffi: true },
+        Dep { name: "channel", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true },
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+}

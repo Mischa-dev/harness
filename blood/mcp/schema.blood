@@ -1,0 +1,186 @@
+/// Checks arguments against the part of JSON Schema that real servers use. The walls check flat
+/// ones. This one also follows nested objects, lists, choices and references.
+///
+/// Limits such as `minimum` and `pattern` are left to the server, which checks them anyway.
+namespace harness.mcp
+
+/// Deeper than this is refused, so a schema that refers to itself can't use up the stack.
+const DEEPEST: u64 = 24
+/// The most comparisons for one call, since choices within choices multiply.
+const MOST_STEPS: u64 = 20_000
+
+/// Why arguments for this schema couldn't be checked, or `.None` if they can.
+pub fn unsupported(schema: std.json.Value) -> Option<str> {
+    if !schema.is_object() { return .Some("its parameters aren't a JSON object") }
+    if harness.own.text(schema, "type") != "object" { return .Some("its parameters aren't of type object") }
+    if schema.encode().len() > 16_384 { return .Some("its parameters are longer than 16384 bytes") }
+    unsupported_in(schema, schema, 0)
+}
+
+priv fn unsupported_in(root: std.json.Value, schema: std.json.Value, depth: u64) -> Option<str> {
+    if schema.is_bool() { return .None }
+    let .Object { keys, values } = schema else { return .Some("a part of its schema isn't an object") }
+    if depth > DEEPEST { return .Some("its schema is nested too deep") }
+    for i in 0..keys.len() {
+        let key: view str = keys.get(i)
+        let v = values.get(i)
+        let problem: Option<str> = match key {
+            "properties" | "$$defs" | "definitions" => {
+                if !v.is_object() { return .Some("`$key` in its schema isn't an object") }
+                first_problem(root, v, depth)
+            }
+            "anyOf" | "oneOf" => {
+                if !v.is_array() || v.len() == 0 { return .Some("`$key` in its schema isn't a list") }
+                first_problem(root, v, depth)
+            }
+            "items" | "additionalProperties" => unsupported_in(root, v, depth + 1)
+            "$$ref" => if target(root, v.as_str() ?? "") is .None { .Some("its schema refers to something that isn't there") } else { .None }
+            "type" => {
+                let names: Vec<str> = if v.is_array() { texts(schema, "type") } else { [v.as_str() ?? ""] }
+                if !names.is_empty() && names.all({ n => is_type(n) }) { .None } else { .Some("its schema has an unknown type") }
+            }
+            "required" | "enum" | "const" => .None
+            // Only words about it, or limits the server checks.
+            "$$schema" | "$$id" | "$$comment" | "title" | "description" | "default" | "examples" | "deprecated"
+            | "readOnly" | "writeOnly" | "format" | "pattern" | "minimum" | "maximum" | "exclusiveMinimum"
+            | "exclusiveMaximum" | "multipleOf" | "minLength" | "maxLength" | "minItems" | "maxItems" | "uniqueItems"
+            | "minProperties" | "maxProperties" | "contentEncoding" | "contentMediaType" => .None
+            _ => .Some("its schema uses `${clean(key, 40)}`")
+        }
+        if problem is .Some(_) { return problem }
+    }
+    .None
+}
+
+/// The same for each member of an object or list.
+priv fn first_problem(root: std.json.Value, within: std.json.Value, depth: u64) -> Option<str> {
+    let parts = match within { .Object { values, .. } => values, .List { items } => items, _ => { return .None } }
+    for i in 0..parts.len() {
+        if unsupported_in(root, parts.get(i), depth + 1) is .Some(p) { return .Some(p) }
+    }
+    .None
+}
+
+/// The walls can check this one, so the model may call it directly.
+fn is_flat(schema: std.json.Value) -> bool {
+    if is_true(schema, "additionalProperties") || schema.get_view("anyOf").is_some() || schema.get_view("oneOf").is_some() || schema.get_view("$$ref").is_some() { return false }
+    let .Some(properties) = schema.get_view("properties") else { return true }
+    let .Object { values, .. } = properties else { return false }
+    for i in 0..values.len() {
+        let v = values.get(i)
+        let flat = match harness.own.text(v, "type") {
+            "string" | "integer" | "number" | "boolean" => true
+            "array" => if v.get_view("items") is .Some(item) { harness.own.text(item, "type") == "string" } else { false }
+            _ => false
+        }
+        if !flat { return false }
+    }
+    true
+}
+
+/// What is wrong with the arguments, in words for the model.
+pub fn misfit(schema: std.json.Value, arguments: std.json.Value) -> Option<str> {
+    let steps = MOST_STEPS
+    misfit_at(schema, schema, arguments, "the arguments", 0, mut steps)
+}
+
+priv fn misfit_at(root: std.json.Value, schema: std.json.Value, value: std.json.Value, place: str, depth: u64, mut steps: u64) -> Option<str> {
+    if steps == 0 || depth > DEEPEST { return .Some("the arguments are too complex to check") }
+    steps -= 1
+    if schema.is_bool() { return if schema.as_bool() ?? false { .None } else { .Some("$place isn't allowed") } }
+    if schema.get_view("$$ref") is .Some(name) {
+        let .Some(there) = target(root, name.as_str() ?? "") else { return .Some("the schema for $place is broken") }
+        if misfit_at(root, there, value, place, depth + 1, mut steps) is .Some(p) { return .Some(p) }
+    }
+    if schema.get_view("type") is .Some(t) {
+        let fits = if t.as_str() is .Some(one) { is_a(value, one) } else {
+            let any = false
+            for i in 0..t.len() { if t.at_view(i) is .Some(one) { any = any || is_a(value, one.as_str() ?? "") } }
+            any
+        }
+        if !fits { return .Some("$place must be of type ${t.encode()}") }
+    }
+    if schema.get_view("const") is .Some(only) { if !(value == only) { return .Some("$place must be ${only.encode()}") } }
+    if schema.get_view("enum") is .Some(choices) {
+        let found = false
+        for i in 0..choices.len() {
+            if steps == 0 { return .Some("the arguments are too complex to check") }
+            steps -= 1
+            if choices.at_view(i) is .Some(c) { if value == c { found = true; break } }
+        }
+        if !found { return .Some("$place must be one of ${clean(choices.encode(), 500)}") }
+    }
+    for key in ["anyOf", "oneOf"] {
+        let .Some(choices) = schema.get_view(key) else { continue }
+        let last = "$place fits nothing its schema allows"
+        let fits = false
+        for i in 0..choices.len() {
+            let .Some(c) = choices.at_view(i) else { continue }
+            match misfit_at(root, c, value, place, depth + 1, mut steps) { .None => { fits = true; break }, .Some(p) => last = p }
+        }
+        if !fits { return .Some(last) }
+    }
+    match value {
+        .List { items } => {
+            let .Some(each) = schema.get_view("items") else { return .None }
+            for i in 0..items.len() {
+                if misfit_at(root, each, items.get(i), "$place[$i]", depth + 1, mut steps) is .Some(p) { return .Some(p) }
+            }
+            .None
+        }
+        .Object { keys, values } => {
+            if schema.get_view("required") is .Some(required) {
+                for i in 0..required.len() {
+                    if required.at_view(i) is .Some(r) && r.as_str() is .Some(name) {
+                        if value.get_view(name) is .None { return .Some("`$name` is missing in $place") }
+                    }
+                }
+            }
+            let properties = schema.get_view("properties")
+            let others = schema.get_view("additionalProperties")
+            for i in 0..keys.len() {
+                let name: view str = keys.get(i)
+                let short = clean(name, 80)
+                for j in 0..i { if keys.get(j) == name { return .Some("`$short` is given twice in $place") } }
+                let known: Option<view std.json.Value> = if properties is .Some(p) { p.get_view(name) } else { .None }
+                let part = if known is .Some(_) { known } else { others }
+                let .Some(part) = part else {
+                    if properties is .None { continue }
+                    return .Some("`$short` isn't known in $place")
+                }
+                if misfit_at(root, part, values.get(i), "`$short`", depth + 1, mut steps) is .Some(p) { return .Some(p) }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+priv fn is_type(name: str) -> bool {
+    match name { "object" | "array" | "string" | "integer" | "number" | "boolean" | "null" => true, _ => false }
+}
+
+priv fn is_a(v: std.json.Value, name: str) -> bool {
+    match name {
+        "object" => v.is_object()
+        "array" => v.is_array()
+        "string" => v.is_str()
+        "integer" => v.as_i64().is_some() || v.as_u64().is_some()
+        "number" => v.is_number()
+        "boolean" => v.is_bool()
+        "null" => v.is_null()
+        _ => false
+    }
+}
+
+/// Only references to the schema's own definitions, never to an address.
+priv fn target(root: std.json.Value, name: str) -> Option<view std.json.Value> from { root } {
+    for place in ["$$defs", "definitions"] {
+        let start = "#/$place/"
+        if name.starts_with(start) {
+            let .Some(all) = root.get_view(place) else { return .None }
+            return all.get_view(name[start.len()..name.len()])
+        }
+    }
+    .None
+}

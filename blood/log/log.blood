@@ -1,0 +1,110 @@
+/// An append-only file of batches: the only place an agent's state is kept.
+///
+/// A batch is `length u32, crc32c u32, bytes`, little-endian. It is written with one call and
+/// flushed before `append` returns, so after a crash a batch is there whole or not at all.
+namespace harness.log
+
+const HEAD: u64 = 8
+/// Larger than any batch the runtime writes. A length above it is damage.
+const MAX_BATCH: u64 = 67_108_864
+
+/// Damage in the middle of the file, which a crash can't cause. Opening refuses, because going on
+/// would drop everything after it.
+@derive(Eq, Show, Copy)
+pub struct Corrupt { pub at: u64 }
+
+/// Another process has this log open.
+@derive(Eq, Show, Copy)
+pub struct Busy {}
+
+/// An open log. Its lock lasts until it is closed.
+pub linear struct Log {
+    priv fd: std.os.Fd
+    priv end: u64
+    priv frame: std.bytes.Bytes
+}
+
+/// Opens the log at `path`, creating it if needed, and gives every batch in it to `each`, oldest
+/// first. A last batch that a crash cut short is removed.
+pub fn Log.open(path: str, each: [u8] -> () fails E) -> Log
+    needs { std.sys.Fs } fails { std.sys.IoError, Corrupt, Busy, E } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
+    errdefer std.sys.Fs.close_quiet(move fd)
+    try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)? } catch {
+        std.sys.IoError { kind, path } => {
+            if kind is .WouldBlock { fail Busy {} }
+            fail std.sys.IoError { kind, path }
+        }
+    }
+    let size = std.sys.Fs.size(fd)?
+    // A new file's name has to reach the disk too, or a crash loses the whole log.
+    if size == 0 { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(std.path.parent(path) ?? "."))? }
+    let bytes = std.bytes.Bytes.with_capacity(size)
+    let _ = std.sys.Fs.read_at(fd, 0, size, mut bytes)?
+    let end = replay(bytes, each)?
+    if end < size {
+        std.sys.Fs.truncate(fd, end)?
+        std.sys.Fs.sync(fd, .Stable)?
+    }
+    Log { fd, end, frame: std.bytes.Bytes.new() }
+}
+
+/// Gives every whole batch in `bytes` to `each` and answers where the last one ends.
+pub fn replay(bytes: [u8], each: [u8] -> () fails E) -> u64 fails { Corrupt, E } {
+    let at: u64 = 0
+    while batch_end(bytes, at) is .Some(end) {
+        each(bytes[at + HEAD..end])?
+        at = end
+    }
+    // A torn batch is always the last. If its own length leads to another good one, it isn't torn.
+    if bytes.len() - at >= HEAD {
+        let next = at + HEAD + std.bytes.load_u32_le(bytes, at).to_u64()
+        if batch_end(bytes, next) is .Some(_) { fail Corrupt { at } }
+    }
+    at
+}
+
+/// Where the batch at `at` ends, or `.None` if there isn't a whole, undamaged one there.
+priv fn batch_end(bytes: [u8], at: u64) -> Option<u64> {
+    if at > bytes.len() || bytes.len() - at < HEAD { return .None }
+    let len = std.bytes.load_u32_le(bytes, at).to_u64()
+    if len == 0 || len > MAX_BATCH || bytes.len() - at - HEAD < len { return .None }
+    let end = at + HEAD + len
+    if std.bytes.load_u32_le(bytes, at + 4) != checksum(bytes[at..at + 4], bytes[at + HEAD..end]) {
+        return .None
+    }
+    .Some(end)
+}
+
+/// Covers the length too, so a damaged length can't pass.
+priv fn checksum(len: [u8], batch: [u8]) -> u32 {
+    harness.small.crc32c(harness.small.crc32c(0, len), batch)
+}
+
+/// Adds one batch and waits until it is on disk. If this fails, the log is as it was.
+pub fn Log.append(mut l: Log, batch: [u8]) needs { std.sys.Fs } fails { std.sys.IoError }
+    requires batch.len() > 0 && batch.len() <= MAX_BATCH {
+    l.frame.clear()
+    l.frame.push_u32_le(batch.len().to_u32())
+    let sum = checksum(l.frame, batch)
+    l.frame.push_u32_le(sum)
+    l.frame.push_bytes(batch)
+    try {
+        let _ = std.sys.Fs.write_at(l.fd, l.end, l.frame)?
+        std.sys.Fs.sync(l.fd, .Ordered)?
+    } catch {
+        std.sys.IoError { kind, path } => {
+            let _ = try std.sys.Fs.truncate(l.fd, l.end)
+            fail std.sys.IoError { kind, path }
+        }
+    }
+    l.end += l.frame.len()
+}
+
+/// The log's size in bytes.
+pub fn Log.size(l: Log) -> u64 { l.end }
+
+pub fn Log.close(move l: Log) needs { std.sys.Fs } {
+    let Log { fd, .. } = move l
+    std.sys.Fs.close_quiet(move fd)
+}

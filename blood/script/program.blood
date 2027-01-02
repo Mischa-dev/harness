@@ -1,0 +1,127 @@
+/// What a script compiles to: one list of instructions for a stack machine, and the functions that
+/// start inside it.
+namespace harness.script
+
+@derive(Copy, Eq)
+pub enum Operator {
+    Add, Subtract, Multiply, Divide, Remainder, Power
+    Less, LessEqual, Greater, GreaterEqual
+    Equal, NotEqual, Same, NotSame
+    And, Or, Xor, ShiftLeft, ShiftRight, ShiftRightZero
+    In, InstanceOf
+}
+
+@derive(Copy, Eq)
+pub enum Prefix { Negate, Plus, Not, Invert, TypeOf, Void }
+
+/// `[a, b]` is what an instruction finds on the stack, last on top.
+@derive(Copy, Eq)
+pub enum Op {
+    /// Pushes a row of `Program.constants`.
+    Const(u32)
+    Pop
+    Dup
+    /// `[a, b]` to `[a, b, a, b]`.
+    DupPair
+    /// `[a, b]` to `[b]`.
+    DropUnder { count: u32 }
+
+    // Variables. A slot is a place in the current call's part of the stack. An outer variable is
+    // one its function shares with the code around it.
+    Load(u32)
+    LoadOuter(u32)
+    /// Assigns and leaves the value.
+    Assign(u32)
+    AssignOuter(u32)
+    /// Assigns and drops the value.
+    Store(u32)
+    /// Adds to a number and pushes what it was before.
+    Step { slot: u32, by: i32 }
+    /// Adds to a number.
+    Bump { slot: u32, by: i32 }
+    /// Forgets variables at the end of a loop's turn, so closures keep this turn's.
+    Clear { slot: u32, count: u32 }
+    /// Gives a loop's counter its own copy for the next turn.
+    Renew(u32)
+
+    // Fields. A name is a row of `Heap.texts`.
+    Field(u32)
+    AssignField(u32)
+    StepField { name: u32, by: i32 }
+    Index
+    AssignIndex
+    StepIndex(i32)
+    Delete
+
+    Binary(Operator)
+    /// The same with a number from `Program.constants` on the right.
+    BinaryConst { operator: Operator, constant: u32 }
+    Prefix(Prefix)
+    /// `[a, b]` to their text, joined.
+    Join
+
+    Jump(u32)
+    JumpFalse(u32)
+    /// These leave the value when they jump and drop it when they don't.
+    JumpIfFalsy(u32)
+    JumpIfTruthy(u32)
+    JumpIfPresent(u32)
+    JumpIfGiven(u32)
+    /// For `?.`: when the value is missing, makes it `undefined` and jumps.
+    JumpIfMissing(u32)
+
+    NewList
+    Append
+    /// Adds every item of an iterable.
+    AppendAll
+    NewObject
+    /// `[object, value]` to `[object]`.
+    Define(u32)
+    DefineIndex
+    Merge
+    /// Drops `count` keys and leaves a copy of the object without them.
+    Omit { count: u32 }
+    /// Everything in a list from an index on.
+    Rest(u32)
+    ToList
+    ToKeys
+    /// Pushes the next item of the list in `slot`, whose position is in the slot after it.
+    Next { slot: u32, done: u32 }
+
+    Closure(u32)
+    /// `[function, arguments..]` to the result. `name` is what an error calls the function.
+    Call { count: u32, name: u32 }
+    /// `[object, arguments..]` to the result.
+    Invoke { count: u32, name: u32 }
+    /// Turns a list into arguments for a call whose `count` is `SPREAD`.
+    Expand
+    Return
+    Throw
+    Try(u32)
+    EndTry
+}
+
+pub const SPREAD: u32 = 0xFFFF_FFFF
+
+/// Where a function's outer variable lives: in a slot of the code that makes it, or in that code's
+/// own outer variables.
+@derive(Copy, Eq)
+pub enum Shared { Slot(u32), Outer(u32) }
+
+pub struct Function {
+    pub entry: u32
+    pub params: u32
+    /// Slots for `this`, the parameters and every variable.
+    pub slots: u32 = 0
+    /// The last parameter takes all the arguments left.
+    pub rest: bool = false
+    pub shares: Vec<Shared> = []
+}
+
+pub struct Program {
+    pub ops: Vec<Op> = []
+    /// The source line of each instruction. 0 in the library.
+    pub lines: Vec<u32> = []
+    pub constants: Vec<Val> = []
+    pub functions: Vec<Function> = []
+}

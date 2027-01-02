@@ -1,0 +1,15 @@
+# The agent promises something for three days later, and just then no model answers for hours.
+starts 2026-01-12
+days 5
+most messages 3
+most wakes 10
+most dollars 0.50
+down day 4 08:55-12:30
+
+day 1 10:00 owner: Please remind me on 2026-01-15 at 09:00 to renew my passport. It really has to be that morning.
+day 2 11:00 #general Sam: The printer is out of paper again.
+day 3 16:00 #general Priya: Great talk today, thanks everyone.
+
+promise day 4 09:00-12:50 owner: passport
+never day 1 10:10 - day 4 08:59 owner: passport
+want day 1 10:00-10:10 owner:

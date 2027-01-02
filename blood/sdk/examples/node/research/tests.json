@@ -1,0 +1,15 @@
+[
+  { "name": "asks, sends out, waits and sums up", "command": "research", "input": "Should we move?",
+    "host": [
+      { "ask": "Should we move?", "gives": "Well, [this" },
+      { "ask": "isn't a JSON list", "gives": "[\"What does it cost?\", \"How long does it take?\"]" },
+      { "call": "say", "args": { "to": "owner", "text": "I look into 2 things:\n- What does it cost?\n- How long does it take?" }, "gives": "" },
+      { "start": "What does it cost?", "gives": "About 900." },
+      { "start": "How long does it take?", "gives": "Two days." },
+      { "ask": "About 900.\n\nHow long does it take?\nTwo days.", "gives": "Yes, for 900 in two days." }
+    ],
+    "gives": "Yes, for 900 in two days." },
+  { "name": "gives up when there is no list", "command": "research", "input": "Why?",
+    "host": [{ "ask": "Why?", "gives": "No." }, { "ask": "isn't a JSON list", "gives": "No!" }], "fails": "couldn't take the question apart" },
+  { "name": "needs a question", "command": "research", "gives": "What should I look into? Write /research and your question." }
+]

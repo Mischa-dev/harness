@@ -1,0 +1,232 @@
+/// The loop: one thread and an [[Exchange]] for each call. It hears of a socket only when something
+/// about it changes, so each is registered once and an idle broker never wakes.
+namespace harness.broker
+
+/// How many calls there can be at once. Each takes two of the files this program may have open, and under
+/// 1 KB while it waits, besides what TLS needs. More than that wait at the door.
+const MAX_EXCHANGES: u64 = 20_000
+/// How many steps one call may take before the others get a turn.
+const TURN: u64 = 16
+/// How often calls are checked for taking too long, and kept connections for being too old.
+const TICK_NS: u64 = 1_000_000_000
+const IDLE_TICK_NS: u64 = 30_000_000_000
+const LOOKUP_TICK_MS: i32 = 2
+
+/// Where callers come from.
+linear struct Door {
+    fd: std.os.Fd
+    is_tcp: bool
+    /// Whether someone may be waiting.
+    knocked: bool
+}
+
+pub linear struct Broker {
+    priv hub: Hub
+    priv exchanges: Vec<Exchange>
+    /// No place before this one is free.
+    priv low: u64
+    priv doors: Vec<Door>
+    /// Calls that used up their turn.
+    priv unfinished: Vec<u64>
+    priv next_tick: u64
+    /// The file with the settings, and what it was like when it was read.
+    priv file: str
+    priv read_as: (i64, i64, u64)
+    /// What was wrong with it the last time, so that it is said once.
+    priv wrong: str
+}
+
+/// The folder a file is in. Empty for the one this program runs in.
+pub fn folder_of(file: str) -> str {
+    let slash: Option<u64> = try file.rfind("/")
+    if slash is .Some(at) { file[..at].clone() } else { "" }
+}
+
+/// Another file, or the same one written again, isn't the same here.
+priv fn looks(file: str) -> (i64, i64, u64) needs { std.os.Libc } {
+    let info = std.os.stat_bytes(file) catch { _ => return (0, 0, 0) }
+    let at = std.sys.stat_mtime(info)
+    (at.sec, at.nsec, std.sys.stat_ino(info))
+}
+
+pub fn Broker.new(move settings: Settings, move watch: Watch, file: str) -> Broker needs { std.os.Libc } {
+    let paths: Vec<Path> = Vec.new_linear<Path>()
+    for i in 0..settings.routes.len() { paths.push_linear(Path.new(settings.routes[i].upstream)) }
+    Broker {
+        hub: Hub { settings, paths, watch, tls: .None, piece: std.bytes.Bytes.with_capacity(PIECE), now: 0 },
+        exchanges: Vec.new_linear<Exchange>(), low: 0, doors: Vec.new_linear<Door>(), unfinished: [], next_tick: std.u64.MAX, file: file.clone(), read_as: looks(file), wrong: "",
+    }
+}
+
+pub fn Broker.socket(b: Broker) -> Option<str> { b.hub.settings.socket.clone() }
+
+/// Whether programs of other users may call.
+pub fn Broker.serves_others(b: Broker) -> bool { b.hub.settings.allowed_uids.len() > 1 }
+
+/// Starts listening where the settings say.
+pub fn Broker.listen(mut b: Broker) needs { std.os.Libc, std.os.EpollSys } fails { std.os.Errno } {
+    if b.hub.settings.socket is .Some(path) { b.open_door(std.os.unix_listen(path, 4_096)?, false) }
+    if b.hub.settings.tcp is .Some(address) {
+        b.open_door(std.os.tcp_listen_with(address, std.sys.ListenOptions {})?, true)
+    }
+    for i in 0..b.doors.len() { std.os.set_nonblocking(b.doors[i].fd)? }
+}
+
+priv fn Broker.open_door(mut b: Broker, move fd: std.os.Fd, is_tcp: bool) needs { std.os.EpollSys } {
+    let _ = b.hub.watch.add(fd, .Door, 0)
+    b.doors.push_linear(Door { fd, is_tcp, knocked: true })
+}
+
+/// Serves until a signal says to stop.
+pub fn Broker.serve(mut b: Broker) needs { Machine, std.sys.Clock, std.sys.Stdio } {
+    let happened: Vec<Happening> = []
+    loop {
+        b.hub.watch.wait(b.patience(), mut happened)
+        b.hub.now = std.sys.Clock.now()
+        for h in happened {
+            match h.kind {
+                .Signal => return
+                .Caller => { b.exchanges[h.place].caller_ready(h); b.advance(h.place) }
+                .Provider => { b.exchanges[h.place].provider_ready(h); b.advance(h.place) }
+                .Idle => { let _ = b.hub.paths[h.place].check_idle(mut b.hub.piece, b.hub.now) }
+                .Door => for i in 0..b.doors.len() { b.doors[i].knocked = true }
+            }
+        }
+        for place in std.mem.take(mut b.unfinished) { b.advance(place) }
+        b.finish_lookups()
+        if b.hub.now >= b.next_tick { b.tick() }
+        for i in 0..b.doors.len() { b.let_in(i) }
+    }
+}
+
+/// How long to wait for something to happen: for ever, unless something depends on the time.
+priv fn Broker.patience(b: Broker) -> i32 {
+    if !b.unfinished.is_empty() { return 0 }
+    for i in 0..b.hub.paths.len() {
+        if b.hub.paths[i].is_looking_up() { return LOOKUP_TICK_MS }
+    }
+    if b.next_tick == std.u64.MAX { return -1 }
+    // One more, because a part of a millisecond is dropped.
+    (b.next_tick.saturating_sub(b.hub.now) / 1_000_000 + 1).to_i32()
+}
+
+/// Moves one call on as far as it will go, within its turn.
+priv fn Broker.advance(mut b: Broker, place: u64) needs { Machine } {
+    let going = true
+    for _ in 0..TURN {
+        going = b.exchanges[place].step(mut b.hub)
+        if !going { break }
+    }
+    if b.exchanges[place].is_over() { b.exchanges[place].close(); b.low = std.num.min<u64>(b.low, place) }
+    else if going && !b.unfinished.contains(place) { b.unfinished.push(place) }
+}
+
+priv fn Broker.finish_lookups(mut b: Broker) needs { Machine } {
+    for route in 0..b.hub.paths.len() {
+        let port = b.hub.settings.routes[route].upstream.port
+        if !b.hub.paths[route].check_lookup(port, b.hub.now) { continue }
+        for place in 0..b.exchanges.len() {
+            if b.exchanges[place].resolved(route, mut b.hub) { b.advance(place) }
+        }
+    }
+}
+
+/// Looks for whatever has taken too long. Once nothing is open, there are no more ticks.
+priv fn Broker.tick(mut b: Broker) needs { Machine } {
+    let (busy, keeps) = (false, false)
+    for place in 0..b.exchanges.len() {
+        if b.exchanges[place].is_over() { continue }
+        b.exchanges[place].check_time(mut b.hub)
+        b.advance(place)
+        busy = true
+    }
+    for route in 0..b.hub.paths.len() {
+        if b.hub.paths[route].check_idle(mut b.hub.piece, b.hub.now) { keeps = true }
+    }
+    b.next_tick = if busy { b.hub.now + TICK_NS } else if keeps { b.hub.now + IDLE_TICK_NS } else { std.u64.MAX }
+}
+
+/// Reads the settings again if they have changed, once nobody is in the middle of a call. With a mistake in them the old
+/// ones stay, and it looks again at every call, because what is missing may be another file.
+priv fn Broker.look_again(mut b: Broker) needs { Machine, std.sys.Stdio } {
+    let now = looks(b.file)
+    if now == b.read_as || b.exchanges.any({ x => !x.is_over() }) { return }
+    let problems: Vec<Problem> = []
+    let text = read_trusted(b.file) catch { Unusable { why } => { b.complain("settings: $why. The old ones stay\n"); return } }
+    let new = Settings.read(text, folder_of(b.file), mut problems)
+    if !problems.is_empty() {
+        let all = ""
+        for p in problems { all.push("settings line ${p.line}: ${p.what}. The old ones stay\n") }
+        b.complain(all)
+        new.wipe()
+        return
+    }
+    b.read_as = now
+    b.wrong = ""
+    let paths: Vec<Path> = Vec.new_linear<Path>()
+    for i in 0..new.routes.len() { paths.push_linear(Path.new(new.routes[i].upstream)) }
+    Vec.drain_with(std.mem.replace(mut b.hub.paths, move paths)) { move path => path.close() }
+    // OpenSSL is set up again only if it is to trust something else.
+    if new.ca_file != b.hub.settings.ca_file { b.hub.tls = .None }
+    std.mem.replace(mut b.hub.settings, move new).wipe()
+}
+
+priv fn Broker.complain(mut b: Broker, what: str) needs { std.sys.Stdio } { if b.wrong != what { say(what); b.wrong = what.clone() } }
+
+/// Takes in the callers waiting at a door, as far as there is room. The others wait there.
+priv fn Broker.let_in(mut b: Broker, door: u64) needs { Machine, std.sys.Stdio } {
+    if b.doors[door].knocked { b.look_again() }
+    while b.doors[door].knocked {
+        let .Some(place) = b.free_place() else { return }
+        match move (try b.doors[door].accept(b.hub.settings.allowed_uids)) {
+            .Ok(fd) => {
+                b.exchanges[place].begin(move fd, b.doors[door].is_tcp, b.hub.now)
+                b.exchanges[place].watch_caller(b.hub.watch)
+                b.next_tick = std.num.min(b.next_tick, b.hub.now + TICK_NS)
+                b.advance(place)
+            }
+            .Err(e) => {
+                if e.code == std.os.EAGAIN { b.doors[door].knocked = false; return }
+                // Too many open files, perhaps. The next tick tries again.
+                b.next_tick = std.num.min(b.next_tick, b.hub.now + TICK_NS)
+                return
+            }
+        }
+    }
+}
+
+/// The next caller. On the socket, only programs of a user we allow are let in.
+priv fn Door.accept(d: Door, allowed: Vec<u32>) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    if d.is_tcp { return std.os.accept_nonblocking(d.fd)? }
+    loop {
+        let fd = std.os.unix_accept(d.fd)?
+        let known = if (try std.os.unix_peer(fd)) is .Ok(peer) { allowed.contains(peer.uid()) } else { false }
+        if known && (try std.os.set_nonblocking(fd)).is_ok() { return move fd }
+        std.os.close_quiet(move fd)
+    }
+}
+
+priv fn Broker.free_place(mut b: Broker) -> Option<u64> {
+    while b.low < b.exchanges.len() {
+        if b.exchanges[b.low].is_over() { return .Some(b.low) }
+        b.low += 1
+    }
+    let place = b.exchanges.len()
+    if place == MAX_EXCHANGES { return .None }
+    b.exchanges.push_linear(Exchange.new(place))
+    .Some(place)
+}
+
+/// Wipes every key and closes everything.
+pub fn Broker.close(move b: Broker) needs { std.os.Libc, Ssl } {
+    let Broker { hub, exchanges, doors, .. } = move b
+    Vec.drain_with(move exchanges) { move x => x.drop() }
+    Vec.drain_with(move doors) { move door =>
+        let Door { fd, .. } = move door
+        std.os.close_quiet(move fd)
+    }
+    let Hub { settings, paths, watch, .. } = move hub
+    Vec.drain_with(move paths) { move path => path.close() }
+    watch.close()
+    settings.wipe()
+}

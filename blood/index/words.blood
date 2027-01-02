@@ -1,0 +1,234 @@
+/// What counts as a word. Texts and queries are cut in the same way, or nothing would be found.
+///
+/// A word is a run of letters and digits. Scripts that don't put spaces between words, such as
+/// Chinese, Japanese and Thai, are cut into overlapping pairs of characters: together with looking
+/// for the start of a word, that finds every piece of such a text. An emoji is a word of its own.
+namespace harness.index
+
+/// Shorter words aren't kept: they're in nearly every message and say little.
+priv const SHORTEST: u64 = 2
+/// Of longer words, such as keys and encoded files, only the start is kept.
+priv const LONGEST: u64 = 64
+
+@derive(Copy)
+enum Kind { Gap, Letter, Pair, Alone }
+
+/// For each byte: whether it's a plain letter or digit.
+priv const IS_WORD: [bool; 256] = word_table()
+
+priv fn word_table() -> [bool; 256] {
+    let t: [bool; 256] = [false; 256]
+    for c in 0..256u64 { t[c] = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+    t
+}
+
+/// What the character at `at` is, and how many bytes it takes. `text` is valid UTF-8.
+priv fn kind_at(text: [u8], at: u64) -> (Kind, u64) {
+    let c0 = text[at].to_u32()
+    if c0 < 128 { return (if IS_WORD[c0.to_u64()] { Kind.Letter } else { Kind.Gap }, 1) }
+    let size: u64 = if c0 < 0xe0 { 2 } else if c0 < 0xf0 { 3 } else { 4 }
+    if text.len() - at < size { return (.Gap, 1) }
+    let c = if size == 2 { c0 & 0x1f } else if size == 3 { c0 & 0x0f } else { c0 & 0x07 }
+    for i in 1..size { c = (c << 6) | (text[at + i].to_u32() & 0x3f) }
+    (kind_of(c), size)
+}
+
+priv fn kind_of(c: u32) -> Kind {
+    // Accents that stand on their own belong to the letter before them.
+    if c >= 0x300 && c <= 0x36f { return .Letter }
+    let spaceless = (c >= 0x0e00 && c <= 0x0eff) || (c >= 0x1000 && c <= 0x109f) || (c >= 0x1780 && c <= 0x17ff)
+        || (c >= 0x3040 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff)
+        || (c >= 0xf900 && c <= 0xfaff) || (c >= 0x2_0000 && c <= 0x3_ffff)
+    if spaceless { return if c == 0x30fb { Kind.Gap } else { Kind.Pair } }
+    if (c >= 0x2600 && c <= 0x27bf) || (c >= 0x1_f000 && c <= 0x1_faff) { return .Alone }
+    if std.text.is_alphanumeric(std.text.Char(c)) { .Letter } else { .Gap }
+}
+
+/// Goes through the words of a text that is lowercase already.
+///
+/// It looks at 64 bytes at once and keeps a bit for each. That way a processor doesn't have to guess
+/// where each word ends, which it can't, and which costs more than all the rest.
+@derive(Copy)
+struct Words {
+    at: u64 = 0,
+    /// The first of the 64 bytes that `letters` and `others` are about. At the start that's nowhere near.
+    from: u64 = 0x8000_0000_0000_0000,
+    /// Plain letters and digits, and everything that isn't ASCII.
+    letters: u64 = 0,
+    others: u64 = 0,
+}
+
+@inline
+@overflow(wrap)
+fn Words.look(mut w: Words, text: [u8], from: u64) {
+    let a = std.simd.u8x32.load_tail(text, from, 0)
+    let b = std.simd.u8x32.load_tail(text, std.num.min<u64>(from + 32, text.len), 0)
+    w.from = from
+    w.letters = plain_letters(a) | (plain_letters(b) << 32)
+    w.others = (a >= 128u8).bitmask().to_u64() | ((b >= 128u8).bitmask().to_u64() << 32)
+}
+
+@inline(always)
+priv fn plain_letters(v: simd<u8, 32>) -> u64 {
+    // This makes capitals small, and no other byte a letter.
+    let low = v | std.simd.u8x32.splat(32)
+    (std.simd.u8x32.in_range(low, 'a', 'z') | std.simd.u8x32.in_range(v, '0', '9')).bitmask().to_u64()
+}
+
+/// The end of the plain letters from `at` on, as far as these 64 bytes tell.
+@inline(always)
+@overflow(wrap)
+priv fn Words.plain_end(w: Words, at: u64) -> u64 { at + (~(w.letters >> (at - w.from))).trailing_zeros() }
+
+/// Where the next word starts and ends.
+@inline(always)
+@overflow(wrap)
+fn Words.step(mut w: Words, text: [u8]) -> Option<(u64, u64)> {
+    let n = text.len
+    while w.at < n {
+        if w.at - w.from >= 64 { w.look(text, w.at) }
+        let ahead = (w.letters | w.others) >> (w.at - w.from)
+        if ahead == 0 { w.at = w.from + 64; continue }
+        let from = w.at + ahead.trailing_zeros()
+        let end = w.plain_end(from)
+        if end >= w.from + 64 && from != w.from { w.look(text, from); end = w.plain_end(from) }
+        let plain = end < w.from + 64 && (w.others >> (end - w.from)) & 1 == 0
+        if !plain { return w.step_slowly(text, from) }
+        w.at = end
+        if end - from >= SHORTEST { return .Some((from, end)) }
+    }
+    .None
+}
+
+/// The same for a word that is long, or has other letters than plain ones.
+@inline(never)
+fn Words.step_slowly(mut w: Words, text: [u8], start: u64) -> Option<(u64, u64)> {
+    let at = start
+    let n = text.len
+    while at < n {
+        let c = text[at]
+        if c < 128 && !IS_WORD[c.to_u64()] { at += 1; continue }
+        let from = at
+        while at < n && IS_WORD[text[at].to_u64()] { at += 1 }
+        if at < n && text[at] >= 128 { at = past_word(text, at) }
+        if at > from {
+            let to = if at - from <= LONGEST { at } else { char_start(text, from + LONGEST) }
+            if to - from < SHORTEST { continue }
+            w.at = at
+            return .Some((from, to))
+        }
+        // The word starts with a character that can't be part of a longer one.
+        let (kind, size) = kind_at(text, at)
+        at += size
+        let to = match kind {
+            .Gap | .Letter => { continue }
+            .Alone => at
+            .Pair => if at < n { let (after, more) = kind_at(text, at); if after is .Pair { at + more } else { at } } else { at }
+        }
+        w.at = at
+        return .Some((from, to))
+    }
+    w.at = n
+    .None
+}
+
+/// The end of a run of letters that has more than plain ones.
+@inline(never)
+priv fn past_word(text: [u8], start: u64) -> u64 {
+    let at = start
+    while at < text.len() {
+        let (kind, size) = kind_at(text, at)
+        if !(kind is .Letter) { break }
+        at += size
+    }
+    at
+}
+
+priv fn char_start(text: [u8], end: u64) -> u64 {
+    let at = end
+    while at > 0 && text[at] & 0xc0 == 0x80 { at -= 1 }
+    at
+}
+
+/// The words of a query, each once, at most `MOST_WORDS`.
+priv fn words_of(query: str) -> Vec<str> {
+    let low = std.text.lower(query)
+    let text: [u8] = low
+    let out: Vec<str> = []
+    let words = Words {}
+    let end: u64 = 0
+    while words.step(text) is .Some((from, to)) {
+        // The last character of a run of pairs is in the pair before it.
+        if to <= end { continue }
+        end = to
+        let word = low[from..to].clone()
+        if !out.contains(word) && out.len() < MOST_WORDS { out.push(move word) }
+    }
+    out
+}
+
+/// Shorter forms of an English word that may stand in a text for it: "bookings" can also be
+/// asked for with "booking" and "book". They're looked up as they are, so a form that doesn't exist does no harm.
+priv fn shorter_forms(word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let w: [u8] = word
+    for c in w { if c < 97 || c > 122 { return out } }
+    // The one common word whose shorter form is another common word.
+    if word == "news" { return out }
+    without_ending(word, mut out)
+    if out.len() > 0 && word.ends_with("s") {
+        let one = out[0].clone()
+        without_ending(one, mut out)
+    }
+    out
+}
+
+priv fn without_ending(word: str, mut out: Vec<str>) {
+    let n = word.len()
+    if word.ends_with("ies") && n >= 5 { out.push("${word[..n - 3]}y"); return }
+    if word.ends_with("es") && n >= 5 {
+        let stem = word[..n - 2]
+        if stem.ends_with("s") || stem.ends_with("x") || stem.ends_with("z") || stem.ends_with("ch") || stem.ends_with("sh") || stem.ends_with("o") {
+            out.push(stem.clone())
+            return
+        }
+    }
+    if word.ends_with("s") {
+        let part_of_word = word.ends_with("ss") || word.ends_with("us") || word.ends_with("is")
+        if n >= 4 && !part_of_word { out.push(word[..n - 1].clone()) }
+        return
+    }
+    let cut: u64 = if word.ends_with("ing") { 3 } else if word.ends_with("ed") && !word.ends_with("eed") { 2 } else { 0 }
+    if cut == 0 || n < cut + 2 { return }
+    let stem = word[..n - cut]
+    let s: [u8] = stem
+    // "string" isn't "str".
+    if !(s.any { c => is_vowel(c) }) { return }
+    out.push("${stem}e")
+    if s.len < 3 { return }
+    out.push(stem.clone())
+    if s[s.len - 1] == s[s.len - 2] { out.push(stem[..s.len - 1].clone()) }
+}
+
+priv fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y' }
+
+/// Whether two words differ by one character: one more, one less, another one, or two swapped.
+priv fn nearly(a: [u8], b: [u8]) -> bool {
+    let start = std.bytes.common_prefix_len(a, b)
+    // Back to the start of a character, so that a changed one counts as one.
+    while start > 0 && ((start < a.len() && a[start] & 0xc0 == 0x80) || (start < b.len() && b[start] & 0xc0 == 0x80)) { start -= 1 }
+    if start == a.len() && start == b.len() { return true }
+    let a1 = after_char(a, start)
+    let b1 = after_char(b, start)
+    if a[a1..] == b[b1..] || a[a1..] == b[start..] || a[start..] == b[b1..] { return true }
+    let a2 = after_char(a, a1)
+    let b2 = after_char(b, b1)
+    a2 > a1 && b2 > b1 && a[start..a1] == b[b1..b2] && a[a1..a2] == b[start..b1] && a[a2..] == b[b2..]
+}
+
+priv fn after_char(text: [u8], at: u64) -> u64 {
+    if at >= text.len() { return text.len() }
+    let end = at + 1
+    while end < text.len() && text[end] & 0xc0 == 0x80 { end += 1 }
+    end
+}

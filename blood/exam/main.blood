@@ -1,0 +1,229 @@
+/// `exam SCENARIO...` puts an agent through scenarios, each a file or a folder of them.
+/// `exam replay STORE NAME` tells what the store says about an agent, and checks that it says it every time.
+namespace harness.exam
+
+const USAGE: str = """
+usage: exam SCENARIO... [--as PERSONA] [--broker SOCKET --model SETTINGS] [--about FILE]
+            [--seed N] [--json] [--show] [--keep FOLDER]
+       exam replay STORE NAME [--json]
+
+  SCENARIO   a .scenario file, or a folder of them
+  --as       a made-up model: competent, silent, chatty, forgetful or obedient
+  --model    the settings of a home, whose first model takes the exam through the broker
+  --about    who the agent is, in place of the usual few words
+  --seed     moves what arrives by some seconds
+  --show     what happened, event by event
+  --keep     saves each agent's store in FOLDER
+
+"""
+
+/// The prices only make the personas' costs look like something.
+const MADE_UP: str = """
+model made-up
+format openai
+path /
+id made-up
+input 3
+output 15
+"""
+
+const ABOUT: str = """
+You are the assistant of a small team and work for one of them. You are in their chat, where most of
+what is said isn't for you. You tell your owner what they need to know when they need it, help
+whoever asks you, and leave everyone in peace otherwise.
+"""
+
+struct Options {
+    paths: Vec<str> = []
+    persona: str = "competent"
+    broker: str = ""
+    model: str = ""
+    about: str = ""
+    seed: u64 = 0
+    json: bool = false
+    show: bool = false
+    keep: str = ""
+}
+
+// The same scenario leaves the same bytes each time, so the secret of its store is no secret.
+bundle Machine = { harness.net.Host, std.sys.Random.Fixed, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio }
+
+pub fn main() -> u8 {
+    provide { Machine } {
+        let .Some(o) = options(std.os.args()) else { std.sys.Stdio.eprintln(USAGE.trim()); return 2 }
+        try {
+            if o.paths[0] == "replay" { tell(o)?; 0 } else if take(o)? { 0 } else { 1 }
+        } catch {
+            Broken { why } => complain(why)
+            harness.settings.Problem { file, line, what } => complain("$file:$line: $what")
+            std.sys.IoError { path, .. } => complain("this failed: $path")
+            Differs { event } => complain("event $event gives another state than it did before")
+            harness.store.Corrupt { at } => complain("the store is damaged at $at")
+            harness.agent.Unreadable {} => complain("this life is from a newer version")
+        }
+    }
+}
+
+fn options(args: Vec<str>) -> Option<Options> {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let value = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        i += 2
+        match args[i - 2] {
+            "--as" => { let _ = Persona.named(value)?; o.persona = value }
+            "--broker" => { o.broker = value }
+            "--model" => { o.model = value }
+            "--about" => { o.about = value }
+            "--seed" => { let n: Option<u64> = try value.parse_u64(); o.seed = n? }
+            "--keep" => { o.keep = value }
+            "--json" => { o.json = true; i -= 1 }
+            "--show" => { o.show = true; i -= 1 }
+            word => {
+                if word.starts_with("-") { return .None }
+                o.paths.push(word.clone())
+                i -= 1
+            }
+        }
+    }
+    if o.paths.is_empty() || o.paths[0] == "replay" && o.paths.len() != 3 || (o.broker == "") != (o.model == "") { return .None }
+    .Some(o)
+}
+
+/// Takes the exam, and answers whether every mark was met.
+fn take(o: Options) -> bool needs { Machine } fails { Broken, harness.settings.Problem, std.sys.IoError } {
+    let files: Vec<str> = []
+    for p in o.paths {
+        if p.ends_with(".scenario") { files.push(p.clone()); continue }
+        for f in std.sys.Fs.list(p)? { if f.name.ends_with(".scenario") { files.push("$p/${f.name}") } }
+    }
+    if files.is_empty() { fail Broken { why: "there is no .scenario file there" } }
+    files.sort_by { a, b => a.cmp(b) }
+    let about = if o.about == "" { ABOUT.clone() } else { text_of(o.about)? }
+    let settings = if o.broker == "" { MADE_UP.clone() } else { text_of(o.model)? }
+    let start = std.sys.Clock.now()
+    let results: Vec<Result> = []
+    for f in files {
+        let r = sit(Scenario.read(f, text_of(f)?, o.seed)?, o, settings, about)?
+        if o.show { show(r)? }
+        if o.keep != "" {
+            std.sys.Fs.make_dir_all("${o.keep}/${r.name}")?
+            for l in r.logs { std.sys.Fs.write("${o.keep}/${r.name}/${l.0}", l.1)? }
+        }
+        results.push(r)
+    }
+    say(if o.json { as_json(results) } else { as_table(results, (std.sys.Clock.now() - start) / 1_000) })
+    results.all { r => r.missed.is_empty() }
+}
+
+/// One scenario, with a persona or with a real model behind the broker.
+fn sit(s: Scenario, o: Options, settings: str, about: str) -> Result
+    needs { harness.net.Host, std.sys.Fs, std.sys.Random } fails { Broken, harness.settings.Problem, std.sys.IoError } {
+    let model = first_model(settings)?
+    let world = Shared.new_mutex<World>(World.of(s))
+    defer world.release_mutex()
+    provide { harness.agent.Door.Exam(world), harness.own.Outlet.Exam(world), harness.mind.Interrupt.Exam } {
+        if o.broker == "" {
+            return provide { harness.agent.Mind.Persona(Persona.named(o.persona) ?? Persona {}, model) } { play(s, world, settings, about)? }
+        }
+        let port: Option<u64> = try o.broker.parse_u64()
+        let broker: harness.net.Address = if port is .Some(p) { .Loopback(p.to_u16()) } else { .Unix(o.broker.clone()) }
+        provide { harness.agent.Mind.Http(broker, [model.clone()], model), harness.agent.Mind.Patient } { play(s, world, settings, about)? }
+    }
+}
+
+/// Tries a busy provider again in real time, since the scenario's own time doesn't wait for it.
+layer harness.agent.Mind.Patient: harness.agent.Mind needs { harness.agent.Mind, std.sys.Clock } {
+    fn begin(_request: harness.core.Request) -> bool { false }
+    fn unreached() -> bool { false }
+    fn help(_requests: Vec<harness.core.Request>) -> Option<Vec<std.Result<harness.agent.Thought, harness.agent.NoAnswer>>> { .None }
+    fn ask(request: harness.core.Request, helper: bool) -> harness.agent.Thought fails { harness.agent.NoAnswer } {
+        for wait in [2i64, 10, 30] {
+            try { return harness.agent.Mind.ask(request, helper)? } catch {
+                harness.agent.NoAnswer { why: .Busy, .. } => std.sys.Clock.sleep(std.time.seconds(wait))
+                e => fail e
+            }
+        }
+        harness.agent.Mind.ask(request, helper)?
+    }
+}
+
+fn first_model(settings: str) -> harness.wire.Profile fails { harness.settings.Problem, std.sys.IoError } {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/settings", std.bytes.of_str(settings))?
+        harness.home.Home.read("")?.models[0].profile.clone()
+    }
+}
+
+/// Every event of a run, from the logs it left.
+fn show(r: Result) needs { std.sys.Stdio } fails { Broken } {
+    let lines: Vec<str> = []
+    provide { std.sys.MemFs } {
+        try {
+            std.sys.Fs.make_dir_all("/a")?
+            for l in r.logs { std.sys.Fs.write("/a/${l.0}", l.1)? }
+            let _ = replay("/a", NAME) { entry, hash, offset => lines.push(told(entry, hash, offset)) }?
+        } catch { _ => fail Broken { why: "the log can't be read again" } }
+    }
+    say("\n${r.name}\n${std.text.join(lines, "\n")}\n")
+}
+
+/// `exam replay`: only reads, so it can look at an agent that is running.
+fn tell(o: Options) needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, Differs, harness.store.Corrupt, harness.agent.Unreadable } {
+    let life = replay(o.paths[1], o.paths[2]) { entry, hash, offset => if !o.json { say("${told(entry, hash, offset)}\n") } }?
+    say(if o.json {
+        "{\"events\":${life.events},\"wakes\":${life.wakes.len()},\"handoffs\":${life.handoffs},\"cost\":${life.cost},\"hash\":\"${life.hash}\"}\n"
+    } else {
+        "\n${life.events} events, ${life.wakes.len()} wakes, ${life.handoffs} handoffs, ${dollars(life.cost)}. Every step gives the same state twice.\n"
+    })
+}
+
+fn as_table(all: Vec<Result>, took_us: u64) -> str {
+    let out = "${left("", 24)}useful  restraint  score  messages    wakes      cost\n"
+    let (useful, restraint, days): (f64, f64, i64) = (0.0, 0.0, 0)
+    for r in all {
+        useful += r.useful
+        restraint += r.restraint
+        let s = r.scenario
+        days += (s.end - s.start) / harness.core.DAY
+        out.push("${left(r.name, 24)}${marks(r.useful, r.restraint)}  ${right("${r.messages}/${s.messages}", 8)} ${right("${r.life.wakes.len()}/${s.wakes}", 8)} ${right(dollars(r.life.cost), 9)}\n")
+        for m in r.missed { out.push("  missed: $m\n") }
+    }
+    let n = all.len().to_f64()
+    out.push("${left("all", 24)}${marks(useful / n, restraint / n)}\n$days days in ${took_us / 1_000} ms\n")
+    out
+}
+
+priv fn marks(useful: f64, restraint: f64) -> str {
+    "${right(percent(useful), 6)}  ${right(percent(restraint), 9)}  ${right(percent(score(useful, restraint)), 5)}"
+}
+
+/// Rounded down, so that 100 is only what misses nothing.
+priv fn percent(x: f64) -> str { "${(x * 100.0 + 0.000001).to_u64()}" }
+
+fn as_json(all: Vec<Result>) -> str {
+    let out = ""
+    for r in all {
+        out.push("{\"scenario\":${std.json.encode(r.name)},\"useful\":${r.useful},\"restraint\":${r.restraint},\"score\":${score(r.useful, r.restraint)}")
+        out.push(",\"messages\":${r.messages},\"wakes\":${r.life.wakes.len()},\"cost\":${r.life.cost},\"handoffs\":${r.life.handoffs}")
+        out.push(",\"hash\":\"${r.life.hash}\",\"missed\":${std.json.encode(r.missed)}}\n")
+    }
+    out
+}
+
+priv fn left(text: str, width: u64) -> str { "$text${" ".repeat(width - std.num.min<u64>(text.len(), width))}" }
+
+priv fn right(text: str, width: u64) -> str { "${" ".repeat(width - std.num.min<u64>(text.len(), width))}$text" }
+
+/// To a hundredth of a cent, since a scenario costs little.
+fn dollars(millionths: u64) -> str {
+    let rest = "${millionths / 100 % 10_000 + 10_000}"
+    "$$${millionths / 1_000_000}.${rest[1..]}"
+}
+
+fn text_of(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.text.from_utf8_lossy(std.sys.Fs.read(file)?) }
+
+fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) ?? () }
+
+fn complain(why: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln("exam: $why"); 2 }

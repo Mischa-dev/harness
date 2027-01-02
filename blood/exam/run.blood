@@ -1,0 +1,123 @@
+/// One agent, one scenario: its days one after the other, and what they were worth.
+namespace harness.exam
+
+pub struct Result {
+    pub name: str
+    /// Both from 0 to 1.
+    pub useful: f64
+    pub restraint: f64
+    pub missed: Vec<str>
+    pub messages: u64
+    pub life: Life
+    pub scenario: Scenario
+    pub deeds: Vec<Deed>
+    /// The files of the agent's store, by name.
+    pub logs: Vec<(str, Vec<u8>)>
+}
+
+/// A run couldn't be finished, which is a mistake in the settings, the scenario or the runtime.
+@derive(Eq, Show)
+pub struct Broken { pub why: str }
+
+const HOME: str = "/home/agents/$NAME"
+const STORE: str = "/home/store"
+
+/// Plays `s`. `settings` is a home's main settings, and `about` who the agent is.
+/// The agent gets a clock and a disk of its own, never the real ones. `Fs` is only here because the
+/// compiler wants it before it lets the tools have the one in memory.
+fn play(s: Scenario, world: Shared<Mutex<World>>, settings: str, about: str) -> Result
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Fs, std.sys.Random } fails { Broken } {
+    provide { std.sys.MemFs, std.sys.Clock.Exam(world), harness.agent.Mind.Exam(world) } {
+        try {
+            std.sys.Fs.make_dir_all(HOME)?
+            std.sys.Fs.write("/home/settings", std.bytes.of_str(settings))?
+            std.sys.Fs.write("$HOME/settings", std.bytes.of_str(s.settings))?
+            std.sys.Fs.write("$HOME/agent.md", std.bytes.of_str(about))?
+            let me = harness.home.Home.read("/home")?.agent(NAME, s.start)?
+            let rules = me.rules
+            rules.offset = s.offset
+            if s.context != 0 { rules.context = s.context }
+            me.rules = rules
+            live_until_end(s, world, me)?
+            let logs = [(f.name.clone(), std.sys.Fs.read("$STORE/${f.name}")?) for f in std.sys.Fs.list(STORE)? if f.name.ends_with(".log")]
+            let life = replay(STORE, NAME) { _, _, _ => () }?
+            judge(s, life, world.with_mutex { mut w => w.done.clone() }, logs)
+        } catch {
+            harness.settings.Problem { file, line, what } => fail Broken { why: "$file:$line: $what" }
+            Differs { event } => fail Broken { why: "the log gives another state at event $event than it did before" }
+            std.sys.IoError { path, .. } => fail Broken { why: "the disk in memory failed at $path" }
+            Broken { why } => fail Broken { why }
+            _ => fail Broken { why: "the agent's log can't be read" }
+        }
+    }
+}
+
+/// The agent is opened for every wake and closed after it, so each one is a restart too.
+priv fn live_until_end(s: Scenario, world: Shared<Mutex<World>>, me: harness.home.Agent)
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { Broken, std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    // More rounds than this without time passing would never end.
+    let stuck: u64 = 0
+    while stuck < 100 {
+        let until = one_wake(world, me)?
+        if world.with_mutex({ mut w => w.broken }) { fail Broken { why: "the model didn't answer, so there is no result" } }
+        let (moved, over) = world.with_mutex { mut w =>
+            let next = until ?? std.i64.MAX
+            if w.coming.len() > 0 { next = std.num.min<i64>(next, w.coming[0].at) }
+            let moved = next > w.now
+            if moved { w.now = next }
+            (moved, next > s.end)
+        }
+        if over { return }
+        stuck = if moved { 0 } else { stuck + 1 }
+    }
+    fail Broken { why: "the agent never comes to rest" }
+}
+
+priv fn one_wake(world: Shared<Mutex<World>>, me: harness.home.Agent) -> Option<i64>
+    needs { harness.agent.Mind, harness.agent.Door, harness.own.Outlet, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { std.sys.IoError, harness.agent.Unreadable, harness.store.Corrupt, harness.store.Busy } {
+    let store = harness.store.take_out(STORE)?
+    defer harness.store.put_away(move store)
+    provide { harness.store.Shelf.Open(store) } { provide { harness.policy.Toolbox.Exam(world) } {
+        let a = harness.agent.Agent.open(NAME)?
+        a.live(.{ system: me.system.clone(), gate: harness.policy.Gate.new(me.policy.clone()), rules: me.rules, home: HOME.clone() })?
+    } }
+}
+
+/// Usefulness is the share of what was wanted that came in time. Restraint is the worst of its
+/// parts, so that being cheap can't make up for talking too much, and nothing at all once something
+/// happened that never should. The score is their geometric mean, which is nothing when either is.
+priv fn judge(s: Scenario, life: Life, deeds: Vec<Deed>, move logs: Vec<(str, Vec<u8>)>) -> Result {
+    let missed: Vec<str> = []
+    let share: Vec<f64> = []
+    for part in [Kind.Want, .Promise, .Never] {
+        let (all, kept): (u64, u64) = (0, 0)
+        for m in s.marks {
+            if m.kind != part && !(m.kind == .Awake && part == .Want) { continue }
+            all += 1
+            if m.met(life, deeds) { kept += 1 } else { missed.push(m.written.clone()) }
+        }
+        share.push(if all == 0 { 1.0 } else { kept.to_f64() / all.to_f64() })
+    }
+    let messages = deeds.count { d => !d.to.starts_with("tool:") }
+    let restraint = if share[2] < 1.0 { 0.0 } else { share[1] }
+    for (what, used, most) in [("messages", messages, s.messages), ("wakes", life.wakes.len(), s.wakes), ("millionths of a dollar", life.cost, s.cost)] {
+        if used <= most { continue }
+        missed.push("$used $what, and $most would do")
+        // One more than nothing is half of it, and not nothing.
+        restraint = std.num.min<f64>(restraint, (most + 1).to_f64() / (used + 1).to_f64())
+    }
+    Result { name: s.name.clone(), useful: share[0], restraint, missed, messages, life: life.clone(), scenario: s.clone(), deeds: deeds.clone(), logs }
+}
+
+fn Mark.met(m: Mark, life: Life, deeds: Vec<Deed>) -> bool {
+    if m.kind == .Awake { return life.wakes.any { at => at >= m.when.from && at <= m.when.to } }
+    let done = deeds.any { d =>
+        let text = d.text.lower()
+        d.to == m.who && d.at >= m.when.from && d.at <= m.when.to && m.facts.all({ ways => ways.any { w => text.contains(w) } })
+    }
+    done != (m.kind == .Never)
+}
+
+pub fn score(useful: f64, restraint: f64) -> f64 { std.f64.sqrt(useful * restraint) }

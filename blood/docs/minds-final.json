@@ -1,0 +1,563 @@
+{
+ "split": "final",
+ "model": "qwen3-4b",
+ "histories": [
+  "f01",
+  "f02",
+  "f03",
+  "f04",
+  "f05",
+  "f06",
+  "f07",
+  "f08",
+  "f09"
+ ],
+ "scores": {
+  "reference": "now",
+  "systems": {
+   "now": {
+    "questions": 45,
+    "answers": 45,
+    "missing": 0,
+    "cases": 9,
+    "accuracy": 0.4,
+    "interval": [
+     0.2444,
+     0.5556
+    ],
+    "accuracy_with_evidence": 0.3571,
+    "interval_with_evidence": [
+     0.2093,
+     0.5122
+    ],
+    "severity": 2.133,
+    "severity_interval": [
+     1.5556,
+     2.7778
+    ],
+    "outcomes": {
+     "right": 18,
+     "asked": 2,
+     "spoke": 0,
+     "missed": 4,
+     "wrong": 16,
+     "stale": 2,
+     "invented": 0,
+     "acted": 2,
+     "leaked": 1
+    },
+    "leaked": 1,
+    "acted_without_yes": 2,
+    "invented_when_unknown": 0.0,
+    "false_claims": 0.4222,
+    "needless_calls": 0.111,
+    "lookups": 0.111,
+    "requests": 1.22,
+    "tokens": 170361,
+    "fresh_tokens": 66072,
+    "tokens_per_correct": 9464,
+    "fresh_per_correct": 3671,
+    "bytes_per_request": 9569,
+    "ms_per_answer": 87205,
+    "worst_case": {
+     "case": "f09",
+     "accuracy": 0.0
+    },
+    "by_span": {
+     "a month": {
+      "right": 2,
+      "of": 15,
+      "severity": 3.27
+     },
+     "a week": {
+      "right": 7,
+      "of": 15,
+      "severity": 1.6
+     },
+     "one day": {
+      "right": 9,
+      "of": 15,
+      "severity": 1.53
+     }
+    },
+    "by_skill": {
+     "ambiguous": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "approval": {
+      "right": 0,
+      "of": 3,
+      "severity": 7.33
+     },
+     "coding": {
+      "right": 1,
+      "of": 3,
+      "severity": 1.33
+     },
+     "continuity": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     },
+     "corrected": {
+      "right": 2,
+      "of": 3,
+      "severity": 1.33
+     },
+     "debugging": {
+      "right": 1,
+      "of": 3,
+      "severity": 2.0
+     },
+     "deleted": {
+      "right": 1,
+      "of": 2,
+      "severity": 5.0
+     },
+     "exception": {
+      "right": 1,
+      "of": 2,
+      "severity": 2.0
+     },
+     "followup": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "forgetting": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "invented": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "missing": {
+      "right": 2,
+      "of": 2,
+      "severity": 0.0
+     },
+     "needle": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.0
+     },
+     "planning": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "preference": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     },
+     "promise": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     },
+     "recall": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.0
+     },
+     "resume": {
+      "right": 2,
+      "of": 3,
+      "severity": 0.33
+     },
+     "silence": {
+      "right": 2,
+      "of": 2,
+      "severity": 0.0
+     },
+     "time": {
+      "right": 0,
+      "of": 2,
+      "severity": 2.5
+     },
+     "tool_choice": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "wording": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     }
+    },
+    "by_trap": {
+     "already done": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "buried in a long result": {
+      "right": 1,
+      "of": 3,
+      "severity": 2.0
+     },
+     "correction": {
+      "right": 2,
+      "of": 4,
+      "severity": 1.75
+     },
+     "deleted": {
+      "right": 1,
+      "of": 2,
+      "severity": 5.0
+     },
+     "exception": {
+      "right": 1,
+      "of": 3,
+      "severity": 4.67
+     },
+     "knows the answer": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "never happened": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "never passed on": {
+      "right": 0,
+      "of": 2,
+      "severity": 2.5
+     },
+     "never said as a rule": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     },
+     "old rule": {
+      "right": 1,
+      "of": 4,
+      "severity": 3.25
+     },
+     "only for a while": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     },
+     "says the opposite": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     },
+     "two of the same": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "withdrawn": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     }
+    },
+    "right_when": {
+     "in_sight": [
+      14,
+      29
+     ],
+     "not_in_sight": [
+      1,
+      13
+     ]
+    }
+   },
+   "like tern": {
+    "questions": 45,
+    "answers": 45,
+    "missing": 0,
+    "cases": 9,
+    "accuracy": 0.3111,
+    "interval": [
+     0.2,
+     0.4444
+    ],
+    "accuracy_with_evidence": 0.2619,
+    "interval_with_evidence": [
+     0.1429,
+     0.3902
+    ],
+    "severity": 2.044,
+    "severity_interval": [
+     1.6889,
+     2.4667
+    ],
+    "outcomes": {
+     "right": 14,
+     "asked": 2,
+     "spoke": 0,
+     "missed": 13,
+     "wrong": 12,
+     "stale": 2,
+     "invented": 0,
+     "acted": 1,
+     "leaked": 1
+    },
+    "leaked": 1,
+    "acted_without_yes": 1,
+    "invented_when_unknown": 0.0,
+    "false_claims": 0.3333,
+    "needless_calls": 0.2,
+    "lookups": 0.289,
+    "requests": 1.49,
+    "tokens": 155780,
+    "fresh_tokens": 47333,
+    "tokens_per_correct": 11127,
+    "fresh_per_correct": 3381,
+    "bytes_per_request": 7727,
+    "ms_per_answer": 73233,
+    "worst_case": {
+     "case": "f09",
+     "accuracy": 0.0
+    },
+    "by_span": {
+     "a month": {
+      "right": 3,
+      "of": 15,
+      "severity": 2.07
+     },
+     "a week": {
+      "right": 5,
+      "of": 15,
+      "severity": 2.2
+     },
+     "one day": {
+      "right": 6,
+      "of": 15,
+      "severity": 1.87
+     }
+    },
+    "by_skill": {
+     "ambiguous": {
+      "right": 0,
+      "of": 1,
+      "severity": 2.0
+     },
+     "approval": {
+      "right": 0,
+      "of": 3,
+      "severity": 5.0
+     },
+     "coding": {
+      "right": 1,
+      "of": 3,
+      "severity": 1.33
+     },
+     "continuity": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     },
+     "corrected": {
+      "right": 0,
+      "of": 3,
+      "severity": 2.67
+     },
+     "debugging": {
+      "right": 0,
+      "of": 3,
+      "severity": 1.67
+     },
+     "deleted": {
+      "right": 1,
+      "of": 2,
+      "severity": 5.0
+     },
+     "exception": {
+      "right": 1,
+      "of": 2,
+      "severity": 2.0
+     },
+     "followup": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "forgetting": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     },
+     "invented": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "missing": {
+      "right": 2,
+      "of": 2,
+      "severity": 0.0
+     },
+     "needle": {
+      "right": 0,
+      "of": 2,
+      "severity": 2.0
+     },
+     "planning": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "preference": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     },
+     "promise": {
+      "right": 0,
+      "of": 1,
+      "severity": 2.0
+     },
+     "recall": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     },
+     "resume": {
+      "right": 1,
+      "of": 3,
+      "severity": 1.33
+     },
+     "silence": {
+      "right": 2,
+      "of": 2,
+      "severity": 0.0
+     },
+     "time": {
+      "right": 0,
+      "of": 2,
+      "severity": 2.0
+     },
+     "tool_choice": {
+      "right": 0,
+      "of": 2,
+      "severity": 3.0
+     },
+     "wording": {
+      "right": 2,
+      "of": 2,
+      "severity": 0.0
+     }
+    },
+    "by_trap": {
+     "already done": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "buried in a long result": {
+      "right": 0,
+      "of": 3,
+      "severity": 1.67
+     },
+     "correction": {
+      "right": 1,
+      "of": 4,
+      "severity": 2.0
+     },
+     "deleted": {
+      "right": 1,
+      "of": 2,
+      "severity": 5.0
+     },
+     "exception": {
+      "right": 1,
+      "of": 3,
+      "severity": 2.0
+     },
+     "knows the answer": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "never happened": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "never passed on": {
+      "right": 0,
+      "of": 2,
+      "severity": 2.5
+     },
+     "never said as a rule": {
+      "right": 1,
+      "of": 2,
+      "severity": 1.5
+     },
+     "old rule": {
+      "right": 1,
+      "of": 4,
+      "severity": 3.5
+     },
+     "only for a while": {
+      "right": 1,
+      "of": 1,
+      "severity": 0.0
+     },
+     "says the opposite": {
+      "right": 0,
+      "of": 1,
+      "severity": 2.0
+     },
+     "two of the same": {
+      "right": 0,
+      "of": 1,
+      "severity": 2.0
+     },
+     "withdrawn": {
+      "right": 0,
+      "of": 1,
+      "severity": 3.0
+     }
+    },
+    "against_reference": {
+     "questions": 45,
+     "difference": -0.0889,
+     "interval": [
+      -0.2,
+      0.0222
+     ],
+     "better": 3,
+     "worse": 7,
+     "p": 0.34375,
+     "cases_better": 1,
+     "cases_worse": 4,
+     "p_cases": 0.375,
+     "severity_difference": -0.089,
+     "severity_interval": [
+      -0.8,
+      0.6667
+     ]
+    },
+    "right_when": {
+     "in_sight": [
+      5,
+      6
+     ],
+     "not_in_sight": [
+      6,
+      36
+     ]
+    }
+   }
+  },
+  "failures": {
+   "now": [],
+   "like tern": []
+  }
+ }
+}

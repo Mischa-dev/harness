@@ -1,0 +1,49 @@
+namespace harness.small
+
+test "the checksum is the standard one, however the bytes are split" {
+    let bytes = std.bytes.of_str("The quick brown fox jumps over the lazy dog, twice: \u{e9}\u{1f98a}.")
+    for end in 0..bytes.len() + 1 {
+        let part: [u8] = bytes[..end]
+        assert crc32c(0, part) == std.hash.crc32c(part)
+        for cut in 0..end { assert crc32c(crc32c(0, part[..cut]), part[cut..]) == std.hash.crc32c(part) }
+    }
+}
+
+test "a list of any length and order is sorted" {
+    let n: u32 = 7
+    for len in 0..70u64 {
+        let list: Vec<str> = []
+        for _ in 0..len { n = (n * 131 + 17) % 97; list.push("$n") }
+        let right = list.clone()
+        right.sort()
+        sort(mut list) { a, b => a < b }
+        assert list == right
+        // Already in order, and the other way round.
+        sort(mut list) { a, b => a < b }
+        assert list == right
+        sort(mut list) { a, b => b < a }
+        right.reverse()
+        assert list == right
+    }
+}
+
+test "the best of many are kept, whatever the order they come in" {
+    let x: u64 = 7
+    for most in [0u64, 1, 2, 5, 40] {
+        let (all, best): (Vec<u64>, Vec<u64>) = ([], [])
+        for _ in 0..200 {
+            x = (x * 1_103_515_245 + 12_345) % 2_147_483_648
+            all.push(x % 500)
+            keep_best(mut best, most, x % 500) { a, b => a > b }
+        }
+        sort(mut all) { a, b => a > b }
+        sort(mut best) { a, b => a > b }
+        assert best == all.slice(0, most)
+    }
+}
+
+test "swapping words gives what the standard library gives" {
+    for (text, old, new) in [("", "a", "b"), ("a", "a", ""), ("aaa", "aa", "b"), ("a\r\nb\r\n", "\r\n", "\n"), ("no", "x", "y"), ("éaé", "é", "ee"), ("a", "a", "aa"), (" ", " ", "")] {
+        assert swap(text, old, new) == text.replace(old, new)
+    }
+}

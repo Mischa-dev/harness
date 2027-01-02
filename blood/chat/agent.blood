@@ -1,0 +1,23 @@
+/// Making an agent.
+namespace harness.chat
+
+const AGENT: str = """
+You are a helpful assistant. Change this to say who you are, what you look after, and what your
+owner cares about.
+"""
+
+/// `about_owner` is lines for its settings. One that starts from a pack is made by `harness-part`, which asks about the parts in it.
+fn new_agent(root: str, name: str, about_owner: str) needs { Machine } fails { std.sys.IoError, Oops } {
+    if !harness.core.is_name(name) { fail oops("A name has letters, digits, - and _.") }
+    let home = "$root/agents/$name"
+    if std.sys.Fs.exists(home)? { fail oops("There is already an agent called $name.") }
+    std.sys.Fs.make_dir_all("$home/files")?
+    harness.line.put("$home/agent.md", AGENT)?
+    harness.line.put("$home/settings", "${harness.line.AGENT_SETTINGS}$about_owner")?
+    if harness.line.answers("$root/harness.sock") {
+        let line = harness.line.Line.open("$root/harness.sock")?
+        defer line.close()
+        line.send("{\"new\":${std.json.encode(name)}}")?
+    }
+    say("$name is ready.\n")
+}

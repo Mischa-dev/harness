@@ -1,0 +1,60 @@
+namespace harness.mcp
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+fn says(schema: str, args: str) -> str { misfit(json(schema), json(args)) ?? "fits" }
+
+const ISSUE: str = r##"{"type":"object","required":["title"],"properties":{
+  "title":{"type":"string","maxLength":9},"count":{"type":["integer","null"]},"kind":{"enum":["bug","idea"]},
+  "due":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}]},
+  "people":{"type":"array","items":{"$ref":"#/$defs/Person"}},"extra":{"type":"object","additionalProperties":{"type":"number"}}},
+  "$defs":{"Person":{"type":"object","properties":{"name":{"type":"string"},"boss":{"$ref":"#/$defs/Person"}},"required":["name"]}}}"##
+
+test "nested arguments are checked all the way down" {
+    assert unsupported(json(ISSUE)) == .None && !is_flat(json(ISSUE))
+    assert says(ISSUE, r#"{"title":"x","count":null,"kind":"bug","due":null,"people":[{"name":"a","boss":{"name":"b"}}],"extra":{"n":1.5}}"#) == "fits"
+    assert says(ISSUE, "{}") == "`title` is missing in the arguments"
+    assert says(ISSUE, r#"{"title":1}"#) == "`title` must be of type \"string\""
+    assert says(ISSUE, r#"{"title":"x","kind":"other"}"#) == "`kind` must be one of [\"bug\",\"idea\"]"
+    assert says(ISSUE, r#"{"title":"x","people":[{"name":"a","boss":{}}]}"#) == "`name` is missing in `boss`"
+    assert says(ISSUE, r#"{"title":"x","people":[{"name":"a","age":3}]}"#).contains("`age` isn't known")
+    assert says(ISSUE, r#"{"title":"x","extra":{"n":"1"}}"#) == "`n` must be of type \"number\""
+    assert says(ISSUE, r#"{"title":"x","title":"y"}"#) == "`title` is given twice in the arguments"
+    assert says(ISSUE, r#"{"title":"x","nope":1}"#) == "`nope` isn't known in the arguments"
+    assert says(ISSUE, "[]") == "the arguments must be of type \"object\""
+}
+
+test "a schema that can't be checked is refused with the reason" {
+    for (schema, why) in [
+        ("[]", "aren't a JSON object"), ("{}", "aren't of type object"), (r#"{"type":"string"}"#, "aren't of type object"),
+        (r#"{"type":"object","properties":{"a":{"not":{}}}}"#, "uses `not`"),
+        (r#"{"type":"object","patternProperties":{}}"#, "uses `patternProperties`"),
+        (r#"{"type":"object","properties":[]}"#, "`properties` in its schema"),
+        (r#"{"type":"object","properties":{"a":{"type":"date"}}}"#, "unknown type"),
+        (r#"{"type":"object","properties":{"a":{"type":[]}}}"#, "unknown type"),
+        (r#"{"type":"object","properties":{"a":{"anyOf":[]}}}"#, "`anyOf` in its schema"),
+        (r##"{"type":"object","properties":{"a":{"$ref":"https://x/y"}}}"##, "isn't there"),
+        (r##"{"type":"object","properties":{"a":{"$ref":"#/$defs/b"}}}"##, "isn't there"),
+        ("{\"type\":\"object\",\"description\":\"${"x".repeat(17_000)}\"}", "longer than"),
+        ("${"{\"type\":\"object\",\"additionalProperties\":".repeat(40)}true${"}".repeat(40)}", "too deep"),
+    ] {
+        assert (unsupported(json(schema)) ?? "").contains(why)
+    }
+}
+
+test "a schema that goes round in circles ends" {
+    let circle = r##"{"type":"object","properties":{"a":{"$ref":"#/$defs/a"}},"$defs":{"a":{"anyOf":[{"$ref":"#/$defs/a"},{"$ref":"#/$defs/a"}]}}}"##
+    assert unsupported(json(circle)) == .None
+    assert says(circle, r#"{"a":1}"#) == "the arguments are too complex to check"
+}
+
+test "what the walls can check is told apart from what only we can" {
+    for flat in [r#"{"type":"object"}"#, r#"{"type":"object","properties":{"a":{"type":"string","enum":["x"]},"b":{"type":"array","items":{"type":"string"}},"c":{"type":"integer"}}}"#] {
+        assert is_flat(json(flat))
+    }
+    for deep in [
+        r#"{"type":"object","additionalProperties":true}"#, r#"{"type":"object","properties":{"a":{"type":"array","items":{"type":"integer"}}}}"#,
+        r#"{"type":"object","properties":{"a":{"enum":[1]}}}"#, r#"{"type":"object","properties":{"a":{"type":["string","null"]}}}"#,
+        r#"{"type":"object","anyOf":[{"required":["a"]}]}"#, ISSUE,
+    ] { assert !is_flat(json(deep)) }
+}

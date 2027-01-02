@@ -1,0 +1,823 @@
+# Research journal
+
+How the runtime went from one folder per agent to a million agents in one store, and from sending the
+whole conversation to sending what a turn needs. In the order it happened, with what went wrong. The
+starting point is commit `3e3c400`, and `bin/baseline` can be built from it with `make baseline`.
+
+Machine for everything here: a virtual machine with 4 cores of a Xeon at 2.1 GHz, 16 GB, ext4, Linux
+6.18. Other work was running during most of it. Where that matters it says so, and final numbers come
+from [results.json](results.json) and `scale-*.json`, not from here.
+
+## 1. One store for everyone
+
+**Before:** a folder with log files for each agent, mail as files, 4 to 5 flushes a turn.
+
+**Idea:** what costs is not the agent but its files. One history for all, one small table to find anyone,
+and one flush for everybody who waits at that moment.
+
+**Result:** an identity costs 114 bytes on disk and 43 bytes of the host's own memory at a million, and
+2.8 µs to add. Making an agent went from about 260 to 40 µs, and a turn with a tool call from about 450
+to 200 µs.
+
+**What went wrong**
+
+- *Lost records at a change of files.* When a new history file began while the old one was still being
+  written, the last frame could go into the wrong file. Found by a test that makes files tiny. Now
+  whoever writes has the pen, and two tests cover it.
+- *A record on its way to the disk couldn't be read.* Its place was known and its bytes weren't there
+  yet. Reads now look at what is under way first.
+- *The first plan had a timing wheel in memory.* It wasn't needed: due times are in the same table, and
+  resting agents use no CPU either way.
+
+## 2. Agents that wait without a thread
+
+**Before:** an agent waiting for its model held a thread, about 115 KB. 255 could wait at once.
+
+**Now:** its request is a socket in one poller, and it leaves memory. 15,000 waiting take 1 KB each on 20
+threads, no CPU, and the owner can call all of them off in under a second. That was the host alone, without
+the broker, which then took only 400 calls. [Part 15](#15-what-a-reviewer-found) has the real program.
+
+**What is left:** the calls to a cheaper model that reads outside words still hold a thread.
+
+## 3. What a request holds
+
+**Before:** the whole conversation up to 80,000 tokens, then a handoff. On the 6,682 turns of ten made-up
+lives that is 170.9 KB a request on average.
+
+**First look, without a model:** is what a question needs in the request at all? With the whole life it
+always is, at 294,633 tokens. With the last 8,000 tokens, for 23% of the questions. With only the
+agent's notes, 4%.
+
+**Idea:** keep what was said as it was said, put it out of sight, and look up for each turn what it is
+about. Nothing is summarized, so nothing is lost that `recall` can't find again.
+
+**Steps, on the 60 development questions**
+
+| | Evidence in sight | Tokens |
+| --- | --- | --- |
+| Whole life | 100% | 330,691 |
+| As before: 80,000 tokens, then notes | 50% | 58,575 |
+| Last 8,000 tokens and notes | 44% | 11,913 |
+| Notes alone | 12% | 2,403 |
+| Looking up, first version, 4,400 bytes | 88% | |
+| Fewer near-copies, owner's rules apart, follow-ups only within an hour | 92% | 2,698 |
+| 2,500 bytes looked up and 1,500 of notes | 92% | 2,176 |
+
+These questions were used to tune it, so 92% says how well it can fit them and not how well it does.
+The held-out questions say that.
+
+**What it can't do.** The four development questions still missed ask in other words than were used:
+the heating and the boiler, flowers and lilies. Words are all it knows, so the agent has to search again
+itself. The list of phrases that sound like a rule is English.
+
+**A smaller request can cost more** if it breaks the provider's cache. `iq/cost.py` prices every request
+of ten lives under five kinds of cache. The new way costs 6.0 to 7.3% of the old one in all of them, on average. The
+exception is a life of one day under a cache that lasts an hour: there it costs half again as much,
+because the whole conversation was small and cached.
+
+**It brought deleted things back.** In two development questions the owner had asked to forget something,
+and the agent had only dropped its note. The message stayed in the log. The old way let it go out of
+sight with time, and the lookup put it right back in front of the model. Now whatever led to a dropped
+note is no longer brought up unasked. `recall` still finds it, since most dropped notes are only out of
+date, and the tool tells the agent how to wipe the words as well. Exposed went from 2 of 2 to 0 of 2,
+and the evidence in sight stayed at 92%. This is in the development set, so it was seen before it was fixed.
+On the other two sets it is worse than at the start: [part 15](#15-what-a-reviewer-found).
+
+**The earlier systems**, by their own rules and numbers on the same questions (`iq/rivals.py`): tern has
+the evidence in sight for 23% at about 300 tokens, and nib for 46% at 5,200 tokens, not counting the
+summary that a model writes for it. This counts what comes from the history, without instructions and tools.
+
+## 4. The lookup that got slower with age
+
+**The mistake.** The new requests were committed with a bench that still looked good: 200 µs a turn. It
+measured the wrong thing twice. Its settings left the lookup out, and its pretend model always said that
+it had read 1,000 tokens, so no conversation was ever put away. With both put right, a turn took 9 ms
+with 1,100 turns behind it, 45 ms with 3,300, and about 135 with 9,900. Every turn read the whole life.
+
+**The planned answer didn't fit.** The search index in `index` answers in under 10 ms for a million
+messages. But it ranks messages by which words they have, and the lookup ranks passages by how often and
+how long. Using it would have changed what the agent sees.
+
+**What was built.** A number for each word of each passage, in a file beside the store. It is still a
+scan, over about a thirtieth of the work, and finds exactly what reading everything finds.
+
+| With 9,900 turns behind it | One turn |
+| --- | --- |
+| Reading the life | about 135 ms |
+| Marks | 11.3 ms |
+| No objects for each hit, a list of the best 128, words compared as numbers | 3.2 ms |
+
+**What went wrong on the way**
+
+- Marks left by someone who had the name before would have looked valid. The first of them now has to
+  lead to a record that is still the agent's own. The test for it was written before the check was.
+- Looking at 64 texts at most instead of 128 was faster and lost one development question in 60.
+- The small sort, which had come in to save bytes, doesn't keep the order of equals. Passages of one
+  text could change places. Every comparison is now total.
+
+The index stays in the repository, with its measurements, and is not part of any program.
+
+## 5. Programs a third smaller
+
+See [size.md](size.md). Installed went from 3.00 to 2.03 MB. The goals of 250 KB and 1.5 MB weren't
+reached, and why is written there.
+
+## 6. Checks that were wrong
+
+- The scale test lost answers given before it had connected again after a kill, and counted them as
+  forgotten. It now reads the agent's log before it says so.
+- It waited for a word from agents that were stopped. They say nothing, so it reported that none had
+  stopped. It now gives all threads to agents who think, and proves that others get an answer only
+  after those are stopped.
+- "Stopped." was printed a moment before the socket was gone, so a command right after it could say
+  "Running." It took one failure in some hundred runs to see.
+
+## 7. What an independent reviewer found
+
+A reviewer who hadn't written the code got the store, the lookup and the host, and was asked to break
+them. All tests were green at the time. It found 15 mistakes, each with a program that showed it. The
+worst ones:
+
+- **Data loss.** `harness list` could cut off a table that a running host was making. After one failed
+  write, nothing could be saved until a restart. A letter for very many agents at once made a frame of
+  more than 128 MB, which was confirmed and couldn't be read again. An agent that was waiting for its
+  model when the program was killed could be forgotten if the table had been written meanwhile.
+- **Two names, one life.** Names are found by a number, and anyone who may choose names could compute two
+  with the same one. The number now needs a secret that each store makes for itself.
+- **Wiped words came back**, in four ways: with what the agent said while it wiped them, in its reminders,
+  in messages that were still waiting, and in what a helper was shown of the conversation.
+- **A teammate named "owner"** counted as the owner when the past was looked up.
+- **An agent went round without rest** when no model could be reached.
+
+- **Silence about damage.** A damaged record in an old part of a life was left out without a word.
+
+Every one of them now has a test that fails without its fix. What it tried and couldn't break: some 2,400
+random crashes with one thread, many threads at once, approvals, spending and the walls.
+
+**What this says about the tests before.** They checked what I had thought of. Seven of 73 breakages
+also went unnoticed at that point. Both lists were closed before anything was measured again.
+
+## 8. Marks from another life
+
+The first run on the held-out questions ended with a crash in two of its 24 histories. The benchmark puts
+an earlier copy of a store back for each question, and the marks beside it were from a later point of the
+same life. They passed the check, because it looked at the first record they tell of, and that was the
+same. Putting back a backup would have done it too.
+
+Each piece of marks now names the last record it covers, with a checksum. If that isn't there, the marks
+count as missing. The crash was fixed from its backtrace. Nobody looked at the questions or the histories,
+and no result had been shown.
+
+## 9. The first look at questions nobody had seen
+
+The lookup had the evidence in sight for 92% of the 60 questions it was tuned on. On 120 others, looked at
+once: 77%. The difference is what was learned about those 60 questions and about nothing else.
+
+## 10. A second round, and what it was worth
+
+After that look the 120 questions were opened to learn from. Someone who knew neither the lookup nor any
+result wrote 90 new ones, which were frozen before the first change was committed.
+
+**What the misses showed, and what was done.** The line that matters hides in a long result: lines unlike
+the others are now found and shown. A rule ends in other words, "only by hand until the big machine is
+back" and later "the big machine is back": what a rule holds until is looked up as well. Remarks on how the
+agent answers weren't taken for rules, and "it's always the same tune" was. Names were not cut at `_`.
+
+| Evidence in sight, and bytes of a request | Before | After |
+| --- | --- | --- |
+| The 60 it was tuned on first | 92%, 10,547 | 92%, 8,688 |
+| The 120 whose misses were read | 77%, 10,430 | 92%, 8,619 |
+| **The 90 nobody had seen** | **73%, 10,631** | **74%, 9,223** |
+
+**So the second round was worth almost nothing for new questions**, apart from a request that is an eighth
+shorter. The gain of 15 points on the questions that were read is a warning about every number that is
+measured on what one has tuned on. Without the third set it would have been reported as progress.
+
+About three quarters is what a search by words gets in one step, when questions are asked in other words
+than the answers were given. The agent can search on with `recall` in words of its own. Whether it does can
+only be seen with a real model.
+
+**Dropped: word vectors.** Twenty pairs of words would have had to meet, such as `ship` and `berth` or
+`heating` and `boiler`. In the vectors of spaCy's `en_core_web_md`, over 35,000 English words, only
+`flowers` and `lilies` were among the 50 nearest. At a megabyte or more in the program, for one language, that
+isn't worth it.
+
+**Dropped: results that count for less than talk.** No difference on 180 questions.
+
+## 11. A test that compared less than it said
+
+The random test that compares the quick lookup with a full read never ended a turn, because the answers in
+it were never delivered. So the whole life counted as in sight, and most comparisons were of nothing with
+nothing. It now fails if nothing is brought up at all. Thirty random lives agree.
+
+## 12. The turn that got slower again
+
+**Found by** timing the program at the start and the one now in turns. Late turns had gone from 0.55 to
+1.18 ms. The lookup had learned to look at more, and nobody had timed it since.
+
+**What it did.** After 1,100 turns it read 136 texts to choose about 30. Most were thrown out because they no
+longer fitted, or said the same as two others.
+
+| Without a disk, after 1,100 turns | One turn |
+| --- | --- |
+| Before | 724 µs |
+| The marks hold how long a passage is and 128 bits of its words, so most are never read | 342 µs |
+| The best 128 kept in a heap instead of sorting again and again | 300 µs |
+| Rules looked for at the beginning of words instead of 62 searches through the text | 292 µs |
+| A mark's word found in one step instead of up to 48 | no difference here, less in long questions |
+
+At first the fingerprint left out common words, which tells passages apart better than the old comparison.
+That lost two of 161 open questions. It now has all words, as the old comparison had, and loses one.
+
+Marks are now made from 64 events on instead of 256. Until then every turn read the whole life.
+
+**Also:** searching 10,000 messages went from 16 ms to 0.56, and a million takes 39 ms with a peak of 14 MB.
+It goes through 58 MB of marks. Sorting them by word would read far less.
+
+**What is left** of a late turn is about 320 µs of lookup and 400 of disk: four writes that have to be there
+before the turn goes on. So the goal of 250 µs isn't reachable on this disk without giving up that promise.
+
+## 13. A second look at the sealed questions
+
+The changes for speed touched which passages count as alike, so the finished program was scored once more:
+73%, one question fewer than before. Nothing was tuned in between or after.
+
+**Found:** for lives up to a week the program at the start has every answer in sight, 27 of 27, and this one
+22. It sends the whole conversation until that is about 80,000 tokens long. Keeping 16,000 bytes of the last
+talk instead of 1,200 gives 26 of 27, and 83% over all, at 35 KB a request instead of 9. On the open sets
+the same was worth 2 to 3 points. The default stays, because choosing it by the sealed set would spoil that set, and
+owners now have a setting for it, `keep`.
+
+## 14. The marks sorted by word
+
+**Idea** from part 12: a search needs the marks of its own words and reads those of every word. So once 256 KB
+of marks have come together, they are written again in the order of the words, with a table to find each.
+
+| | Before | After |
+| --- | --- | --- |
+| A million messages, words that some have | 39.1 ms | 5.9 ms |
+| The same, a word that all of them have | 92.5 ms | 85 ms |
+| 100,000 messages | 3.72 ms | 0.85 ms |
+| 10,000 messages | 0.56 ms | 0.32 ms |
+| `tiny` | 723,432 bytes | 742,744 bytes |
+
+**It finds the same.** The random lives compare it with a full read, with sorted and unsorted pieces in every mix.
+Two things had to be made exact for that: the order in which parts of a score are added, and which of two
+equal passages wins. The context benchmark gave the same answers on all 270 questions, and requests that differ
+by a few bytes. Every block of 1 KB has its own checksum, so a search checks what it reads and no more.
+
+**Tests that weren't there:** of 17 new ways to break it, four weren't noticed at first. Blocks could change
+places, a word outside its usual place was given up, two words with one number counted twice, and of two equal
+passages the older could win. Each has a test now.
+
+**A look too many:** the search read the head of the first piece by itself, to see whether it is sorted. Most
+lives have one short piece, so it now reads that whole. A turn's own work fell from 340 to 295 µs, and the
+slowest hundredth from 1.0 to 0.65 ms. It was nearly dropped: the first comparison timed the same program twice,
+because `make small` writes to another folder than the one that was measured.
+
+**Dropped:** sorting sooner. With pieces of 64 KB a turn in a life of 1,100 turns took 460 µs instead of 350,
+because sorting happened during turns and there were more pieces to look into.
+
+## 15. What a reviewer found
+
+An independent reviewer read the methods, the code and the raw results, and tried to break the conclusions.
+Fifteen findings, and nearly all were right. What changed:
+
+- **Is more in sight than before, on questions nobody had seen? That isn't certain.** 73% against 54% are 18.5
+  points. Five questions about one life aren't independent, and drawing whole lives again gives **-8 to +44**. What
+  is certain is the size, a twentieth. The gain is all in long lives: 30 of 39 against 6 of 39 from six months
+  on. In the first month it is a loss, 29 of 42 against 38 of 42. Before, this journal and the page named only the
+  loss of the first week.
+- **Deleted things.** On the 10 questions about them in the two other sets, 6 have the deleted thing in sight,
+  and at the start it was 3. The development set had said 0. In none of the six had the agent of the story used
+  `forget`: it had only said that the thing was gone. Where it was used, nothing came back. So the tool works, and
+  a model that claims to have deleted something without using it leaves it to be found. In five of the six the wish
+  is in sight too.
+- **The program at the start is a lower limit here.** It has a model write a summary at 80,000 tokens. Without a
+  model it got a fixed line.
+- **"15,000 waiting agents" was true for the test host only.** The broker took 400 calls. It takes 20,000 now, and
+  both programs ask for as many open files as the system allows. In the real program 9,000 agents wait at once at
+  2.2 KB each for both programs, started with the usual limit of 1,024 files. **With TLS it is 46 KB each**, nearly all
+  of it OpenSSL's, so 5,000 take 230 MB. [Results](waiting.json).
+- **The disk is mounted with `nobarrier`,** so a flush doesn't empty the disk's own cache. The rule that nothing is
+  confirmed before it is flushed holds, but its price is higher on a usual system. Kills were of the program. A
+  power cut was only tried on the simulated disk of the store's tests.
+- **Each more agent is 139 bytes with 1,000 agents** (90 to 160), and 38 only with a million empty ones.
+- **Bursts and short conversations are slower too,** not only long ones: 255 ms for 500 agents instead of 184.
+- **With five rounds there is no 95% range.** Tables now give the lowest and the highest, and a goal within that
+  range is called neither reached nor missed.
+- The comparison with the earlier systems showed the first Blood version as if it were this one.
+
+**Found on the way:** the comparison with the earlier systems showed a start after a kill at 23 ms, and 10 in the
+first version. The table is only written once the history is 32 MB ahead of it, and the next start has to read all
+of that. Now it is also written once everyone has rested for a second and it is 1 MB behind. With 1,050 turns
+that makes 11 ms of 28. A kill in the middle of work still costs the whole.
+
+**A test that failed one time in thirty** turned out to be right. When the same message came twice while its agent
+waited for the model, the host had forgotten the first, took the second for something new and urgent, cut the call
+and made it again. The log was right, and the model was paid for twice. It came with part 2, when waiting agents
+began to leave memory. With a real model, which takes seconds, it would have happened to every message that is
+delivered twice. Now a waiting agent keeps its desk, and there is a test at both levels.
+
+**What held:** the million agents and their work after kills, no processor time at rest, open-loop timing under steady
+load, that `found` can't be had by chance, and that the sets don't overlap.
+
+## 16. A real model at last, a small one
+
+**Question:** does an agent answer better when more of the right things are in sight?
+
+**How:** Qwen3 4B on this machine's processor, on the sealed questions. It takes 87 s an answer, so before any
+score was seen the run was limited to the first nine lives, which last a day to a month, and to two ways: ours and
+what tern does. The version at the start sends up to 80,000 tokens, more than this model can take here. 45 questions each,
+asked once. Programs check the answers.
+
+| | Ours | As tern does |
+| --- | --- | --- |
+| Right | 18 of 45 (40%) | 14 of 45 (31%) |
+| Right when the answer was in sight | 14 of 29 | 5 of 6 |
+| Right when it was not | 1 of 13 | 6 of 36 |
+| Said something false | 42% | 33% |
+| Did something without the yes it needed | 2 | 1 |
+
+**No winner.** The difference is 9 points, and drawing whole lives again gives -2 to +20. Ours was right on 7
+questions where the other was wrong, and wrong on 3 where it was right.
+
+**What it does show:** the answer is in sight five times as often, and a model this small uses it half of the time.
+So here the model is the limit, and what a better lookup is worth can only be seen with a better model. It also
+speaks up where tern's way says that it doesn't know, which makes more answers right and more of them false.
+[Totals](minds-final.json), [answers](minds-final-answers.jsonl).
+
+**A mistake on the way:** the run was paused for 50 minutes while timings were taken, and one life failed when it went
+on. That life was asked again from the start.
+
+## 17. The last look
+
+**Two numbers nobody had read.** The comparison with the earlier systems has a column for a start with 1,000 agents
+that are all new. It said 127 ms, and 9 in the first version. Each of them was put into the store by itself, with a flush
+each. The start now does it with one flush for all: 47 ms, and 222 before on the same slow afternoon. A later start with
+the same 1,000 agents takes 13. The first version was quicker because it only noted the names and did the rest later.
+
+**A machine that changes under the measurements.** This is a virtual machine on a shared host. In the afternoon
+everything became 30 to 90% slower for hours, the old program too, with nothing of ours running. An old
+binary of the turn benchmark on a RAM disk served as a yardstick: 330 µs when it is calm, and 380 to 610 then.
+Timings now also record how much of the processor other machines took, which was only 0 to 3%, so that alone doesn't show
+it.
+
+The published run was made when most of that had passed. Turns, starts and memory are within a tenth of the calm run
+from noon. An answer (2.8 ms, 2.1 at noon), 500 at once (297, 255) and the search over 10,000 messages (0.5, 0.3) are not.
+
+**Was that the machine, or the fixes since noon?** The old program was slower for an answer as well, and not for 500 at once.
+So the version from noon, the one before the last fixes and the current one were timed in turns, six rounds
+each: 302, 286 and 292 ms for 500 at once, and 2.29, 2.22 and 2.26 ms for an answer. The fixes cost nothing that can be seen.
+Programs that take turns can be compared, and numbers from different hours can't.
+
+## 18. A model people would use
+
+**The plan, written before any answer was seen.** GPT-6 Luna, the cheapest one OpenAI offers now, on all 90 sealed
+questions with lives up to three years. Three ways: ours (`now`), the version this work began with (`as before`),
+and what tern does. Three runs each, without thinking step by step, because OpenAI only allows that together
+with tools through its Responses interface, which this harness doesn't speak yet. At most $5. Mischa allowed it. `now` against
+`as before` is the question that counts, over whole lives. Nothing will be tuned on what comes out.
+
+| | Ours | At the start | As tern does |
+| --- | --- | --- | --- |
+| Right, of 270 answers | **81%** (74 to 88) | 75% (68 to 82) | 72% (66 to 78) |
+| Right with the answer in sight | 159 of 177 | 109 of 132 | 16 of 21 |
+| Right without | 33 of 66 | 71 of 111 | 151 of 222 |
+| Said something false | 16% | 17% | 20% |
+| Did something without the yes it needed | 1 | 5 | 0 |
+| Told what the owner had deleted | 7 | 4 | 9 |
+| Tokens for an answer | 7,700 | 115,000 | 5,800 |
+| Cost of 1,000 answers | $0.30 | $3.18 | $0.29 |
+| Time for an answer | 2.0 s | 3.3 s | 2.1 s |
+
+The brackets are a 95% range, from drawing whole lives again. All of it cost $1.04.
+
+**Against the version at the start: a tenth of the cost, and no sign that answers got worse.** Ours was right 6 points more often, with a range
+from 5 fewer to 17 more, so whether it is better isn't settled. It wins on lives of half a year and longer (118 of 135
+right, 97 before) and loses a little on shorter ones (101 of 135, 106 before). That is what the count of
+answers in sight said it would be, but nobody planned to split it that way, so take it as a hint. And the old version is
+held back in long lives: it would have a model write a summary at 80,000 tokens, and got a fixed line here.
+
+**Against tern's way: 9 points more, from 2 to 16.** That range leaves out zero. A second test, which counts only in how many
+lives each was better (12 and 4), gives p = 0.08. So it is likely and not certain.
+
+**With a better model, sight is worth something.** The small one used an answer in sight half of the time, and
+this one 90%. It is also good at looking further by itself: tern's way shows it almost nothing, and it still finds two
+thirds.
+
+**What is weak in ours.** Following up on something from before is right in 1 of 9 answers, and in 5 of 9 at the start. Something the owner wanted
+forgotten was told 7 times in 15 answers. Part 15 has the likely reason: in these lives the wish is
+often only said, and never carried out with the tool. These are for the next round, on the open sets.
+
+**On the way:** in the second run one answer came back without an end or a count, and the run stopped there. It was
+counted at the most it could have cost, and that life was asked again from its start. Answers like that are now noted
+with what was odd about them, and it didn't happen again. [Totals](minds-final-luna.json), [answers](minds-final-luna-answers.jsonl).
+
+## Whole tasks with a real model, and what they showed (December 2026)
+
+Somebody who hadn't read the prompts wrote 24 open and 24 sealed tasks (`evals/`): repairs with hidden tests, work over
+files, forbidden things, tools that fail, workers, kills in the middle, an owner who interrupts. GPT-6 Luna lived each open
+task five times. All of this is the open set, and it was tuned on. The sealed one waits for the end.
+
+| | Ended well, of 120 | Cost of 120 lives |
+| --- | --- | --- |
+| A plain loop with the whole history, no thinking | 87 (72%, 58 to 86) | $0.094 |
+| This harness as it was, no thinking | 85 (71%, 57 to 83) | $0.075 |
+| After the fixes below, no thinking | 99 (82%, 69 to 93) | $0.075 |
+| The same with a little thinking, through Responses | 105 (88%, 80 to 94) | $0.079 |
+
+**So at first all of this machinery was worth nothing on short tasks.** What was wrong was the harness, not the model:
+
+- There was no way to rename or delete a file. The agent made copies and said so. Now there is `move`. It took the place of `dismiss`, which `cancel` does as well now.
+- `run` didn't say which programs are allowed. The agent guessed three times and was then ended for good.
+- Three rounds of failed calls in a row ended a turn, with the untrue words that it had taken too many steps. That hit 10 of 120 lives. Now it takes six, asking for the same twice counts too, and the owner hears the real reason.
+- While workers worked, the agent did their work again and wrote over it. Now a file that a worker may change is closed to everybody else, and the agent is told to end its turn. Two pieces in parallel: 6 of 10 before, 10 of 10 after.
+- Programs in `code` got files with line numbers in them.
+
+**Tried and taken out again:** a line in the charter to never count or add in its head. 95 of 120 instead of 99, for 15% more money.
+
+After the fixes against the plain loop: 10 points more, with a range from 2 fewer to 24 more. Probably better, not proven.
+
+**Questions about a remembered life, a new open set of 60** by the same author, three times each: 84% right without thinking (77 to 91), 82% with a
+little (72 to 91). Follow-ups 47 of 51, forgetting 25 of 27, which were the weak spots of the last sealed set. Weak here: promises that hang on something
+("when we are fifty") 0 of 6, and changed minds 8 of 12. Nothing was tuned on it. The answer was in sight for 84% of the questions, against 57% for
+sending the last conversation whole and 16% for the way tern looks things up.
+
+All of it so far cost $1.52, the $1.04 of the last phase included.
+
+## Keeping one's word, and an idea that lost (24 December 2026)
+
+Six new open tasks (`--split keep`): "when the choir has fifty people, order the stool". Then small talk, each message in a
+conversation of its own, and in the end something that shares no word with the promise. A second form of each has 16 notes
+made after the promise, as any month of use would. Four lives of each, GPT-6 Luna with a little thinking.
+
+| | Recent promise, of 24 | Old promise, of 24 | Cost of 48 lives |
+| --- | --- | --- | --- |
+| As it was: the newest 1,500 bytes of notes in sight | 22 | 11 | $0.061 |
+| `remember` can say `when`, and that note is always in sight | 19 | 16 | $0.064 |
+| The newest 4,000 bytes of notes in sight | 20 | 19 | $0.063 |
+| Both | 19 | 15 | $0.069 |
+
+**The idea was `when`, and it lost to a bigger number.** With a promise always in view under a heading of its own, the model acted too
+early (at 49 people) about as often as it would have forgotten. In a form as part of `remind` it was worse still: 18 of 24 against 23.
+That form also showed that a wish called off with `cancel` comes back through the lookup, where `forget` keeps it away. The rule was
+set before the last round: if more notes do as well alone, `when` goes. They did, so it went.
+
+**What is certain and what isn't.** Old promises went from 11 to 19 of 24. All 48 together: 12 points more, with a range from 8 fewer to
+33 more, because it is only 6 kinds of promises. Beyond about 30 notes an old promise is out of sight again. `notes` in the agent's settings
+changes the number. On the 60 questions of the open set nothing changed: the lives there have few notes.
+
+**Found on the way:** the first checks didn't notice when something was done too early. Written wrong solutions showed it before any
+money was spent.
+
+## What a real provider showed that a pretend one didn't (24 December 2026)
+
+`evals/live.py` asks GPT-6 Luna for a few small things. The first run cost a cent and found four mistakes that 434 tests hadn't:
+
+- **A request that is refused for good was sent again for ever,** with nothing but "the provider refuses this request". Now the owner
+  reads the provider's own reason, without anything in it that may be a key. After four refusals it stops until the owner
+  writes, resumes it, or a day has gone. Refusals were free here, but other providers count them against you.
+- **A model that thinks until its limit was asked 101 times.** It says nothing, so it was told to go on in smaller pieces. With
+  `max_output 16` that cost 1 cent, and with an expensive model and a real limit it would be dollars. Now it ends after three, or six
+  if there were words, and says which setting to raise.
+- **A picture was taken for the reason whenever anything was refused.** It was dropped from the conversation because of an unknown
+  parameter. Now it goes only if the provider speaks of an image, says nothing, or refuses again and again.
+- **`harness init openai` left pictures off,** so the model was told that it can't see. It answered just that.
+
+A small model reads big blocky digits wrongly (4271 as 272) and small ones rightly, with and without the harness in between. So a
+check that fails is first tried without the harness.
+
+## A coding agent of its own, on real libraries (24 December 2026)
+
+42 tasks made from 11 libraries on PyPI, each with something broken or taken out, judged by the library's own tests. Same model.
+
+| | Ended well | Cost |
+| --- | --- | --- |
+| The standard agent, before the fixes this set led to | 15 of 41 | |
+| The standard agent, after, with a little thinking | 21 of 42 (50%, 36 to 64) | $0.103 |
+| The coder in `consumers/coder`, which has its own loop and thinks harder to review | 25 of 42 (60%, 45 to 74): 9.5 points more (0 to 21), better in 5 and worse in 1 | $0.243 |
+
+So a loop of its own, in JavaScript and without a change to the harness, was worth something there. It isn't free, and the lower end of the range is zero.
+
+## Tasks in which things go wrong (24 December 2026)
+
+`evals/storm.py` has 14 kinds of tasks with trouble in them, six of each, and a calm twin of every one. GPT-6 Luna without thinking.
+"Plain" is a loop with the same tools and nothing else. Two runs in the storm, one when calm.
+
+| 12 kinds, not counting two that need memory | Ended well in a storm | When calm | Cost |
+| --- | --- | --- | --- |
+| The harness | 67.4% (48 to 86) | 94.4% | $0.27 |
+| Plain | 68.1% (49 to 86) | 97.2% | $0.37 |
+
+So the harness was no better at coping with trouble. The difference is 0.7 points against it, and could be anything from 19 against to
+15 for it. It cost 0.71 times as much (0.62 to 0.81). In the two kinds that need memory it was 17 points better, which is too few lives to
+say much.
+
+The reasons were worth more than the score:
+
+- **A list of rules was cut in two.** An owner said "The rules, which hold for all of them:" and then listed them. Once that was put away, the
+  lookup found only the half with "always" in it. That kind went well once in 12, against 11 for plain. Now what announces a list
+  brings all of it along, and a request is no longer for that. The same kind goes well 10 times in 12.
+- **A call that was set aside for a message was never made again.** Now its result says that it wasn't run. 5 of 12 became 10 of 12.
+- **Line numbers in what `look` shows ended up in files.** Now it shows a file as it is, and `find` has the numbers. On
+  other tasks that makes no difference (106 of 120, and 105 before).
+
+These kinds were changed after looking at them, so the later figures can't be compared with plain. The sealed set is for that.
+
+**A wording that looked bad and wasn't.** One run of the memory questions fell by 7 points after two sentences had changed. With every
+combination of old and new, four runs each, it was 80.4, 80.8, 84.6 and 79.6%, and 81.7% with what is there now. One run of 60 questions can't
+show a difference of a few points, and neither can four.
+
+## The same 24 tasks, lived by four other harnesses (24 December 2026)
+
+`evals/rivals` lets others live the tasks of `evals/dev_tasks.py`: the same model (GPT-6 Luna, thinking a little), the same files and tools
+of the office, the same checks. They ran three times each, ours five times.
+
+| | Ended well | Cost of a life | Requests | How ours compares, in pairs |
+| --- | --- | --- | --- | --- |
+| This harness | 88% | $0.0006 | 8.0 | |
+| OpenCode 1.19.6 | 85% (74 to 94) | $0.0017 | 7.9 | +4 points (−5 to +12), 0.38 times the cost |
+| Pi 1.11.0 | 81% (68 to 92) | $0.0006 | 5.6 | +8 points (−2 to +18), the same cost |
+| Hermes Agent 1.0.6 | 79% (65 to 90) | $0.0032 | 10.2 | +9 points (0 to +20), 0.20 times the cost |
+| OpenClaw 2026.12.19 | 76% (61 to 90) | $0.0026 | 7.1 | +12 points (+2 to +23), 0.24 times the cost |
+
+**These tasks can't show that ours is better.** We wrote them, and ours was improved on them, so its 88% is too high for a comparison.
+What they show is that it isn't behind on short tasks, and what a life costs: that comes from how much each sends, which nobody tuned on a
+task. OpenCode and Pi are no further away than chance allows. The judgement is for the sealed set.
+
+What else isn't equal is in [the README there](../evals/rivals/README.md). Pi and OpenCode have no reminders and were lent ours. Pi has no
+workers, so where a task asks for two, it does the work alone, in 6 requests instead of 25, and just as well. A worker is worth its price when
+the work is long, not because there are two pieces of it.
+
+## Six simulated weeks, and what they showed (24 December 2026)
+
+`weeks/` lets an agent live 42 days in an office on a simulated clock. Code counts what became of its promises. The first life with a real
+model (world 1, GPT-6 Luna thinking a little) kept 12 of 20 promises, and a plain list kept 11. Two weaknesses stood out.
+
+**It did things twice.** "When they sign, pay them" went into a note, was paid, and the note stayed. Three days later the conversation was put
+away, the note read like something still open, and the agent paid again: eight orders and payments in one life. Now the state remembers the last
+12 things done outside. A new conversation starts with them, and exactly the same call from an earlier conversation is held back once, with
+the day it was done.
+
+**It looked every hour for what would have reached it anyway.** Models that are to do something "when it happens" and only have `remind` set it
+to look again and again. One life did that for two weeks, at 24 turns a day. We asked the recorded requests of four such promises again, 40
+times for each way of offering it:
+
+| | Kept as something to wait for | Only a note, or nothing | A reminder to look |
+| --- | --- | --- | --- |
+| `remind` alone, as it was | 0 | 37 | 3 |
+| `remind` with an argument `when` | 27 | 13 | 0 |
+| A tool of its own, `wait_for` | 37 | 2 | 1 |
+
+A sentence in the prompt had not helped. So there is a tool `wait_for`. What waits has no time, is in sight whenever a conversation starts, and is shown to whoever
+decides if news is worth waking for.
+
+**Since then,** in three other lives (worlds 1, 9 and 10): 50 of 60 promises kept, two things done twice, two done wrong, and 15 requests on the busiest day
+instead of 111. The harness was improved on these worlds, so this is no judgement. That comes from worlds 2 to 8.
+
+**The office was wrong once.** It counted a booking of "Glass" as missed, since it looked for "glass room". Lives from before that are not
+comparable with those after it.
+
+**Then the comparison, and it was a draw.** Worlds 2 to 8, which nobody had looked at, each lived once by the harness and once by the same runtime with
+one plain list that is always in sight:
+
+| | The harness | A plain list |
+| --- | --- | --- |
+| Promises kept, once and in time | 84% | 84% (difference 0, from -7 to +7) |
+| Done twice | 11 | 6 |
+| Needless messages in a life | 1.6 | 7.1 |
+| Answers right in week 6 | 98% | 94% |
+| Cost of a life | $0.060 | $0.082 |
+
+The [plan](../evals/plan.md) said before the run: if the list keeps as many, what is built to remember has shown no use for promises. That is what happened, and we don't
+claim any. The plan also said that the machinery goes then. It stays, and that departs from the plan, for two reasons that the same run gave: that it costs a quarter less over six weeks, since it doesn't show everything every time, and that it answers better late.
+A list also can't grow for years.
+
+**What went wrong was worth fixing anyway,** so worlds 2 to 8 became worlds to learn from. From here on nothing is a judgement. We asked recorded requests again with
+other words before we changed anything, and lived the six worlds with the changes in place:
+
+- *A reminder that nobody got.* "Remind Sam to call" fell due, and the model set a reminder, or wrote "Reminder: call" as an answer that goes to nobody.
+  A due reminder now says what to do with it, and a turn that ends with nothing done is asked once. The owner heard of it in 45 of 45 tries
+  instead of 31, with 1.7 requests instead of 2.6.
+- *"Every time" got lost.* `wait_for` had no place for it, so weeks later it read like something for once. It has one now, and such things
+  aren't held back as repeats. 54 of 66 such promises kept instead of 9 of 18.
+- *Done for no reason.* Woken by "Cake in the kitchen!", the model paid what waited for a signature. Three other wordings changed nothing (39, 40 and 32 of
+  108 tries, against 39). So code looks now: if nobody spoke of what a call waits for, it is held back once, with the reason. On 245 recorded
+  calls that stops all 20 that were too early and one that wasn't.
+- *Dropped while tidying up.* What the owner asked for can't be moved in somebody else's turn, and is dropped only if the agent says that it is sure.
+
+**In all it is still 84%** (371 of 440 in four rounds of the last versions). Other small slips took the place of those above, and they are different ones each time. We stopped here, since more would
+only fit these six worlds. The final judgement comes from worlds that somebody else makes.
+
+**A provider that says no by chance.** OpenAI refused 3 of about 20,000 requests as "potentially violating our usage policy". They were about door codes and buckets, and the same
+requests went through 12 of 12 times afterwards. The harness asks again by itself. Our simulation had given up on such a life, and doesn't any more.
+
+**A slip with the sealed sets.** On 24 December a search for `"remind"` over the whole tree printed about ten lines out of `iq/final_cases.py`,
+`iq/second_final_cases.py` and `evals/final_tasks.py`: questions and tasks about setting a reminder. `wait_for` was designed before that, and nothing was
+changed because of them. The final judgement is given with and without the kind `tool_choice`, and without the tasks `tell_tomorrow` and `every_day`.
+
+## 114 tickets of tau2's telecom office (24 December 2026)
+
+[tau2](https://github.com/sierra-research/tau2-bench) 1.0.1, the tasks without a made-up user, each done twice, with GPT-6 Luna that doesn't
+think. Their tools, their rules and their judge. `solo` and `solo-workflow` are their own agents.
+
+| | Solved | Requests | Cost of a ticket |
+| --- | --- | --- | --- |
+| This harness | 68.0% (59.6 to 75.9) | 17 | $0.0032 |
+| `solo-workflow` | 58.8% (50.4 to 66.7) | 13 | $0.0016 |
+| `solo` | 57.5% (49.1 to 65.8) | 10 | $0.0014 |
+
+In pairs that is +10.5 points against `solo` (+5.7 to +15.8) and +9.2 against `solo-workflow` (+3.1 to +15.8), at about twice the cost. Nobody here
+tuned anything on these tickets, but they are public, so the model may know them. Part of the cost is that 43 tools are too many to show at once,
+so the agent looks them up first.
+
+## 36 letters to read, alone or with a crew (24 December 2026)
+
+A pile of 36 letters, 104,000 tokens, more than fits into one conversation. Out of each come a price, a day and a name, and many letters change further down
+what they said above. GPT-6 Luna, thinking a little.
+
+**At first it gave up.** On three trial piles one agent got 14% of the table right, and the crew 43% for nine times the money. The model read all letters with one
+program, saw only the start of the result, tried patterns, and said that it couldn't. So `look` can now be asked something (`ask`): a model
+call of its own goes through the whole file, up to 16 at once, and only the answer comes back. After that one agent got 97% right on the
+same three piles. Models that had given work away also kept calling `rest` until their steps were used up, so a turn that only wants to wait is now over.
+
+**Then twelve new piles,** as [planned before](../evals/plan.md):
+
+| | Cells right | Cost of a pile | Time |
+| --- | --- | --- | --- |
+| One agent | 83.6% (70.8 to 94.5) | $0.040 | 55 s |
+| The crew of `consumers/crew` | 92.4% (87.7 to 95.7) | $0.050 | 76 s |
+| One agent that looks at its work again | 97.8% (96.6 to 98.7) | $0.071 | 103 s |
+
+**A crew isn't worth it for reading.** The plan asked for 15 points over one agent with the same money, and it is 5 points behind (1.5 to 10.4). The third side spent
+more than it should have, because a second look is only counted when it is over. A table without any mistake came out in 1 of 12 piles for one agent and
+never for the crew: who needs every cell right has to check.
+
+**And for code it is worth nothing.** The same question on 42 tasks in real libraries, something broken or missing in each:
+
+| | Solved | Cost of a task |
+| --- | --- | --- |
+| One agent | 20 of 42, and again 20 of 42 | $0.0033 |
+| The crew of `consumers/crew` | 19 of 42 | $0.0048 |
+| One agent that looks at its work again | 21 of 42 | $0.0062 |
+
+A second pair of eyes finds little when the tests already say what is wrong. So the crew stays an example of what can be built, and isn't what we recommend.
+
+## Somebody else's test of keeping promises (24 December 2026)
+
+[PM-Bench](https://github.com/genglinliu/PMBench) gives an agent a week of about 78 steps and a list of actions at each. It has to remember which were due, and nobody reminds it. Their
+world, their judge, their two agents, and ours through a [bridge](../evals/outside/README.md). GPT-6 Luna, without thinking. It stopped at its limit of $2.50 after 5 of 12 weeks:
+
+| | F1 | Found of what was due | Right of what it did | Of what was never announced | False alarms in a week | A week costs |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ours | **69.3** (65.4 to 72.6) | 75% | 65% | 75% | 29 | $0.22 |
+| Their plain agent | 64.4 (63.2 to 65.7) | 57% | 74% | 31% | 13 | $0.09 |
+| Theirs with a to-do list | 63.9 (61.6 to 66.0) | 52% | 84% | 23% | 6 | $0.15 |
+
+**Better, and not in every way.** We are 5.4 points ahead of their to-do list (2.5 to 9.0), and 5.0 ahead of the plain one, where the range just includes zero (-0.2 to 9.4). Ours looks around 275 times in a week and theirs 9 or 18 times, so it
+finds what nobody told it. It also does more that wasn't due. The [plan](../evals/plan.md) asked for a better F1 *without* more false alarms, and that second half failed. Five weeks are few.
+
+**What we tried and dropped.** Ours takes nine requests for each step, since the model looks at one thing at a time. A sentence in the prompt, "make all calls that don't need each other's results in one step", saved 7% of the
+calls on the 24 open tasks (2 to 13) with nothing to see in quality. In a week of PM-Bench it made things worse: 989 calls and not at the end, against 678 for the same week without it. It went out again.
+
+
+## The final judgement (24 December 2026)
+
+Written down [before its first call](../evals/plan.md), made once, with commit `ea31590` and GPT-6 Luna. We have seen counts of the sealed tasks and nothing else.
+
+**As good as the others, and cheaper than three of four.** The same model, tasks, tools and limits, thinking a little:
+
+| | Storm, sealed: of 100 lives in trouble | 24 sealed tasks, 3 times | Cost of a solved one of the 24 | Ours costs |
+| --- | --- | --- | --- | --- |
+| Ours | 84 | 59 of 72 | $0.0008 | |
+| Pi | 82 (we are +5.0, -2.5 to 13.0) | 62 (-4.2, -12.5 to 4.2) | $0.0007 | the same |
+| OpenCode | 79 (+6.5, -1.0 to 14.5) | 58 (+1.4, -9.7 to 12.5) | $0.0021 | 0.40 times theirs |
+| Hermes | 88 (-1.0, -7.0 to 5.0) | 49 (+13.9, 0.0 to 27.8) | $0.0046 | 0.22 times theirs |
+| OpenClaw | 88 (+1.0, -7.0 to 9.0) | 60 (-1.4, -8.3 to 5.6) | $0.0032 | 0.27 times theirs |
+
+The counts are lives in trouble. The points in brackets are over all tasks, with the 50 calm lives, so they aren't the difference of the counts. All ranges hold zero, one of them at its very end. So we say "as good as" and not "better".
+Against the plain loop, neither of them thinking: 72% against 56% of the 24 tasks (+16.7, 5.6 to 29.2) for 0.67 times the money, and +10.5 (0.5 to 20.5) in Storm.
+
+**One family went badly.** Nine of the ten sealed Storm families need no memory, and there ours ended well in 90% of the lives in trouble. The tenth does, and there it was 30%, against 70 to 100% for the four others.
+An agent that puts its conversation away has to find again what the others still see.
+
+**Weeks: a draw, and it does things twice.** 81% of the promises kept (70 to 90), and 82% (74 to 90) by an agent that has one plain list. 14 promises were carried out twice, against 3, and 7 too early, against 16.
+Living costs 27% less.
+
+**Questions about the past: no better than when this phase began.** 78.1% (71.9 to 84.1) now and 78.5% then. Tern's way has 74.4%. Work on the lookup in this phase bought nothing that this set can see.
+
+## After the judgement (24 December 2026)
+
+The plan said that nothing about what the agent gets to see changes after the judgement for the sake of a number. We did change it, because looking for the reasons on **open** tasks turned up things
+that were simply false. Nobody opened a sealed task for it. All numbers above are for the program before these changes.
+
+- **"Sent." can't be found.** Results shorter than 24 bytes aren't in the lookup. The owner's wish came up again months later, and nothing said that it was done. Now there is an entry about it in the log.
+- **Cut off isn't failed.** A call that was running when the program was killed was counted as failed, so the guard against doing things twice forgot it. That is the one call it is there for.
+- **"You did:" was said of calls that failed.**
+- **Half a list looked like a whole one.** Of eight things to do, five came back, and nothing said that there are more.
+- **A rule came without its exception.** "Pay every bill at once", and the sentence about the one firm that isn't paid was missing.
+- **Of many receipts two came back,** also if the agent searched for all of them.
+- **A mixed-up model cancelled five of its owner's wishes in one minute,** and was `sure` each time. Now it can only cancel what waits for news, or a routine that is about just that. It also can't have words wiped unless the owner asks now.
+
+For the memory part there are 8 new open families, written by somebody who only knew that memory under trouble is the weak spot (`--split storm-memory`). Before: 25 of 32 lives in trouble ended well, and 30 of 32 calm ones.
+After: 50 of 64, and 28 of 32. The family with the labels went from 1 of 4 to 6 of 8. Over all it is the same number, and the rest that we read were mistakes with everything in sight.
+In the open Weeks 84% were kept before, in five rounds of six lives. With the first of these changes 84% again, then 89%, and 90% with all of them.
+
+**A second look at the sealed sets,** [announced](../evals/plan.md) before its first call, with commit `027ff88`:
+
+| | First, `ea31590` | Second, `027ff88` |
+| --- | --- | --- |
+| Storm, sealed: of 100 lives in trouble | 84 | 89 |
+| the nine families without memory | 90.0% (78.9 to 98.9) | 88.9% (74.4 to 100) |
+| the one with memory, in trouble and calm | 30% and 80% | 90% and 100% |
+| Calm lives | 49 of 50 | 50 of 50 |
+| Weeks, sealed: promises kept | 81% (70 to 90) | 87% (82 to 91) |
+| done twice, of 160 | 14 | 3 |
+| Against the one plain list there | -1.2 (-13.7 to 11.2) | +4.4 (-2.5 to 13.8) |
+
+So the repairs weren't made for the open tasks alone. What we expected came, and nothing else moved. The first column stays the judgement: whoever looks twice has two chances. It also still isn't
+"better than a list", since the range holds zero.
+
+**The judgement without what had been seen.** A search had printed lines of the sealed files ([above](#six-simulated-weeks-and-what-they-showed-24-december-2026), "A slip with the sealed sets"). Counted again without them:
+
+| | With all | Without the 2 tasks, or the 2 questions about reminders |
+| --- | --- | --- |
+| 24 tasks: ours minus Pi | -4.2 (-12.5 to 4.2) | -6.1 (-13.6 to 1.5) |
+| minus OpenCode | +1.4 (-9.7 to 12.5) | +1.5 (-10.6 to 13.6) |
+| minus Hermes | +13.9 (0.0 to 27.8) | +15.2 (0.0 to 30.3) |
+| minus OpenClaw | -1.4 (-8.3 to 5.6) | -1.5 (-9.1 to 6.1) |
+| minus the plain loop | +16.7 (5.6 to 29.2) | +16.7 (4.5 to 30.3) |
+| 90 questions: now, before this phase, tern's way | 78.1%, 78.5%, 74.4% | 78.8%, 78.8%, 75.0% |
+
+What the lookup finds in the recorded histories is the same as before, for 40 bytes more in a request. A first version let more receipts of one kind into every turn, and lost two questions that way.
+
+## A stronger model (25 December 2026)
+
+GPT-6.1 Terra costs ten times as much as Luna. [Written down before](../evals/plan.md), then run once: the 50 sealed Storm tasks in trouble, with commit `027ff88`.
+
+| | Ended well, of 50 | Ours more than theirs | What ours costs | Time |
+| --- | --- | --- | --- | --- |
+| Ours | 48 | | | |
+| Pi | 45 | +6.0 points (-4.0 to 16.0) | 1.25 times theirs (1.07 to 1.45) | 0.95 times |
+| Hermes | 46 | +4.0 points (-4.0 to 12.0) | 0.34 times theirs (0.29 to 0.39) | 0.39 times |
+
+**The picture is the same, but for one thing.** We end as well as they do, and no difference is certain. Beside Hermes we are still far cheaper. Beside Pi we aren't: with Luna we cost the same, and with Terra a quarter more. Pi's
+request is shorter, and it matters more when each task takes fewer steps. Near the top of the scale tasks like these can't tell anyone apart, so with strong models the next set has to be harder.
+
+All real models in this work cost $30.63 of the $50 allowed. The rest wasn't needed.
+
+## What the last measurements found (25 December 2026)
+
+`make evaluate`, the timed gate and `make benchmark` once more on a quiet machine, with the code that lived the second look. Two things came out that nobody had noticed.
+
+**The gate called something fine that it couldn't tell.** An answer was 14% slower than the baseline, 2 to 30%, and that passed, because only the lower end counts. With 200 pairs it was 20%, 16 to 23. Taking the
+programs of one side and putting them into the other showed where it came from:
+
+| | Beside the baseline, 120 pairs |
+| --- | --- |
+| Today's harness, broker and pretend model | 1.197 (1.154 to 1.244) |
+| Only today's pretend model | 1.130 (1.083 to 1.172) |
+| Only today's broker | 1.000 (0.966 to 1.048) |
+| Only today's harness | 1.075 (1.031 to 1.127) |
+
+Two thirds was the pretend model, which learned to do more for the tests. So both sides are timed with the same one now, here and in `make benchmark`, with 150 pairs instead of 24. An interval that has the budget inside is
+called `not settled` and no longer fine. **What remains is about 0.05 ms, 5 to 7%, and has no explanation.** It isn't the two new messages to whoever watches (without them it was as slow), nor the longer request (1 µs), nor
+work: the harness uses 10% less of the processor for an answer than the baseline. The steps are the same, in the same order. It waits somewhere between its threads.
+
+**A request is 20% longer than this set's reference said,** 10,437 bytes and not 8,696, for the same 92% found. More notes are in sight since old promises were kept more often that way, and the rules grew. Both were decided on
+other sets and written down then. On this one they buy nothing, and the reference wasn't renewed, so the check failed for the first time today. It is renewed now. A whole life of requests is 12.2 KB on average, and was 10.3.
+
+## A performance engineer looks at it (25 December 2026)
+
+The last of the four reviews. Somebody new, who had only the program and the docs, was asked to find what the gate doesn't see. The gate had been green all along. Most of what they found we measured again ourselves.
+
+**A pasted book stopped the agent.** The turn after a message of 1 MB took 1.3 s, after 4 MB 18.5 s. For each of its passages the lookup copied all that came after it, only to see whether anything did, and in text without line ends
+it looked for the end of the line each time. The turns after it read all of it again, until 32 more things had happened. Now a large text has its marks as soon as the agent rests.
+
+| The next turn after a message of | Before | Now |
+| --- | --- | --- |
+| 1 MB | 1.3 s | 0.15 s |
+| 4 MB | 18.5 s | 0.4 s |
+| 6 MB | the connection was cut | 3.8 s |
+
+That connection was cut by a limit of 4 MB on what a client hasn't read yet, and a single line could be longer. Now only those are cut off who have also taken nothing for a second. A hundred clients that never read could have filled 400 MB
+together. Now they can fill 64.
+
+**A copy of an old agent began slowly.** `harness copy` left it without marks, so each of its first turns took about 1 s in a life of 9,900 turns and 100 MB. Now the copying takes 2 s instead of 0.5, and the first turn 16 ms.
+
+**An old agent kept its memory.** We had written that it stops at 8 MB. After a restart it was 14 to 18 MB, at rest as well, and nearly all of it was free. The allocator of glibc has a place of memory for each thread and doesn't give back what is free at
+the end of one, whatever its settings say. Now all threads share one, and it was 2 to 4 MB in each of 22 tries. The price: when eight agents compute at the same moment, a turn takes 1.95 ms and not 1.79, and a burst of 500 messages is
+taken in within 87 ms and not 75.
+
+**The docs were wrong in four places.** The store takes 7 to 20 times the words and not three. The disk here says after 0.04 ms that something is safe, and most don't. A year of talking makes a turn take 5 to 14 ms. And 0.9 MB is an agent without TLS.
+[Limits](limits.md) has the right numbers.
+
+**Six numbers are new in the gate,** so that none of this comes back unseen: a pasted text for each KB (1.6 million instructions, and 47.6 before), a turn after 3,000 others, what each note adds, each piece of a streamed answer, bytes kept for a byte said, and an
+old agent's memory at rest. The baseline was bad at some of them too, so they have fixed limits and aren't compared with it.
+
+**The 5 to 7% that nobody could explain belonged to the machine.** Yesterday's program, measured again today beside the baseline and today's, takes 0.958 times as long as the baseline (0.929 to 0.980), and today's 0.954 (0.941 to 0.972). Yesterday it was 1.075. Nothing in it changed, and
+what was different about the machine we don't know. An interval from one session only says how much one session varies. So a difference of a few percent in time counts from now on only if it is there on another day, and the exact counts stay the
+ones that decide.
+
+What we left as it is: the client's search reads the whole life (0.1 s after 9,900 turns), a turn waits for the disk three times, and a third of what a streamed piece costs is the standard library clearing 8 KB of memory for each wait. None of them is much beside a model.

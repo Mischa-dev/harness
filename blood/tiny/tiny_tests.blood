@@ -1,0 +1,52 @@
+/// Calls against the scripted server, waiting without std's thread pool as this program does. The rest
+/// of a call is tested in `net`.
+namespace harness.tiny
+
+fn ask(mut c: harness.net.Client, text: str) -> str needs { harness.net.Host } {
+    let p = harness.wire.Profile { format: .Anthropic, path: "/v1/messages", model: "m", max_output: 1_000 }
+    let r = harness.core.Request { system: "s", tools: [], messages: [.{ role: .User, parts: [.Text(text.clone())] }], stable: 0, max_output: 100 }
+    let heard = ""
+    try { let _ = c.ask(p, r) { s => heard.push(s) }?; heard } catch {
+        harness.net.Cancelled {} => "$heard, cancelled"
+        harness.wire.Failure.Unavailable { code } => "$heard, $code"
+        _ => "$heard, another failure"
+    }
+}
+
+bundle World = { harness.net.Host, std.sys.Fs, std.os.Libc, std.tasks.Tasks }
+
+fn ask_all(port: u16, asks: Vec<str>) -> Vec<str> needs { harness.net.Host } {
+    let c = harness.net.Client.new(.{ address: .Loopback(port), idle: std.time.millis(200) }) catch { _ => return [] }
+    let all = [ask(mut c, a) for a in asks]
+    harness.net.Client.close(move c)
+    all
+}
+
+/// What each of `asks` is told by a server that says `lines`.
+fn told(lines: str, asks: Vec<str>) -> Vec<str> needs { World } {
+    try {
+        let server = harness.fake.Server.open(.Loopback(0), .{ turns: harness.fake.script(lines)? })?
+        let (stop, port) = (server.waker(), server.port)
+        let out = scope {
+            let t = fork {
+                defer stop.wake()
+                ask_all(port, asks)
+            }
+            let _ = harness.fake.Server.run(move server) ?? 0
+            std.tasks.Task.join_ok(move t)
+        }
+        std.sys.Waker.release(move stop)
+        out
+    } catch { _ => [] }
+}
+
+test "a call goes well, also a big one, and one that is cut off or too slow ends" {
+    provide { Machine, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let text = "0123456789\n".repeat(300_000)
+        let script = "{\"text\":\"Hello there\",\"piece\":4}\n{\"text\":\"half\",\"cut\":true}"
+        assert told(script, ["hi", "hi"]) == ["Hello there", "half, cut_off"]
+        // Without a script it says what it heard.
+        assert told("", [text.clone()]) == [text]
+        assert told("{\"text\":\"late\",\"delay_ms\":60000}", ["hi"]) == [", timeout"]
+    }
+}

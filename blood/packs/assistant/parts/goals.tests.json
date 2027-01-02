@@ -1,0 +1,13 @@
+[
+  { "name": "starts one", "tool": "goal", "now": 1767261600000, "input": { "name": "Move flat", "done_when": "the keys are handed over", "steps": ["find a flat", "give notice"], "look_in_days": 3 },
+    "gives": "Move flat. Done when: the keys are handed over\n1. [ ] find a flat\n2. [ ] give notice\nLooked at again on 2026-01-04" },
+  { "name": "a new plan keeps what is done", "tool": "goal", "now": 1767261600000, "kept": { "goals": [{ "name": "Move flat", "done_when": "x", "steps": [{ "text": "a", "done": true }, { "text": "b", "done": false }], "log": [], "look": 0 }] },
+    "input": { "name": "move flat", "steps": ["a", "c", "b"], "did": [2], "happened": "found one" },
+    "gives": "Move flat. Done when: x\n1. [x] a\n2. [x] c\n3. [ ] b\n2026-01-01: found one\nLooked at again on 2026-01-02" },
+  { "name": "closed ones are gone", "tool": "goal", "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 0 }] }, "input": { "name": "a", "closed": "reached" }, "keeps": { "goals": [] } },
+  { "name": "a wrong name says what there is", "tool": "goal", "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 0 }] }, "input": { "name": "b", "did": [1] }, "fails": "There are: a" },
+  { "name": "are in front of it", "on": "turn", "input": { "text": "hi" }, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [{ "text": "one", "done": true }, { "text": "two", "done": false }], "log": [], "look": 0 }] }, "gives": "Open goals:\n- a: x (1 of 2 steps, next: two)" },
+  { "name": "cost nothing if there are none", "on": "turn", "input": { "text": "hi" }, "gives": null },
+  { "name": "wait for their day", "every": "goals", "now": 1000, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] }, "gives": null, "keeps": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] } },
+  { "name": "come back", "every": "goals", "now": 100000000, "kept": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 99999999 }] }, "keeps": { "goals": [{ "name": "a", "done_when": "x", "steps": [], "log": [], "look": 186400000 }] } }
+]

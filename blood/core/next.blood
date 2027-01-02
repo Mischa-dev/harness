@@ -1,0 +1,326 @@
+/// What an agent does next. This is the whole loop: the runtime does the step, adds an event saying
+/// how it went, and asks again.
+namespace harness.core
+
+pub enum Step {
+    /// Nothing to do before this time, unless something arrives. `.None` means only then.
+    Rest { until: Option<i64> }
+    /// Ask the model.
+    Ask
+    /// Have a reader with no tools turn outside words into an account of them.
+    Read { key: str, from: str, text: str }
+    ReadResult { call: u64, text: str }
+    /// Have a cheaper model say whether this news is worth waking for.
+    Sift { news: Vec<Arrival> }
+    /// Run a call. `allowed` means the owner said yes to exactly this one.
+    Run { call: Call, allowed: bool }
+    /// A turn is about to start. Look up what it needs from before, and record it as [[Event.Gathered]].
+    Gather { fresh: bool }
+    /// Run the code of a job until it wants something, and record what that is.
+    Drive { job: u64 }
+    /// Record this event. Nothing outside the agent has to happen.
+    Record(Event)
+}
+
+/// The owner's limits. The agent can't change them.
+@derive(Copy)
+pub struct Rules {
+    /// Millionths of a dollar a day.
+    pub daily_limit: u64 = 15_000_000
+    /// The most one model call can cost.
+    pub reserve: u64 = 0
+    /// What a million tokens cost at most, in and out.
+    pub price_in: u64 = 0
+    pub price_out: u64 = 0
+    pub turns_per_hour: u64 = 30
+    pub messages_per_hour: u64 = 30
+    /// Model calls in one turn.
+    pub steps: u64 = 100
+    /// Tokens after which a conversation ends with a handoff.
+    pub context: u64 = 80_000
+    /// Look around this long after the last turn began when the agent didn't choose. 0 is never.
+    pub look_every: i64 = 0
+    /// The most to spend ever.
+    pub total_limit: u64 = std.u64.MAX
+    /// News that isn't urgent may wait this many milliseconds for more to come with it.
+    pub gather: i64 = 0
+    /// Whether talk that nobody asked the agent about has to be worth waking for.
+    pub sift: bool = false
+    /// The owner's minutes east of UTC.
+    pub offset: i32 = 0
+    /// Between these times of the owner's day, in minutes, nothing goes to them that they didn't
+    /// ask for. The same time twice is never.
+    pub quiet_from: i64 = 0
+    pub quiet_to: i64 = 0
+    /// Messages a day to the owner that they didn't ask for.
+    pub unasked_per_day: u64 = 5
+    /// How many bytes of what was said before to look up for a turn. 0 looks nothing up, and keeps the
+    /// whole conversation in sight until it has `context` tokens.
+    pub found: u64 = 0
+    /// How many bytes of the last conversation, and of the notes, a new one starts with.
+    pub keep: u64 = 1_200
+    pub notes: u64 = 4_000
+    /// Providers read a conversation again at a tenth of the price for this long after a reply. After
+    /// that it costs less to put it away and start with what matters.
+    pub cold_after: i64 = 300_000
+    /// Tokens after which it is put away even so.
+    pub fold: u64 = 12_000
+    /// Tokens after which the older results in a turn are put away.
+    pub trim: u64 = 24_000
+    /// A part runs the turns, and what goes to a model in them is up to it.
+    pub driven: bool = false
+    /// The most model calls and calls of tools in one job.
+    pub job_steps: u64 = 1_000
+}
+
+pub const UNKNOWN: str = "The runtime stopped while this was running. It may or may not have happened. Check before trying again."
+
+pub fn next(s: State, rules: Rules, now: i64) -> Step {
+    if s.asking { return .Rest { until: .None } }
+    if s.paused is .Some(why) {
+        // A new day brings a new budget. A provider that refused may take it by then, and it costs nothing to ask.
+        if why == NO_MONEY || s.refused >= MOST_REFUSED {
+            if if s.refused >= MOST_REFUSED { day_of(now, rules) > day_of(s.refused_at, rules) } else { broke(s, rules, now) is .None } { return .Record(.Resumed) }
+            return .Rest { until: .Some((day_of(now, rules) + 1) * DAY - rules.offset.to_i64() * 60_000) }
+        }
+        if why != TOO_MANY_MESSAGES { return .Rest { until: .None } }
+        // The hour ends this one, and so does the owner by writing, since they want an answer.
+        let quiet: i64 = 0
+        for t in s.budget.messages { quiet = t + HOUR }
+        if s.owner_waits() || now >= quiet { return .Record(.Resumed) }
+        return .Rest { until: .Some(quiet) }
+    }
+
+    let unread = unread_words(s)
+    if unread is .Some(step) && now >= s.retry_at {
+        if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+        return step.clone()
+    }
+
+    for c in s.aside {
+        match c.phase {
+            .Waiting => { return .Run { call: c.clone(), allowed: false } }
+            .Allowed { until } => {
+                if now >= until { return .Record(lapsed(c.n)) }
+                return .Run { call: c.clone(), allowed: true }
+            }
+            .Held { until } => if now >= until { return .Record(lapsed(c.n)) }
+            _ => {}
+        }
+    }
+
+    let urgent = s.inbox.any { a => a.urgent }
+    for c in s.calls {
+        if !(c.phase is .Waiting) { continue }
+        // What the runtime itself has to say has no key, and can wait until these are done.
+        if c.job() == 0 && s.inbox.any({ a => a.urgent && a.key != "" && s.joins(a) }) {
+            return .Record(.Finished { call: c.n, text: "Not run, because of a message that came first. Read that, and call this again if it still holds.", failed: true })
+        }
+        return .Run { call: c.clone(), allowed: false }
+    }
+    // Anything left is still running, or waits for a reader.
+    if s.calls.len() > 0 { return .Rest { until: if unread is .Some(_) { .Some(s.retry_at) } else { .None } } }
+
+    for d in s.due {
+        if now >= d.at { return .Record(.Fired { key: d.key.clone(), next: d.after(now, rules.offset) }) }
+    }
+
+    if !s.parts.jobs.is_empty() && s.next_for_jobs(rules, now) is .Some(step) { return step.clone() }
+
+    let turn_open = s.turn is .Some(_)
+    let look = look_at(s, rules)
+    let news = s.inbox.any({ a => a.worth != .No && now >= a.at + rules.gather })
+    let wanted = turn_open || urgent || news || look != 0 && now >= look
+    if !wanted {
+        let at = soonest(s, rules, look)
+        // The provider was busy when a reader was needed, and nothing else may ever wake the agent for it.
+        if unread is .Some(_) { at = .Some(std.num.min<i64>(at ?? s.retry_at, s.retry_at)) }
+        return .Rest { until: at }
+    }
+    if now < s.retry_at { return .Rest { until: .Some(s.retry_at) } }
+
+    if broke(s, rules, now) is .Some(why) { return .Record(.Paused { why }) }
+    if !turn_open && !s.owner_waits() && too_often(s, rules, now) is .Some(at) { return .Rest { until: .Some(at) } }
+    let only_talk = rules.sift && news && !turn_open && !urgent && !(look != 0 && now >= look)
+    if only_talk && s.inbox.all({ a => a.worth == .No || a.is_talk() && a.worth == .Unknown }) {
+        return .Sift { news: [a.clone() for a in s.inbox if a.worth == .Unknown] }
+    }
+    if s.tainted && !turn_open { return .Gather { fresh: true } }
+    if rules.driven && !turn_open { return .Record(.Drove { offset: rules.offset }) }
+    if rules.found > 0 && !turn_open && s.gathered is .None {
+        let small = s.messages.len() == 0 || s.context < rules.fold && (now < s.replied + rules.cold_after || s.size() <= rules.keep * 2)
+        if !small || s.gone { return .Gather { fresh: !small } }
+    }
+    if s.turn is .Some(turn) {
+        if rules.found > 0 && s.context >= rules.trim && !turn.closing && s.spare() >= std.num.max<u64>(rules.trim, 1) { return .Record(.Trimmed) }
+        if turn.steps >= rules.steps + 1 || turn.stuck >= STUCK { return .Record(.GaveUp) }
+        if s.context >= rules.context && !turn.closing { return .Record(.Closing) }
+    } else if s.context >= rules.context {
+        return .Record(.Closing)
+    }
+    .Ask
+}
+
+/// Something said around the agent, and not to it. The runtime's own news has no key.
+pub fn Arrival.is_talk(a: Arrival) -> bool { a.key != "" && a.read && !a.urgent && a.reply_to == "" && a.trust != .Owner }
+
+/// What to record when the runtime starts: whatever was running when it stopped has no known end.
+pub fn State.recover(s: State) -> Vec<Event> {
+    let out: Vec<Event> = []
+    // Nobody knows how far it got, so it counts as the most it can have been.
+    if s.asking { out.push(.Cut { cost: s.budget.reserved }); out.push(.Failed { why: .Lost, retry_after_ms: 0 }) }
+    for c in s.calls { if c.phase is .Started { out.push(interrupted(c)) } }
+    for c in s.aside { if c.phase is .Started { out.push(interrupted(c)) } }
+    out
+}
+
+priv fn interrupted(c: Call) -> Event {
+    if c.name == SAY { .Again { call: c.n } } else { .Finished { call: c.n, text: UNKNOWN, failed: true } }
+}
+
+/// The results that wait for a reader, by the number of their call.
+pub fn State.unread(s: State) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for c in s.calls { if c.phase is .Unread(text) { out.push((c.n, text.clone())) } }
+    for c in s.aside { if c.phase is .Unread(text) { out.push((c.n, text.clone())) } }
+    out
+}
+
+/// So many go to readers at the same time.
+pub const AT_ONCE: u64 = 16
+
+/// Words that a reader has to go through before anything else happens. The other calls of the same reply were decided on
+/// before, so they come first, and then what they bring back is read at the same time.
+priv fn unread_words(s: State) -> Option<Step> {
+    let more = s.calls.any({ c => c.phase is .Waiting }) && s.calls.count({ c => c.phase is .Unread(_) }) < AT_ONCE
+    if !more { for c in s.calls { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } } }
+    for c in s.aside { if c.phase is .Unread(text) { return .Some(.ReadResult { call: c.n, text: text.clone() }) } }
+    // Someone who waits for an answer goes before what a stranger wrote.
+    if s.owner_waits() { return .None }
+    for a in s.inbox { if !a.read { return .Some(.Read { key: a.key.clone(), from: a.from.clone(), text: a.text.clone() }) } }
+    .None
+}
+
+const NO_MONEY: str = "today's budget is used up"
+/// What stops an agent that sends one message after another.
+/// Refusals in a row, some 15 seconds, after which the owner has to put something right.
+const MOST_REFUSED: u64 = 4
+
+pub const TOO_MANY_MESSAGES: str = "it sent too many messages in the last hour"
+
+/// Whether there is money for `n` calls at the same time.
+pub fn State.can_pay(s: State, rules: Rules, now: i64, n: u64) -> bool { broke(s, Rules { reserve: rules.reserve * n, ..rules }, now) is .None }
+
+/// Why the next model call can't be paid for.
+priv fn broke(s: State, rules: Rules, now: i64) -> Option<str> {
+    if s.refused >= MOST_REFUSED { return .Some("the model's provider refuses its requests${if s.refusal == "" { "" } else { ": ${s.refusal.strip_suffix(".") ?? s.refusal}" }}") }
+    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    if s.budget.total.saturating_add(rules.reserve) > rules.total_limit { return .Some("its whole budget is used up") }
+    if spent.saturating_add(rules.reserve) > rules.daily_limit { .Some(NO_MONEY) } else { .None }
+}
+
+priv fn day_of(now: i64, rules: Rules) -> i64 { (now + rules.offset.to_i64() * 60_000) / DAY }
+
+/// More messages a day than `unasked_per_day` when they are urgent.
+const URGENT_EXTRA: u64 = 3
+
+/// When words for the owner may go out: `.None` is now. What they asked for always may. Anything
+/// else waits for the end of quiet hours, and past the day's allowance for the next morning.
+pub fn State.owner_free_at(s: State, rules: Rules, now: i64, urgent: bool) -> Option<i64> {
+    if s.turn is .Some(t) && (is_owner(t.reply_to) || t.asked) { return .None }
+    let day = day_of(now, rules)
+    let minute = (now + rules.offset.to_i64() * 60_000) % DAY / 60_000
+    let (from, to) = (rules.quiet_from, rules.quiet_to)
+    let quiet = if from <= to { minute >= from && minute < to } else { minute >= from || minute < to }
+    let used = if s.budget.day == day { s.budget.unasked } else { 0 }
+    let too_many = used >= rules.unasked_per_day + if urgent { URGENT_EXTRA } else { 0 }
+    if !too_many && (urgent || !quiet) { return .None }
+    let morning = if from == to { 8 * 60 } else { to }
+    let start = day * DAY + morning * 60_000 - rules.offset.to_i64() * 60_000
+    .Some(if start > now && !too_many { start } else { start + DAY })
+}
+
+/// What is left of today's money, without what a running model call may take.
+pub fn State.money(s: State, rules: Rules, now: i64) -> u64 {
+    let spent = if s.budget.day == day_of(now, rules) { s.budget.spent } else { 0 }
+    rules.daily_limit - std.num.min<u64>(spent.saturating_add(s.budget.reserved), rules.daily_limit)
+}
+
+/// How many tokens a model may write in a second. Few do more than 300, and nobody says how many it were.
+const FASTEST: u64 = 1_000
+/// What the form of a request adds to its words, in tokens.
+const FORM: u64 = 500
+
+/// What the running model call can have cost by now, when it was sent so many bytes, or 0 if nobody knows.
+/// Whoever hangs up is only told how long an answer was when it ended by itself.
+pub fn State.cost_so_far(s: State, rules: Rules, sent: u64, now: i64) -> u64 {
+    if sent == 0 { return s.budget.reserved }
+    let told = std.num.max<u64>(if s.parts.thinks == 0 { s.context } else { 0 }, sent / 3 + FORM)
+    let wrote = (std.num.max<i64>(now - s.budget.asked_at, 0).to_u64() / 1_000 + 1).saturating_mul(FASTEST)
+    std.num.min<u64>(told.saturating_mul(rules.price_in).saturating_add(wrote.saturating_mul(rules.price_out)) / 1_000_000 + 1, s.budget.reserved)
+}
+
+/// Whether this belongs in the turn that is open, or waits for one of its own.
+priv fn State.joins(s: State, a: Arrival) -> bool {
+    let .Some(t) = s.turn else { return true }
+    t.reply_to == "" || a.reply_to == "" || a.reply_to == t.reply_to || a.trust == .Owner
+}
+
+/// How many more messages may go out this hour.
+pub fn State.room(s: State, rules: Rules, now: i64) -> u64 {
+    let sent = s.budget.messages.count { t => t > now - HOUR }
+    rules.messages_per_hour - std.num.min<u64>(sent, rules.messages_per_hour)
+}
+
+/// The owner has written something that no turn has picked up yet.
+pub fn State.owner_waits(s: State) -> bool { s.inbox.any { a => a.read && a.trust == .Owner } }
+
+/// The runtime's own message that carries a reply to the owner. There is one for each of their turns.
+pub fn Call.is_reply_to_owner(c: Call) -> bool { c.id == "" && is_owner(c.reply_to) }
+
+/// When the next turn may begin, if there were too many in the last hour. That slows down an agent
+/// that keeps waking itself, and nobody can use it up to silence one for good.
+priv fn too_often(s: State, rules: Rules, now: i64) -> Option<i64> {
+    let n = s.budget.turns.len()
+    if n < rules.turns_per_hour || rules.turns_per_hour == 0 { return .None }
+    let free = s.budget.turns[n - rules.turns_per_hour] + HOUR
+    if free > now { .Some(free) } else { .None }
+}
+
+priv fn look_at(s: State, rules: Rules) -> i64 {
+    if s.look != 0 { return s.look }
+    if rules.look_every == 0 { return 0 }
+    if s.budget.last == 0 { 0 } else { s.budget.last + rules.look_every }
+}
+
+priv fn soonest(s: State, rules: Rules, look: i64) -> Option<i64> {
+    let best: Option<i64> = if look != 0 { .Some(look) } else { .None }
+    for a in s.inbox { if a.worth != .No { best = .Some(std.num.min<i64>(best ?? std.i64.MAX, a.at + rules.gather)) } }
+    for d in s.due { if d.at != NEWS { best = .Some(std.num.min<i64>(best ?? d.at, d.at)) } }
+    for c in s.aside { if c.phase is .Held { until } { best = .Some(std.num.min<i64>(best ?? until, until)) } }
+    for j in s.parts.jobs { if j.wait is .Time(at) { best = .Some(std.num.min<i64>(best ?? at, at)) } }
+    best
+}
+
+priv fn lapsed(call: u64) -> Event {
+    .Finished { call, text: "The owner didn't answer in time, so it wasn't run.", failed: true }
+}
+
+/// When this comes again after `now`. Times missed while the runtime was off come once, not once each.
+pub fn Due.after(d: Due, now: i64, offset: i32) -> Option<i64> {
+    let step = match d.repeat {
+        .Once => { return .None }
+        .Daily | .Weekdays => DAY
+        .Weekly => 7 * DAY
+        // Never more often than every 5 minutes.
+        .Every { ms } => std.num.max<i64>(std.num.min<u64>(ms, 365 * 86_400_000).to_i64(), 300_000)
+    }
+    let missed = if now > d.at { (now - d.at) / step } else { 0 }
+    let at = d.at + (missed + 1) * step
+    if d.repeat == .Weekdays {
+        // 1 January 1970 was a Thursday, so day 2 was a Saturday.
+        let weekday = ((at + offset.to_i64() * 60_000) / DAY + 5) % 7
+        if weekday == 0 { at += 2 * DAY } else if weekday == 1 { at += DAY }
+    }
+    .Some(at)
+}

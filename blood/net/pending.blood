@@ -1,0 +1,81 @@
+/// A call that was sent and whose answer isn't there yet. Nobody has to sit and wait for it: one
+/// thread can look after thousands, and each of them costs a socket and a few hundred bytes.
+namespace harness.net
+
+pub linear struct Pending {
+    priv fd: std.os.Fd
+    pub profile: harness.wire.Profile
+    priv response: Option<harness.wire.Response>
+    priv body: harness.wire.Body
+    priv answer: harness.wire.Answer
+    /// The start of a head that hasn't all come, or an answer that is an error.
+    priv rest: std.bytes.Bytes
+    /// When it has been silent for too long, and when it has taken too long.
+    priv idle: u64
+    priv silent_at: u64
+    priv late_at: u64
+}
+
+/// Sends a call off on a connection of its own. It comes back once the other side has all of it.
+pub fn send_off(move broker: Broker, p: harness.wire.Profile, r: harness.core.Request) -> Pending
+    needs { Host } fails { harness.wire.Failure, Cancelled, std.sys.IoError } {
+    let body = harness.wire.body(p, r)
+    let head = harness.wire.head(p, broker.headers, body.len())?
+    let idle = length(broker.idle)
+    let late_at = std.sys.Clock.now() + length(broker.total)
+    let c = Client.new(move broker)?
+    defer Client.close(move c)
+    let fd = c.connection()?
+    errdefer std.sys.Net.close_quiet(move fd)
+    c.send(fd, head, body, late_at)?
+    Pending {
+        fd, profile: p.clone(), response: .None, body: harness.wire.Body.new(.Close), answer: harness.wire.Answer.new(p.format),
+        rest: std.bytes.Bytes.new(), idle, silent_at: std.sys.Clock.now() + idle, late_at,
+    }
+}
+
+pub fn Pending.close(move p: Pending) needs { std.sys.Net } {
+    let Pending { fd, .. } = move p
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// What to watch.
+pub fn Pending.socket(p: Pending) -> std.os.BorrowedFd from { p } { p.fd.borrow() }
+
+/// When to give up on it, unless something comes before.
+pub fn Pending.until(p: Pending) -> u64 { std.num.min<u64>(p.silent_at, p.late_at) }
+
+/// Takes what has come, and gives each new bit of text to `say`. `.None` if there is more to wait for.
+/// `piece` is room to read into, which every call can share.
+pub fn Pending.hear(mut p: Pending, mut piece: std.bytes.Bytes, say: str -> () fails E) -> Option<harness.core.Reply>
+    needs { std.sys.Clock, std.sys.Net, harness.wire.Responses } fails { harness.wire.Failure, E } {
+    piece.clear()
+    let read = try { std.sys.Net.recv_upto(p.fd, mut piece, READ_SIZE)? } catch {
+        std.sys.IoError { kind: .WouldBlock, .. } => return .None
+        std.sys.IoError { .. } => 0
+    }
+    p.silent_at = std.sys.Clock.now() + p.idle
+    if p.response is .None {
+        p.rest.push_bytes(piece.view_of())
+        let .Some(response) = harness.wire.Response.read(p.rest)? else {
+            if read == 0 { fail .Unavailable("cut_off") }
+            return .None
+        }
+        p.response = .Some(response)
+        p.body = harness.wire.Body.new(response.framing)
+        piece.clear()
+        piece.push_bytes(p.rest.view_range(response.size, p.rest.len()))
+        p.rest = std.bytes.Bytes.new()
+    }
+    let .Some(response) = p.response else { return .None }
+    let at: u64 = 0
+    while p.body.next(piece, mut at)? is .Some(bytes) {
+        if response.status == 200 { p.answer.feed(bytes, say)? } else if p.rest.len() + bytes.len() <= MAX_ERROR { p.rest.push_bytes(bytes) }
+    }
+    if p.body.is_done() || read == 0 && p.body.may_close() {
+        if response.status != 200 { fail harness.wire.Failure.of(response.status, response.retry_after_s, p.rest) }
+        return .Some(p.answer.finish(say)?)
+    }
+    if read == 0 { fail .Unavailable("cut_off") }
+    .None
+}

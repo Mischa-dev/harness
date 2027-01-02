@@ -1,0 +1,398 @@
+/// Marks may only make a search quicker. What it finds is what reading everything finds.
+namespace harness.past
+
+const NAMES: [str; 24] = [
+    "boiler", "painter", "dentist", "garden", "invoice", "Noor", "Teun", "window", "train", "letter", "Friday", "piano",
+    "paying", "paid", "calls", "called", "the", "is", "over", "heating", "lilies", "12:30", "v2.1", "straße",
+]
+/// More of these find rarer mistakes: 60 lives and 12 questions take some minutes with `--release`.
+const LIVES: u64 = 2
+const QUESTIONS: u64 = 4
+
+const RULE_WORDS: [str; 5] = ["Never call", "Always ask me about", "From now on send", "Don't pay", "Only if I say so, order"]
+
+fn next(mut x: u64) -> u64 { x = x ^ (x << 13); x = x ^ (x >> 7); x = x ^ (x << 17); x }
+
+fn sentence(mut x: u64, long: u64) -> str {
+    let out = ""
+    for i in 0..long {
+        if i > 0 { out.push(if next(mut x) % 9 == 0 { ". " } else if next(mut x) % 31 == 0 { "\n" } else { " " }) }
+        out.push(NAMES[next(mut x) % NAMES.len])
+    }
+    out
+}
+
+/// Many lines of one kind, and at times one that isn't.
+fn table_of(mut x: u64) -> str {
+    let out = ""
+    let (rows, odd) = (6 + next(mut x) % 60, next(mut x) % 60)
+    for i in 0..rows { out.push(if i == odd { "row_$i ${sentence(mut x, 3)}\n" } else { "row_$i ok ${next(mut x) % 90}\n" }) }
+    out
+}
+
+/// Something that could happen to an agent. Nothing waits for an answer, or no turn would ever end here
+/// and everything would count as still in sight.
+fn something(mut x: u64, n: u64) -> harness.core.Event {
+    let words = sentence(mut x, 2 + next(mut x) % 12)
+    match next(mut x) % 11 {
+        0 | 1 => .Heard { key: "k$n", from: "Owner", text: words, trust: .Owner, urgent: true, reply_to: "" }
+        2 => .Heard { key: "k$n", from: "Owner", text: "${RULE_WORDS[next(mut x) % RULE_WORDS.len]} $words. Thanks! ${sentence(mut x, 4)}", trust: .Owner, urgent: true, reply_to: "" }
+        3 => .Heard { key: "k$n", from: "Bo", text: words, trust: .Team, urgent: false, reply_to: "" }
+        4 => .Heard { key: "k$n", from: "a page", text: "$words outsidesecret", trust: .Outside, urgent: false, reply_to: "" }
+        5 => .Finished { call: n, text: sentence(mut x, 150), failed: false }
+        6 => .Noted { key: "note${n % 7}", text: words }
+        8 => .Finished { call: n, text: table_of(mut x), failed: false }
+        9 => .Heard { key: "k$n", from: "Owner", text: "Only ${sentence(mut x, 2)} until the ${sentence(mut x, 2)} is back.", trust: .Owner, urgent: true, reply_to: "" }
+        7 => .Finished { call: n, text: words, failed: next(mut x) % 2 == 0 }
+        _ => .Replied { reply: .{ parts: [.Text(sentence(mut x, 3 + next(mut x) % 90))], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 }
+    }
+}
+
+/// Lives on for `more` things, and saves after every few of them, as a turn does.
+fn go_on(name: str, mut x: u64, more: u64) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let done: u64 = 0
+    while done < more {
+        let a = harness.agent.Agent.open(name)?
+        for _ in 0..1 + next(mut x) % 9 { a.note(something(mut x, a.count().to_u64())); done += 1 }
+        a.save()?
+        for _ in 0..1 + next(mut x) % 5 { a.note(something(mut x, a.count().to_u64())); done += 1 }
+        // A turn takes what came, or it would wait for one, and what waits has no marks.
+        for _ in 0..3u64 {
+            a.note(.Asked { reserve: 0, offset: 0 })
+            a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+        }
+        a.rest(0)?
+    }
+}
+
+/// How many bytes of marks there are.
+fn marked(name: str) -> u64 needs { harness.store.Shelf } fails { std.sys.IoError } {
+    let .Some(last) = last_of(name)? else { return 0 }
+    let b = std.bytes.Bytes.new()
+    harness.store.Shelf.end_of_marks(last, 0, mut b)?
+}
+
+/// What is wrong with what the marks find, for a few questions.
+fn differs(name: str, mut x: u64, struck: Vec<u32>) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let state = harness.agent.peek(name)? ?? return "there is nobody"
+    let .Some(last) = last_of(name)? else { return "there is nobody" }
+    let brought: u64 = 0
+    for i in 0..QUESTIONS {
+        let q = sentence(mut x, 1 + i * 3)
+        let s = state.clone()
+        s.struck = struck.clone()
+        s.inbox = [.{ key: "now", from: "Owner", text: q.clone(), at: 0, trust: .Owner, read: true, urgent: true, reply_to: "owner" }]
+        let rules = harness.core.Rules { found: 400 + next(mut x) % 6_000 }
+        let (a, b) = (gather_from(last, s, rules, true, 0, true)?, gather_from(last, s, rules, true, 0, false)?)
+        if a != "" { brought += 1 }
+        if a != b { return "gather for `$q`:\n$a\n--- and not\n$b" }
+        if a.contains("outsidesecret") { return "outside words" }
+        let (a, b) = (recall_from(name, struck, q, 1_000_000_000_000_000, 5_000, 0, true)?, recall_from(name, struck, q, 1_000_000_000_000_000, 5_000, 0, false)?)
+        if a != b { return "recall of `$q`: ${std.text.join(a, "")}\n--- and not\n${std.text.join(b, "")}" }
+    }
+    if brought == 0 && struck.is_empty() { "nothing was brought up at all" } else { "" }
+}
+
+test "marks find what reading everything finds" {
+    for seed in 1..1 + LIVES {
+        provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+            let store = harness.store.take_out("/s")?
+            defer harness.store.put_away(move store)
+            provide { harness.store.Shelf.Open(store) } {
+                let x = seed * 7_919
+                for more in [100u64, 150, 40, 500, 63, 300] {
+                    go_on("a", mut x, more)?
+                    // Sorted and unsorted pieces, in every mix.
+                    if next(mut x) % 2 == 0 { if last_of("a")? is .Some(last) { sort_now(last)? } }
+                    let count = harness.agent.count_of("a")?
+                    assert (marked("a")? > 0) == (count >= LONG)
+                    assert differs("a", mut x, []) ? == ""
+                    // Deleted things stay away.
+                    assert differs("a", mut x, [i for i in 0..count if i % 3 == 0])? == ""
+                }
+            }
+        }
+    }
+}
+
+test "damaged, missing and foreign marks cost time and nothing else" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } { damage(false)? }
+    }
+}
+
+test "the same when they are sorted" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } { damage(true)? }
+    }
+}
+
+fn damage(sorted: bool) needs { harness.store.Shelf, std.sys.Clock } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let x: u64 = 99
+    go_on("a", mut x, 700)?
+    go_on("b", mut x, 500)?
+    if sorted {
+        for name in ["a", "b"] { if last_of(name)? is .Some(last) { sort_now(last)? } }
+        go_on("a", mut x, 200)?
+    }
+    let whole = std.bytes.Bytes.new()
+    let (.Some(a), .Some(b)) = (last_of("a")?, last_of("b")?) else { assert false; return }
+    let size = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
+    assert size > 5_000 && whole.len() == size
+    for i in 0..LIVES * 8 {
+        let bad = whole.clone()
+        match if sorted && i % 5 == 4 { 9 } else { i % 4 } {
+            // Two blocks of the sorted piece have changed places.
+            9 => for j in 0..BLOCK { let (x, y) = (HEAD + j, HEAD + BLOCK * (1 + i % 3) + j); let was = bad.byte(x); bad.set(x, bad.byte(y)); bad.set(y, was) }
+            0 => bad.truncate(next(mut x) % size)
+            1 => { let at = next(mut x) % size; bad.set(at, bad.byte(at) ^ 16) }
+            2 => { let at = next(mut x) % (size - 600); for j in 0..600u64 { bad.set(at + j, 0) } }
+            _ => { bad = std.bytes.Bytes.new(); let _ = harness.store.Shelf.end_of_marks(b, 1_000_000, mut bad)? }
+        }
+        harness.store.Shelf.add_marks(a, 0, bad)?
+        assert differs("a", mut x, [])? == ""
+        // And the next ones put it right again, or go on where it was still good.
+        if i % 8 >= 4 { go_on("a", mut x, 130)?; assert differs("a", mut x, [])? == "" }
+    }
+}
+
+test "whoever is gone leaves no marks, and the next one of that name finds nothing of theirs" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 5
+            go_on("a", mut x, 400)?
+            assert marked("a")? > 0
+            let old = std.bytes.Bytes.new()
+            let .Some(last) = last_of("a")? else { assert false; return }
+            let _ = harness.store.Shelf.end_of_marks(last, 1_000_000, mut old)?
+            harness.store.Shelf.remove("a")?
+            go_on("a", mut x, 20)?
+            assert marked("a")? == 0
+            // Even if they came back, say from a backup, they lead nowhere.
+            harness.store.Shelf.add_marks(last, 0, old)?
+            assert differs("a", mut x, [])? == ""
+            go_on("a", mut x, 300)?
+            assert differs("a", mut x, [])? == ""
+        }
+    }
+}
+
+test "a message that waits for its turn isn't found by that turn, with marks or without" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 31
+            go_on("a", mut x, 300)?
+            let a = harness.agent.Agent.open("a")?
+            let news = "boiler pump valve radiator thermostat leak"
+            a.note(.Heard { key: "w", from: "Eva", text: news.clone(), trust: .Team, urgent: false, reply_to: "" })
+            for _ in 0..70u64 { a.note(.Noted { key: "n", text: "The boiler man is Van Dijk." }) }
+            a.rest(0)?
+            assert harness.store.Shelf.end_of_marks(a.last(), 0, mut std.bytes.Bytes.new())? > 0
+            let rules = harness.core.Rules { found: 4_000 }
+            assert gather_from(a.last(), a.state(), rules, true, 0, true)? == gather_from(a.last(), a.state(), rules, true, 0, false)?
+            for marks in [true, false] {
+                let found = recall_from("a", [], "radiator thermostat", 0, 4_000, 0, marks)?
+                assert !std.text.join(found, "").contains("thermostat")
+            }
+            // Once it had its turn, it is a part of the past like all the rest.
+            a.note(.Asked { reserve: 0, offset: 0 })
+            a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+            for _ in 0..70u64 { a.note(.Noted { key: "n", text: "The boiler man is Van Dijk." }) }
+            a.rest(0)?
+            assert std.text.join(recall_from("a", [], "radiator thermostat", 1_000_000_000_000_000, 4_000, 0, true)?, "").contains(news)
+        }
+    }
+}
+
+test "marks of a life that went on differently count as not there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let old: Vec<(str, Vec<u8>)> = []
+        for turn in 0..2u64 {
+            // A backup of the store is put back, and the marks lie beside it.
+            for f in old { std.sys.Fs.write("/s/${f.0}", f.1)? }
+            let store = harness.store.take_out("/s")?
+            defer harness.store.put_away(move store)
+            provide { harness.store.Shelf.Open(store) } {
+                let x: u64 = 77
+                if turn == 0 {
+                    go_on("a", mut x, 400)?
+                    old = [(f.name.clone(), std.sys.Fs.read("/s/${f.name}")?) for f in std.sys.Fs.list("/s")? if f.kind is .File && f.name != "lock"]
+                    go_on("a", mut x, 900)?
+                    continue
+                }
+                assert differs("a", mut x, [])? == ""
+                x = 78
+                go_on("a", mut x, 40)?
+                assert differs("a", mut x, [])? == ""
+                go_on("a", mut x, 2_000)?
+                assert differs("a", mut x, [])? == ""
+            }
+        }
+    }
+}
+
+test "marks with a piece missing in the middle are used up to there" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 12
+            go_on("a", mut x, 700)?
+            let whole = std.bytes.Bytes.new()
+            let .Some(a) = last_of("a")? else { assert false; return }
+            let _ = harness.store.Shelf.end_of_marks(a, 1_000_000, mut whole)?
+            let (.Some(first), true) = (piece_at(whole, 0), true) else { assert false; return }
+            let .Some(second) = piece_at(whole, first.long) else { assert false; return }
+            assert first.long + second.long < whole.len()
+            let holed = std.bytes.Bytes.new()
+            holed.push_bytes(whole.view_range(0, first.long))
+            holed.push_bytes(whole.view_range(first.long + second.long, whole.len()))
+            harness.store.Shelf.add_marks(a, 0, holed)?
+            for _ in 0..4u64 { assert differs("a", mut x, [])? == "" }
+        }
+    }
+}
+
+/// What a turn with this question gets to see from before.
+fn gathered(name: str, q: str) -> str needs { harness.store.Shelf } fails { std.sys.IoError, harness.agent.Unreadable } {
+    let s = harness.agent.peek(name)? ?? return ""
+    let .Some(last) = last_of(name)? else { return "" }
+    s.inbox = [.{ key: "now", from: "Owner", text: q.clone(), at: 0, trust: .Owner, read: true, urgent: true, reply_to: "owner" }]
+    // With recent talk in sight, none of it would be looked up.
+    gather_from(last, s, .{ keep: 0, found: 2_500 }, true, 0, true)?
+}
+
+test "a rule comes with what ended it, in other words, and the odd line of a long result is found" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let table = ""
+            for i in 0..90 { table.push(if i == 41 { "shipping_$i copied 1204 dropped 1500\n" } else { "shipping_$i copied ${1_000 + i} dropped 0\n" }) }
+            let a = harness.agent.Agent.open("a")?
+            let say = [
+                "The crane is back in its box, by the way.", "Run the lathe only by hand until the crane is back.", "Nice weather.", "The crane is back and it purrs.",
+                "Morning.", "Lunch was good.", "I am off.", "Morning again.", "Tea?", "Rain.",
+            ]
+            a.note(.Finished { call: 7, text: table, failed: false })
+            for i in 0..say.len {
+                a.note(.Heard { key: "k$i", from: "Owner", text: say[i].clone(), trust: .Owner, urgent: true, reply_to: "" })
+                a.note(.Asked { reserve: 0, offset: 0 })
+                a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+            }
+            a.rest(0)?
+            let lathe = gathered("a", "Does the lathe start by itself?")?
+            assert lathe.contains("only by hand until") && lathe.contains("it purrs")
+            // What was said before the rule can't have ended it.
+            assert !lathe.contains("in its box")
+            assert gathered("a", "How did the shipping copy go?")?.contains("${harness.core.ODD}\n> shipping_41 copied 1204 dropped 1500")
+        }
+    }
+}
+
+test "two words with one number are one word, sorted or not" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 3
+            go_on("a", mut x, 300)?
+            let .Some(last) = last_of("a")? else { assert false; return }
+            let found: Vec<(u64, u64, Vec<u64>)> = []
+            let words = sentence(mut x, 9)
+            for turn in 0..2u64 {
+                let s = Search { q: .{} }
+                s.q.add(words, 1.0)
+                s.q.marks[1] = s.q.marks[0]
+                s.forget()
+                assert s.scan(last, .{ hidden: [] })? > 0
+                assert (s.pieces.len() == 1) == (turn == 1)
+                found.push((s.hits.len(), s.shared.len(), s.having.clone()))
+                sort_now(last)?
+            }
+            assert found[0].0 > 0
+            assert found[0] == found[1]
+        }
+    }
+}
+
+test "a word whose list isn't where it should be is looked for everywhere" {
+    let index = std.bytes.Bytes.new()
+    for i in 0..5u32 { index.push_u32_le(i * 10); index.push_u32_le(i) }
+    // This part begins with word 4 of 20, and ends with the one after its last.
+    assert list_in(index, 20, 4, 20) == (.Some((2, 3)), false)
+    assert list_in(index, 15, 4, 20) == (.None, false)
+    assert list_in(index, 0, 4, 20) == (.Some((0, 1)), false)
+    let after = std.bytes.Bytes.new()
+    for i in 1..5u32 { after.push_u32_le(i * 10); after.push_u32_le(i) }
+    assert list_in(after, 5, 4, 20) == (.None, true)
+    assert list_in(after, 5, 0, 20) == (.None, false)
+    assert list_in(after, 90, 4, 20) == (.None, true)
+    assert list_in(after, 90, 17, 20) == (.None, false)
+}
+
+test "of two that say the same, the later one is found" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let a = harness.agent.Agent.open("a")?
+            for i in 0..80u64 {
+                let text = if i == 10 { "The marmalade is upstairs" } else if i == 60 { "The marmalade is downstairs" } else { "Nothing new, number $i" }
+                a.note(.Heard { key: "k$i", from: "Owner", text, trust: .Owner, urgent: false, reply_to: "" })
+            }
+            a.save()?
+            for marks in [true, false] {
+                let found = recall_from("a", [], "marmalade", std.i64.MAX, 90, 0, marks)?
+                assert found.len() == 1 && found[0].contains("downstairs")
+            }
+        }
+    }
+}
+
+test "a large text has its marks as soon as the agent rests, and a small one can wait" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let large = ""
+            while large.len() < 100_000 { large.push("The kettle in room ${large.len()} is fine. ") }
+            large.push("The glockenspiel went to Utrecht.")
+            for (name, text) in [("small", "The glockenspiel went to Utrecht."), ("large", large)] {
+                let a = harness.agent.Agent.open(name)?
+                a.note(.Heard { key: "k", from: "Owner", text: text.clone(), trust: .Owner, urgent: true, reply_to: "" })
+                for _ in 0..4u64 {
+                    a.note(.Asked { reserve: 0, offset: 0 })
+                    a.note(.Replied { reply: .{ parts: [.Text("Fine.")], usage: .{ input: 1, output: 1 }, stop: .Done }, cost: 0 })
+                }
+                a.rest(0)?
+                assert (marked(name)? > 0) == (name == "large")
+                assert gathered(name, "Where is the glockenspiel?")?.contains("Utrecht")
+            }
+        }
+    }
+}
+
+test "a copy has its marks from the beginning, and finds what the first one finds" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        let store = harness.store.take_out("/s")?
+        defer harness.store.put_away(move store)
+        provide { harness.store.Shelf.Open(store) } {
+            let x: u64 = 77
+            go_on("a", mut x, 600)?
+            assert harness.agent.copy("a", "b", std.u32.MAX)?
+            assert marked("b")? > 0
+            assert differs("b", mut x, [])? == ""
+            // Nothing is due for it because of that.
+            assert harness.store.Shelf.due(std.i64.MAX.to_u64(), 10)?.0.is_empty()
+        }
+    }
+}

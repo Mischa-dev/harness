@@ -1,0 +1,161 @@
+/// Bringing what people write to the agent.
+namespace harness.telegram
+
+fn listen(p: harness.channel.Place, main: str) needs { Air } {
+    let c = harness.net.Client.new(line_to(p)) catch { _ => { p.warn("there are too many open files"); return } }
+    defer c.close()
+    greet(p, main, mut c)
+    let (after, wait) = (0i64, 0u64)
+    while true {
+        let news = ask(mut c, "getUpdates", "{\"timeout\":50,\"limit\":20,\"offset\":$after,\"allowed_updates\":[\"message\",\"callback_query\"]}") catch { harness.channel.Declined { status, why, wait_ms } => {
+            wait = harness.channel.longer(wait, wait_ms)
+            // It can be away for a moment without anyone needing to know.
+            if status != 0 || wait > 30_000 { p.warn("Telegram doesn't answer ($why). The next try is in ${wait / 1_000} s") }
+            std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
+            continue
+        } }
+        for i in 0..news.len() {
+            let .Some(u) = news.at_view(i) else { break }
+            // One that can't be handed over now is asked for again, and nothing after it goes first.
+            let done = try { hear(p, main, mut c, u)?; true } catch { harness.channel.Declined { why, wait_ms, .. } => {
+                wait = harness.channel.longer(wait, wait_ms)
+                if wait > 30_000 { p.warn("a message can't be fetched ($why). The next try is in ${wait / 1_000} s") }
+                std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
+                false
+            } }
+            if !done { break }
+            wait = 0
+            // Telegram counts it as read when the next call asks for what comes after.
+            after = std.num.max<i64>(after, (harness.own.number(u, "update_id") ?? 0) + 1)
+        }
+    }
+}
+
+/// Finds out what the bot is called, and says at the terminal how to reach it. The first time that is with a
+/// number, and a wrong key isn't worth keeping.
+priv fn greet(p: harness.channel.Place, main: str, mut c: harness.net.Client) needs { Air } {
+    loop (wait: u64 = 0) {
+        // The broker takes a moment.
+        std.sys.Clock.sleep(std.time.millis(if wait == 0 { 20 } else { wait.to_i64() }))
+        let me = ask(mut c, "getMe", "{}") catch { harness.channel.Declined { status, why, wait_ms } => {
+            if status == 401 || status == 404 {
+                p.warn("Telegram doesn't know this key. Remove ${p.folder()} and start again with the right one")
+                continue(300_000)
+            }
+            if wait > 4_000 { p.warn("Telegram can't be reached: $why") }
+            continue(if wait < 1_000 { wait * 2 + 20 } else { harness.channel.longer(wait, wait_ms) })
+        } }
+        let bot = harness.own.text(me, "username")
+        let people = harness.host.people_in(p.root) ?? harness.host.People {}
+        if people.all.any({ x => x.accounts.any({ a => harness.host.channel_of(a) == p.name }) }) {
+            harness.channel.say("$main can be reached at @$bot on Telegram. Ctrl-C ends that, and nothing gets lost meanwhile.\n")
+            return
+        }
+        let number = p.offer(harness.host.ME) catch { _ => { p.warn("a number can't be made. Try `telegram pair owner`"); return } }
+        harness.channel.say("Now send this to @$bot on Telegram: $number\n")
+        return
+    }
+}
+
+/// One update. It comes back once the agent has it.
+priv fn hear(p: harness.channel.Place, main: str, mut c: harness.net.Client, u: std.json.Value) needs { Air } fails { harness.channel.Declined } {
+    if u.get_view("callback_query") is .Some(q) { pressed(p, mut c, q); return }
+    let .Some(m) = u.get_view("message") else { return }
+    let chat = private_chat(m)
+    if chat == 0 { return }
+    let by = p.account("$chat")
+    let id = harness.own.number(m, "message_id") ?? 0
+    let text = harness.own.text(m, "text")
+    if text == "" { text = harness.own.text(m, "caption") }
+    let paired = p.pair(by, text) catch {
+        std.sys.IoError { path, kind } => { p.warn("$path: ${kind.message()}"); fail harness.channel.Declined { status: 0, why: "the disk failed" } }
+        harness.settings.Problem { file, line, what } => { p.warn("$file:$line: $what"); fail harness.channel.Declined { status: 0, why: "the file `people` has a mistake" } }
+    }
+    match paired {
+        .No => {}
+        .Wrong => return
+        .Now(_) | .Before => {
+            // Not a message, because only one thread sends those.
+            let _ = try ask(mut c, "setMessageReaction", "{\"chat_id\":$chat,\"message_id\":$id,\"reaction\":[{\"type\":\"emoji\",\"emoji\":\"👍\"}]}")
+            if paired is .Now(who) { harness.channel.say("$main can be reached by ${if who == harness.host.ME { "you" } else { who }} now.\n") }
+            return
+        }
+    }
+    if text.starts_with("/start") { return }
+    if text == "/stop" || text == "/resume" {
+        let _ = p.bring("{\"to\":${std.json.encode(main)},\"by\":${std.json.encode(by)},\"key\":\"m$id\",\"${text[1..]}\":true}")
+        return
+    }
+    let files: Vec<harness.channel.Brings> = []
+    // Nobody needs to fetch what nobody will read.
+    let people = harness.host.people_in(p.root) ?? harness.host.People {}
+    let welcome = people.strangers > 0 || people.who(by) is .Some(_)
+    if attached(m) is .Some(file) && welcome {
+        let (file_id, name) = file
+        let path = "${p.folder()}/in"
+        let lost = fetch(mut c, file_id, path)?
+        files.push(.{ name, path, lost })
+    }
+    let more = said_otherwise(m)
+    if more != "" { text = if text == "" { more } else { "$text\n$more" } }
+    if text == "" && files.is_empty() { text = "[they sent something that this channel can't carry]" }
+    // Someone else wrote what they pass on, so a reader looks at it first.
+    let passed_on = m.get_view("forward_origin") is .Some(_) || m.get_view("forward_date") is .Some(_)
+    let copied = !files.is_empty()
+    let _ = p.bring((harness.channel.Message { by, key: "m$id", name: name_of(m), text, passed_on, files }).line(main))
+    if copied { let _ = try std.sys.Fs.remove("${p.folder()}/in") }
+}
+
+/// The number of the private chat a message is from, or 0. In a group, anyone could speak. In a private chat
+/// it is the number of the person.
+fn private_chat(m: std.json.Value) -> i64 {
+    let .Some(chat) = m.get_view("chat") else { return 0 }
+    if harness.own.text(chat, "type") == "private" { harness.own.number(chat, "id") ?? 0 } else { 0 }
+}
+
+priv fn name_of(m: std.json.Value) -> str {
+    let .Some(from) = m.get_view("from") else { return "" }
+    "${harness.own.text(from, "first_name")} ${harness.own.text(from, "last_name")}".trim()
+}
+
+/// The file of a message, as Telegram's id and a name for it.
+fn attached(m: std.json.Value) -> Option<(str, str)> {
+    // There is one for each size. The last is the largest.
+    if m.get_view("photo") is .Some(sizes) { if sizes.at_view(sizes.len().saturating_sub(1)) is .Some(p) { return .Some((harness.own.text(p, "file_id"), "photo.jpg")) } }
+    for (kind, name) in [("document", "file"), ("voice", "voice.ogg"), ("audio", "audio.mp3"), ("video", "video.mp4"), ("video_note", "video.mp4"), ("animation", "animation.mp4"), ("sticker", "sticker.webp")] {
+        if m.get_view(kind) is .Some(f) {
+            let own = harness.own.text(f, "file_name")
+            return .Some((harness.own.text(f, "file_id"), if own == "" { name.clone() } else { own }))
+        }
+    }
+    .None
+}
+
+/// What isn't a file but can be said in words.
+fn said_otherwise(m: std.json.Value) -> str {
+    if m.get_view("location") is .Some(l) {
+        if l.get_view("latitude") is .Some(a) && l.get_view("longitude") is .Some(b) { return "[a place: ${std.json.encode(a)}, ${std.json.encode(b)}]" }
+    }
+    if m.get_view("contact") is .Some(x) { return "[a contact: ${harness.own.text(x, "first_name")} ${harness.own.text(x, "last_name")}, ${harness.own.text(x, "phone_number")}]" }
+    ""
+}
+
+/// A button for one exact call: `yes 12 ada`.
+priv fn pressed(p: harness.channel.Place, mut c: harness.net.Client, q: std.json.Value) needs { Air } {
+    let from = if q.get_view("from") is .Some(f) { harness.own.number(f, "id") ?? 0 } else { 0 }
+    let words = harness.own.text(q, "data").split(" ")
+    let call: Option<i64> = if words.len() == 3 && (words[0] == "yes" || words[0] == "no") { try words[1].parse_i64() } else { .None }
+    let yes = words[0] == "yes"
+    // The harness knows who may do this. Anyone else learns nothing.
+    let got = if call is .Some(n) { p.answer(words[2], p.account("$from"), n, yes) } else { harness.channel.Brought.Refused("") }
+    let open = got == .Answered { open: true }
+    let shown = if got is .Refused(_) { "That didn't work." } else if !open { "This isn't open any more." } else if yes { "Yes" } else { "No" }
+    let _ = try ask(mut c, "answerCallbackQuery", "{\"callback_query_id\":${std.json.encode(harness.own.text(q, "id"))},\"text\":\"$shown\"}")
+    if got is .Refused(_) { return }
+    let .Some(m) = q.get_view("message") else { return }
+    let place = "\"chat_id\":$from,\"message_id\":${harness.own.number(m, "message_id") ?? 0}"
+    // Editing it takes the buttons away.
+    let _ = if open {
+        try ask(mut c, "editMessageText", "{$place,\"text\":${std.json.encode("${harness.own.text(m, "text")}\n\nYour answer: ${if yes { "yes" } else { "no" }}")}}")
+    } else { try ask(mut c, "editMessageReplyMarkup", "{$place}") }
+}

@@ -1,0 +1,13 @@
+namespace harness.hands
+
+/// Opens a path that was judged before, without judging it again.
+fn opens(h: Hands, path: str) -> bool needs { std.os.Libc } {
+    let names = parts(path)
+    let name = names.pop() ?? ""
+    try {
+        let at = h.folder(names, false)?
+        defer std.os.DirFd.close_quiet(move at)
+        std.os.close_quiet(open_file(at, name)?)
+        true
+    } catch { _ => false }
+}

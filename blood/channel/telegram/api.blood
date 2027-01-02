@@ -1,0 +1,79 @@
+/// Telegram's side: how a method is called, and what its answers mean.
+namespace harness.telegram
+
+/// The largest answer to read.
+const MOST: u64 = 4_194_304
+
+/// What a thread may use. Services that are only for one thread aren't in it.
+bundle Air = { harness.net.Host, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+
+fn line_to(p: harness.channel.Place) -> harness.net.Broker {
+    // Telegram answers within 50 seconds even when there is nothing.
+    .{ address: .Unix("${p.folder()}/broker.sock"), idle: std.time.seconds(90), total: std.time.seconds(600) }
+}
+
+/// Calls one of Telegram's methods and gives its result.
+fn ask(mut c: harness.net.Client, method: str, body: str) -> std.json.Value needs { harness.net.Host } fails { harness.channel.Declined } {
+    ask_with(mut c, method, "application/json", std.bytes.of_str(body))?
+}
+
+fn ask_with(mut c: harness.net.Client, method: str, kind: str, body: [u8]) -> std.json.Value needs { harness.net.Host } fails { harness.channel.Declined } {
+    let head = "POST /bot/$method HTTP/1.1\r\nhost: localhost\r\ncontent-type: $kind\r\ncontent-length: ${body.len()}\r\n\r\n"
+    let said = std.bytes.Bytes.new()
+    let r = c.exchange(std.bytes.of_str(head), body) { _, _, piece => if said.len() + piece.len() <= MOST { said.push_bytes(piece) } } catch {
+        _ => fail harness.channel.Declined { status: 0, why: "no connection" }
+    }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse_bytes(said.view_of())
+    let .Some(v) = parsed else { fail harness.channel.Declined { status: r.status, why: "it answered ${r.status}" } }
+    if r.status == 200 && v.get_view("result") is .Some(result) { return result.to_owned() }
+    let wait = if v.get_view("parameters") is .Some(p) { harness.own.number(p, "retry_after") ?? 0 } else { 0 }
+    fail harness.channel.Declined { status: r.status, why: harness.channel.plain(harness.own.text(v, "description")), wait_ms: std.num.clamp<i64>(wait, 0, 3_600).to_u64() * 1_000 }
+}
+
+/// Fetches a file that somebody sent, into `to`. Answers why it can't be had, or nothing.
+fn fetch(mut c: harness.net.Client, id: str, to: str) -> str needs { Air } fails { harness.channel.Declined } {
+    let f = ask(mut c, "getFile", "{\"file_id\":${std.json.encode(id)}}") catch {
+        harness.channel.Declined { status: 400, why, .. } => return if why.contains("too big") { "it is larger than 20 MB" } else { "Telegram doesn't have it" }
+        _ => ?
+    }
+    if (harness.own.number(f, "file_size") ?? 0) > harness.kept.LARGEST.to_i64() { return "it is larger than 20 MB" }
+    let path = harness.own.text(f, "file_path")
+    for x in path.chars() { if x <= ' ' || x >= 0x7F || x == '?' || x == '#' { return "Telegram gave it a strange name" } }
+    if path == "" || path.contains("..") { return "Telegram gave it a strange name" }
+    let bytes = std.bytes.Bytes.new()
+    let r = c.exchange(std.bytes.of_str("GET /file/$path HTTP/1.1\r\nhost: localhost\r\n\r\n"), []) { _, _, piece => if bytes.len() <= harness.kept.LARGEST { bytes.push_bytes(piece) } } catch {
+        _ => fail harness.channel.Declined { status: 0, why: "no connection" }
+    }
+    if r.status == 404 || r.status == 400 { return "Telegram doesn't have it" }
+    if r.status != 200 { fail harness.channel.Declined { status: r.status, why: "it answered ${r.status}" } }
+    if bytes.len() > harness.kept.LARGEST { return "it is larger than 20 MB" }
+    // It is written anew each time, so half of one from before doesn't matter.
+    try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to), .Truncate, 0o600)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, bytes.view_of())?
+        ""
+    } catch { std.sys.IoError { kind, .. } => "the disk failed: ${kind.message()}" }
+}
+
+/// A message with a file in it, as forms on the web send one. Answers its type and its bytes.
+fn form(chat: str, field: str, name: str, media: str, bytes: [u8], mark: str) -> (str, std.bytes.Bytes) {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 512)
+    out.push_str("--$mark\r\ncontent-disposition: form-data; name=\"chat_id\"\r\n\r\n$chat\r\n")
+    out.push_str("--$mark\r\ncontent-disposition: form-data; name=\"$field\"; filename=\"${file_name(name)}\"\r\ncontent-type: ${plain_type(media)}\r\n\r\n")
+    out.push_bytes(bytes)
+    out.push_str("\r\n--$mark--\r\n")
+    ("multipart/form-data; boundary=$mark", out)
+}
+
+/// A name that can't end the line it is in.
+priv fn file_name(name: str) -> str {
+    let out = ""
+    for c in name.chars() { out.push(if c < ' ' || c == '"' || c == '\\' || c == '/' || c == 0x7F { "_" } else { std.text.from_scalar(c) }) }
+    if out == "" { "file" } else { out }
+}
+
+priv fn plain_type(media: str) -> str {
+    for c in media.chars() { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '/' || c == '-' || c == '.' || c == '+') { return "application/octet-stream" } }
+    if media == "" { "application/octet-stream" } else { media.clone() }
+}

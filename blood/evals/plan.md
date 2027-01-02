@@ -1,0 +1,65 @@
+# What is asked, written down before it is paid for
+
+Committed on 24 December 2026, before the first paid call of any of these. Changes come below, with a date and a reason, and never after
+looking at which side is ahead. All with GPT-6 Luna at the lowest effort unless said. Results go into the [journal](../docs/journal.md),
+whichever way they fall.
+
+**For all of them.** Both sides live the same worlds with the same model, effort and limits, in shuffled order. What counts is drawn by whole
+worlds or whole families, never by single questions. A life that broke for a reason outside the agent is lived again, and counted. Beside each rate
+stand dollars, tokens, seconds and dollars for each success. A run stops when its first tenth costs twice what was planned, or both sides are below
+20% or above 90%: then it can't tell them apart, and more money doesn't help.
+
+| | Asked | Worlds | What counts | It is refuted if | Most |
+| --- | --- | --- | --- | --- | --- |
+| **Storm** | Does this harness lose less when something goes wrong on the way than one plain loop with the whole history? | 14 families × 6, twice, each with a calm twin | loss from calm to storm, drawn by family | it doesn't lose at least 20 points less | $2.50 |
+| **PM-Bench** | Does it keep more delayed promises than their loop and their todo list, without more false alarms? | 12 generated weeks | F1 by week | it isn't better than their todo list | $2.50 |
+| **Weeks** | Does what is built to remember keep more promises over six weeks than one plain list that is always in sight? | 8 lives, then 24 | promises kept once and in time | the plain list keeps as many | $5.50 |
+| **Crew or one** | When is a crew worth its money? | too much to read: 12, a fresh pair of eyes: 16 | share right, against one agent that may spend the same | the crew isn't 15 points better | $7 |
+| **tau2, telecom without a user** | Does the harness get in the way in somebody else's test? | 114 tasks, twice | tasks solved | it is worse by more than 10 points | $4 |
+| **Four other harnesses** | Does Pi, Hermes, OpenClaw or OpenCode solve more of the 24 open tasks with the same model? ([rivals](rivals/README.md)) | 24 tasks, 3 times | share right without the kills, drawn by task, and dollars for each success | one of them is better by more than its range | $3 |
+| **A second model** | Do the signs hold with GPT-6.1 Terra? | only the six families of Storm that differ most, and what decided about the crew | the sign | a sign turns: then it is only said of small models | $5 |
+
+**Changed on 24 December, before the first paid call of it.** "Crew or one" is asked in two places: `letters`, 12 piles of 36 letters (104,000 tokens) with one
+table to fill, and the 42 tasks of `repos`. In each there are three sides: the crew of `consumers/crew`, one agent, and one agent that
+is told to look at its work again until it has spent what the crew spent (the mean of the crew's lives, `--spend`). What counts is the share of the table that is right, or the
+tasks solved, against the third side. Three trial piles come first, to see if the crew works at all and what it costs.
+
+**Known before it starts:** ours was tuned on those 24 tasks and theirs weren't, so a lead of ours there is worth little. A lead of theirs is worth a lot. Storm is the fairer place,
+and whoever of them comes closest lives a part of Storm too.
+
+**What follows.** If the plain side does as well, the machinery goes and not the plain side. The two worst families of Storm are what is worked on
+next, whoever wins. If most promises that were missed had been found and weren't used, no more work goes into searching.
+
+**Left out before the comparison:** families whose calm twin is solved less than half the time by both sides, decided on seeds that aren't used later.
+Families that need a reminder or a memory are reported apart, because the plain loop can't have them.
+
+**At the end,** once, for $12 at most: new seeds of Weeks and new families of Storm, written by somebody who doesn't work on the harness, and the
+sealed sets of `iq/` and `evals/`. After that nothing is tuned any more.
+
+**The final judgement, written down on 24 December before its first call.** The program is commit `ea31590`. Whatever comes out, no word of the prompts, no tool and nothing
+about what the agent gets to see is changed after it for the sake of a number. All with GPT-6 Luna, thinking a little, but for the questions of `iq/`, which don't think, as before.
+
+| | Sides | Lives | What counts | It speaks against us if |
+| --- | --- | --- | --- | --- |
+| Storm, sealed | ours, the plain loop, Pi, OpenCode, Hermes, OpenClaw | each task twice in trouble and once calm | share right in trouble, by family | the best of the others is ahead by more than its range. If all ranges hold zero, we say "as good as" and not "better" |
+| The sealed 24 tasks of `evals/` | the same six | 3 times | share right, by task. Also without `tell_tomorrow` and `every_day` | the same |
+| Weeks, sealed | ours, one plain list | 8 worlds each | promises kept, by world | the list keeps more. We expect a draw |
+| `second_final` of `iq/` | ours now, ours when this phase began (`fbd3f19`), tern's way | 3 answers to each of 90 questions | share right, by life | ours now isn't better than when the phase began |
+
+**Changed after the first run and before the second:** the plain loop only speaks OpenAI's older format, where this model can't think and use tools. So it is compared with ours without
+thinking either, as on the open set, in a pair of its own. Ours and the four others think a little.
+
+**A second look, written down on 25 December before its first call.** After the judgement seven faults were found on open tasks and repaired
+([journal](../docs/journal.md#after-the-judgement-24-december-2026)). Nobody opened a sealed task. The repaired program lives the sealed Storm and the sealed Weeks once more, alone, since the others haven't changed.
+Both numbers are reported, whatever they are, and the first stays the judgement. We expect more than 30% in the memory family, fewer than 14 things done twice, and the rest the same. A second look at a set is worth less than a first.
+
+**A second model, written down on 25 December before its first call.** Everything so far rests on one cheap model. GPT-6.1 Terra costs ten times as much and is stronger. It lives the 50 sealed Storm tasks in trouble once
+each with commit `027ff88`, Pi and Hermes: the cheapest of the others and the one that did best. $5 at most. The question is the sign: do we end as well as they do, within the ranges, and stay as cheap beside them (about 1 and 0.2
+times)? If one of them is ahead by more than its range, or the ratios turn, then what we say holds for the small model alone. This takes the place of the six open families that were planned here.
+
+We expect to be ahead in memory over months, and not in single tasks: on the open sets those were within reach of each other.
+
+**PM-Bench stopped at its limit** after 5 of 12 weeks, because a week of ours costs $0.22 and not $0.10.
+
+**Not run, and why:** Terminal-Bench and SWE-bench (about $28 a run, images that don't fit here, and Luna near the floor), GAIA2 and LongMemEval (their
+data can't be reached from here), LoCoMo (ten lives, and a model as judge), and a crew without a single agent that gets the same money.

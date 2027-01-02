@@ -1,0 +1,66 @@
+event: response.created
+data: {"type":"response.created","response":{"id":"resp_fixture_01","object":"response","created_at":1767600000,"status":"in_progress","error":null,"incomplete_details":null,"model":"fixture-model","output":[],"store":false,"usage":null},"sequence_number":0}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":0,"item":{"id":"rs_fixture_01","type":"reasoning","summary":[],"encrypted_content":"gAAA"},"sequence_number":1}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":0,"item":{"id":"rs_fixture_01","type":"reasoning","summary":[],"encrypted_content":"gAAAAABfixture-café=="},"sequence_number":2}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":1,"item":{"id":"msg_fixture_01","type":"message","status":"in_progress","role":"assistant","phase":"commentary","content":[]},"sequence_number":3}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","output_index":1,"content_index":0,"part":{"type":"output_text","text":""},"sequence_number":4}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_01","output_index":1,"content_index":0,"delta":"Replying, ","obfuscation":"x7","sequence_number":5}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","item_id":"msg_fixture_01","output_index":1,"content_index":0,"delta":"then sleeping.","obfuscation":"x7","sequence_number":6}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","output_index":1,"content_index":0,"text":"Replying, then sleeping.","sequence_number":7}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":1,"item":{"id":"msg_fixture_01","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Replying, then sleeping.","annotations":[]}]},"sequence_number":8}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":2,"item":{"id":"fc_fixture_01","type":"function_call","status":"in_progress","call_id":"call_fixture_01","name":"message_send","arguments":""},"sequence_number":9}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_2","output_index":2,"delta":"{\"to\":\"dm","sequence_number":10}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_2","output_index":2,"delta":"\",\"text\":\"On it.\"}","sequence_number":11}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","output_index":2,"arguments":"{\"to\":\"dm\",\"text\":\"On it.\"}","sequence_number":12}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":2,"item":{"id":"fc_fixture_01","type":"function_call","status":"completed","call_id":"call_fixture_01","name":"message_send","arguments":"{\"to\":\"dm\",\"text\":\"On it.\"}"},"sequence_number":13}
+
+event: response.something_new
+data: {"type":"response.something_new","output_index":2,"delta":7,"sequence_number":14}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":3,"item":{"id":"rs_fixture_02","type":"reasoning","summary":[],"encrypted_content":""},"sequence_number":15}
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","output_index":3,"summary_index":0,"delta":"Then","sequence_number":16}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":3,"item":{"id":"rs_fixture_02","type":"reasoning","summary":[{"type":"summary_text","text":"Then \"sleep\"."}],"encrypted_content":"gAAAAACfixture=="},"sequence_number":17}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","output_index":4,"item":{"id":"fc_fixture_02","type":"function_call","status":"in_progress","call_id":"call_fixture_02","name":"sleep","arguments":""},"sequence_number":18}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","item_id":"fc_4","output_index":4,"delta":"{\"minutes\": 60","sequence_number":19}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","output_index":4,"item":{"id":"fc_fixture_02","type":"function_call","status":"completed","call_id":"call_fixture_02","name":"sleep","arguments":"{\"minutes\": 60"},"sequence_number":20}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_fixture_01","object":"response","created_at":1767600000,"status":"completed","error":null,"incomplete_details":null,"model":"fixture-model","output":[{"id":"rs_fixture_01","type":"reasoning","summary":[],"encrypted_content":"gAAAAABfixture-café=="},{"id":"msg_fixture_01","type":"message","status":"completed","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Replying, then sleeping.","annotations":[]}]},{"id":"fc_fixture_01","type":"function_call","status":"completed","call_id":"call_fixture_01","name":"message_send","arguments":"{\"to\":\"dm\",\"text\":\"On it.\"}"},{"id":"rs_fixture_02","type":"reasoning","summary":[{"type":"summary_text","text":"Then \"sleep\"."}],"encrypted_content":"gAAAAACfixture=="},{"id":"fc_fixture_02","type":"function_call","status":"completed","call_id":"call_fixture_02","name":"sleep","arguments":"{\"minutes\": 60"}],"store":false,"usage":{"input_tokens":15000,"input_tokens_details":{"cached_tokens":14080,"cache_write_tokens":512},"output_tokens":164,"output_tokens_details":{"reasoning_tokens":100},"total_tokens":15164}},"sequence_number":21}
+

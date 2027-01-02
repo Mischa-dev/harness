@@ -1,0 +1,44 @@
+namespace harness.small
+
+/// Puts `list` in order, where it stands. `before` says that the first one comes earlier. Those of
+/// which neither comes earlier end up in any order.
+///
+/// It is a heap sort, so a bad order to begin with costs no more. The standard library's is faster
+/// for thousands of items, but has a way for each kind of list, which made `tiny` 32 KB larger.
+pub fn sort<T>(mut list: Vec<T>, before: (T, T) -> bool) {
+    let n = list.len()
+    for i in 0..n / 2 { sink(mut list, n / 2 - 1 - i, n, before) }
+    for i in 1..n {
+        list.swap(0, n - i)
+        sink(mut list, 0, n - i, before)
+    }
+}
+
+/// Puts names in order. It is there once for everyone, and each `sort` with a rule of its own is another copy.
+@inline(never)
+pub fn sort_names(mut list: Vec<str>) { sort(mut list) { a, b => a < b } }
+
+/// Moves one down a heap of the first `end`, which has the last at its top.
+priv fn sink<T>(mut list: Vec<T>, from: u64, end: u64, before: (T, T) -> bool) {
+    let at = from
+    while at * 2 + 1 < end {
+        let next = at * 2 + 1
+        if next + 1 < end && before(list[next], list[next + 1]) { next += 1 }
+        if !before(list[at], list[next]) { return }
+        list.swap(at, next)
+        at = next
+    }
+}
+
+/// Adds one to a list of up to `most`, and then the last of them has to go. Start with none and sort
+/// when all are there: until then the last is at the front, and the rest in no order.
+pub fn keep_best<T>(mut list: Vec<T>, most: u64, move item: T, before: (T, T) -> bool) {
+    if list.len() < most {
+        list.push(move item)
+        let at = list.len() - 1
+        while at > 0 && before(list[(at - 1) / 2], list[at]) { list.swap(at, (at - 1) / 2); at = (at - 1) / 2 }
+    } else if most > 0 && before(item, list[0]) {
+        list[0] = move item
+        sink(mut list, 0, most, before)
+    }
+}

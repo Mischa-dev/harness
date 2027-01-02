@@ -1,0 +1,131 @@
+/// Parts in this program: which ones an agent has, how they reach other machines, and the owner's say.
+namespace harness.full
+
+const MOST_FETCHED: u64 = 4_194_304
+
+/// Where a part is: a folder if there is one with this name, or else a script.
+fn place_of(root: str, part: str) -> str needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$root/parts/$part/${harness.parts.MANIFEST}") ?? false { "$root/parts/$part" } else { "$root/parts/$part.js" }
+}
+
+/// Parts that were read before, for whichever agent. A file is still looked at each time, and one that
+/// differs by a byte is another part.
+fn no_parts_yet() -> Shared<Mutex<Vec<harness.parts.Part>>> { Shared.new_mutex<Vec<harness.parts.Part>>([]) }
+
+priv const MOST_KNOWN: u64 = 64
+
+/// The parts of one agent. One that can't be used stops the agent, because nobody else knows what it was
+/// there to prevent.
+fn parts_of(home: harness.home.Home, me: harness.home.Agent, known: Shared<Mutex<Vec<harness.parts.Part>>>) -> Vec<harness.parts.Part>
+    needs { harness.parts.Programs, std.sys.Fs } fails { harness.settings.Problem } {
+    let out: Vec<harness.parts.Part> = []
+    for line in me.parts {
+        if line.mark == "off" || line.mark.starts_with("off ") { continue }
+        let place = place_of(home.root, line.name)
+        let found = harness.parts.Found.at(place, true) catch { harness.parts.Broken { why, .. } => fail line.at.wrong("the part `${line.name}` can't be read: $why") }
+        let old: Option<harness.parts.Part> = known.with_mutex { mut all => if all.find_index({ p => p.name == line.name && p.is_still(found.seen) }) is .Some(i) { .Some(all[i].clone()) } else { .None } }
+        let mark = if old is .Some(p) { p.mark.clone() } else { found.mark() catch { harness.parts.Broken { why, .. } => fail line.at.wrong(why) } }
+        // A program's mark has a second half, about what it says of itself. It isn't asked for that before the first half fits.
+        let files = line.mark[..line.mark.find("-") ?? line.mark.len()].clone()
+        if line.mark != "any" && files != mark {
+            let what = if line.mark == "" { "you haven't agreed to what the part `${line.name}` may do" } else { "the part `${line.name}` isn't what you agreed to any more" }
+            fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
+        }
+        let p = if move old is .Some(p) { p } else {
+            let read = harness.parts.Part.of(line.name, found, mark, fence_of(home), me.name) catch { harness.parts.Broken { why, line } => fail harness.settings.Problem { file: place, line: line.to_u64(), what: why } }
+            known.with_mutex { mut all =>
+                all.retain { p => p.name != read.name }
+                if all.len() >= MOST_KNOWN { let _ = all.try_remove(0) }
+                all.push(read.clone())
+            }
+            read
+        }
+        if line.mark != "any" && line.mark != p.agreed {
+            let what = if files == line.mark { "programs are held to what they say about themselves now, and the part `${line.name}` was agreed to before that" } else { "the part `${line.name}` says now that it does something else than what you agreed to, with the same files" }
+            fail line.at.wrong("$what. Look at it and decide with `harness part add ${line.name} ${me.name}`")
+        }
+        p.config = "{${line.config}}"
+        p.models = me.all_models()
+        p.agent = me.name.clone()
+        out.push(p)
+    }
+    out
+}
+
+fn fence_of(home: harness.home.Home) -> harness.parts.Fence { .{ bwrap: home.bwrap.clone(), shows: home.programs.clone() } }
+
+/// Through the broker with a key, or straight to a public address without one.
+layer harness.parts.Web.Live(address: harness.net.Address, proxy: str): harness.parts.Web needs { harness.net.Host, std.sys.Dns, std.sys.Process, std.sys.Fs } {
+    fn fetch(asks: Vec<harness.parts.Fetch>) -> Vec<Result<harness.parts.Fetched, str>> {
+        // Those without a key all set out first. The broker is asked one after the other.
+        let going = Vec.new_linear<Result<harness.page.Going, harness.page.NotThere>>()
+        for ask in asks { if ask.secret == "" { going.push_linear(try begin(ask, proxy)) } }
+        let came: Vec<Result<harness.parts.Fetched, str>> = []
+        going.drain_with { move g => came.push(without_key(move g)) }
+        let out: Vec<Result<harness.parts.Fetched, str>> = []
+        for ask in asks {
+            let got = if ask.secret == "" { came.try_remove(0) ?? .Err("it never set out") } else { with_key(address, ask) }
+            if got is .Ok(g) && g.body.len() > MOST_FETCHED { got = .Err("that is more than $MOST_FETCHED bytes") }
+            out.push(got)
+        }
+        out
+    }
+    fn file(home: str, agent: str, id: str) -> harness.parts.Given fails { harness.policy.ToolFailed } { file_of(home, agent, id)? }
+}
+
+priv fn file_of(home: str, agent: str, id: str) -> harness.parts.Given needs { std.sys.Fs } fails { harness.policy.ToolFailed } {
+    let .Some(k) = harness.kept.find(harness.kept.folder_of(home, agent), id) else { fail harness.policy.ToolFailed { why: "there is no file `attached:$id`" } }
+    let bytes = harness.kept.bytes_at(k.path, harness.parts.MOST_FILE) catch { harness.kept.Unread { why } => fail harness.policy.ToolFailed { why } }
+    .{ outside: k.outside, media: harness.kept.media_of(bytes.view_of()), bytes }
+}
+
+priv fn begin(ask: harness.parts.Fetch, proxy: str) -> harness.page.Going needs { std.sys.Clock, std.sys.Dns, std.sys.Process } fails { harness.page.NotThere } {
+    harness.page.begin(ask.url, .{ method: ask.method.clone(), headers: ask.headers.clone(), body: ask.body.clone(), named: ask.named }, .{ allowed: [], proxy: proxy.clone() })?
+}
+
+priv fn without_key(move going: Result<harness.page.Going, harness.page.NotThere>) -> Result<harness.parts.Fetched, str> needs { std.sys.Clock, std.sys.Process } {
+    let got: Result<harness.page.Got, harness.page.NotThere> = match move going { .Ok(g) => try g.finish(), .Err(e) => .Err(e) }
+    match move got {
+        .Ok(harness.page.Got { status, body, kind, location }) => .Ok(.{ status, body, kind, location })
+        .Err(e) => .Err(e.why)
+    }
+}
+
+/// The broker looks if the key is for this very host. This side never learns what the key is.
+priv fn with_key(address: harness.net.Address, ask: harness.parts.Fetch) -> Result<harness.parts.Fetched, str> needs { harness.net.Host } {
+    let got: Result<harness.parts.Fetched, harness.policy.ToolFailed> = try from_broker(address, ask)
+    match move got { .Ok(g) => .Ok(g), .Err(e) => .Err(e.why) }
+}
+
+priv fn from_broker(address: harness.net.Address, ask: harness.parts.Fetch) -> harness.parts.Fetched needs { harness.net.Host } fails { harness.policy.ToolFailed } {
+    let u = std.url.parse(ask.url) catch { _ => fail harness.policy.ToolFailed { why: "this isn't an address" } }
+    let port = if u.port is .Some(p) { ":$p" } else { "" }
+    let target = "/${ask.secret}${u.path}${if u.query is .Some(q) { "?$q" } else { "" }}"
+    let head = "${ask.method} $target HTTP/1.1\r\nhost: localhost\r\nx-harness-for: ${u.host}$port\r\n"
+    if ask.body != "" || ask.method != "GET" { head.push("content-length: ${ask.body.len()}\r\n") }
+    for h in ask.headers { head.push("$h\r\n") }
+    let plain = head.count("\n") == head.count("\r\n") && head.count("\r\n\r\n") == 0
+    for c in target.chars() { if c <= ' ' || c > '~' { plain = false } }
+    if !plain { fail harness.policy.ToolFailed { why: "this address has signs in it that have to be escaped" } }
+    let wait = std.time.seconds(60)
+    let made: Option<harness.net.Client> = try harness.net.Client.new(.{ address: address.clone(), idle: wait, total: wait })
+    let .Some(client) = move made else { fail harness.policy.ToolFailed { why: "the broker can't be reached" } }
+    defer harness.net.Client.close(move client)
+    let body = std.bytes.Bytes.new()
+    let end: Option<harness.wire.Response> = try client.exchange(std.bytes.of_str("$head\r\n"), std.bytes.of_str(ask.body)) { _, _, piece =>
+        if body.len() <= MOST_FETCHED { body.push_bytes(piece) }
+    }
+    let .Some(response) = end else { fail harness.policy.ToolFailed { why: "${u.host} doesn't answer" } }
+    if response.status == 404 && std.text.from_utf8_lossy(body.view_of()).contains("no such route") { fail harness.policy.ToolFailed { why: "the broker has no key called `${ask.secret}`" } }
+    .{ status: response.status, body }
+}
+
+/// The tools an agent has without any part, but for those of servers.
+fn tool_names(me: harness.home.Agent) -> Vec<str> {
+    let all = [s.name.clone() for s in harness.own.specs()]
+    for s in harness.hands.specs() { if s.name != "run" || !me.programs.is_empty() { all.push(s.name.clone()) } }
+    for s in harness.crew.specs(true, me.learns, me.git) { all.push(s.name.clone()) }
+    if me.git { all.push(harness.hands.git_spec().name.clone()) }
+    if me.send_files { all.push(SEND_FILE.clone()) }
+    all
+}
