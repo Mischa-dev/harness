@@ -185,7 +185,11 @@ impl verify.Model<Crewed, Move> for Times {
                 w.log(.Halted)
                 // Nobody knows what the call that was going on did cost, so all that was set aside for it is gone.
                 if w.asking { w.paid(RULES.reserve) }
-                if w.s.workers != before.s.workers { w.wrong = "a stop of the agent let go of a worker" }
+                if harness.core.STOP_STOPS_WORKERS {
+                    // The owner's stop is a stop of its helpers too. What they had left stays spent, as after `cancel`.
+                    for h in mut w.hands { if h.fate is .AtWork { h.fate = .Cancelled } }
+                    if !w.s.workers.is_empty() { w.wrong = "a stop of the agent left a worker at work" }
+                } else if w.s.workers != before.s.workers { w.wrong = "a stop of the agent let go of a worker" }
                 true
             }
             .Dies if w.crashes > 0 && w.asking => {

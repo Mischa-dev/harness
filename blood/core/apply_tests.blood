@@ -788,3 +788,34 @@ test "a clock that was put back doesn't make the wait for a busy provider longer
     assert next(s, .{}, now) is .Rest { until: .Some(t) } && t == now + 2_000
     assert next(s, .{}, now + 2_000) is .Ask
 }
+
+test "the owner's stop stops the helpers too, says which, and leaves what it takes to start them again" {
+    let s = after([heard("1", "tidy the docs and the tests", .Owner), ask(), acts(),
+        .Hired { worker: .{ n: 3, task: "tidy the docs", changes: ["docs"], limit: 5 } },
+        .Hired { worker: .{ n: 4, task: "tidy the tests", changes: [], limit: 5 } }, .Halted])
+    assert s.workers.is_empty()
+    let said = s.aside.filter({ c => c.name == SAY && c.phase is .Waiting })
+    assert said.len() == 1 && said[0].arguments.contains("worker:3, tidy the docs (in docs); worker:4, tidy the tests")
+    assert said[0].arguments.contains("\"to\":\"owner\"")
+    let note = s.notes.filter({ n => n.key == STOPPED_WORKERS })
+    assert note.len() == 1 && note[0].text.contains("hire each again with the same task")
+    // Without helpers a stop says nothing more.
+    let calm = after([heard("1", "one", .Owner), ask(), .Halted])
+    assert !calm.aside.any({ c => c.name == SAY }) && calm.notes.is_empty()
+}
+
+test "a reminder that was missed comes once, and says that it is late" {
+    let s = State {}
+    s.apply(.{ at: at(0), event: .Planned { due: .{ key: "k", text: "call Bo", at: at(8) } } })
+    // The machine was off from seven until noon.
+    s.apply(.{ at: at(12), event: .Fired { key: "k", next: .None } })
+    assert s.inbox.len() == 1 && s.inbox[0].text.starts_with("call Bo\n(Late: this was due Mon 2026-01-05 08:00")
+    // On time it is only what it was.
+    let t = State {}
+    t.apply(.{ at: at(0), event: .Planned { due: .{ key: "k", text: "call Bo", at: at(8) } } })
+    t.apply(.{ at: at(8) + 60_000, event: .Fired { key: "k", next: .None } })
+    assert t.inbox[0].text == "call Bo"
+    // What repeats comes once for all the days it missed, and then on its time.
+    let d = Due { key: "k", text: "water", at: at(8), repeat: .Daily }
+    assert d.after(at(8 + 24 * 3 + 4), 0) == .Some(at(8 + 24 * 4))
+}

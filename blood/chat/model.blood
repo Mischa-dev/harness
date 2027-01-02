@@ -284,7 +284,29 @@ fn model_block(name: str, format: str, path: str, id: str, cost: (str, str)) -> 
     } else { "" }
     // Every model these two have now can see. Others are asked about by a line that is easy to find.
     let sees = if format == "openai" { "# pictures yes   (if it can see them)" } else { "pictures yes" }
-    "model $name\n  format $format\n  path $path\n  id $id\n$more  $sees\n  input ${cost.0}\n  output ${cost.1}\n"
+    "model $name\n  format $format\n  path $path\n  id $id\n$more  $sees\n  input ${cost.0}\n  output ${cost.1}\n${cache_prices(format, cost.0)}"
+}
+
+/// What Anthropic asks for reading from its cache and writing there: a tenth of the input, and a quarter more for the five minutes
+/// it keeps a conversation. Without these lines both counted as input, and the limit counted too much for every cached turn.
+fn cache_prices(format: str, input: str) -> str {
+    if format != "anthropic" { return "" }
+    let (read, write) = (scaled(input, 1, 10), scaled(input, 5, 4))
+    if read == "" || write == "" { return "" }
+    "  cache_read $read\n  cache_write $write\n"
+}
+
+/// Dollars as they are written, times `by` and divided by `per`, to the millionth. "" if it isn't a plain number.
+fn scaled(dollars: str, by: u64, per: u64) -> str {
+    let dot = dollars.find(".") ?? dollars.len()
+    let whole = dollars[..dot].clone()
+    let part = if dot < dollars.len() { dollars[dot + 1..].clone() } else { "" }
+    if !is_number(whole) || part != "" && !is_number(part) || part.len() > 6 || whole.len() > 9 { return "" }
+    let micro = (whole.parse_u64() ?? 0) * 1_000_000 + ("${part}000000"[..6].parse_u64() ?? 0)
+    let m = micro * by / per
+    let digits = "${m % 1_000_000 + 1_000_000}"[1..].clone()
+    while digits.ends_with("0") { digits = digits[..digits.len() - 1].clone() }
+    if digits == "" { "${m / 1_000_000}" } else { "${m / 1_000_000}.$digits" }
 }
 
 /// Takes a model out of an agent's spares. One that it thinks with, or that is named elsewhere, stays.

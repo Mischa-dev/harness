@@ -176,3 +176,10 @@ test "an address that speaks like Anthropic is a provider too" {
         assert w.format == "refused"
     }
 }
+
+test "a model of Anthropic's gets the prices of its cache, and others don't" {
+    assert scaled("3", 1, 10) == "0.3" && scaled("3", 5, 4) == "3.75" && scaled("0.8", 5, 4) == "1" && scaled("15", 1, 10) == "1.5"
+    assert scaled("x", 1, 10) == "" && scaled("1.2345678", 1, 1) == "" && scaled("0.25", 1, 10) == "0.025"
+    assert model_block("main", "anthropic", "https://a/v1/messages", "m", ("3", "15")).ends_with("  output 15\n  cache_read 0.3\n  cache_write 3.75\n")
+    assert !model_block("main", "openai", "https://o/v1/chat/completions", "m", ("3", "15")).contains("cache_")
+}
