@@ -303,3 +303,11 @@ package morning
   api 1
   size 4096
   sum 9bf647f461b62a4d48a8397a70f6d61e7994595bca302c39c04c518af988403a
+package web
+  version 1.0.0
+  kind part
+  about Looks things up in the web, with Claude's search
+  api 1
+  asks key web, write api.anthropic.com
+  size 10752
+  sum bb6fdc188e7f286c430e09318b3d3dab7859001591798ab6c45d74e3efa6aa43
