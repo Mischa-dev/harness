@@ -553,7 +553,7 @@
    "id": "W-STOP",
    "subsystem": "workers",
    "method": "all states",
-   "claim": "A stop to an agent loses none of its workers: they go on, stay paid for, and what they find still comes to it, once. One that is called off never does, and all go along when the agent is removed.",
+   "claim": "In the core, a stop to an agent loses none of its workers: they stay paid for, and what they find still comes to it, once. One that is called off never does, and all go along when the agent is removed. Since 2 January 2027 the owner's stop also calls each of them off, in `agent/live.blood`, with the same `Dismissed` as `cancel`, while `STOP_STOPS_WORKERS` is true.",
    "about": "the real `apply`, `next` and `recover` in every order with one stop, and the host for what is removed",
    "checks": [
     "search:core:two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends",
@@ -563,17 +563,18 @@
    "assumes": [
     "saved"
    ],
-   "limits": "**A stop to an agent doesn't stop its workers.** Whoever wants that has to stop each by its name or have it called off. What they change between the stop and the agent's next turn isn't compared with anything, as no turn is open.",
+   "limits": "**Mischa hasn't decided yet whether a stop should stop the workers.** With `STOP_STOPS_WORKERS` false, as before 2 January 2027, a stop doesn't stop them, and whoever wants that has to stop each by its name or have it called off. What they change between the stop and the agent's next turn isn't compared with anything, as no turn is open.",
    "controls": [
     "core:workers stay when whoever hired them is gone"
    ],
    "sources": [
     "core/worker_model_tests.blood",
     "core/apply.blood",
-    "host/board.blood"
+    "host/board.blood",
+    "agent/live.blood"
    ],
    "owner": "host/board.blood",
-   "next": "A stop that ends the workers too, if the owner says so: the order is there for each of them (`ada/1`), and only has to be given to all",
+   "next": "Mischa's answer about `STOP_STOPS_WORKERS`, and a resume that goes on with a stopped worker's own conversation instead of hiring it again",
    "searched": {
     "two workers keep every promise in any order, also when their agent is stopped or dies, or a day ends": {
      "states": [
@@ -3352,7 +3353,7 @@
   "evals/test_evals.py": 64,
   "full/beside.py": 99,
   "full/desk.py": 62,
-  "full/e2e.py": 615,
+  "full/e2e.py": 614,
   "full/signin.py": 90,
   "full/skills.py": 16,
   "packs/communication/test.py": 161,
