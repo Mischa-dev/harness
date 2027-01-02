@@ -182,4 +182,6 @@ test "a model of Anthropic's gets the prices of its cache, and others don't" {
     assert scaled("x", 1, 10) == "" && scaled("1.2345678", 1, 1) == "" && scaled("0.25", 1, 10) == "0.025"
     assert model_block("main", "anthropic", "https://a/v1/messages", "m", ("3", "15")).ends_with("  output 15\n  cache_read 0.3\n  cache_write 3.75\n")
     assert !model_block("main", "openai", "https://o/v1/chat/completions", "m", ("3", "15")).contains("cache_")
+    // A new price brings the cache's along.
+    assert with_price("model a\n  format anthropic\n  input 3\n  output 15\n  cache_read 0.3\n  cache_write 3.75", "a", ("1", "5")) == "model a\n  input 1\n  output 5\n  cache_read 0.1\n  cache_write 1.25\n  format anthropic"
 }

@@ -343,18 +343,27 @@ fn without_model(settings: str, name: str) -> str {
 
 /// The settings with other prices for one model. A price that isn't there goes right below its name.
 fn with_price(settings: str, name: str, cost: (str, str)) -> str {
-    let out: Vec<str> = []
+    // Anthropic's prices for its cache follow from the input, as `init` writes them.
+    let format = ""
     let inside = false
+    for l in settings.lines() {
+        let words = [w.clone() for w in l.trim().split(" ") if w != ""]
+        if words.len() > 1 && words[0] == "model" { inside = words[1] == name } else if inside && words.len() > 1 && words[0] == "format" { format = words[1].clone() }
+    }
+    let cache = cache_prices(format, cost.0)
+    let out: Vec<str> = []
+    inside = false
     for l in settings.lines() {
         let words = [w.clone() for w in l.trim().split(" ") if w != ""]
         let first = if words.is_empty() { "" } else { words[0].clone() }
         if first == "model" {
             inside = words.len() > 1 && words[1] == name
             out.push(l.clone())
-            if inside { out.push("  input ${cost.0}"); out.push("  output ${cost.1}") }
+            if inside { out.push("  input ${cost.0}"); out.push("  output ${cost.1}"); for c in cache.lines() { if c != "" { out.push(c.clone()) } } }
             continue
         }
-        if !inside || first != "input" && first != "output" { out.push(l.clone()) }
+        let ours = first == "input" || first == "output" || cache != "" && (first == "cache_read" || first == "cache_write")
+        if !inside || !ours { out.push(l.clone()) }
     }
     std.text.join(out, "\n")
 }
