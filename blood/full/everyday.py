@@ -178,6 +178,8 @@ def test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else():
     h = Home(lambda a: say("I am " + ("old" if "I am here" in a.all else "new")))
     try:
         os.makedirs(h.agent + "/files/deep", exist_ok=True); open(h.agent + "/files/deep/a", "w").write("A"); os.chmod(h.agent + "/files/deep/a", 0o755); os.symlink("/etc/passwd", h.agent + "/files/link"); os.makedirs(h.path + "/proof/evidence/ada/look"); open(h.path + "/proof/evidence/ada/look/a.png", "w").write("PNG")
+        # What packs and profiles keep to undo what they did comes along.
+        for pack in ("assistant/ada", "profile"): os.makedirs(f"{h.path}/{pack}"); open(f"{h.path}/{pack}/before.json", "w").write("{}")
         assert subprocess.run([BIN + "/webhook", "new", "http://127.0.0.1:9/hooks"], env=h.env, capture_output=True).returncode == 0
         c = h.start(); c.ask("I am here"); file = os.path.dirname(h.path) + "/all.tar"
         out = h.run("backup", file, "--with-keys", "--with-files"); assert out.returncode == 0 and "The keys are in it" in out.stdout and "The link" in out.stdout and "as they are keys" not in out.stdout, out
@@ -188,6 +190,7 @@ def test_a_backup_with_keys_and_files_is_a_whole_home_somewhere_else():
             if not name.startswith(("store/", "harness.", "keys/", "channels/")) and not name.endswith(("link", ".log", ".lock")): assert now[name] == was[name], name
         channel = now["channels/webhook/settings"][1].decode(); assert f"secret_file {h.path}/channels/webhook/secret" in channel and old + "/" not in channel + now["channels/webhook/broker.settings"][1].decode() and now["channels/webhook/secret"] == was["channels/webhook/secret"], channel
         assert now["keys/main"] == was["keys/main"] and now["keys/main"][0] == 0o600 and now["agents/ada/files/deep/a"] == (0o755, b"A")
+        assert now["assistant/ada/before.json"] == was["assistant/ada/before.json"] and now["profile/before.json"] == was["profile/before.json"]
         assert h.run("doctor").returncode == 0; c = h.start(); assert c.ask("who are you?") == "I am old"
         for words in (["backup"], ["backup", "a", "b"], ["restore"], ["restore", "/nowhere"], ["backup", "/nowhere/x"]): assert h.run(*words).returncode == 1, words
     finally: h.close()

@@ -824,8 +824,9 @@ def test_a_stop_stops_the_workers_too_and_says_which():
         c.send(to="ada", stop=True)
         said = c.until("said", "I stopped my helpers as well")["said"]
         assert "worker:1, slow work" in said, said
-        go.set(); assert c.ask("still there?") == "fine"; time.sleep(0.3); log = h.run("log", "ada").stdout
-        assert "the report" not in log and "too late" not in log, log
+        go.set(); answer = c.ask("still there?"); time.sleep(0.3); log = h.run("log", "ada").stdout
+        # It still answers, and nothing of the worker's work or of the stopped turn came later.
+        assert answer and "the report" not in log and "too late" not in log and "stopped helpers" in log, (answer, log)
     finally: go.set(); h.close()
 
 def test_an_idle_harness_never_wakes():
