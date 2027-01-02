@@ -4,13 +4,24 @@ namespace harness.chat
 /// How the models of a provider are reached.
 struct Way { format: str, upstream: str, header: str, path: str, list: str }
 
+/// Whether an address without TLS is on this computer: its host is 127.0.0.1 or localhost, and not only begins so, as
+/// http://127.0.0.1.example.com does.
+fn at_home(address: str) -> bool {
+    if !address.starts_with("http://") { return false }
+    let rest = address["http://".len()..].clone()
+    let end = rest.find("/") ?? rest.len()
+    let host = rest[..end].clone()
+    let name = host[..(host.find(":") ?? host.len())].clone()
+    name == "127.0.0.1" || name == "localhost"
+}
+
 fn way_to(provider: str) -> Way fails { Oops } {
     let bearer = "key_header Authorization: Bearer"
     if provider == "anthropic" { return .{ format: "anthropic", upstream: "https://api.anthropic.com", header: "key_header x-api-key", path: "/main/v1/messages", list: "/main/v1/models" } }
     // Somebody in between who speaks like Anthropic, such as a proxy of one's own that has the real key.
     if provider.starts_with("anthropic=") {
         let there = provider["anthropic=".len()..].clone()
-        if !there.starts_with("https://") && !there.starts_with("http://127.0.0.1") && !there.starts_with("http://localhost") || there.contains(" ") || there.contains("\n") {
+        if !there.starts_with("https://") && !at_home(there) || there.contains(" ") || there.contains("\n") {
             fail oops("After anthropic= comes an address that starts with https://, such as anthropic=https://example.com/claude")
         }
         // The path has the /v1 already.
@@ -19,7 +30,7 @@ fn way_to(provider: str) -> Way fails { Oops } {
     }
     if provider == "openai" { return .{ format: "responses", upstream: "https://api.openai.com", header: bearer, path: "/main/v1/responses", list: "/main/v1/models" } }
     if provider.starts_with("localhost:") || provider.starts_with("127.0.0.1:") { return way_to("http://$provider")? }
-    if !provider.starts_with("https://") && !provider.starts_with("http://127.0.0.1") && !provider.starts_with("http://localhost") {
+    if !provider.starts_with("https://") && !at_home(provider) {
         fail oops("PROVIDER is anthropic, openai, the address of something that speaks like OpenAI, such as https://example.com/v1, or anthropic=ADDRESS for something that speaks like Anthropic")
     }
     if provider.contains("\n") || provider.contains(" ") { fail oops("That address has a space in it.") }
