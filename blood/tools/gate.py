@@ -280,6 +280,19 @@ def first_request(bin):
     sizes = [n for n in (int(x.split()[1]) for x in l.end().splitlines() if x.strip()) if n]
     return {"first_request_bytes": sizes[0], "request_40_bytes": sizes[-1]}
 
+def profile_bytes(bin):
+    """The programs of each profile together, as its archive counts them (`programs` in profiles/costs.json). There is a budget for each
+    profile and none for the sum of all programs, which says little about anybody's installation. `complete` has everything, so a budget
+    for it would be that sum again. A profile whose programs aren't all built here isn't counted."""
+    if str(HERE / "profiles") not in sys.path: sys.path.insert(0, str(HERE / "profiles"))
+    from profiles import Profile, names
+    size = lambda p: sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.is_dir() else p.stat().st_size
+    out = {}
+    for n in names(str(HERE / "profiles")):
+        programs = Profile(n, str(HERE / "profiles")).programs
+        if n != "complete" and all((bin / p).exists() for p in programs): out[f"profile_{n}_bytes"] = sum(size(bin / p) for p in programs)
+    return out
+
 def exact(bin):
     jobs = {
         "turn": lambda: dict(zip(("turn_instructions", "turn_written_bytes", "turn_calls", "turn_kept_bytes"), yard(bin, "turns", 100, 300))),
@@ -294,7 +307,8 @@ def exact(bin):
     if (bin / "chat").exists():
         # Each is a program of its own that runs only while someone uses it. The baseline has none of them.
         apart = [n for n in ("chat", "web", "harness-part", "harness-keep", "harness-shelf", "harness-beside", "harness-prove", "harness-agent", "harness-sign", "harness-reach", "telegram", "webhook") if (bin / n).exists()]
-        jobs["apart"] = lambda: {f"{n.replace('-', '_')}_bytes": (bin / n).stat().st_size for n in apart} | {"installed_bytes": sum((bin / n).stat().st_size for n in ("harness", "broker", *apart))}
+        jobs["apart"] = lambda: {f"{n.replace('-', '_')}_bytes": (bin / n).stat().st_size for n in apart}
+        jobs["profiles"] = lambda: profile_bytes(bin)
     if (bin / "harness-desk").exists(): jobs["desk"] = lambda: {"harness_desk_bytes": (bin / "harness-desk").stat().st_size}      # nobody has to install it
     return jobs
 
