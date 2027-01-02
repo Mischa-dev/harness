@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use harness_core::{Clock, FakeClock, WakeReason};
 use harness_loop::filter::{self, FilterAgent, FilterInput};
-use harness_loop::state::{Budget, StateFacts, WorkspaceCounts};
+use harness_loop::state::{Budget, StateFacts, TasteView, WorkspaceCounts};
 use harness_loop::{AfterWake, CharterValues, ContextAssembler, Rhythm, WakeLimits, Workday};
 use harness_providers::{CapabilityProfile, ContentBlock, Message, Provider};
-use harness_store::{ScheduleBook, Store, StoreError, WorkdayPolicy};
+use harness_store::{ScheduleBook, SessionSearch, Store, StoreError, TasteBook, WorkdayPolicy};
 use harness_tools::memory::MemoryFiles;
-use harness_tools::{Policy, PolicyExecutor, Schedule, SleepTool};
+use harness_tools::{Policy, PolicyExecutor, Schedule, SearchSessions, SleepTool, Taste};
 use time::{OffsetDateTime, Time, UtcOffset};
 
 use crate::report::{FilterStats, Report};
@@ -117,7 +117,21 @@ pub async fn run(
     for tool in harness_tools::schedule::tools(schedule.clone()) {
         executor.register(tool);
     }
-    let mut store = Store::open_in_memory()?;
+    // The state file, as the daemon keeps it: the taste store and the
+    // search over past days share it with the workday store.
+    let state_file = state_dir.path().join("state.sqlite");
+    let taste = Arc::new(Taste {
+        book: Arc::new(TasteBook::open(&state_file)?),
+        offset: policy.offset,
+    });
+    for tool in harness_tools::taste::tools(taste.clone()) {
+        executor.register(tool);
+    }
+    executor.register(Box::new(SearchSessions {
+        search: Arc::new(SessionSearch::open(&state_file)?),
+        offset: policy.offset,
+    }));
+    let mut store = Store::open(&state_file)?;
     let mut assembler = ContextAssembler {
         profile: profile_name.into(),
         static_prefix: static_prefix(scenario),
@@ -214,7 +228,30 @@ pub async fn run(
             }
         }
 
-        rhythm.close_day_if_due(&store, at)?;
+        if let Some((day, why)) = rhythm.evening_due(&store, at)? {
+            let text = harness_loop::evening::message(Some(OWNER), why, &day, Some(&taste))?;
+            let result = harness_loop::evening::run(
+                &mut Workday {
+                    store: &mut store,
+                    provider,
+                    executor: &mut executor,
+                    assembler: &assembler,
+                    profile,
+                    clock: clock.as_ref(),
+                    limits: WakeLimits::default(),
+                },
+                &day,
+                why,
+                text,
+            )
+            .await?;
+            if let Err(e) = &result {
+                errors.push(format!("evening at {at}: {e}"));
+            }
+            if rhythm.after_evening(&result).is_some() {
+                break;
+            }
+        }
         if store.current_day()?.is_none() {
             assembler.memory_snapshot = memory.snapshot()?;
         }
@@ -265,6 +302,7 @@ pub async fn run(
                 .map(|entry| harness_tools::schedule::describe(entry, schedule.offset))
                 .collect(),
             workers: None,
+            taste: Some(TasteView::gather(&taste.book)?),
             shadow: false,
         };
         message.push_str("\n\n");

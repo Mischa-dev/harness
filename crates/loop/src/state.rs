@@ -45,8 +45,68 @@ pub struct StateFacts {
     pub schedule: Vec<String>,
     /// Its running workers, one line each; `None` when it has none set up.
     pub workers: Option<Vec<String>>,
+    /// Its pitches and what they've earned; `None` without a taste store.
+    pub taste: Option<TasteView>,
     pub shadow: bool,
 }
+
+/// The agent's pitches as the state view shows them: its own titles and
+/// counts, never the owner's words, which stay behind `taste_recall`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TasteView {
+    /// How many pitches have no answer yet.
+    pub awaiting: usize,
+    /// The oldest of them, one line each.
+    pub oldest: Vec<String>,
+    /// Each project and route with a record, one line each.
+    pub records: Vec<String>,
+}
+
+impl TasteView {
+    /// Gathers the view from the taste store.
+    pub fn gather(book: &harness_store::TasteBook) -> harness_store::Result<Self> {
+        Ok(Self {
+            awaiting: book.awaiting_count()?,
+            oldest: book
+                .awaiting(TASTE_SHOWN)?
+                .iter()
+                .map(harness_tools::taste::describe)
+                .collect(),
+            records: book
+                .track_records()?
+                .iter()
+                .map(harness_tools::taste::describe_record)
+                .collect(),
+        })
+    }
+
+    fn lines(&self, lines: &mut Vec<String>) {
+        if self.awaiting > 0 {
+            lines.push(format!("- Pitches awaiting an answer ({}):", self.awaiting));
+            for pitch in self.oldest.iter().take(TASTE_SHOWN) {
+                lines.push(format!("  - {pitch}"));
+            }
+            if self.awaiting > TASTE_SHOWN.min(self.oldest.len()) {
+                lines.push(format!(
+                    "  - and {} more",
+                    self.awaiting - TASTE_SHOWN.min(self.oldest.len())
+                ));
+            }
+        }
+        if !self.records.is_empty() {
+            lines.push("- Your track record:".into());
+            for record in self.records.iter().take(TASTE_SHOWN) {
+                lines.push(format!("  - {record}"));
+            }
+            if self.records.len() > TASTE_SHOWN {
+                lines.push(format!("  - and {} more", self.records.len() - TASTE_SHOWN));
+            }
+        }
+    }
+}
+
+/// How many pitches and records the view lists before it says "and more".
+const TASTE_SHOWN: usize = 3;
 
 /// Model spend in the owner's day, against the spend breaker's limit.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -162,6 +222,9 @@ impl StateFacts {
                 }
             }
         }
+        if let Some(taste) = &self.taste {
+            taste.lines(&mut lines);
+        }
         if self.shadow {
             lines.push(
                 "- Shadow mode is on: what you say outside your live conversations goes to \
@@ -242,6 +305,7 @@ mod tests {
             },
             schedule: vec![],
             workers: None,
+            taste: None,
             shadow: false,
         }
     }
@@ -368,5 +432,29 @@ mod tests {
         assert!(!shown.contains("Workspace"), "{shown}");
         assert!(shown.contains("(your owner's time)"));
         assert!(shown.ends_with("not to the people there."));
+    }
+}
+
+#[cfg(test)]
+mod taste_tests {
+    use super::*;
+
+    #[test]
+    fn the_view_lists_the_oldest_unanswered_pitches_and_the_track_record() {
+        let view = TasteView {
+            awaiting: 5,
+            oldest: vec!["#1 a".into(), "#2 b".into(), "#3 c".into()],
+            records: vec!["game · fix: 2 yes; earned level 1, propose only".into()],
+        };
+        let mut lines = vec![];
+        view.lines(&mut lines);
+        assert_eq!(
+            lines.join("\n"),
+            "- Pitches awaiting an answer (5):\n  - #1 a\n  - #2 b\n  - #3 c\n  - and 2 more\n\
+             - Your track record:\n  - game · fix: 2 yes; earned level 1, propose only"
+        );
+        let mut empty = vec![];
+        TasteView::default().lines(&mut empty);
+        assert!(empty.is_empty());
     }
 }

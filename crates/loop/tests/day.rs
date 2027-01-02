@@ -512,3 +512,88 @@ async fn an_owner_resume_during_the_wake_stands() {
     // save left that alone.
     assert_eq!(store.rhythm_state().unwrap().paused, None);
 }
+
+/// The evening runs inside the day it ends, with the day's answers to the
+/// agent's pitches in front of it, and the day ends even if it fails.
+#[tokio::test]
+async fn the_evening_learns_from_the_days_answers_then_ends_the_day() {
+    use harness_store::{EveningReason, NewPitch, Route, TasteBook, Verdict};
+    use harness_tools::Taste;
+
+    let mut r = rig();
+    r.wake(&sleeps(), "morning").await.unwrap();
+    let taste = Taste {
+        book: Arc::new(TasteBook::open_in_memory().unwrap()),
+        offset: time::UtcOffset::UTC,
+    };
+    let pitch = |title: &str| NewPitch {
+        project: "game".into(),
+        route: Route::Idea,
+        title: title.into(),
+        summary: "x".into(),
+        link: None,
+    };
+    let now = r.clock.now();
+    let dark = taste.book.record_pitch(&pitch("Dark mode"), now).unwrap();
+    taste.book.record_pitch(&pitch("Boss rush"), now).unwrap();
+    taste
+        .book
+        .record_verdict(
+            dark.id,
+            Verdict::No,
+            Some("cosmetic, not mechanics"),
+            None,
+            now,
+        )
+        .unwrap();
+
+    let day = r.store.current_day().unwrap().unwrap();
+    let text = harness_loop::evening::message(
+        Some("Mischa"),
+        EveningReason::QuietHour,
+        &day,
+        Some(&taste),
+    )
+    .unwrap();
+    assert!(text.contains("What you learned about Mischa"));
+    assert!(text.contains("no: \"cosmetic, not mechanics\""), "{text}");
+    assert!(text.contains("### Still waiting for an answer\n\n- #2 [game · idea] Boss rush"));
+    assert!(!text.contains("{{owner}}"));
+
+    for provider in [
+        sleeps(),
+        ScriptedProvider::new().then_error(ProviderError::Unavailable("down".into())),
+    ] {
+        let day = match r.store.current_day().unwrap() {
+            Some(day) => day,
+            None => {
+                r.wake(&sleeps(), "next morning").await.unwrap();
+                r.store.current_day().unwrap().unwrap()
+            }
+        };
+        let profile = profile();
+        let assembler = assembler();
+        let mut workday = Workday {
+            store: &mut r.store,
+            provider: &provider,
+            executor: &mut r.executor,
+            assembler: &assembler,
+            profile: &profile,
+            clock: r.clock.as_ref(),
+            limits: WakeLimits::default(),
+        };
+        let result = harness_loop::evening::run(
+            &mut workday,
+            &day,
+            EveningReason::QuietHour,
+            "evening".into(),
+        )
+        .await
+        .unwrap();
+        // The evening joined the day's conversation, then the day ended.
+        let transcript = r.store.transcript(day.id).unwrap();
+        assert!(transcript.contains(&Message::user_text("evening")));
+        assert!(r.store.current_day().unwrap().is_none());
+        let _ = result;
+    }
+}

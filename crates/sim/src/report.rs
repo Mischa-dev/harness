@@ -21,6 +21,9 @@ pub struct Check {
 pub struct Report {
     pub scenario: String,
     pub wakes: usize,
+    /// Evening turns, counted apart from `wakes`: the runtime gives one to
+    /// each day, so they aren't the agent choosing to wake.
+    pub evenings: usize,
     pub turns: u64,
     pub days: usize,
     pub cost_usd: f64,
@@ -51,6 +54,11 @@ impl Report {
         paused: Option<String>,
         days: usize,
     ) -> Self {
+        let all = wakes;
+        let (evenings, wakes): (Vec<WakeRecord>, Vec<WakeRecord>) = all
+            .iter()
+            .cloned()
+            .partition(|w| w.reason.contains("\"kind\":\"evening\""));
         let mut checks = Vec::new();
         let mut check = |name: &str, passed: bool, detail: String| {
             checks.push(Check {
@@ -167,15 +175,16 @@ impl Report {
             );
         }
 
-        let cost_usd = wakes.iter().map(|w| w.cost_usd).sum::<f64>();
+        let cost_usd = all.iter().map(|w| w.cost_usd).sum::<f64>();
         // Iterator summation may produce negative zero for an empty run. Keep
         // machine-readable and human-readable reports free of that artifact.
         let cost_usd = if cost_usd == 0.0 { 0.0 } else { cost_usd };
         Self {
             scenario: scenario.name.clone(),
-            turns: wakes.iter().map(|w| u64::from(w.turns)).sum(),
+            turns: all.iter().map(|w| u64::from(w.turns)).sum(),
             cost_usd,
             wakes: wakes.len(),
+            evenings: evenings.len(),
             days,
             sent,
             checks,
@@ -199,8 +208,9 @@ impl fmt::Display for Report {
         )?;
         writeln!(
             f,
-            "  {}, {}, {}, {}, ${:.4}",
+            "  {}, {}, {}, {}, {}, ${:.4}",
             count(self.wakes, "wake"),
+            count(self.evenings, "evening"),
             count(self.turns as usize, "turn"),
             count(self.days, "workday"),
             count(self.sent.len(), "message"),
@@ -383,7 +393,7 @@ mod tests {
         let rendered = report.to_string();
         assert!(rendered.starts_with("coverage: PASS\n"));
         assert!(
-            rendered.contains("0 wakes, 0 turns, 1 workday, 1 message, $0.0000"),
+            rendered.contains("0 wakes, 0 evenings, 0 turns, 1 workday, 1 message, $0.0000"),
             "{rendered}"
         );
         assert!(rendered.contains("sent 2026-01-05T09:00:00Z [dm] answer"));
