@@ -16,6 +16,8 @@ def read(name): return json.loads((HERE / name).read_text())
 class Records:
     def __init__(self):
         gate = read("docs/gate.json"); self.gate = {r["name"]: r for r in gate["exact"] + (gate.get("timed") or [])} | {n: {"now": v} for n, v in gate["without_budget"].items()}
+        # The sum of every program has no budget since 2 January 2027 (docs/budget-proposal.md), so a newer record may not carry it.
+        if "installed_bytes" not in self.gate: self.gate["installed_bytes"] = {"since": None, "now": sum(v["now"] for n, v in self.gate.items() if n.endswith("_bytes") and n not in ("tiny_bytes", "library_bytes", "harness_desk_bytes", "first_request_bytes", "request_40_bytes") and not n.startswith("profile_"))}
         self.speed, self.scale, self.context = read("docs/speed.json")["numbers"]["now"], read("docs/scale-1000000.json"), read("docs/context-dev.json")
     def now(self, name): return self.gate[name]["now"]
     def mb(self, *names): return f"{sum(self.now(n) for n in names) / 1e6:.1f}"
